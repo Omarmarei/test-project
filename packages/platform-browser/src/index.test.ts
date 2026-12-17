@@ -150,6 +150,11 @@ describe('createBrowserPlatform', () => {
     expect(await platform.speak('x')).toBe('unsupported');
   });
 
+  it('names no store country unless a test gives one with ?store-country=', async () => {
+    expect(await createBrowserPlatform(fakeEnv({ search: '?country=SA' })).storeCountry!()).toBeNull();
+    expect(await createBrowserPlatform(fakeEnv({ search: '?store-country=SA' })).storeCountry!()).toBe('SA');
+  });
+
   it("has no device ID (deviceSecret) unless a test gives one with ?device= (step 32c2)", async () => {
     expect(await createBrowserPlatform(fakeEnv()).deviceSecret()).toBeNull();
     expect(await createBrowserPlatform(fakeEnv({ search: '?device=' })).deviceSecret()).toBeNull();

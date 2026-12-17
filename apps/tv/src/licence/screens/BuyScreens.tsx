@@ -39,7 +39,7 @@ const BUY_BUTTONS: Readonly<Record<BuyAction, readonly [MessageKey, string, 'pri
   close: ['action.close', 'licence-buy-close', undefined],
 };
 
-/** What a buyer is paid back, by the country of the store's shelf (the website's words: test/buy-words.test.ts). */
+/** What a buyer is paid back, by the buyer's country (the website's words: test/buy-words.test.ts). */
 const REFUNDS: Readonly<Record<RefundLine, MessageKey>> = {
   EG: 'licence.refundEgypt',
   QA: 'licence.refundQatar',
@@ -54,6 +54,9 @@ const BUY_NOTICES: Readonly<Record<BuyNotice, MessageKey>> = {
   full: 'licence.buyFull',
   elsewhere: 'licence.buyElsewhere',
   changed: 'licence.upgradeChanged',
+  // The payment start didn't get its yes: nothing was paid.
+  'no-answer': 'licence.buyNoAnswer',
+  'not-offered': 'licence.buyNotOffered',
 };
 
 /**
@@ -79,6 +82,7 @@ export function BuyScreenView({
   phase,
   shelf,
   notice,
+  country = null,
   english = false,
   web = false,
   elsewhere = null,
@@ -90,6 +94,8 @@ export function BuyScreenView({
   phase: BuyPhase;
   shelf: StoreShelf | null;
   notice: BuyNotice | null;
+  /** The country the refund's line is for (`BuyScreen.country`; `null`: not known). */
+  country?: string | null;
   /** That the Lablo code's Ones cover other TVs (step 90b3: `elsewhereText`), or null. */
   elsewhere?: string | null;
   /** The store account holds a One for the household already, so the shelf has none (step 90b3b). */
@@ -127,7 +133,7 @@ export function BuyScreenView({
           {t('licence.buyPromise')}
         </p>
         <p class="licence__p" data-testid="licence-buy-refund">
-          {t(REFUNDS[refundLine(shelf === null ? null : shelf.country, Date.now())])}
+          {t(REFUNDS[refundLine(country, Date.now())])}
         </p>
         {line !== null && (
           <p class={phase === 'unconfirmed' ? 'licence__p licence__check licence__check--warn' : 'licence__p'} role="status" data-testid="licence-buy-line">
@@ -300,7 +306,7 @@ export function BuyScreenOn({ buy, i18n, binding, focus }: { buy: BuyScreen; i18
     i18n,
     focus,
     'licence-buy-screen',
-    <BuyScreenView i18n={i18n} phase={buy.phase.value} shelf={buy.shelf.value} notice={buy.notice.value} english={buy.english} web={buy.web.value} elsewhere={elsewhereText(i18n, buy.view.value)} oneOwned={buy.oneOwned.value} row={(i) => rows.item(i)} button={(i) => buttons.item(i)} />,
+    <BuyScreenView i18n={i18n} phase={buy.phase.value} shelf={buy.shelf.value} notice={buy.notice.value} country={buy.country.value} english={buy.english} web={buy.web.value} elsewhere={elsewhereText(i18n, buy.view.value)} oneOwned={buy.oneOwned.value} row={(i) => rows.item(i)} button={(i) => buttons.item(i)} />,
   );
 }
 

@@ -1434,6 +1434,9 @@ describe('LicenceService: the payment start (decision 20, step 90b1)', () => {
       [{ status: 503 }, 'status'],
       [{ status: 200 }, 'status'],
       [{ status: 200, body: '{}' }, 'status'],
+      [{ status: 403, body: JSON.stringify({ error: 'not_offered' }) }, 'not-offered'],
+      [{ status: 403, body: JSON.stringify({ error: 'not-offered' }) }, 'status'],
+      [{ status: 403 }, 'status'],
       ['offline', 'network'],
     ];
     for (const [response, failure] of cases) {
@@ -1533,6 +1536,7 @@ describe('LicenceService: Samsung’s lists’ CheckValues (step 76a1)', () => {
       [{ status: 429 }, 'rate'],
       [{ status: 503 }, 'status'],
       ['offline', 'network'],
+      [{ status: 403, body: JSON.stringify({ error: 'not_offered' }) }, 'not-offered'],
       [{ body: JSON.stringify({ ...KEYED, zone: 'DUMMY' }) }, 'status'],
       [{ body: JSON.stringify({ ...KEYED, checkValue: CHECK_VALUE.slice(0, -1) }) }, 'status'],
       [{ body: JSON.stringify({ appId: KEYED.appId, zone: 'PRD' }) }, 'status'],
@@ -1893,6 +1897,12 @@ describe('LicenceService: a purchase and a voucher (step 74a2)', () => {
       const other = await ready(() => ({ status: 403, body }));
       expect([(await other.service.run(REDEEM)).failure, other.sent.length], body).toEqual(['country', 1]);
     }
+  });
+
+  it('a check refused where Lablo isn’t offered says so: an answer from our server, so this TV isn’t without it', async () => {
+    const t = await ready(() => ({ status: 403, body: JSON.stringify({ error: 'not_offered' }) }));
+    const result = await t.service.run(REQUEST);
+    expect([result.failure, result.reach, result.token]).toEqual(['not-offered', 'answered', 'none']);
   });
 
   it('a check’s 409 and 404 stay as they were (`conflict`, `status`): only a purchase, a voucher or a join reads them', async () => {

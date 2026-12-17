@@ -27,6 +27,7 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
  * - **One at a time;** an event recorded during a send waits for the next. A worker that died puts
  *   its events back.
  * - **Stop:** the config's `disable-app` stops the sends (`stop`), and `start` arms them again.
+ * - **Where Lablo isn't offered** (`closed`): a send's events are dropped and nothing is posted.
  * - At most `TELEMETRY_MEMORY_MAX` events are held; a new one past it drops the oldest.
  * - **The diagnostics report's events** (step 33d2): `recent()` gives the last `DIAG_EVENTS_MAX`
  *   plays, stalls and crashes, kept whatever the switch (memory only, this session). Only a report
@@ -52,6 +53,8 @@ export interface TelemetryOptions {
   readonly engine: TelemetryEngine;
   /** Asked afresh at each send (the config's sampling may have changed). */
   readonly request: () => TelemetryCall;
+  /** Whether nothing may go out now (Lablo isn't offered in this TV's country): a send drops its events and asks no worker. Off's clearing send, which posts nothing, still runs. */
+  readonly closed?: (() => boolean) | undefined;
   /** Subscribes to the app's visibility (`Platform.onLifecycle`). */
   readonly lifecycle?: (listener: (event: LifecycleEvent) => void) => () => void;
   readonly now?: () => number;
@@ -163,7 +166,7 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
     let answer: TelemetrySendResult | null = null;
     try {
       const call = options.request();
-      answer = await options.engine.sendTelemetry({ events, base: call.base, platform: call.platform, appVersion: call.appVersion, sampling: call.sampling });
+      answer = on !== false && options.closed?.() === true ? { state: 'empty' } : await options.engine.sendTelemetry({ events, base: call.base, platform: call.platform, appVersion: call.appVersion, sampling: call.sampling });
     } catch (error) {
       warn('Telemetry was not sent', error);
       putBack(events, since);

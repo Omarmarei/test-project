@@ -4,7 +4,8 @@
  * The keyboard stands in for the TV remote (docs/architecture.md §4) and the device info
  * is fake, with URL overrides so tests can force a tier, locale or country:
  * `?tier=low&locale=ar-SA&country=SA`, and give the TV a device ID: `?device=<id>` (RELAY step
- * 32c2: the backup's look-up and keys; a desktop has none of its own).
+ * 32c2: the backup's look-up and keys; a desktop has none of its own), or a store's country:
+ * `?store-country=SA`.
  */
 import { chromiumMajorFromUserAgent } from '@lablo/core';
 import type { DeviceInfo, Intent, KeyLike, KeyRegistration, LifecycleEvent, Platform, PlatformCall, ScreenReaderState, TextKey, TvVolume } from '@lablo/platform-api';
@@ -92,7 +93,7 @@ export interface BrowserEnv {
   readonly userAgent: string;
   /** Browser UI language, e.g. `en-US`. */
   readonly language: string;
-  /** `location.search`, for the `tier`, `locale`, `country` and `device` overrides. */
+  /** `location.search`, for the `tier`, `locale`, `country`, `device` and `store-country` overrides. */
   readonly search: string;
   readonly document: VisibilitySource;
   /** Called by `exitApp()`; the browser cannot close a tab it did not open. */
@@ -167,6 +168,8 @@ export function createBrowserPlatform(env: BrowserEnv = defaultEnv()): Platform 
     rootBackPolicy: () => 'exit-dialog',
     // A desktop browser has no device ID of its own: a test may give one (step 32c2).
     deviceSecret: () => Promise.resolve(fakeDeviceId(env)),
+    // Nor a store that names its country.
+    storeCountry: () => Promise.resolve(new URLSearchParams(env.search).get('store-country')),
     // Nor a screensaver, a screen reader setting or TV speech the page may use.
     setScreenSaver: (): Promise<PlatformCall> => Promise.resolve('unsupported'),
     screenReader: (): Promise<ScreenReaderState> => Promise.resolve({ on: null, detail: 'a desktop browser has no screen reader setting' }),

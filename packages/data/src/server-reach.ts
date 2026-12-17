@@ -29,8 +29,8 @@ export const OTHER_HOST_TIMEOUT_MS = 10_000;
 /** The most servers asked at once. */
 export const OTHER_HOSTS_MAX = 5;
 
-/** Answers about what was asked (a code, a voucher, a purchase), which only our server gives. */
-const SAID: readonly LicenceFailure[] = ['conflict', 'unknown', 'used', 'country', 'expired', 'blocked'];
+/** Answers about what was asked (a code, a voucher, a purchase) or the TV's country, which only our server gives. */
+const SAID: readonly LicenceFailure[] = ['conflict', 'unknown', 'used', 'country', 'expired', 'blocked', 'not-offered'];
 
 /** Whether the check got no answer at all, so another server has to say whether the internet works. */
 export function unanswered(failure: LicenceFailure | null): boolean {

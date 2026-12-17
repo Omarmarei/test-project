@@ -613,6 +613,12 @@ describe('Your TVs’ sync row (step 80f3)', () => {
     expect(SYNC_TICK_MS).toBe(30_000);
   });
 
+  it('where Lablo isn’t offered: why nothing is sent while it is on, whatever the last answer was; off stays off', () => {
+    const answers: Array<SyncRunResult | null> = [null, { state: 'none' }, { state: 'gone' }, OFF, SYNCED, NEWER, FAILED, TOO_LARGE];
+    expect(answers.map((last) => syncLine(last, null, true))).toEqual(['not-offered', 'not-offered', 'not-offered', 'off', 'not-offered', 'not-offered', 'not-offered', 'not-offered']);
+    expect([syncLine(SYNCED, false, true), syncLine(OFF, true, true)]).toEqual(['off', 'not-offered']);
+  });
+
   it('is on the kept code’s list alone, with a host that syncs: between the TVs and the buttons', async () => {
     const s = fakeSync();
     const h = handTimers();

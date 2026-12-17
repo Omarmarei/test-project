@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals';
+import type { BackupRestoreResult } from '@lablo/data';
 import type { Intent, KeyLike, RootBackPolicy, TextKey } from '@lablo/platform-api';
 import type { Catalog, EditableLike } from '@lablo/ui';
 import { OK_CLICK_WINDOW_MS } from '@lablo/ui';
@@ -15,7 +16,7 @@ import type { FieldId, SourceDraft } from './form';
 import type { FakeLoaderOptions, LoadResult, SourceLoader } from './loader';
 import { LoadError, createFakeLoader } from './loader';
 import type { OnboardingAnswer, OnboardingOptions } from './onboarding-state';
-import { DONE_SET_PIN, DONE_START, LANGUAGES, SOURCE_TYPES, TRIAL_WAIT_MS, createOnboarding, fieldDomId, offeredLanguage, titleLanguages } from './onboarding-state';
+import { DONE_SET_PIN, DONE_START, LANGUAGES, SOURCE_TYPES, TRIAL_WAIT_MS, createOnboarding, fieldDomId, offeredLanguage, setupStep, titleLanguages } from './onboarding-state';
 
 const TEXT_KEYS: Record<number, TextKey> = { 13: 'done', 27: 'close', 38: 'up', 40: 'down' };
 
@@ -42,6 +43,8 @@ function setup(
     catalogs?: OnboardingOptions['catalogs'];
     trial?: OnboardingOptions['trial'];
     ask?: OnboardingOptions['ask'];
+    closed?: OnboardingOptions['closed'];
+    lookBack?: OnboardingOptions['lookBack'];
   } = {},
 ) {
   const exitApp = vi.fn();
@@ -80,6 +83,8 @@ function setup(
     catalogs: options.catalogs,
     trial: options.trial,
     ask: options.ask,
+    closed: options.closed,
+    lookBack: options.lookBack,
     later: (run, ms) => {
       const wait = { run, ms, stopped: false };
       waits.push(wait);
@@ -818,6 +823,130 @@ describe("the config's block-new-sources (RELAY step 30c2b)", () => {
     await s.flush();
     expect(s.ob.load.value.status).toBe('done');
     expect(s.starts()).toBe(1);
+  });
+});
+
+describe('where Lablo isn’t offered in this TV’s country (`closed`)', () => {
+  it('the language’s pick shows why setup stops: "Language" and Back go back to it, "Exit" leaves; no other answer is taken', () => {
+    const answer = vi.fn();
+    const s = setup({ closed: signal(true), answer });
+    expect(s.at()).toBe('language · languages 0');
+    s.press('RIGHT', 'OK');
+    expect([s.at(), s.ob.language.value, (s.ob.nav.top.zone('actions') as { count: number }).count]).toEqual(['closed · actions 0', 'ar', 2]);
+    s.press('OK');
+    expect(s.at()).toBe('language · languages 1');
+    s.press('OK', 'BACK');
+    expect(s.at()).toBe('language · languages 1');
+    s.press('OK', 'RIGHT', 'OK');
+    expect([s.exitApp.mock.calls.length, s.ob.exitRequested.value, s.ob.finished.value]).toEqual([1, true, false]);
+    expect(answer.mock.calls).toEqual([[{ language: 'ar' }], [{ language: 'ar' }], [{ language: 'ar' }]]);
+  });
+
+  it('known late, it takes setup back there from any screen before the source is added; a pick once it is offered goes on', () => {
+    const steps: Array<[string, Intent[]]> = [
+      ['disclaimer', ['OK']],
+      ['choices', ['OK', 'OK']],
+      ['source', ['OK', 'OK', 'OK']],
+      ['form', ['OK', 'OK', 'OK', 'OK']],
+    ];
+    for (const [screen, keys] of steps) {
+      const closed = signal(false);
+      const s = setup({ closed });
+      s.press(...keys);
+      expect(s.ob.nav.top.id, screen).toBe(screen);
+      closed.value = true;
+      expect([s.at(), s.ob.nav.snapshot().depth], screen).toEqual(['closed · actions 0', 2]);
+      closed.value = false;
+      s.press('OK', 'OK');
+      expect(s.at(), screen).toBe('disclaimer · actions 0');
+    }
+  });
+
+  it('on the language’s screen, and its exit dialog, the pick says it', () => {
+    const closed = signal(false);
+    const s = setup({ closed });
+    closed.value = true;
+    expect(s.at()).toBe('language · languages 0');
+    closed.value = false;
+    s.press('BACK');
+    closed.value = true;
+    expect(s.ob.nav.top.id).toBe('exit');
+    s.press('BACK', 'OK');
+    expect(s.ob.nav.top.id).toBe('closed');
+  });
+
+  it('a load running is cancelled, and a text being typed is closed', async () => {
+    const closed = signal(false);
+    const s = setup({ closed });
+    toForm(s, 'm3u');
+    s.ob.setValue('playlist', 'p.example/l.m3u');
+    s.press('DOWN', 'DOWN', 'DOWN', 'OK');
+    expect([s.ob.nav.top.id, s.ob.load.value.status]).toEqual(['loading', 'running']);
+    closed.value = true;
+    expect([s.ob.nav.top.id, s.ob.load.value.status]).toEqual(['closed', 'idle']);
+    await s.flush();
+    expect([s.ob.nav.top.id, s.ob.load.value.status]).toEqual(['closed', 'idle']);
+    const typing = signal(false);
+    const u = setup({ closed: typing });
+    toForm(u, 'm3u');
+    u.press('OK');
+    expect(u.ob.editor.editing.value).toBe(fieldDomId('playlist'));
+    typing.value = true;
+    expect([u.ob.nav.top.id, u.ob.editor.editing.value]).toEqual(['closed', null]);
+  });
+
+  it('a look-up for this TV’s backup is dropped; one that found it is starting the app again, and keeps its screen', async () => {
+    for (const found of [false, true]) {
+      const closed = signal(false);
+      const restart = vi.fn();
+      const restores: Array<(answer: BackupRestoreResult) => void> = [];
+      const s = setup({
+        closed,
+        lookBack: {
+          engine: { restoreBackup: () => new Promise((resolve) => restores.push(resolve)), profile: () => Promise.resolve(null) },
+          request: () => Promise.resolve({ platform: 'browser', appId: 'a', secret: 's', base: 'http://127.0.0.1:1' }),
+          slotFree: () => Promise.resolve(),
+          restart,
+        },
+      });
+      s.press('OK', 'DOWN', 'OK');
+      await settle();
+      expect([s.ob.nav.top.id, restores.length]).toEqual(['looking', 1]);
+      if (found) {
+        restores[0]!({ state: 'restored', language: null, sources: 1 });
+        await settle();
+      }
+      closed.value = true;
+      expect(s.ob.nav.top.id).toBe(found ? 'looking' : 'closed');
+      // (A late answer of the one dropped changes nothing.)
+      restores[0]!({ state: 'none' });
+      await settle();
+      expect([s.ob.nav.top.id, restart.mock.calls.length]).toEqual(found ? ['looking', 1] : ['closed', 0]);
+    }
+  });
+
+  it('stops nothing once the source is added, nor a TV asked only the questions it misses; nothing after `dispose`', async () => {
+    const closed = signal(false);
+    const s = setup({ closed });
+    toForm(s, 'm3u');
+    s.ob.setValue('playlist', 'p.example/l.m3u');
+    s.press('DOWN', 'DOWN', 'DOWN', 'OK');
+    await s.flush();
+    expect(s.ob.nav.top.id).toBe('done');
+    closed.value = true;
+    expect(s.ob.nav.top.id).toBe('done');
+    const asked = setup({ closed, ask: ['choices'] });
+    expect(asked.ob.nav.top.id).toBe('choices');
+    const gone = signal(false);
+    const left = setup({ closed: gone });
+    left.press('OK');
+    left.ob.dispose();
+    gone.value = true;
+    expect(left.ob.nav.top.id).toBe('disclaimer');
+  });
+
+  it('is on setup’s first step', () => {
+    expect(setupStep('closed')).toBe(1);
   });
 });
 

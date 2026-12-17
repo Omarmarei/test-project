@@ -193,6 +193,8 @@ export const EN_SETTINGS = {
   'settings.telemetry': 'Usage and crash reports',
   'settings.telemetryOn': 'On',
   'settings.telemetryOff': 'Off',
+  // The backup's and the usage reports' rows while on, where Lablo isn't offered.
+  'settings.notOffered': "Lablo isn't offered in this TV's country yet, so nothing is sent.",
   'settings.telemetryOnHint': 'Under a random number, never your links, logins or channel names',
   'settings.telemetryOffHint': 'Nothing is sent while they are off',
   'settings.telemetryFailed': "Couldn't change it. Try again.",

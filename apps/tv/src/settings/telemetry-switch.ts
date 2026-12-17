@@ -36,6 +36,8 @@ export interface TelemetrySwitchOptions {
   readonly lang: () => string;
   /** Main's telemetry (`Telemetry.setOn`): off resolves after its clearing send. */
   readonly setOn: (on: boolean) => Promise<void>;
+  /** Lablo isn't offered in this TV's country (main's): no report goes out while it is on, and the row says so. */
+  readonly notOffered?: ReadonlySignal<boolean>;
 }
 
 export interface TelemetrySwitch {
@@ -47,6 +49,8 @@ export interface TelemetrySwitch {
   readonly failed: ReadonlySignal<boolean>;
   /** Data requests in flight, the clearing send included (0: the row is done with the workers). */
   readonly pending: ReadonlySignal<number>;
+  /** `TelemetrySwitchOptions.notOffered`. */
+  readonly notOffered: ReadonlySignal<boolean>;
   /** Reads the stored switch (each opening of Settings); a change running reads it back itself. */
   read(): void;
   /** OK on the row: switches it, or reads it again while it has no value. */
@@ -139,6 +143,7 @@ export function createTelemetrySwitch(options: TelemetrySwitchOptions): Telemetr
     busy,
     failed,
     pending,
+    notOffered: options.notOffered ?? signal(false),
     read,
     press,
     dispose(): void {

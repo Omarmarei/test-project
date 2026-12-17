@@ -71,6 +71,8 @@ export interface BackupPageHost {
   lang(): string;
   /** The upload schedule: its held backup and last answer, and the runs and the hold the page asks for. */
   readonly schedule: Pick<BackupSchedule, 'held' | 'last' | 'uploadNow' | 'replaceNow' | 'hold'>;
+  /** Lablo isn't offered in this TV's country (main's): no backup goes out while it is on, and the page says so. */
+  readonly notOffered?: ReadonlySignal<boolean>;
   /** Runs `job` with no catalog or guide refresh running or starting (they start again after). */
   quiet<T>(job: () => Promise<T>): Promise<T>;
   /** A held backup was restored: the app starts again on it ("Welcome back"). */
@@ -98,6 +100,8 @@ export interface BackupPage {
   /** The upload schedule's held backup and last answer, as the page draws them. */
   readonly held: ReadonlySignal<boolean>;
   readonly last: ReadonlySignal<BackupUploadResult | null>;
+  /** `BackupPageHost.notOffered`. */
+  readonly notOffered: ReadonlySignal<boolean>;
   /** Data requests in flight (0: the page is done with the workers). */
   readonly pending: ReadonlySignal<number>;
   /** Opens the page and reads the status. */
@@ -343,6 +347,7 @@ export function createBackupPage(options: BackupPageOptions): BackupPage {
     question,
     held: schedule.held,
     last: schedule.last,
+    notOffered: options.host.notOffered ?? signal(false),
     pending,
     open(): void {
       if (disposed) return;

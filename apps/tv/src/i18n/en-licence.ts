@@ -103,6 +103,8 @@ export const EN_LICENCE = {
   'licence.sync': 'Keep this TV in sync',
   'licence.syncWhat': 'Sources, favourites and settings match your other TVs.',
   'licence.syncOff': 'This TV keeps its own sources, favourites and settings.',
+  // (Where Lablo isn't offered: the sync is on and sends nothing.)
+  'licence.syncNotOffered': "Lablo isn't offered in this TV's country yet, so nothing is sent.",
   'licence.syncing': 'Syncing…',
   'licence.syncWaiting': 'Not synced yet.',
   'licence.syncGone': "This TV can't sync: it's no longer on this Lablo code.",
@@ -190,6 +192,9 @@ export const EN_LICENCE = {
   'licence.buyFailed': "The purchase didn't go through. Try again later.",
   'licence.buyFull': "You haven't paid anything. Your Lablo code has 5 TVs already: remove one in Your TVs, then buy.",
   'licence.buyElsewhere': "You haven't paid anything. This TV is on another Lablo code: remove it there first, in Your TVs.",
+  // The payment start (our server learns which TV pays) didn't get its yes.
+  'licence.buyNoAnswer': "You haven't paid anything. Lablo's server didn't answer: try again in a few minutes.",
+  'licence.buyNotOffered': "You haven't paid anything. Lablo isn't offered in your country yet.",
   'licence.buyUnconfirmed': "Your purchase went through, but Lablo couldn't confirm it yet. Try again: you won't pay twice.",
   'licence.thanks': 'Thank you. Your licence is on.',
   'licence.paying': 'Finish paying on the payment screens.',

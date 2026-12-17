@@ -81,6 +81,7 @@ import type { Home } from './home/home-state';
 import { HOME_DETAILS, HOME_SCREEN, createHome } from './home/home-state';
 import type { HomeMore } from './home/home-more';
 import { MORE_HIDDEN, REMOTE_USED, moreTiles } from './home/home-more';
+import { createOffered, offeredSync } from './data/offered';
 import { createEngineLoader } from './onboarding/engine-loader';
 import type { SourceDraft } from './onboarding/form';
 import type { LoadResult, SourceLoader } from './onboarding/loader';
@@ -250,6 +251,15 @@ function idCall(use: 'trialId' | 'backup', allow: boolean): Promise<{ said: bool
 /** The app's language now, kept with each answer given at this TV. */
 const tvLang = (): string => document.documentElement.lang;
 
+/** Whether Lablo is offered in this TV's country (data/offered.ts): the store's country is asked for now, and again with each licence check. */
+const offered = createOffered(platform, () => config.policy.value.offer);
+void offered.read();
+
+/** The upload's request; none where Lablo isn't offered, but for a "no" whose copies are still to delete. */
+function uploadCall(): Promise<BackupCallRequest | null> {
+  return idCall('backup', false).then(({ said, call }) => (offered.notOffered.peek() && said !== false ? null : call));
+}
+
 /** This TV has said whether its ID may start a trial: until then the licence has no policy to go by (`heldPolicy`). */
 const trialAnswered = signal(false);
 
@@ -285,7 +295,7 @@ const backup = createBackupSchedule({
     uploadBackup: (request) => dataEngine().uploadBackup(request),
     replaceHeldBackup: (request) => dataEngine().replaceHeldBackup(request),
   },
-  request: backupCall,
+  request: uploadCall,
   lifecycle: (listener) => platform.onLifecycle(listener),
 });
 /**
@@ -294,7 +304,7 @@ const backup = createBackupSchedule({
  * edit (at most once a minute), at once when hidden; the backup's API base.
  */
 const sync = createSyncSchedule({
-  engine: { syncNow: (request) => dataEngine().syncNow(request) },
+  engine: { syncNow: (request) => offeredSync(dataEngine(), () => dataEngine().profile().then(answersOf), () => offered.notOffered.peek())(request) },
   request: { base: configRequest.base },
   lang: tvLang,
   lifecycle: (listener) => platform.onLifecycle(listener),
@@ -335,7 +345,7 @@ const licence = createLicenceSchedule({
         }),
   },
   request: (allow) =>
-    Promise.all([idCall('trialId', allow), platform.storeCountry === undefined ? null : platform.storeCountry()]).then(([{ said, call }, storeCountry]) => ({ base: call.base, platform: __PLATFORM__, appVersion: __APP_VERSION__, appId: call.appId, secret: call.secret, declined: said === false, storeCountry })),
+    Promise.all([idCall('trialId', allow), offered.read()]).then(([{ said, call }, storeCountry]) => ({ base: call.base, platform: __PLATFORM__, appVersion: __APP_VERSION__, appId: call.appId, secret: call.secret, declined: said === false, storeCountry })),
   policy: computed(() => heldPolicy(licencePolicyOf(config.last.value, neverOnline), trialAnswered.value)),
   config: config.last,
   lifecycle: (listener) => platform.onLifecycle(listener),
@@ -362,6 +372,7 @@ effect(() => {
 const telemetry = createTelemetry({
   engine: { sendTelemetry: (request) => dataEngine().sendTelemetry(request) },
   request: () => ({ base: configRequest.base, platform: __PLATFORM__, appVersion: __APP_VERSION__, sampling: config.policy.value.tunables.telemetrySampling ?? null }),
+  closed: () => offered.notOffered.peek(),
   lifecycle: (listener) => platform.onLifecycle(listener),
 });
 /** The setup funnel's steps this session sees (step 63a); the telemetry worker sends each once an install. */
@@ -1052,6 +1063,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       paymentStart: (product) => dataEngine().licencePaymentStart(product === undefined ? { base: configRequest.base } : { base: configRequest.base, product }),
       // Your TVs' sync row (step 80f3): the schedule's last answer and "Keep this TV in sync".
       sync,
+      country: offered.country,
+      notOffered: offered.notOffered,
     },
     platform,
   });
@@ -1132,6 +1145,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
         request: backupCall,
         lang: tvLang,
         schedule: backup,
+        notOffered: offered.notOffered,
         quiet,
         // The start's path again: "Welcome back".
         restart: () => startAgain(restartUrl(location.href)),
@@ -1142,7 +1156,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     addSource: { loader: addLoader, refusal: addRefusal, busy: holdRefreshes, setPin: (kept) => parental.choose(kept) },
     quiet,
     // "Usage and crash reports" (step 33b3): this TV's answer, then telemetry follows what was stored.
-    telemetry: { engine: dataEngine(), lang: tvLang, setOn: (on) => telemetry.setOn(on) },
+    telemetry: { engine: dataEngine(), lang: tvLang, setOn: (on) => telemetry.setOn(on), notOffered: offered.notOffered },
     // "Send a report to support" (step 33d2): main's parts and the session's last events; the worker adds the rest.
     report: { send: sendReport },
     // "Check the connection" (step 40a): the TV's online flag and the run's last stream; the servers through the data engine.
@@ -1931,13 +1945,15 @@ function startAnswered(into: Element, profile: LoadedProfile | null, restored: b
  * Telemetry's sends start here only on a TV that said yes to the reports before (`reports`): its
  * sources are all gone. The gate's `disable-app` stops them meanwhile, as on the live screen.
  *
+ * `before`: the live screen was shown on this TV before, so it isn't stopped where Lablo isn't offered.
+ *
  * The screens come from onboarding.js (step 96a), with the start's spinner up while it loads.
  */
-function showOnboarding(into: Element, language: Language | null, reports: boolean): void {
-  void loadOnboarding().then((file) => openOnboarding(into, file, language, reports));
+function showOnboarding(into: Element, language: Language | null, reports: boolean, before: boolean): void {
+  void loadOnboarding().then((file) => openOnboarding(into, file, language, reports, before));
 }
 
-function openOnboarding(into: Element, { createOnboarding, OnboardingApp }: OnboardingFile, language: Language | null, reports: boolean): void {
+function openOnboarding(into: Element, { createOnboarding, OnboardingApp }: OnboardingFile, language: Language | null, reports: boolean, before: boolean): void {
   const data = dataEngine();
   let onboarding: Onboarding | null = null;
   const sends = onboardingSends(telemetry, () => gateStopped);
@@ -1960,6 +1976,8 @@ function openOnboarding(into: Element, { createOnboarding, OnboardingApp }: Onbo
     initial: { language },
     // A pick loads its language's file before the disclaimer (step 84a2).
     catalogs: CATALOGS,
+    // Lablo isn't offered in this TV's country: setup stops after the language.
+    ...(before ? {} : { closed: offered.notOffered }),
     // The config's block-new-sources (step 30c2b), read at "Add source".
     refusal: addRefusal,
     // "Use your phone" (step 31c2a): the pairing screen, its source added by the same loader.
@@ -2105,7 +2123,8 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
   telemetry.load(reports, child);
   // (A picked viewer's view keeps the TV's viewers: the header's "Who's watching?" and Settings' row, step 81c3.)
   if (start.screen === 'home') showLive(into, start.language, restored ? null : start.resume, restored, toSources, toGuides, several, child);
-  else showOnboarding(into, start.language, reports);
+  // (A tip shown: only the live screen and the end of setup show one.)
+  else showOnboarding(into, start.language, reports, profile !== null && tipsShownOf(profile.doc).length > 0);
   if (reports && !child) recordStart();
   // The helper's mark (step 79b3b): "‹name› is connected" over every screen and the player, in its own root before the alerts' (under them and the gate).
   const markRoot = document.createElement('div');

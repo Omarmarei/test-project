@@ -1,3 +1,4 @@
+import type { ReadonlySignal } from '@preact/signals';
 import type { LicenceLinkProgress, LicenceLinkResult, LicencePaymentStartResult, LicenceSamsungResult, LicenceSeatsResult } from '@lablo/data/client';
 import type { DeviceInfo, StoreProduct } from '@lablo/platform-api';
 import type { SamsungAsk } from '@lablo/platform-tizen/checkout';
@@ -92,6 +93,10 @@ export interface HouseholdHost {
    * that is what Paymentwall's form sells (step 90c2), which the server may refuse (`conflict`).
    */
   paymentStart?(product?: StoreProduct): Promise<LicencePaymentStartResult>;
+  /** The country the TV's own store is in (main's; `null`: not known): the Buy screen's refund line where the shelf names none. */
+  readonly country?: ReadonlySignal<string | null>;
+  /** Lablo isn't offered in this TV's country (main's): the sync sends nothing, and its row says so. */
+  readonly notOffered?: ReadonlySignal<boolean>;
   /**
    * The sync with the household (step 80f3: main's schedule, `sync/sync-schedule.ts`): its last
    * answer and when it came, whether a run is in progress, and "Keep this TV in sync". Without it,

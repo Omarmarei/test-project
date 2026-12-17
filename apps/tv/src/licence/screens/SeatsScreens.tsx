@@ -140,6 +140,7 @@ const TVS_BUTTONS: Readonly<Record<TvsAction, readonly [MessageKey, string]>> = 
 
 const SYNC_WORDS: Readonly<Record<Exclude<SyncLine, 'synced'>, MessageKey>> = {
   off: 'licence.syncOff',
+  'not-offered': 'licence.syncNotOffered',
   syncing: 'licence.syncing',
   waiting: 'licence.syncWaiting',
   gone: 'licence.syncGone',
@@ -155,7 +156,7 @@ export function syncText(t: Translate, row: SyncRow): string {
 
 /** The lines that say the TV isn't in step, in the warning's colour. */
 export function syncWarns(line: SyncLine): boolean {
-  return line === 'gone' || line === 'newer' || line === 'too-large' || line === 'failed';
+  return line === 'not-offered' || line === 'gone' || line === 'newer' || line === 'too-large' || line === 'failed';
 }
 
 /** The removal dialog's title: capped, when one more removal is allowed (step 96l3, T12), else the question. */

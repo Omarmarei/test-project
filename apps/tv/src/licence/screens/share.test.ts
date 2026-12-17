@@ -43,7 +43,7 @@ function navigator() {
 }
 
 /** The Licence page over Settings, on a host that syncs; `keeps`: this TV's answers, in order. */
-function setup(initial: LicenceView = view(), options: { pin?: boolean; code?: string | null; sync?: false } = {}) {
+function setup(initial: LicenceView = view(), options: { pin?: boolean; code?: string | null; sync?: false; notOffered?: boolean } = {}) {
   const nav = navigator();
   nav.push({ id: 'settings', zones: [{ kind: 'list', id: 'items', axis: 'vertical', count: 17, visible: 7 }] });
   const shown = signal<LicenceView | null>(initial);
@@ -69,6 +69,7 @@ function setup(initial: LicenceView = view(), options: { pin?: boolean; code?: s
     remove: () => Promise.resolve({ ok: true, seats: [] }),
     id: () => Promise.resolve('HOUSEHOLD'),
     ...(options.sync === false ? {} : { sync }),
+    ...(options.notOffered === undefined ? {} : { notOffered: signal(options.notOffered) }),
   };
   const licence = { view: shown, checkNow: (ask?: LicenceAsk) => new Promise<LicenceResult | null>((resolve) => asks.push({ ask, resolve })) };
   const page = createLicencePage({ nav, licence, household: host, editor: { open: () => true }, store });
@@ -264,6 +265,33 @@ describe('where the question shows', () => {
     expect([nav.top.id, said]).toEqual([LICENCE_LOCK_SCREEN, ['then', true, 'after']]);
     share.resume();
     expect(nav.top.id).toBe(LICENCE_LOCK_SCREEN);
+  });
+});
+
+describe('where Lablo isn’t offered (`off`)', () => {
+  it('asks nothing, now or at the next opening: nothing would be shared', () => {
+    const nav = navigator();
+    nav.push({ id: LICENCE_LOCK_SCREEN, zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: 4 }] });
+    const said: unknown[] = [];
+    let off = true;
+    const share = createShare({ nav, page: LICENCE_SCREEN, answer: (yes) => said.push(yes), off: () => off });
+    share.ask(() => said.push('then'));
+    expect([nav.top.id, said]).toEqual([LICENCE_LOCK_SCREEN, ['then']]);
+    share.resume();
+    expect(nav.top.id).toBe(LICENCE_LOCK_SCREEN);
+    off = false;
+    share.ask();
+    expect(nav.top.id).toBe(LICENCE_SHARE_SCREEN);
+  });
+
+  it('a join there works and asks nothing; the sync row says why nothing is sent', async () => {
+    const t = setup(view(), { notOffered: true });
+    t.page.open();
+    await t.join(answer());
+    expect([t.nav.top.id, t.keeps, t.page.making.value]).toEqual([LICENCE_SCREEN, [], 'joined']);
+    t.page.seats!.tvs.open(null);
+    await settle();
+    expect(t.page.seats!.tvs.sync.value!.line).toBe('not-offered');
   });
 });
 

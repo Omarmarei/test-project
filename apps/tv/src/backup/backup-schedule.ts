@@ -50,8 +50,8 @@ export interface BackupScheduleEngine {
 
 export interface BackupScheduleOptions {
   readonly engine: BackupScheduleEngine;
-  /** The next run's request: the build's salt, the device ID only after "Allow", the API base. */
-  readonly request: () => Promise<BackupCallRequest>;
+  /** The next run's request: the build's salt, the device ID only after "Allow", the API base; `null`: nothing may go out now, so the run answers `none`. */
+  readonly request: () => Promise<BackupCallRequest | null>;
   /** Subscribes to the app's visibility (`Platform.onLifecycle`). */
   readonly lifecycle?: (listener: (event: LifecycleEvent) => void) => () => void;
   readonly now?: () => number;
@@ -171,7 +171,7 @@ export function createBackupSchedule(options: BackupScheduleOptions): BackupSche
     let answer: BackupUploadResult | null = null;
     try {
       const request = await options.request();
-      answer = await (replace ? options.engine.replaceHeldBackup(request) : options.engine.uploadBackup(request));
+      answer = request === null ? { state: 'none' } : await (replace ? options.engine.replaceHeldBackup(request) : options.engine.uploadBackup(request));
     } catch (error) {
       warn('The backup upload failed', error);
     }

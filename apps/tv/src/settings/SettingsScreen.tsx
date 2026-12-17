@@ -475,11 +475,13 @@ export function itemText(t: Translate, id: SettingsItem): { name: string; hint: 
 
 /**
  * The usage reports' value and the line under it (step 33b3): none and the "on" line before the
- * switch is read; "Couldn't change it" after a change that didn't take.
+ * switch is read; "Couldn't change it" after a change that didn't take. `notOffered`: why nothing
+ * goes out while it is on.
  */
-export function telemetryText(t: Translate, value: boolean | null, failed: boolean): { value: string; hint: string } {
+export function telemetryText(t: Translate, value: boolean | null, failed: boolean, notOffered = false): { value: string; hint: string } {
   const shown = value === null ? '' : value ? t('settings.telemetryOn') : t('settings.telemetryOff');
   if (failed) return { value: shown, hint: t('settings.telemetryFailed') };
+  if (notOffered && value === true) return { value: shown, hint: t('settings.notOffered') };
   return { value: shown, hint: value === false ? t('settings.telemetryOffHint') : t('settings.telemetryOnHint') };
 }
 
@@ -488,7 +490,7 @@ export function TelemetryRow({ i18n, item, telemetry }: { i18n: AppI18n; item: I
   const { t } = i18n;
   const value = telemetry.value.value;
   const failed = telemetry.failed.value;
-  const text = telemetryText(t, value, failed);
+  const text = telemetryText(t, value, failed, telemetry.notOffered.value);
   return (
     <div
       class={rowClass('settings__row settings__switch', item)}

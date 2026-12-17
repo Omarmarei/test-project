@@ -13,6 +13,10 @@ export const EN_ONBOARDING = {
   // Onboarding (RELAY step 13): the first start. Brand and format names (Xtream, M3U, XMLTV,
   // http://) are arguments, so they are isolated and the Arabic holds no Latin of its own. (The
   // first screen's titles are CHOOSE_LANGUAGE in ./index.ts, step 84a2: no file loads for them.)
+  // Where Lablo isn't offered, setup stops after the language.
+  'onboarding.closedTitle': "Lablo isn't offered in this TV's country yet",
+  'onboarding.closedBody': "The country comes from this TV's store. For now, Lablo can't be set up on this TV.",
+  'onboarding.closedLanguage': 'Language',
   'onboarding.disclaimerTitle': 'Lablo is a player',
   'onboarding.disclaimerBody': 'Lablo provides no channels, films or other content, and it is not linked to any provider.',
   'onboarding.disclaimerAdd': 'To watch, add a playlist or a login from a provider you have the right to use. You are responsible for what you add.',

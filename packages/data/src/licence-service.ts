@@ -292,10 +292,11 @@ export type LicenceLinkProgress =
  * purchase: a receipt another household holds), a 404 for a join, the seats, a purchase or a
  * voucher (`unknown`: no household has the code, the seat is gone, no such voucher), a used
  * voucher (`used`, a 409), a website code locked to another country (`country`, a voucher's 403,
- * step 90e), a blocked TV (`blocked`, a 403 `{ error: 'blocked' }` at any route, step 94c4), a long
+ * step 90e), a blocked TV (`blocked`, a 403 `{ error: 'blocked' }` at any route, step 94c4), a country
+ * where Lablo isn't offered (`not-offered`, a 403 `{ error: 'not_offered' }`), a long
  * answer, a bad token, or storage that can't keep the TV's key or its household.
  */
-export type LicenceFailure = 'network' | 'timeout' | 'status' | 'rate' | 'refused' | 'conflict' | 'unknown' | 'used' | 'country' | 'expired' | 'blocked' | 'too-large' | 'bad-token' | 'storage';
+export type LicenceFailure = 'network' | 'timeout' | 'status' | 'rate' | 'refused' | 'conflict' | 'unknown' | 'used' | 'country' | 'expired' | 'blocked' | 'not-offered' | 'too-large' | 'bad-token' | 'storage';
 
 /** Where the state's token came from: this check, the cache, or none. */
 export type LicenceTokenSource = 'fresh' | 'cached' | 'none';
@@ -459,9 +460,13 @@ function parseJson(text: string): unknown {
   }
 }
 
-/** A 403's body says the TV is blocked (step 94c4: `{ error: 'blocked' }`, the panel's block or freeze). */
-function isBlocked(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && (value as { error?: unknown }).error === 'blocked';
+/**
+ * What a 403's body says: the TV is blocked (step 94c4: `{ error: 'blocked' }`, the panel's block
+ * or freeze), Lablo isn't offered in its country (`{ error: 'not_offered' }`), or neither.
+ */
+function refusalOf(value: unknown): LicenceFailure {
+  const error = typeof value === 'object' && value !== null ? (value as { error?: unknown }).error : undefined;
+  return error === 'blocked' ? 'blocked' : error === 'not_offered' ? 'not-offered' : 'status';
 }
 
 /**
@@ -985,7 +990,7 @@ export class LicenceService {
     opened(response);
     const status = response.status;
     // A 409's body is read too: a removal's says when one more is allowed (step 78x4); a 403's says
-    // whether the TV is blocked (step 94c4) or a code is locked to another country.
+    // whether the TV is blocked (step 94c4), Lablo isn't offered there, or a code is locked to another country.
     if (status !== 200 && status !== 409 && status !== 403) {
       response.cancel();
       return { failure: status === 429 ? 'rate' : status === 400 || status === 401 || status === 413 ? 'refused' : 'status', status };
@@ -1013,7 +1018,7 @@ export class LicenceService {
       at += chunks[i]!.length;
     }
     const text = new TextDecoder('utf-8').decode(bytes);
-    if (status === 403) return { failure: isBlocked(parseJson(text)) ? 'blocked' : 'status', status, text };
+    if (status === 403) return { failure: refusalOf(parseJson(text)), status, text };
     return status === 409 ? { failure: 'conflict', status, text } : { failure: null, text };
   }
 }
