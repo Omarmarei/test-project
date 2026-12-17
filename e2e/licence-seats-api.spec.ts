@@ -19,7 +19,7 @@ import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow } from './settings-rows';
-import { answersOnTv } from './tv-answers';
+import { answerShare, answersOnTv } from './tv-answers';
 
 /**
  * RELAY step 73b1: Your TVs and "Type a Lablo code" against the real API (`next start` and
@@ -170,7 +170,9 @@ for (const { locale, tag } of [
         code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
         key = await deriveHouseholdKey(code);
         // Back where "Make a Lablo code" was: "Your TVs" now ("Show the Lablo code" first, "Check now" after them: step 96k2).
-        await remote.go('OK', 'licence/actions/1');
+        await remote.press('OK');
+        await answerShare(remote, false, next);
+        await remote.expectFocus('licence/actions/1');
         expect(await text(page, 'licence-tvs')).toBe(words['licence.tvs']);
         await remote.go('OK', 'licence-tvs/rows/0');
         await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
@@ -193,11 +195,11 @@ for (const { locale, tag } of [
           expect([await text(page, 'licence-sync-value'), await text(page, 'licence-sync-what')]).toEqual([words['backup.off'], words['licence.syncOff']]);
           await expect(page.getByTestId('licence-sync-line')).toHaveCount(0);
         };
-        // Making the code asked for a run (step 80g): with no yes of this TV's it sent nothing.
+        // Making the code asked whether to share: "Not now" is this TV's no, and nothing was sent.
         await expect(row).toHaveAttribute('data-line', 'off', { timeout: 30_000 });
         await saysOff();
         expect(synced()).toEqual([]);
-        expect((await answersOnTv(page)).sync).toBeUndefined();
+        expect((await answersOnTv(page)).sync).toBe(false);
         // On: the first sync at once.
         await remote.go('DOWN', 'licence-tvs/sync/0');
         await remote.press('OK');
@@ -252,7 +254,8 @@ for (const { locale, tag } of [
         await remote.go('OK', 'licence-join/field/0');
         await typeCode(remote, page.getByTestId('licence-join-screen'), code.toLowerCase());
         await remote.press('OK');
-        await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
+        await answerShare(remote, true);
+        await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
         expect(await text(page, 'licence-household-line')).toBe(words['licence.joined']);
         const keys = householdKeys(key);
         const kept = await household(keys.householdId);

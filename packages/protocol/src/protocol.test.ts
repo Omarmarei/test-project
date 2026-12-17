@@ -194,7 +194,7 @@ describe('the pairing purposes (RELAY steps 38c4 and 73b2a)', () => {
   it('fit each purpose to its own statuses: a check to match and no_match, a link to the join, an add to the source', () => {
     expect(PAIR_PURPOSES).toEqual(['add', 'check', 'link']);
     expect(PAIR_STATUSES.filter((status) => pairStatusFits('check', status))).toEqual(['match', 'no_match']);
-    expect(PAIR_STATUSES.filter((status) => pairStatusFits('add', status))).toEqual(['ok', 'auth_failed', 'expired', 'unreachable', 'blocked']);
+    expect(PAIR_STATUSES.filter((status) => pairStatusFits('add', status))).toEqual(['ok', 'auth_failed', 'expired', 'unreachable', 'blocked', 'declined']);
     expect(PAIR_STATUSES.filter((status) => pairStatusFits('link', status))).toEqual(['joined', 'unknown_code', 'full', 'elsewhere', 'join_failed']);
   });
 

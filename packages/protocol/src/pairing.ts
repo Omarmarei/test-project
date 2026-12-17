@@ -90,13 +90,14 @@ export const pairPollResponseSchema = z.discriminatedUnion('state', [
 export type PairPollResponse = z.infer<typeof pairPollResponseSchema>;
 
 /**
- * What the TV found when it tried the source: only the category reaches the phone. A check's two
+ * What the TV found when it tried the source: only the category reaches the phone. `declined`: the
+ * TV asked whether to add it, and nobody said yes there (nothing was tried). A check's two
  * (step 38c4): the login is one of the TV's sources' (`match`), or not (`no_match`). A link's five
  * (step 73b2a): the TV is on the code now (`joined`); no TVs use the code (`unknown_code`: a
  * mistyped code); it has 5 TVs (`full`); the TV is on another code (`elsewhere`); or the join
  * didn't work (`join_failed`).
  */
-export const PAIR_STATUSES = ['ok', 'auth_failed', 'expired', 'unreachable', 'blocked', 'match', 'no_match', 'joined', 'unknown_code', 'full', 'elsewhere', 'join_failed'] as const;
+export const PAIR_STATUSES = ['ok', 'auth_failed', 'expired', 'unreachable', 'blocked', 'declined', 'match', 'no_match', 'joined', 'unknown_code', 'full', 'elsewhere', 'join_failed'] as const;
 export type PairStatus = (typeof PAIR_STATUSES)[number];
 
 /** A check's statuses (step 38c4). */

@@ -134,14 +134,14 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'La sincronización entre sus televisores',
         paragraphs: [
-          'Solo se sincronizan los televisores que comparten un código Lablo. Sus favoritos, listas de canales, lo que vio, la configuración, el control parental, las fuentes (con sus credenciales) y los perfiles se cifran en el televisor con una clave derivada del código Lablo, así que no podemos leerlos.',
+          'Solo se sincronizan los televisores que comparten un código Lablo, cada uno después de que usted elija Compartir en él. Sus favoritos, listas de canales, lo que vio, la configuración, el control parental, las fuentes (con sus credenciales) y los perfiles se cifran en el televisor con una clave derivada del código Lablo, así que no podemos leerlos.',
           `Las opciones propias de cada televisor, como su idioma, sus informes y su reproductor, nunca se sincronizan. Las copias de un código sin actualizarse durante ${k.retention.sync} días se eliminan.`,
         ],
       },
       {
         heading: 'La vinculación de su teléfono',
         paragraphs: [
-          'Cuando agrega una fuente desde su teléfono, el televisor muestra un código corto y un enlace. Lo que escribe en el teléfono se cifra solo para su televisor, así que el servidor transmite un mensaje que no puede leer. Si escribe el código en lugar de escanearlo, nuestro servidor también transmite la clave del televisor. Un teléfono ayudante agrega una fuente sin código.',
+          'Cuando agrega una fuente desde su teléfono, el televisor muestra un código corto y un enlace. Lo que escribe en el teléfono se cifra solo para su televisor, así que el servidor transmite un mensaje que no puede leer. Si escribe el código en lugar de escanearlo, nuestro servidor también transmite la clave del televisor. El televisor nombra el servidor o el archivo y solo lo abre si usted elige Agregar. Un teléfono ayudante agrega una fuente sin código.',
           'Una vinculación se elimina después de una hora, y un archivo que envíe desde el teléfono, después de 24 horas; cualquiera de los dos puede tardar hasta un día más.',
         ],
       },

@@ -17,6 +17,7 @@ import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
+import { answerShare } from './tv-answers';
 
 /**
  * RELAY step 76a3: Samsung's store on the desktop. `?store=samsung` makes licence.js take
@@ -194,6 +195,7 @@ for (const { locale, tag, given, country } of [
 
     await test.step('"Done": the page says licensed with no end, thanks, and has no "Buy a licence"', async () => {
       await remote.press('OK');
+      await answerShare(remote, false, next);
       await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
       await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
       expect(await text(page, 'licence-heading')).toBe(words['licence.home']);
@@ -289,6 +291,7 @@ test('the restore at opening: a code kept, an unapplied invoice in its purchase 
     await remote.press('OK');
     await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-code/actions/0');
     await remote.press('OK');
+    await answerShare(remote, false);
     await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
     expect(await licence(page)).toMatchObject({ state: 'trial', household: true });
     expect(await samsungRecord(page)).toEqual({ countries: 0, products: [], purchases: [], buys: [] });
@@ -362,6 +365,7 @@ test('a code whose purchase list holds an applied One (Samsung sells it once per
     await remote.press('OK');
     await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-code/actions/0');
     await remote.press('OK');
+    await answerShare(remote, false);
     await expect.poll(() => focus(page)).toBe('licence/actions/1');
     expect(await licence(page)).toMatchObject({ state: 'trial', household: true, seats: 1 });
   });
@@ -423,6 +427,7 @@ test("a One code on Samsung (step 90c2): an uncovered TV sees the upgrade in Hom
     await remote.press('OK');
     await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-code/actions/0');
     await remote.press('OK');
+    await answerShare(remote, false);
     await expect.poll(() => focus(page)).toBe('licence/actions/1');
     expect(await licence(page)).toMatchObject({ state: 'trial', household: true, seats: 2, code: one });
   });

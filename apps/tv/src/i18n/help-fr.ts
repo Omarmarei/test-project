@@ -36,7 +36,7 @@ export function frenchHelp(n: HelpNames): HelpTopicTexts {
       title: 'Ajouter une liste ou des identifiants',
       hint: 'Lien ou identifiants du fournisseur, depuis votre téléphone',
       blocks: [
-        p(`Ouvrez les Paramètres, puis «${NB}${n.sources}${NB}». Choisissez «${NB}${n.addPhone}${NB}», ouvrez sur votre téléphone la page indiquée à l’écran, puis entrez-y le lien de votre liste de lecture ou les identifiants de votre fournisseur.`),
+        p(`Ouvrez les Paramètres, puis «${NB}${n.sources}${NB}». Choisissez «${NB}${n.addPhone}${NB}», ouvrez sur votre téléphone la page indiquée à l’écran, puis entrez-y le lien de votre liste de lecture ou les identifiants de votre fournisseur. Choisissez ensuite «${NB}${n.add}${NB}» sur la télé.`),
         p('Votre fournisseur vous donne soit un lien de liste de lecture (M3U), soit une adresse de serveur avec un nom d’utilisateur et un mot de passe (Xtream). Lablo ne fournit aucune chaîne.'),
         p(`Pour modifier des identifiants plus tard, ouvrez «${NB}${n.sources}${NB}» et choisissez la source.`),
       ],
@@ -64,7 +64,7 @@ export function frenchHelp(n: HelpNames): HelpTopicTexts {
         key(n.channels, 'Renommer, renuméroter ou masquer des chaînes.'),
         key(n.appearance, 'Thèmes, texte agrandi, liste compacte et grille de chaînes.'),
         key(n.player, 'Langues du son et des sous-titres, image et minuterie de veille.'),
-        key(n.backup, 'Ramène vos favoris et vos paramètres après une réinstallation.'),
+        key(n.backup, 'Une fois activée, ramène vos favoris et vos paramètres après une réinstallation.'),
         p('Au-dessus de la liste des chaînes, et dans le guide horaire :'),
         key(n.home, 'Ce que vous regardiez et ce qui s’en vient. Depuis Films, Séries ou Recherche ouverts là, Retour ramène à l’accueil.'),
         key(n.search, 'Les chaînes, les films et les séries ensemble, en lettres arabes ou latines.'),

@@ -18,6 +18,7 @@ import { openSources, shownCode } from './pairing-steps';
 import { chips, pad, toLastEntry, typePin, untranslated } from './parental-steps';
 import { RemoteDriver } from './remote-driver';
 import { settingsRow } from './settings-rows';
+import { addFromPhone } from './tv-answers';
 
 /**
  * The first PIN asked for when a source is added (RELAY step 38c3, Q2): the mock's panel has the
@@ -77,13 +78,14 @@ async function withServer(run: (server: ConfigServer) => Promise<void>): Promise
 }
 
 /** Settings › Sources › "Add from your phone": the phone sends the mock's playlist link, and the pairing screen shows its done view. */
-async function addFromPhone(remote: RemoteDriver, server: ConfigServer, language: 'en' | 'ar'): Promise<void> {
+async function pairPhoneList(remote: RemoteDriver, server: ConfigServer, language: 'en' | 'ar'): Promise<void> {
   await openSources(remote, language);
   await remote.go('UP', 'sources/header/0');
   await remote.go('OK', 'pair/actions/0');
   const code = await shownCode(remote.page);
   await expect.poll(() => server.pair.latest()?.polls ?? 0).toBeGreaterThan(0);
   await phoneSends(server.origin, code, { v: 1, source: { type: 'm3u', url: `http://${host}/get.php?username=${U}&password=${P}&type=m3u_plus` }, name: 'Phone list' });
+  await addFromPhone(remote, '127.0.0.1');
   await expect(remote.page.getByTestId('pair')).toHaveAttribute('data-view', 'done', { timeout: 30_000 });
   await remote.expectFocus('pair/actions/0');
 }
@@ -180,7 +182,7 @@ for (const { locale, tag } of [
       await remote.go(next, 'live/channels/0');
 
       // The phone's source: the done view asks again (the 18+ group is still locked, still no PIN).
-      await addFromPhone(remote, server, tag);
+      await pairPhoneList(remote, server, tag);
       expect(await text(page, 'pair-pin')).toBe(pinNote(words));
       expect(await text(page, 'pair-action-0')).toBe(words['pair.done']);
       expect(await text(page, 'pair-action-1')).toBe(words['done.setPin']);
@@ -247,7 +249,7 @@ test('shows only our strings, bracketed, on both prompts and the pad over onboar
     await expect(live).toHaveAttribute('data-status', 'ready');
     await remote.expectFocus('live/channels/0');
     await settled(live);
-    await addFromPhone(remote, server, 'en');
+    await pairPhoneList(remote, server, 'en');
     await expect(page.getByTestId('pair-pin')).toHaveCount(1);
     expect(await untranslated(page, '[data-testid=pair]')).toEqual([]);
     await shoot(page, 'parental-first-pin-pair-en-XA');

@@ -211,7 +211,7 @@ test('English, "Allow" on a TV that gives no ID: the backup code is shown in gro
     expect(server.backup.requests[beforeOff]!.lookupId).toBe(lookupId);
     expect(server.backup.blobs.size).toBe(0);
     await expect(page.getByTestId('backup-value')).toHaveText('Off');
-    await expect(page.getByTestId('backup-line')).toHaveText('Nothing is sent while it is off.');
+    await expect(page.getByTestId('backup-line')).toHaveText('No backup is sent while it is off.');
     await expect(page.getByTestId('backup-code-box')).toHaveCount(0);
     await shoot(page, 'backup-settings-off-en');
     await appIdle(page);
@@ -252,7 +252,7 @@ test('English, "Not now": the backup is off and asks nothing of the server, unti
     const backup = await openBackup(remote, false);
     await expect(backup).toHaveAttribute('data-on', 'false');
     await expect(page.getByTestId('backup-value')).toHaveText('Off');
-    await expect(page.getByTestId('backup-line')).toHaveText('Nothing is sent while it is off.');
+    await expect(page.getByTestId('backup-line')).toHaveText('No backup is sent while it is off.');
     await expect(page.getByTestId('backup-code-box')).toHaveCount(0);
     expect((await stored(page)).code).toBeUndefined();
 

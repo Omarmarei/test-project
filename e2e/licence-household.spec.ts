@@ -18,6 +18,7 @@ import { pad, typePin } from './parental-steps';
 import { pinFields, restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
+import { answerShare } from './tv-answers';
 
 /**
  * RELAY step 73a: the Lablo code, in English and Arabic, against the e2e config server (a config
@@ -110,9 +111,16 @@ for (const { locale, tag } of [
     });
 
     let code = '';
-    await test.step('again with the server answering: the code screen at once, no PIN asked', async () => {
+    await test.step('again with the server answering: whether to share first (the failed create kept its code), then the code screen at once, no PIN asked', async () => {
       config.licence.household = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
       await remote.press('OK');
+      await remote.expectFocus('licence-share/actions/0', 30_000);
+      expect(await text(page, 'licence-share-title')).toBe(words['licence.shareTitle']);
+      expect(await text(page, 'licence-share-body')).toBe(words['licence.shareBody']);
+      expect(await text(page, 'licence-share-later')).toBe(words['licence.shareLater']);
+      expect([await text(page, 'licence-share-yes'), await text(page, 'licence-share-no')]).toEqual([words['licence.shareYes'], words['licence.shareNo']]);
+      await page.screenshot({ path: path.join(SHOTS, `licence-household-${tag}-share.png`) });
+      await answerShare(remote, false, next);
       await expect(page.getByTestId('licence-code-screen')).toBeVisible({ timeout: 30_000 });
       await remote.expectFocus('licence-code/actions/0');
       code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';

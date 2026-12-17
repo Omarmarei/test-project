@@ -21,6 +21,7 @@ import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
+import { answerShare } from './tv-answers';
 
 /**
  * RELAY step 76a3: Samsung's store against the real `POST /v1/licence/samsung` (`next start` with
@@ -209,6 +210,7 @@ for (const { locale, tag, given, country } of [
         expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
         expect(front.forwarded.filter((f) => f.path === '/v1/licence/household' && f.method === 'POST').map((f) => f.status)).toEqual([200]);
         await remote.press('OK');
+        await answerShare(remote, false, next);
         await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
         expect(await licence(page)).toMatchObject({ state: 'licensed', household: true });
         expect(answered()).toEqual([401, 200]);

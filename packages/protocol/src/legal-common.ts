@@ -29,7 +29,7 @@ export const LEGAL_DRAFT = true;
 export const LEGAL_DRAFT_MARK: Readonly<Record<LegalLang, string>> = { en: 'Draft for counsel', ar: 'مسودة للمراجعة القانونية', fr: 'Ébauche pour révision juridique', es: 'Borrador para revisión legal' };
 
 /** The day this text was last written (ISO date), shown on the web pages. */
-export const LEGAL_UPDATED = '2026-12-16';
+export const LEGAL_UPDATED = '2026-12-17';
 
 /** Where to write about the terms, the privacy policy or an infringement notice (public on purpose). */
 export const LEGAL_CONTACT = 'info@lablo.net';

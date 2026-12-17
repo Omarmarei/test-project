@@ -760,7 +760,7 @@ describe('the backup page’s words', () => {
     expect(switchLine(en, status(), { state: 'sent' }, null)).toBe(`Last backed up ${en.date(at, 'day')}, ${en.time(at)}`);
     expect(switchLine(en, status(), { state: 'failed', failure: 'network' }, null)).toBe('The last try to send it failed. Lablo tries again later.');
     expect(switchLine(en, status(), { state: 'too-large' }, null)).toBe('Not backed up: your sources and settings are too large.');
-    expect(switchLine(en, status({ on: false }), { state: 'failed', failure: 'network' }, null)).toBe('Nothing is sent while it is off.');
+    expect(switchLine(en, status({ on: false }), { state: 'failed', failure: 'network' }, null)).toBe('No backup is sent while it is off.');
     expect(switchLine(en, status({ on: false, deleting: true }), null, null)).toBe('The copy on the server is deleted as soon as Lablo can reach it.');
     expect(switchLine(en, status(), null, 'off')).toBe('Turning off…');
     expect(switchLine(en, status({ on: false }), null, 'on')).toBe('Turning on and sending…');
@@ -769,13 +769,13 @@ describe('the backup page’s words', () => {
   });
 
   it('says under the logins row what runs, else where the logins and links are (step 32d4b)', () => {
-    expect(loginsLine(en.t, true, null)).toBe('Your logins and playlist links are in the backup, encrypted.');
-    expect(loginsLine(en.t, false, null)).toBe('Logins and links stay on this TV: after a restore, you type them again.');
+    expect(loginsLine(en.t, true, null)).toBe('Your logins and playlist links are in the backup and in what your TVs share, encrypted.');
+    expect(loginsLine(en.t, false, null)).toBe("Logins and links stay on this TV: your other TVs don't get them, and after a restore you type them again.");
     expect(loginsLine(en.t, true, 'logins')).toBe('Sending the backup…');
     expect(loginsLine(en.t, false, 'logins')).toBe('Sending the backup…');
     // Another action's line is the switch's: this one says where they are.
-    expect(loginsLine(en.t, false, 'off')).toBe('Logins and links stay on this TV: after a restore, you type them again.');
-    expect(loginsLine(ar.t, true, null)).toBe('بيانات الدخول وروابط قوائم التشغيل موجودة في النسخة الاحتياطية، مشفّرة.');
+    expect(loginsLine(en.t, false, 'off')).toBe("Logins and links stay on this TV: your other TVs don't get them, and after a restore you type them again.");
+    expect(loginsLine(ar.t, true, null)).toBe('بيانات الدخول وروابط قوائم التشغيل موجودة في النسخة الاحتياطية وفيما تتشاركه أجهزة التلفاز لديك، مشفّرة.');
   });
 
   it('says what an action that didn’t work means', () => {
@@ -793,7 +793,7 @@ describe('the backup page’s words', () => {
   });
 
   it('asks each question in words, off and replace on a danger button', () => {
-    expect(questionText(en.t, 'off')).toEqual({ title: 'Turn off backup?', body: 'The copy on the server is deleted now. Your sources stay on this TV.', confirm: 'Turn off', danger: true });
+    expect(questionText(en.t, 'off')).toEqual({ title: 'Turn off backup?', body: 'The copy on the server is deleted now. Nothing changes on this TV.', confirm: 'Turn off', danger: true });
     expect(questionText(en.t, 'restore')).toEqual({
       title: 'Restore this backup?',
       body: 'The sources, favourites and settings on this TV now are replaced by the ones in the backup, and Lablo starts again.',
@@ -929,7 +929,7 @@ describe('the backup page as drawn', () => {
     expect(row.props as Props).toMatchObject({ role: 'switch', 'aria-checked': 'true', 'data-state': 'focused', class: 'settings__row backup__switch is-focused' });
     expect(textOf(walk(row).filter((v) => (v.props as Props).class === 'settings__name')[0])).toBe('Include logins and links');
     expect(textOf(byTestId(root, 'backup-logins-value')[0])).toBe('On');
-    expect(textOf(byTestId(root, 'backup-logins-line')[0])).toBe('Your logins and playlist links are in the backup, encrypted.');
+    expect(textOf(byTestId(root, 'backup-logins-line')[0])).toBe('Your logins and playlist links are in the backup and in what your TVs share, encrypted.');
     // Right after the backup's row, before the code's box.
     const body = walk(root).filter((v) => (v.props as Props).class === 'backup__body')[0]!;
     const rows = (body.props as { children: unknown[] }).children;
@@ -949,7 +949,7 @@ describe('the backup page as drawn', () => {
     expect(root.props as Props).toMatchObject({ 'data-logins': 'false', 'data-busy': '' });
     expect(byTestId(root, 'backup-logins')[0]!.props as Props).toMatchObject({ 'aria-checked': 'false' });
     expect(textOf(byTestId(root, 'backup-logins-value')[0])).toBe('Off');
-    expect(textOf(byTestId(root, 'backup-logins-line')[0])).toBe('Logins and links stay on this TV: after a restore, you type them again.');
+    expect(textOf(byTestId(root, 'backup-logins-line')[0])).toBe("Logins and links stay on this TV: your other TVs don't get them, and after a restore you type them again.");
   });
 
   it('draws no logins row while off, loading or failed', async () => {
@@ -978,7 +978,7 @@ describe('the confirm dialog as drawn', () => {
     const states: ItemBinding[] = [idle, item];
     const off = BackupConfirmView({ i18n: en, question: 'off', item: (i) => states[i]! });
     expect(off.type).toBe(Dialog);
-    expect(off.props as Props).toMatchObject({ title: 'Turn off backup?', message: 'The copy on the server is deleted now. Your sources stay on this TV.', testId: 'backup-confirm' });
+    expect(off.props as Props).toMatchObject({ title: 'Turn off backup?', message: 'The copy on the server is deleted now. Nothing changes on this TV.', testId: 'backup-confirm' });
     const buttons = walk(off).filter((v) => v.type === Button);
     expect(buttons.map((b) => [(b.props as Props).label, (b.props as Props).variant, (b.props as Props).testId, (b.props as Props).state])).toEqual([
       ['Turn off', 'danger', 'backup-confirm-yes', 'idle'],

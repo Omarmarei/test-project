@@ -66,7 +66,7 @@ import {
 import { phoneSends } from './pair-phone';
 import type { PairServer } from './pair-server';
 import type { PairStep, PairStepId, PairState } from './pairing';
-import { PAIR_EXPRESSION, PAIR_ORIGIN, PHONE_NAMES, pairSteps, phonePayload, restartedUrl } from './pairing';
+import { PAIR_EXPRESSION, PAIR_ORIGIN, PHONE_NAMES, addPhoneSource, pairSteps, phonePayload, restartedUrl } from './pairing';
 import type { RunOptions } from './scenario';
 import { delay, pressKey, readProbe, waitForProbe, watchErrors } from './scenario';
 
@@ -429,6 +429,8 @@ async function backupOnce(
           phoneError = error instanceof Error ? error.message : String(error);
           return false;
         }
+        phoneError = await addPhoneSource(client, options.bootTimeoutMs);
+        if (phoneError !== null) return false;
       }
       for (const key of step.keys ?? []) await pressKey(client, key);
       const landed = await waitForProbe<WalkState>(

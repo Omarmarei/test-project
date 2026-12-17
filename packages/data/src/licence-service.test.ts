@@ -29,6 +29,7 @@ import { STORE } from './schema';
 import type { FakeResponse } from './test-support';
 import { fakeTransport, freshFactory } from './test-support';
 import type { Clock } from './throttle';
+import { TV_ANSWERS_KEY } from './tv-answers';
 
 // RELAY step 72a (ADR-016 §A and §E): the licence worker's service.
 
@@ -818,6 +819,8 @@ describe("LicenceService: allowing the TV's ID later (step 96y)", () => {
 describe('LicenceService: the household (step 73a)', () => {
   const LABEL = 'LG OLED55A1PVA';
   const MAKE: LicenceRunRequest = { ...REQUEST, household: { label: LABEL } };
+  /** The same, with a code typed at this TV. */
+  const TYPED: LicenceRunRequest = { ...REQUEST, household: { label: LABEL, code: CODES[1]! } };
   /** The create's answer: a trial on one seat. */
   const seated = (fields: Record<string, unknown> = {}) => ({ body: answer({ seats: 1, ...fields }) });
 
@@ -879,6 +882,39 @@ describe('LicenceService: the household (step 73a)', () => {
       const t = setup({ respond: () => response });
       const result = await t.service.run(MAKE);
       expect([result.failure, result.household], JSON.stringify(response)).toEqual([failure, true]);
+    }
+  });
+
+  it('forgets this TV’s yes to the sync with a new code, made or joined: it was for the TVs on the old one; the other answers stay', async () => {
+    const yes = { yes: true, at: 1, lang: 'en' };
+    for (const run of [MAKE, TYPED]) {
+      for (const before of [undefined, { code: CODES[2], key: toBase64Url(fakeHouseholdKey(CODES[2]!)) }]) {
+        // (A make keeps a kept code: only a join changes it.)
+        if (run === MAKE && before !== undefined) continue;
+        const t = setup({ respond: () => seated() });
+        if (before !== undefined) await put(t.factory, LICENCE_HOUSEHOLD_KEY, before);
+        await put(t.factory, TV_ANSWERS_KEY, { v: 1, backup: yes, sync: yes });
+        expect((await t.service.run(run)).failure).toBeNull();
+        expect(await kv(t.factory, TV_ANSWERS_KEY)).toEqual({ v: 1, backup: yes });
+      }
+    }
+  });
+
+  it('keeps that yes with the code kept already: a create on it, its key derived, the same code typed again; and after a join that failed', async () => {
+    const answers = { v: 1, sync: { yes: true, at: 1, lang: 'en' } };
+    const joined = TYPED.household!.code!;
+    const cases: [LicenceRunRequest, unknown, FakeResponse][] = [
+      [MAKE, { code: CODES[1], key: toBase64Url(fakeHouseholdKey(CODES[1]!)) }, seated()],
+      [MAKE, { code: CODES[2] }, seated()],
+      [TYPED, { code: joined, key: toBase64Url(fakeHouseholdKey(joined)) }, seated()],
+      [TYPED, { code: CODES[2], key: toBase64Url(fakeHouseholdKey(CODES[2]!)) }, { status: 404 }],
+    ];
+    for (const [run, household, response] of cases) {
+      const t = setup({ respond: () => response });
+      await put(t.factory, LICENCE_HOUSEHOLD_KEY, household);
+      await put(t.factory, TV_ANSWERS_KEY, answers);
+      await t.service.run(run);
+      expect(await kv(t.factory, TV_ANSWERS_KEY)).toEqual(answers);
     }
   });
 

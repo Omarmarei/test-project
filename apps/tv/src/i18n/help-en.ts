@@ -29,7 +29,7 @@ export function englishHelp(n: HelpNames): HelpTopicTexts {
       title: 'Add a playlist or a login',
       hint: 'Your provider’s link or login, from your phone',
       blocks: [
-        p(`Open Settings, then “${n.sources}”. Choose “${n.addPhone}”, open the page it shows on your phone and type your playlist link or your provider’s login there.`),
+        p(`Open Settings, then “${n.sources}”. Choose “${n.addPhone}”, open the page it shows on your phone and type your playlist link or your provider’s login there. Then choose “${n.add}” on the TV.`),
         p('Your provider gives you either a playlist link (M3U) or a server address with a username and a password (Xtream). Lablo has no channels of its own.'),
         p(`To change a login later, open “${n.sources}” and choose the source.`),
       ],
@@ -57,7 +57,7 @@ export function englishHelp(n: HelpNames): HelpTopicTexts {
         key(n.channels, 'Rename, renumber or hide channels.'),
         key(n.appearance, 'Themes, larger text, a compact list and a grid of channels.'),
         key(n.player, 'Audio and subtitle languages, the picture and a sleep timer.'),
-        key(n.backup, 'Brings your favourites and settings back after a reinstall.'),
+        key(n.backup, 'If you turned it on, brings your favourites and settings back after a reinstall.'),
         p('Above the channel list, and in the TV guide:'),
         key(n.home, 'What you were watching and what is coming up. From Movies, Series or Search opened there, Back returns to Home.'),
         key(n.search, 'Channels, movies and series together, in Arabic or Latin letters.'),

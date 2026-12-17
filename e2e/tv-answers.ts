@@ -1,5 +1,7 @@
 import type { Page } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { TvQuestion } from '@lablo/data';
+import type { RemoteDriver } from './remote-driver';
 
 /**
  * This TV's own answers (`kv`'s `tv.answers`, packages/data/src/tv-answers.ts) in the browser walks:
@@ -63,4 +65,25 @@ export function answersOnTv(page: Page): Promise<Partial<Record<TvQuestion, bool
         };
       }),
   );
+}
+
+/**
+ * "Share with the TVs on your Lablo code?", which licence.js asks once this TV is on a code: up with
+ * the focus on "Share", then a yes, or "Not now" (`next`: the key towards it, Left in Arabic).
+ */
+export async function answerShare(remote: RemoteDriver, yes: boolean, next: 'RIGHT' | 'LEFT' = 'RIGHT'): Promise<void> {
+  await remote.expectFocus('licence-share/actions/0', 60_000);
+  if (!yes) await remote.go(next, 'licence-share/actions/1');
+  await remote.press('OK');
+  await expect(remote.page.getByTestId('licence-share')).toHaveCount(0);
+}
+
+/** A phone's source on the pairing screen: the question names `named` (its server's host, or its file), and "Add" starts the load. */
+export async function addFromPhone(remote: RemoteDriver, named: string): Promise<void> {
+  const pair = remote.page.getByTestId('pair');
+  await expect(pair).toHaveAttribute('data-view', 'confirm', { timeout: 15_000 });
+  await expect(remote.page.getByTestId('pair-confirm')).toHaveText(named);
+  await expect(pair).toHaveAttribute('data-sent', '');
+  await remote.press('OK');
+  await expect(pair).not.toHaveAttribute('data-view', 'confirm');
 }

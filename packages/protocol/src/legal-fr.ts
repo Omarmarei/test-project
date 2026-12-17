@@ -143,14 +143,14 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'La synchronisation entre vos télés',
         paragraphs: [
-          `Seules les télés qui partagent un code Lablo se synchronisent. Vos favoris, listes de chaînes, ce que vous avez regardé, paramètres, paramètres parentaux, sources (identifiants compris) et profils sont chiffrés sur la télé avec une clé tirée du code Lablo${NB}: nous ne pouvons donc pas les lire.`,
+          `Seules les télés qui partagent un code Lablo se synchronisent, chacune après que vous y avez choisi Partager. Vos favoris, listes de chaînes, ce que vous avez regardé, paramètres, paramètres parentaux, sources (identifiants compris) et profils sont chiffrés sur la télé avec une clé tirée du code Lablo${NB}: nous ne pouvons donc pas les lire.`,
           `Les choix propres à chaque télé, comme sa langue, ses rapports et son lecteur, ne sont jamais synchronisés. Les copies d’un code sans mise à jour pendant ${k.retention.sync}${NB}jours sont supprimées.`,
         ],
       },
       {
         heading: 'Le jumelage de votre téléphone',
         paragraphs: [
-          `Quand vous ajoutez une source depuis votre téléphone, la télé affiche un code court et un lien. Ce que vous tapez sur le téléphone est chiffré pour votre télé seulement${NB}: le serveur transmet un message qu’il ne peut pas lire. Si vous tapez le code au lieu de le balayer, notre serveur transmet aussi la clé de la télé. Un téléphone de confiance ajoute une source sans code.`,
+          `Quand vous ajoutez une source depuis votre téléphone, la télé affiche un code court et un lien. Ce que vous tapez sur le téléphone est chiffré pour votre télé seulement${NB}: le serveur transmet un message qu’il ne peut pas lire. Si vous tapez le code au lieu de le balayer, notre serveur transmet aussi la clé de la télé. La télé nomme le serveur ou le fichier et ne l’ouvre qu’une fois Ajouter choisi. Un téléphone de confiance ajoute une source sans code.`,
           `Un jumelage est supprimé après une heure, et un fichier envoyé depuis le téléphone, après 24${NB}heures; l’un ou l’autre peut prendre jusqu’à un jour de plus.`,
         ],
       },

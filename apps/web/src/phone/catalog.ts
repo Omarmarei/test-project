@@ -102,7 +102,7 @@ export const EN = {
   'progress.sent': 'Sent',
   'progress.sentWaiting': 'Sent. Waiting for your TV to pick it up.',
   'progress.received': 'Received by your TV',
-  'progress.receivedChecking': 'Your TV has it. Checking the source…',
+  'progress.receivedChecking': 'Your TV has it. Choose Add on your TV, and it checks the source.',
   'progress.receivedLogin': 'Your TV has it. Checking the login…',
   'progress.receivedFile': 'Your TV has it. Comparing the file…',
   'progress.receivedLink': 'Your TV has it. Adding it to your Lablo code…',
@@ -116,6 +116,8 @@ export const EN = {
   'done.unreachable': 'Your TV couldn’t reach the server. Check the address and try again.',
   'done.unreachableFile': 'Your TV couldn’t read the file. Check that it’s the playlist file your provider sent, then try again.',
   'done.blocked': 'This source can’t be used with Lablo.',
+  'done.declinedTitle': 'Not added',
+  'done.declined': 'It wasn’t confirmed on the TV, so nothing was added.',
   'done.matchTitle': 'Login confirmed',
   'done.match': 'Your TV recognised the login. Choose the new PIN on your TV.',
   'done.noMatchTitle': 'Not confirmed',
@@ -685,7 +687,7 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'progress.sent': 'تم الإرسال',
   'progress.sentWaiting': 'تم الإرسال. بانتظار أن يستلمه تلفازك.',
   'progress.received': 'استلمه تلفازك',
-  'progress.receivedChecking': 'استلمه تلفازك. جارٍ التحقق من المصدر…',
+  'progress.receivedChecking': 'استلمه تلفازك. اختر «إضافة» على تلفازك ليتحقق من المصدر.',
   'progress.receivedLogin': 'استلمه تلفازك. جارٍ التحقق من بيانات الدخول…',
   'progress.receivedFile': 'استلمه تلفازك. جارٍ مقارنة الملف…',
   'progress.receivedLink': 'وصل إلى تلفازك. جارٍ إضافته إلى رمز لابلو…',
@@ -699,6 +701,8 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'done.unreachable': 'تعذّر على تلفازك الوصول إلى الخادم. تحقّق من العنوان وحاول مرة أخرى.',
   'done.unreachableFile': 'تعذّر على تلفازك قراءة الملف. تحقّق من أنه ملف قائمة التشغيل الذي أرسله مزوّد الخدمة، ثم حاول مرة أخرى.',
   'done.blocked': 'لا يمكن استخدام هذا المصدر مع لابلو.',
+  'done.declinedTitle': 'لم تتم الإضافة',
+  'done.declined': 'لم يُؤكَّد المصدر على التلفاز، لذلك لم يُضف شيء.',
   'done.matchTitle': 'تم التأكيد',
   'done.match': 'تعرّف تلفازك على بيانات الدخول. اختر الرمز السري الجديد على تلفازك.',
   'done.noMatchTitle': 'لم يتم التأكيد',
@@ -1165,6 +1169,7 @@ const STATUS_TEXT: Readonly<Record<PairStatus, MessageKey>> = {
   expired: 'done.expired',
   unreachable: 'done.unreachable',
   blocked: 'done.blocked',
+  declined: 'done.declined',
   match: 'done.match',
   no_match: 'done.no_match',
   joined: 'done.joined',
@@ -1184,6 +1189,7 @@ export function statusTitle(status: PairStatus, sentType: SourceType | null = nu
   if (status === 'match') return file ? 'done.matchFileTitle' : 'done.matchTitle';
   if (status === 'joined') return 'done.joinedTitle';
   if (status === 'no_match') return file ? 'done.noMatchFileTitle' : 'done.noMatchTitle';
+  if (status === 'declined') return 'done.declinedTitle';
   return 'done.failedTitle';
 }
 

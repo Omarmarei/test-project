@@ -86,13 +86,10 @@ function fakeSync() {
   const at = signal(0);
   const keeps: boolean[] = [];
   let running = false;
-  let pulls = 0;
-  const sync: HouseholdSync = { last, at, idle: () => !running, keep: (on) => void keeps.push(on), pull: () => void (pulls += 1) };
+  const sync: HouseholdSync = { last, at, idle: () => !running, keep: (on) => void keeps.push(on) };
   return {
     sync,
     keeps,
-    /** The pulls asked for (step 80g: on joining). */
-    pulls: () => pulls,
     /** A run's answer at `time`: `at` first, as the schedule sets them; a copy, as each comes from the worker. */
     answer(result: SyncRunResult | null, time: number): void {
       at.value = time;
@@ -383,27 +380,6 @@ describe('"Type a Lablo code"', () => {
     await settle();
     expect(t.nav.top.id).toBe(LICENCE_SCREEN);
     expect(t.page.making.value).toBe('idle');
-  });
-
-  it('asks main’s schedule for a pull once the join works, its first sync (step 80g): none while it runs, none for one that fails', async () => {
-    const s = fakeSync();
-    const t = setup(view(), 'none', { sync: s.sync });
-    t.page.open();
-    t.press('join');
-    t.seats.join.setText(CODE);
-    t.nav.top.focus('actions', 0);
-    t.nav.handle('OK');
-    await settle();
-    t.asks[0]!.resolve(answer('unknown'));
-    await settle();
-    expect(s.pulls()).toBe(0);
-    t.nav.top.focus('actions', 0);
-    t.nav.handle('OK');
-    await settle();
-    expect([t.asks.length, s.pulls()]).toEqual([2, 0]);
-    t.asks[1]!.resolve(answer(null));
-    await settle();
-    expect([t.page.making.value, s.pulls()]).toEqual(['joined', 1]);
   });
 });
 

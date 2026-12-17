@@ -64,7 +64,7 @@ function setup(initial: LicenceView | null = view(), options: { pin?: boolean; c
   const shown = signal<LicenceView | null>(initial);
   const asks: Array<{ create: LicenceCreate | undefined; resolve: (r: LicenceResult | null) => void; reject: (e: unknown) => void }> = [];
   const pads: Array<() => void> = [];
-  const reads = { code: 0, pin: 0, pulls: 0 };
+  const reads = { code: 0, pin: 0 };
   let code = options.code === undefined ? CODE : options.code;
   const host: HouseholdHost = {
     code: () => {
@@ -82,8 +82,6 @@ function setup(initial: LicenceView | null = view(), options: { pin?: boolean; c
     },
     seats: () => Promise.resolve({ ok: true, seats: [] }),
     remove: () => Promise.resolve({ ok: true, seats: [] }),
-    // Main's sync schedule (step 80g: a pull on joining), when asked for.
-    ...(options.sync === true ? { sync: { last: signal(null), at: signal(0), idle: () => true, keep: () => undefined, pull: () => void (reads.pulls += 1) } } : {}),
   };
   const licence = {
     view: shown,
@@ -225,31 +223,6 @@ describe('"Make a Lablo code"', () => {
     none.asks[0]!.resolve(answer(null));
     await settle();
     expect([none.nav.top.id, none.page.code.value]).toEqual([LICENCE_CODE_SCREEN, CODE]);
-  });
-
-  it('asks main’s schedule for a pull once this TV is on the code, its first sync (step 80g): after a make or an add that worked, none for one that failed', async () => {
-    const t = setup(view(), { sync: true });
-    t.page.open();
-    t.nav.handle('OK');
-    await settle();
-    t.asks[0]!.resolve(answer('network', 0));
-    await settle();
-    expect([t.page.making.value, t.reads.pulls]).toEqual(['failed', 0]);
-    t.nav.handle('OK');
-    await settle();
-    expect(t.reads.pulls).toBe(0);
-    t.shown.value = view({ seats: 1, household: true });
-    t.asks[1]!.resolve(answer(null));
-    await settle();
-    expect([t.nav.top.id, t.reads.pulls]).toEqual([LICENCE_CODE_SCREEN, 1]);
-    // "Add this TV" with the kept code.
-    const add = setup(view({ household: true }), { sync: true });
-    add.page.open();
-    add.nav.handle('OK');
-    await settle();
-    add.asks[0]!.resolve(answer(null));
-    await settle();
-    expect([add.nav.top.id, add.reads.pulls]).toEqual([LICENCE_CODE_SCREEN, 1]);
   });
 
   it('says it couldn’t when the run throws', async () => {

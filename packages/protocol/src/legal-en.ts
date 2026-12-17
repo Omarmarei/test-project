@@ -132,14 +132,14 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Sync between your TVs',
         paragraphs: [
-          'Only TVs that share a Lablo code sync. Your favourites, lineups, what you watched, settings, parental settings, sources (logins included) and viewers are encrypted on the TV with a key from the Lablo code, so we cannot read them.',
+          'Only TVs that share a Lablo code sync, each only after you choose Share on it. Your favourites, lineups, what you watched, settings, parental settings, sources (logins included) and viewers are encrypted on the TV with a key from the Lablo code, so we cannot read them.',
           `Each TV's own choices, such as its language, reports and player, never sync. A code's copies with no update for ${k.retention.sync} days are deleted.`,
         ],
       },
       {
         heading: 'Pairing your phone',
         paragraphs: [
-          "When you add a source from your phone, the TV shows a short code and a link. What you type on the phone is encrypted for your TV only, so the server passes on a message it cannot read. If you type the short code instead of scanning, our server also passes on the TV's key. A helper phone adds a source with no code.",
+          "When you add a source from your phone, the TV shows a short code and a link. What you type on the phone is encrypted for your TV only, so the server passes on a message it cannot read. If you type the short code instead of scanning, our server also passes on the TV's key. The TV names the source's server or file, and opens it only after you choose Add. A helper phone adds a source with no code.",
           'A pairing is deleted after one hour, and a file you send from the phone after 24 hours; either can take up to a day more.',
         ],
       },

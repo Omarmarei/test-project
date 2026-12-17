@@ -22,6 +22,7 @@ import { addXtreamAndWatch, settled } from './onboard';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import type { Tv } from './two-tvs';
 import { checkNow, coveredRows, focus, licence, makeCode, openTvs, removeRow, secondContext, sendTo, shownLinkCode, text, tvOn, tvRows } from './two-tvs';
+import { answerShare } from './tv-answers';
 
 /**
  * RELAY step 73c: two TVs against the real API (`next start` and `lablo_e2e`, through the test
@@ -269,8 +270,9 @@ test('two TVs on the real API: a sixth refused, then linked; removed, its next c
         second = await shownLinkCode(b);
         expect(second).not.toBe(first);
         await sendTo(a, second);
-        // B: joined; back on the Licence page, which says so.
-        await expect.poll(() => focus(b.page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
+        // B: joined, and asked; back on the Licence page, which says so.
+        await answerShare(b.remote, false, b.next);
+        await expect.poll(() => focus(b.page)).toMatch(/^licence\/actions\//);
         expect(await text(b.page, 'licence-household-line')).toBe(b.words['licence.joined']);
         expect(await licence(b.page)).toMatchObject({ state: 'licensed', seats: 5, household: true });
         await expect(a.page.getByTestId('licence-add-tv')).toHaveAttribute('data-phase', 'added', { timeout: 30_000 });
