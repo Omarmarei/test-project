@@ -154,7 +154,7 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Le jumelage de votre téléphone',
         paragraphs: [
-          `Quand vous ajoutez une source depuis votre téléphone, la télé affiche un code court et un lien. Ce que vous tapez sur le téléphone est chiffré pour votre télé seulement${NB}: le serveur transmet un message qu’il ne peut pas lire. Si vous tapez le code au lieu de le balayer, notre serveur transmet aussi la clé de la télé. La télé nomme le serveur ou le fichier et ne l’ouvre qu’une fois Ajouter choisi. Un téléphone de confiance ajoute une source sans code.`,
+          `Quand vous ajoutez une source depuis votre téléphone, la télé affiche un code court et un lien. Ce que vous tapez sur le téléphone est chiffré pour votre télé seulement${NB}: le serveur transmet un message qu’il ne peut pas lire. Si vous tapez le code au lieu de le balayer, notre serveur transmet aussi la clé de la télé. La télé nomme le serveur ou le fichier et ne l’ouvre qu’une fois Ajouter choisi. Pour un téléphone de confiance${NB}: aucun code, même question.`,
           `Un jumelage est supprimé après une heure, et un fichier envoyé depuis le téléphone, après 24${NB}heures; l’un ou l’autre peut prendre jusqu’à un jour de plus.`,
         ],
       },

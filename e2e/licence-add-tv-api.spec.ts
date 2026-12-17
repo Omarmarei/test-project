@@ -156,7 +156,7 @@ for (const { locale, tag } of [
         await remote.press('OK');
         await answerShare(remote, false, next);
         await remote.expectFocus('licence/actions/1');
-        expect(await page.locator('.licence__buttons [data-testid]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid')))).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+        expect(await page.locator('.licence__buttons [data-testid]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid')))).toEqual(['licence-show', 'licence-tvs', 'licence-renew', 'licence-check', 'licence-close']);
         await remote.go('OK', 'licence-tvs/rows/0');
         await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-count', '1', { timeout: 60_000 });
         // Past "Keep this TV in sync" (step 80f3).

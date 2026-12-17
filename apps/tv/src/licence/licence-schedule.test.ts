@@ -30,6 +30,12 @@ interface Held {
 /** A data engine whose licence runs are held until the test settles them. */
 class FakeEngine implements LicenceEngine {
   readonly runs: Held[] = [];
+  /** The licences told used, by their `usedFrom`. */
+  readonly used: number[] = [];
+  licenceUsed(usedFrom: number): Promise<void> {
+    this.used.push(usedFrom);
+    return Promise.resolve();
+  }
   checkLicence(request: LicenceRunRequest, onCached?: (r: LicenceResult) => void): Promise<LicenceResult> {
     return new Promise<LicenceResult>((resolve, reject) => {
       this.runs.push({ request, cached: (r) => onCached?.(r), resolve, reject });
@@ -192,6 +198,54 @@ describe('createLicenceSchedule', () => {
     await settle();
     expect(t.schedule.view.value).toEqual({ state: 'locked', ends: null, reason: 'over', seats: 3, household: false, ahead: 0 });
     expect(t.schedule.last.value).toEqual(result(status('locked', { reason: 'over', seats: 3 })));
+  });
+
+  it('tells the worker a licence was used at the first play from its `usedFrom` on, by the trusted clock, and offers its money back no more', async () => {
+    const t = setup();
+    const refund = { state: 'open', until: T0 + 90 * HOUR, usedFrom: T0 + 5 * HOUR } as const;
+    const licensed = (offer: LicenceResult['refund']): LicenceResult => ({ ...result(status('licensed', { now: T0 + 2 * HOUR })), refund: offer });
+    t.schedule.played();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    // The trusted clock is 2 hours ahead of the TV's.
+    t.engine.last.resolve(licensed(refund));
+    await settle();
+    expect(t.schedule.view.value?.refund).toEqual(refund);
+    t.time.jump(3 * HOUR - 1);
+    t.schedule.played();
+    expect([t.engine.used, t.schedule.view.value?.refund]).toEqual([[], refund]);
+    t.time.jump(1);
+    t.schedule.played();
+    expect([t.engine.used, t.schedule.view.value?.refund, t.schedule.view.value?.state]).toEqual([[T0 + 5 * HOUR], undefined, 'licensed']);
+    // Once is enough; and a play changes nothing where a used licence is paid back too, or once it was asked.
+    t.schedule.played();
+    for (const offer of [{ state: 'open', until: T0 + 90 * HOUR }, { state: 'asked' }, undefined] as const) {
+      void t.schedule.checkNow();
+      await settle();
+      t.engine.last.resolve(licensed(offer));
+      await settle();
+      t.schedule.played();
+      expect(t.schedule.view.value?.refund).toEqual(offer);
+    }
+    expect(t.engine.used).toHaveLength(1);
+  });
+
+  it('asks for a new code and for the money back in place of the check', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    t.engine.last.resolve(result(status('trial')));
+    await settle();
+    void t.schedule.checkNow({ label: 'LG', fresh: true });
+    await settle();
+    expect(t.engine.last.request).toEqual({ ...BUILD, policy: POLICY, counted: 0, household: { label: 'LG', fresh: true } });
+    t.engine.last.resolve(result(status('trial')));
+    await settle();
+    void t.schedule.checkNow({ refund: true });
+    await settle();
+    expect(t.engine.last.request).toEqual({ ...BUILD, policy: POLICY, counted: 0, refund: true });
   });
 
   it('keeps how far the trusted clock was ahead of the TV’s at each answer (step 72b: the chip counts on it)', async () => {

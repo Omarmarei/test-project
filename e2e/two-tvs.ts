@@ -70,17 +70,16 @@ export async function makeCode(tv: Tv, share = false): Promise<string> {
 }
 
 /**
- * From a button of the Licence page with the household's buttons: along the row to "Your TVs", then
- * Your TVs, its list of `count` TVs. (Step 96k2: "Buy a licence" first when listed, "Check now"
- * after the household's buttons, so "Your TVs" is at 1 or 2, and a check or a make moves the focus
- * with its button.)
+ * From a button of the Licence page along the row to the button `id`. (Step 96k2: "Buy a licence"
+ * is first when listed, "Check now" after the household's buttons, and a check or a make moves the
+ * focus with its button.)
  */
-export async function openTvs(tv: Tv, count: number): Promise<void> {
+export async function toButton(tv: Tv, id: string): Promise<void> {
   const { page, remote, next } = tv;
   await expect.poll(() => remote.focusPath()).toMatch(/^licence\/actions\/\d+$/);
   const ids = await page.locator('.licence__buttons [data-testid]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid') ?? ''));
-  const target = ids.indexOf('licence-tvs');
-  expect(target, `"Your TVs" isn't on the Licence page (${ids.join(', ')})`).toBeGreaterThanOrEqual(0);
+  const target = ids.indexOf(id);
+  expect(target, `${id} isn't on the Licence page (${ids.join(', ')})`).toBeGreaterThanOrEqual(0);
   let at = Number(/^licence\/actions\/(\d+)$/.exec((await remote.focusPath()) ?? '')?.[1]);
   expect(Number.isNaN(at), `${tv.name}'s focus left the Licence page's buttons`).toBe(false);
   const back = next === 'RIGHT' ? 'LEFT' : 'RIGHT';
@@ -89,7 +88,12 @@ export async function openTvs(tv: Tv, count: number): Promise<void> {
     at += at < target ? 1 : -1;
     await remote.go(key, `licence/actions/${at}`);
   }
-  await remote.go('OK', 'licence-tvs/rows/0');
+}
+
+/** From a button of the Licence page: "Your TVs", its list of `count` TVs. */
+export async function openTvs(tv: Tv, count: number): Promise<void> {
+  await toButton(tv, 'licence-tvs');
+  await tv.remote.go('OK', 'licence-tvs/rows/0');
   await expect(tv.page.getByTestId('licence-tvs')).toHaveAttribute('data-count', String(count), { timeout: 30_000 });
 }
 

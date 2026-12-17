@@ -573,7 +573,7 @@ describe("the helper's add (step 79d3)", () => {
     expect(said({ end: 'ok' })).toBe(say('helper.add.ok'));
     expect(one(draw(adding({ end: 'ok' })), 'add-status').tag).toContain('class="phone__result"');
     expect(said({ end: 'pin' })).toBe(say('helper.add.ok') + ' ' + say('helper.add.pin'));
-    for (const end of ['auth_failed', 'expired', 'unreachable', 'blocked'] as const) expect(said({ end, type: 'm3u' }), end).toBe(say(`done.${end}`));
+    for (const end of ['auth_failed', 'expired', 'unreachable', 'blocked', 'declined'] as const) expect(said({ end, type: 'm3u' }), end).toBe(say(`done.${end}`));
     for (const end of ['busy', 'bad', 'refused', 'failed', 'long'] as const) {
       expect(said({ end }), end).toBe(say(`helper.add.${end}`));
       expect(one(draw(adding({ end })), 'add-status').tag, end).toContain('class="phone__muted"');

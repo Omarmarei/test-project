@@ -1,7 +1,7 @@
 import type { RelayAnswer, RelayRequest } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import type { RelayAckReason, RelayPrefs } from '@lablo/protocol/relay-frames';
-import type { HelperAddSettings } from './helper-add';
+import type { HelperAddOptions, HelperAddSettings } from './helper-add';
 import { createHelperAdd } from './helper-add';
 import type { HelperSettings } from './helper-prefs';
 import { helperPrefs } from './helper-prefs';
@@ -22,8 +22,9 @@ import { createPhoneLineup } from './phone-lineup';
  *   helper lineup's held rows, so their next pages read afresh.
  * - **The settings** (step 79d2, helper-prefs.ts): the app's language, "Larger text" and the
  *   captions, read and changed through Settings' own options; `refused` until main has them.
- * - **A source** (step 79d3, helper-add.ts): the pairing's payload, loaded in the background as
- *   Sources › Add loads one, one at a time; `added` with its status once the load ends.
+ * - **A source** (step 79d3, helper-add.ts): the pairing's payload, asked about on the TV, then
+ *   loaded in the background as Sources › Add loads one, one at a time; `added` with its status
+ *   once somebody said no or the load ends.
  * - **Nothing that drives what the TV shows:** a key, text, a search and a play are `refused`, as
  *   is a `trust` (the listener refuses that already). A helper far away never changes the picture.
  * - **Free** while the app shows and the config's gate is down: an alert or the keyboard on the TV
@@ -35,6 +36,8 @@ export interface HelperRequestsOptions {
   readonly edits: PhoneEditSources;
   /** Settings' options (main makes them after the remote host, so read at each request): `language` and `player` for a `prefs` (step 79d2), `addSource` and `sourceAdded` for an `add` (79d3). None = `refused`. */
   readonly settings?: () => (HelperSettings & HelperAddSettings) | null;
+  /** Where the TV asks about a helper's source: main's alert host. */
+  readonly alerts: HelperAddOptions['alerts'];
   /** The config's gate stops the app (`PhoneKeysOptions.gated`). */
   readonly gated: () => boolean;
   /** The app's lifecycle (`Platform.onLifecycle`), heard for the app's life. */
@@ -61,7 +64,7 @@ export function createHelperRequests(options: HelperRequestsOptions): HelperRequ
   });
   const free = (): boolean => !hidden && !options.gated();
   const edits = (options.makeEdits ?? createPhoneEdits)({ sources: options.edits, free, asLocked: true });
-  const adds = createHelperAdd();
+  const adds = createHelperAdd({ alerts: options.alerts });
   /** Each helper session's lineup, by the listener's number for it. */
   const lineups: Record<number, PhoneLineup> = Object.create(null) as Record<number, PhoneLineup>;
 

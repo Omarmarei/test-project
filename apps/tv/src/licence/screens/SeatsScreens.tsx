@@ -30,6 +30,7 @@ export function joinProblemText(t: Translate, problem: CodeProblem | null): stri
 /** What a join's notice says (the link screen's too, step 73b2a). */
 export const JOIN_NOTICES: Readonly<Record<JoinNotice, MessageKey>> = {
   unknown: 'licence.joinUnknown',
+  replaced: 'licence.replaced',
   full: 'licence.joinFull',
   elsewhere: 'licence.joinElsewhere',
   failed: 'licence.addFailed',

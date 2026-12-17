@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { sha256, signKeyPairFromSeed, toBase64Url, tokenHash, utf8, verifyLicenceToken } from '@lablo/crypto';
 import { LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema, samsungListResponseSchema } from '@lablo/protocol/licence';
 import { describe, expect, it } from 'vitest';
-import { LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_PAYMENT_PATH, LICENCE_PURCHASE_PATH, LICENCE_REDEEM_PATH, LICENCE_SAMSUNG_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_PATH, LICENCE_SEAT_REMOVE_PATH, LicenceStandIn, STAND_IN_SAMSUNG, devLicenceTokenKey, licencePath, lockingLicence, samsungCheckValue } from './licence-stand-in';
+import { LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_PAYMENT_PATH, LICENCE_PURCHASE_PATH, LICENCE_REDEEM_PATH, LICENCE_REFUND_PATH, LICENCE_SAMSUNG_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_PATH, LICENCE_SEAT_REMOVE_PATH, LicenceStandIn, STAND_IN_SAMSUNG, devLicenceTokenKey, licencePath, lockingLicence, samsungCheckValue } from './licence-stand-in';
 
 // RELAY step 72b: the e2e's stand-in for apps/web's `POST /v1/licence/check`.
 
@@ -485,6 +485,47 @@ describe('LicenceStandIn', () => {
     standIn.payment = { status: 403, error: 'not_offered' };
     const no = await start();
     expect([no.status, no.body]).toEqual([403, '{"error":"not_offered"}']);
+  });
+
+  it('answers the money asked back, and says on a licensed token alone what may be asked for', async () => {
+    expect([LICENCE_REFUND_PATH, licencePath(LICENCE_REFUND_PATH)]).toEqual(['/v1/licence/refund-request', true]);
+    const standIn = new LicenceStandIn(() => NOW);
+    const ask = (fields: Record<string, unknown> = {}) => standIn.answer('POST', LICENCE_REFUND_PATH, body(fields));
+    const doc = async (answer: Promise<{ body: unknown }>): Promise<Record<string, unknown>> => JSON.parse((JSON.parse(String((await answer).body)) as { doc: string }).doc) as Record<string, unknown>;
+    expect((await ask()).status).toBe(401);
+    const open = { state: 'open', until: NOW + DAY, usedFrom: NOW } as const;
+    standIn.next = { state: 'licensed', licence: { kind: 'one' }, refund: open };
+    expect(await doc(standIn.answer('POST', LICENCE_CHECK_PATH, body()))).toMatchObject({ state: 'licensed', refund: open });
+    standIn.next = { state: 'locked', refund: open };
+    expect(await doc(standIn.answer('POST', LICENCE_CHECK_PATH, body()))).not.toHaveProperty('refund');
+    expect((await ask()).status).toBe(503);
+    standIn.refund = { status: 409 };
+    expect((await ask()).status).toBe(409);
+    standIn.refund = { state: 'licensed', licence: { kind: 'one' }, refund: { state: 'asked' } };
+    expect(await doc(ask())).toMatchObject({ refund: { state: 'asked' } });
+    expect((await ask({ extra: 1 })).status).toBe(400);
+  });
+
+  it('replaces a code as the panel’s move does: its TVs out, its licence in the new household, 410 wherever it is named', async () => {
+    const standIn = new LicenceStandIn(() => NOW);
+    const [old, home] = [3, 4].map((fill) => toBase64Url(new Uint8Array(32).fill(fill))) as [string, string];
+    const label = { nonce: toBase64Url(new Uint8Array(24)), ct: toBase64Url(new Uint8Array(20)) };
+    const seat = (path: string) => standIn.answer('POST', path, body({ householdId: old, auth: old, label }));
+    const named = (path: string, fields: Record<string, unknown> = {}) => {
+      const base = JSON.parse(new TextDecoder().decode(body())) as Record<string, unknown>;
+      return standIn.answer('POST', path, new TextEncoder().encode(JSON.stringify({ tvId: base.tvId, secret: base.secret, householdId: old, auth: old, ...fields })));
+    };
+    standIn.household = { state: 'locked' };
+    expect((await seat(LICENCE_HOUSEHOLD_PATH)).status).toBe(200);
+    standIn.licensed(old, { kind: 'home' });
+    expect(() => standIn.replaced(old, home)).toThrow('no such household');
+    const there = standIn.seat(home, home, label);
+    standIn.replaced(old, home);
+    expect([standIn.households.get(old), standIn.households.get(home)]).toMatchObject([{ seats: [], licence: null }, { seats: [there], licence: { kind: 'home' } }]);
+    for (const answer of [seat(LICENCE_HOUSEHOLD_PATH), seat(LICENCE_SEAT_PATH), named(LICENCE_PAYMENT_PATH), named(LICENCE_SEAT_REMOVE_PATH, { seat: there.seat })]) expect(await answer).toMatchObject({ status: 410, body: '{"error":"replaced"}' });
+    // Its list still answers, empty; the new code's household works.
+    expect(await named(LICENCE_SEATS_PATH)).toMatchObject({ status: 200, body: '{"seats":[]}' });
+    expect((await standIn.answer('POST', LICENCE_SEAT_PATH, body({ householdId: home, auth: home, label }))).status).toBe(200);
   });
 
   it('answers the TV\u2019s preflight', async () => {

@@ -327,6 +327,8 @@ for (const { locale, tag, via, n } of [
           await phone.getByTestId('add-password').fill(SPECIAL.password);
           await phone.getByTestId('add-name').fill(secret.xtream);
           await send.click();
+          await expectShown(page, 'helper-add');
+          await remote.press('OK');
           // In, with where the PIN is set: the first panel's 18+ group is locked and the TV has no PIN.
           await expect(status).toHaveAttribute('data-end', 'pin', { timeout: 25_000 });
           await expect(status).toHaveText(`${phoneSay(tag, 'helper.add.ok')} ${phoneSay(tag, 'helper.add.pin')}`);
@@ -334,6 +336,8 @@ for (const { locale, tag, via, n } of [
           await phone.getByTestId('add-playlist').fill(link);
           await phone.getByTestId('add-name').fill(secret.m3u);
           await send.click();
+          await expectShown(page, 'helper-add');
+          await remote.press('OK');
           await expect(status).toHaveAttribute('data-end', 'adding');
           await expect(status).toHaveAttribute('data-end', 'pin', { timeout: 25_000 });
           // (The rail draws only the chips that fit: with the larger text and the second panel's groups, the link's own is past them.)

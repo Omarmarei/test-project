@@ -29,6 +29,8 @@ const BUTTONS: Readonly<Record<LicenceAction, readonly [MessageKey, string, 'pri
   join: ['lock.have', 'licence-join', undefined],
   show: ['licence.show', 'licence-show', undefined],
   tvs: ['licence.tvs', 'licence-tvs', undefined],
+  renew: ['licence.renew', 'licence-renew', undefined],
+  refund: ['licence.refund', 'licence-refund', undefined],
   check: ['licence.check', 'licence-check', undefined],
   close: ['action.close', 'licence-close', undefined],
 };
@@ -190,6 +192,11 @@ export function LicencePageView({
         {bought && (
           <p class="licence__p licence__check" role="status" data-testid="licence-bought-line">
             {t('licence.thanks')}
+          </p>
+        )}
+        {view !== null && view.refund !== undefined && view.refund.state === 'asked' && (
+          <p class="licence__p licence__check" role="status" data-testid="licence-refund-line">
+            {t('licence.refundAsked')}
           </p>
         )}
         {view !== null && view.tvId !== undefined && (

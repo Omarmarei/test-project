@@ -28,6 +28,8 @@ interface FakeLineup extends PhoneLineup {
 
 /** `noSettings`: main passes no `settings` getter at all (remote.js's options leave it out). */
 function setup(options: { readonly noSettings?: boolean } = {}) {
+  /** The questions about a helper's source: each waits for its answer. */
+  const questions: Array<{ id: string; answer: (id: string) => void }> = [];
   const state = { gated: false, failLineup: false, editWhy: null as RelayAckReason | null | 'throw', settings: 'in' as 'in' | 'none' | 'throw', large: false };
   const lineups: FakeLineup[] = [];
   const edits: { options: PhoneEditsOptions | null; asked: RelayEdit[] } = { options: null, asked: [] };
@@ -85,6 +87,9 @@ function setup(options: { readonly noSettings?: boolean } = {}) {
     lineup: {} as PhoneLineupOptions['sources'],
     edits: {} as PhoneEditsOptions['sources'],
     ...(options.noSettings === true ? {} : { settings: () => (state.settings === 'none' ? null : settings) }),
+    alerts: {
+      show: (spec) => ({ answer: new Promise<string>((done) => questions.push({ id: spec.id, answer: done })), close: () => undefined }),
+    },
     gated: () => state.gated,
     lifecycle: (listener) => {
       heard = listener;
@@ -124,7 +129,7 @@ function setup(options: { readonly noSettings?: boolean } = {}) {
   });
   const answers: Array<[number, RelayAnswer]> = [];
   const ask = (id: number, body: RelayRequest): void => requests.request(id, body, (answer) => answers.push([id, answer]));
-  return { requests, ask, answers, lineups, edits, state, told, loads, lifecycle: (event: LifecycleEvent) => heard?.(event) };
+  return { requests, ask, answers, lineups, edits, state, told, loads, questions, lifecycle: (event: LifecycleEvent) => heard?.(event) };
 }
 
 const SOURCES: LineupScope = { t: 'sources' };
@@ -252,25 +257,38 @@ describe("a helper's requests on the TV (step 79d1)", () => {
     expect(t.told).toEqual([]);
   });
 
-  it("adds a helper's source in the background (step 79d3): `added` with its status once the load ends", async () => {
+  it("asks about a helper's source, then adds it in the background (step 79d3): `added` with its status once the load ends", async () => {
     const t = setup();
     t.ask(2, { k: 'add', n: 5, payload: { v: 1, source: { type: 'm3u', url: 'https://lists.example/tv.m3u' }, name: 'Home' } });
     // Another helper's meanwhile is `busy`; a payload the form refuses `bad`.
     t.ask(1, { k: 'add', n: 6, payload: { v: 1, source: { type: 'm3u', url: 'https://lists.example/b.m3u' } } });
     t.ask(1, { k: 'add', n: 7, payload: { v: 1, source: { type: 'm3u', url: 'https://lists.example/c.m3u' }, epg: ['http://'] } });
     await flush();
+    // Nothing loads before the TV's yes.
+    expect([t.loads, t.questions.map((q) => q.id)]).toEqual([[], ['helper-add']]);
+    t.questions[0]!.answer('add');
+    await flush();
     expect(t.loads.map((load) => load.draft)).toEqual([{ type: 'm3u', name: 'Home', named: true, url: 'https://lists.example/tv.m3u', epgUrls: [] }]);
     t.loads[0]!.ok({ live: 2, movies: 0, series: 0, askPin: true });
     await flush();
     t.ask(1, { k: 'add', n: 8, payload: { v: 1, source: { type: 'xtream', server: 'http://panel.example', username: 'ali', password: 'nope' } } });
     await flush();
+    t.questions[1]!.answer('add');
+    await flush();
     t.loads[1]!.fail(new LoadError('auth'));
+    await flush();
+    t.ask(2, { k: 'add', n: 9, payload: { v: 1, source: { type: 'm3u', url: 'https://lists.example/d.m3u' } } });
+    await flush();
+    // The helper gone, its question stays: the answer is the TV's.
+    t.requests.left(2);
+    t.questions[2]!.answer('cancel');
     await flush();
     expect(t.answers).toEqual([
       [1, { k: 'ack', re: 6, why: 'busy' }],
       [1, { k: 'ack', re: 7, why: 'bad' }],
       [2, { k: 'added', re: 5, status: 'ok', pin: true }],
       [1, { k: 'added', re: 8, status: 'auth_failed' }],
+      [2, { k: 'added', re: 9, status: 'declined' }],
     ]);
     expect(t.told).toEqual(['busy true', 'busy false', 'added', 'busy true', 'busy false']);
   });
@@ -290,7 +308,7 @@ describe("a helper's requests on the TV (step 79d1)", () => {
     u.ask(1, { k: 'add', n: 4, payload });
     await flush();
     expect([...t.answers, ...u.answers]).toEqual([1, 2, 3, 4].map((n) => [1, { k: 'ack', re: n, why: 'refused' }]));
-    expect([t.loads, u.loads]).toEqual([[], []]);
+    expect([t.loads, u.loads, t.questions, u.questions]).toEqual([[], [], [], []]);
   });
 
   it('refuses a lineup page or an edit that fails', async () => {

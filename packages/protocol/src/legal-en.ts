@@ -143,7 +143,7 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Pairing your phone',
         paragraphs: [
-          "When you add a source from your phone, the TV shows a short code and a link. What you type on the phone is encrypted for your TV only, so the server passes on a message it cannot read. If you type the short code instead of scanning, our server also passes on the TV's key. The TV names the source's server or file, and opens it only after you choose Add. A helper phone adds a source with no code.",
+          "When you add a source from your phone, the TV shows a short code and a link. What you type on the phone is encrypted for your TV only, so the server passes on a message it cannot read. If you type the short code instead of scanning, our server also passes on the TV's key. The TV names the source's server or file, and opens it only after you choose Add. A helper phone needs no code, and the TV asks the same way.",
           'A pairing is deleted after one hour, and a file you send from the phone after 24 hours; either can take up to a day more.',
         ],
       },

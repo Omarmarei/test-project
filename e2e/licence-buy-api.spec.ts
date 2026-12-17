@@ -227,11 +227,11 @@ for (const { locale, tag } of [
         await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
         expect(await text(page, 'licence-heading')).toBe(words['licence.home']);
         expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
-        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-renew', 'licence-check', 'licence-close']);
         expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
         // The focus where "Buy a licence" was: the first button, "Show the Lablo code" now; "Close" last (step 96k2).
         await remote.expectFocus('licence/actions/0');
-        for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
+        for (let i = 1; i <= 4; i++) await remote.go(next, `licence/actions/${i}`);
         await goSettingsRow(remote, 'OK', 'licence');
       });
     });

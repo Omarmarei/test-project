@@ -4,8 +4,8 @@
  * words and through its checks (the controller's `add`). No file: a file goes up through the
  * pairing, whose code shows on the TV. The kind is a row of buttons, the chosen one pressed (a 48 px
  * tap each, as the Settings tab's). "Add to TV" waits while an add is on its way and while the link
- * isn't up; the TV answers once its load ends, so the tab says it is adding meanwhile, then how it
- * ended: the source in (and, when locked groups came in with no PIN set, where the PIN is set), the
+ * isn't up; the TV asks whoever is there first and answers once its load ends, so the tab says both
+ * meanwhile, then how it ended: nobody said yes, or the source in (and, when locked groups came in with no PIN set, where the PIN is set), the
  * pairing's words for a failure, or why no answer came.
  */
 import type { FormEvent, ReactNode } from 'react';
@@ -35,7 +35,7 @@ const LINK_PARAMS = { http: 'http://', https: 'https://' };
 /** The words for how an add ended (`pin` says the source is in, then where the PIN is set). */
 function endText(end: RemoteAddEnd, type: RemoteAddType): MessageKey {
   if (end === 'ok' || end === 'pin') return 'helper.add.ok';
-  if (end === 'auth_failed' || end === 'expired' || end === 'unreachable' || end === 'blocked') return statusKey(end, type);
+  if (end === 'auth_failed' || end === 'expired' || end === 'unreachable' || end === 'blocked' || end === 'declined') return statusKey(end, type);
   return `helper.add.${end}`;
 }
 

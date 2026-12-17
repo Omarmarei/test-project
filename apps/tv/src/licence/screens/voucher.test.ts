@@ -8,6 +8,7 @@ import { appI18n } from '../../i18n';
 import type { LicenceAsk, LicenceView } from '../licence-schedule';
 import { VoucherScreenView, voucherProblemText } from './BuyScreens';
 import { LICENCE_BUY_SCREEN } from './buy';
+import { LICENCE_CODE_SCREEN } from './household';
 import { LICENCE_SCREEN, createLicencePage } from './licence-page';
 import { LICENCE_VOUCHER_SCREEN, VOUCHER_FIELD, VOUCHER_LENGTH, readVoucher, voucherActions, voucherNotice, voucherProblem } from './voucher';
 
@@ -21,6 +22,9 @@ const ARABIC = new RegExp('[' + String.fromCharCode(0x600) + '-' + String.fromCh
 const idle: ItemBinding = { state: 'idle', onHover: () => undefined, onPress: () => undefined } as unknown as ItemBinding;
 const editing = { editing: false, onEditStart: () => undefined, onEditEnd: () => undefined } as never;
 const VOUCHER = 'K7Q2M9XW4HTB';
+const LABLO_CODE = '7ABCDEFGHJKMNPQRSTVWXYZ012';
+/** The create after a paid code, under this TV's label. */
+const MAKE = { label: 'LG OLED55A1PVA' };
 
 type Props = Record<string, unknown> & { children?: unknown };
 function walk(node: unknown, out: VNode[] = []): VNode[] {
@@ -56,13 +60,16 @@ const answer = (failure: LicenceResult['failure'], state: LicenceResult['status'
   failure,
   household: false,
 });
+/** A code that worked: a One on this TV alone, unless `fields` say otherwise. */
+const given = (fields: Partial<LicenceResult> = {}): LicenceResult => ({ ...answer(null), status: { ...answer(null).status, kind: 'one' }, ...fields });
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
 };
 const countOf = (nav: { top: { zone(id: string): unknown } }, id: string): number => (nav.top.zone(id) as { count: number }).count;
 const focusOf = (nav: { top: { id: string; active: string; position(id: string): { index: number } } }): string => nav.top.id + '/' + nav.top.active + '/' + nav.top.position(nav.top.active).index;
 
-function setup() {
+/** `code`: the Lablo code kept once one was made. */
+function setup(code: string | null = null) {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] },
     rootBack: 'exit-dialog',
@@ -77,7 +84,7 @@ function setup() {
     nav,
     licence: { view: shown, checkNow: (ask?: LicenceAsk) => new Promise<LicenceResult | null>((resolve, reject) => asks.push({ ask, resolve, reject })) },
     household: {
-      code: () => Promise.resolve(null),
+      code: () => Promise.resolve(code),
       info: () => Promise.resolve({ platform: 'webos', model: 'OLED55A1PVA' }),
       hasPin: () => Promise.resolve(false),
       ask: () => undefined,
@@ -192,11 +199,55 @@ describe('"I have a voucher"', () => {
     expect([countOf(t.nav, 'field'), countOf(t.nav, 'actions')]).toEqual([0, 1]);
     await settle();
     expect(t.asks.map((a) => a.ask)).toEqual([{ voucher: VOUCHER }]);
-    t.asks[0]!.resolve(answer(null));
+    t.asks[0]!.resolve(given({ status: { ...given().status, kind: 'pass' } }));
     await settle();
     expect(t.nav.top.id).toBe(LICENCE_SCREEN);
     expect(t.page.bought.value).toBe(true);
     expect([t.voucher.text.value, t.voucher.phase.value]).toEqual(['', 'typing']);
+    // A pass was given, not paid for: no Lablo code is made for it.
+    expect(t.asks).toHaveLength(1);
+  });
+
+  it('a paid code on a TV with no Lablo code: one is made next, still "Redeeming", and shown; then the page thanks', async () => {
+    for (const kind of ['one', 'home'] as const) {
+      const t = setup(LABLO_CODE);
+      await t.open();
+      t.submit(VOUCHER);
+      await settle();
+      t.asks[0]!.resolve(given({ status: { ...given().status, kind } }));
+      await settle();
+      expect([t.asks.map((a) => a.ask), t.voucher.phase.value, t.nav.top.id], kind).toEqual([[{ voucher: VOUCHER }, MAKE], 'redeeming', LICENCE_VOUCHER_SCREEN]);
+      t.asks[1]!.resolve(given({ household: true }));
+      await settle();
+      expect([t.nav.top.id, t.page.code.value, t.page.bought.value, t.voucher.phase.value], kind).toEqual([LICENCE_CODE_SCREEN, LABLO_CODE, true, 'typing']);
+      t.nav.handle('OK');
+      expect(t.nav.top.id, kind).toBe(LICENCE_SCREEN);
+    }
+  });
+
+  it('no Lablo code for it when one is kept or the TV is on one; one that can’t be made never hides that the code worked', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    for (const on of [given({ household: true }), given({ status: { ...given().status, seats: 2 } })]) {
+      const t = setup(LABLO_CODE);
+      await t.open();
+      t.submit(VOUCHER);
+      await settle();
+      t.asks[0]!.resolve(on);
+      await settle();
+      expect([t.asks.length, t.nav.top.id, t.page.bought.value]).toEqual([1, LICENCE_SCREEN, true]);
+    }
+    for (const end of [(t: ReturnType<typeof setup>) => t.asks[1]!.resolve(answer('network')), (t: ReturnType<typeof setup>) => t.asks[1]!.resolve(null), (t: ReturnType<typeof setup>) => t.asks[1]!.reject(new Error('worker died'))]) {
+      const t = setup(LABLO_CODE);
+      await t.open();
+      t.submit(VOUCHER);
+      await settle();
+      t.asks[0]!.resolve(given());
+      await settle();
+      end(t);
+      await settle();
+      expect([t.nav.top.id, t.page.bought.value, t.voucher.notice.value]).toEqual([LICENCE_SCREEN, true, null]);
+    }
+    warn.mockRestore();
   });
 
   // RELAY step 74b: a store reviewer's `lock` code is taken but gives no licence.
@@ -242,7 +293,7 @@ describe('"I have a voucher"', () => {
     t.submit('M3RB 7KXH 2QDA');
     await settle();
     expect(t.asks.map((a) => a.ask)).toEqual([{ voucher: VOUCHER }, { voucher: 'M3RB7KXH2QDA' }]);
-    t.asks[1]!.resolve(answer(null, 'licensed'));
+    t.asks[1]!.resolve(given({ household: true }));
     await settle();
     expect(t.nav.top.id).toBe(LICENCE_SCREEN);
     expect(t.page.bought.value).toBe(true);
@@ -317,7 +368,7 @@ describe('"I have a voucher"', () => {
     t.nav.handle('OK');
     expect(t.nav.top.id).toBe(LICENCE_BUY_SCREEN);
     await settle();
-    t.asks[0]!.resolve(answer(null));
+    t.asks[0]!.resolve(given({ household: true }));
     await settle();
     expect(t.nav.top.id).toBe(LICENCE_SCREEN);
     expect(t.page.bought.value).toBe(true);

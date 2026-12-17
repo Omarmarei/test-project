@@ -1,19 +1,22 @@
 import { signal } from '@preact/signals';
 import type { RelayAddPayload } from '@lablo/protocol/relay-frames';
-import { RELAY_ADD_STATUSES } from '@lablo/protocol/relay-frames';
+import { RELAY_ADD_ASK_MS, RELAY_ADD_STATUSES } from '@lablo/protocol/relay-frames';
 import { describe, expect, it } from 'vitest';
+import type { AlertSpec } from '../alerts/alert-host';
 import type { Refusal } from '../gate/gate-state';
+import type { AppI18n } from '../i18n';
 import type { SourceDraft } from '../onboarding/form';
 import type { LoadErrorCode, LoadResult } from '../onboarding/loader';
 import { LoadError } from '../onboarding/loader';
 import { statusFor } from '../pairing/pair-draft';
 import type { HelperAddSettings } from './helper-add';
-import { createHelperAdd } from './helper-add';
+import { HELPER_ADD_ALERT, HELPER_ADD_ASK_MS, createHelperAdd } from './helper-add';
 
 /**
  * A family helper's source on the TV (RELAY step 79d3): the pairing's checks, the config's refusal,
- * one add at a time, loaded as Sources › Add loads one (the refreshes held), and the status at the
- * end. Over a loader that records its drafts and settles when told.
+ * the TV's question before anything loads, one add at a time, loaded as Sources › Add loads one (the
+ * refreshes held), and the status at the end. Over a loader that records its drafts and settles when
+ * told, and an alert host that says yes at once (`ask: true`: only when told).
  */
 
 const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
@@ -21,7 +24,7 @@ const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 
 const M3U: RelayAddPayload = { v: 1, source: { type: 'm3u', url: 'HTTPS://Lists.example/tv.m3u' }, name: ' Home ', epg: ['http://guide.example/a.xml', 'http://guide.example/a.xml'] };
 const XTREAM: RelayAddPayload = { v: 1, source: { type: 'xtream', server: 'http://Panel.example:8080', username: ' ali ', password: 'secret' } };
 
-function setup(options: { readonly refused?: boolean; readonly noRefusal?: boolean } = {}) {
+function setup(options: { readonly refused?: boolean; readonly noRefusal?: boolean; readonly ask?: boolean } = {}) {
   const drafts: SourceDraft[] = [];
   const settles: Array<{ ok: (result: LoadResult) => void; fail: (error: unknown) => void }> = [];
   const told: string[] = [];
@@ -40,11 +43,96 @@ function setup(options: { readonly refused?: boolean; readonly noRefusal?: boole
     },
     sourceAdded: () => told.push('added'),
   };
-  const adds = createHelperAdd();
+  const questions: Array<{ spec: AlertSpec; answer: (id: string) => void }> = [];
+  const adds = createHelperAdd({
+    now: () => 5_000,
+    alerts: {
+      show: (spec) => {
+        const answer = new Promise<string>((done) => questions.push({ spec, answer: done }));
+        if (options.ask !== true) questions[questions.length - 1]!.answer('add');
+        return { answer, close: () => told.push('close') };
+      },
+    },
+  });
   const outcomes: unknown[] = [];
   const add = (payload: RelayAddPayload, given: HelperAddSettings | null = settings): void => void adds.add(given, payload).then((outcome) => outcomes.push(outcome));
-  return { add, drafts, settles, told, outcomes, refusal, settings };
+  return { add, drafts, settles, told, outcomes, refusal, settings, questions };
 }
+
+/** A question's words, as the keys and arguments it asks the catalogs for. */
+const words = (spec: AlertSpec): unknown => spec.text({ t: (key: string, args?: unknown) => (args === undefined ? key : `${key} ${JSON.stringify(args)}`) } as unknown as AppI18n);
+
+describe("the TV's question about a helper's source", () => {
+  it('loads nothing before the yes: the question names the server and the name sent, never the login', async () => {
+    const t = setup({ ask: true });
+    t.add(XTREAM);
+    await flush();
+    expect([t.drafts, t.told, t.outcomes, t.questions.length]).toEqual([[], [], [], 1]);
+    const { spec } = t.questions[0]!;
+    expect([spec.id, spec.actions, spec.until, spec.priority]).toEqual([HELPER_ADD_ALERT, ['add', 'cancel'], 5_000 + HELPER_ADD_ASK_MS, undefined]);
+    // Five minutes to answer: protocol's, which the phone's wait starts with.
+    expect([HELPER_ADD_ASK_MS, HELPER_ADD_ASK_MS]).toEqual([300_000, RELAY_ADD_ASK_MS]);
+    // No name sent: the host alone.
+    expect(words(spec)).toEqual({ title: 'pair.confirmTitle', message: 'remote.addBody {"server":"panel.example"}', labels: ['pair.add', 'action.cancel'] });
+    t.questions[0]!.answer('add');
+    await flush();
+    expect([t.drafts.length, t.told]).toEqual([1, ['busy true']]);
+    t.settles[0]!.ok({ live: 3, movies: 0, series: 0 });
+    await flush();
+    expect(t.outcomes).toEqual([{ status: 'ok' }]);
+    // A name sent is shown beside the server.
+    t.add(M3U);
+    await flush();
+    expect(words(t.questions[1]!.spec)).toMatchObject({ message: 'remote.addNamed {"server":"lists.example","name":"Home"}' });
+  });
+
+  it('answers `declined` to a no, a Back and a question nobody answered, loading nothing; the next add asks again', async () => {
+    for (const no of ['cancel', 'timeout', 'closed']) {
+      const t = setup({ ask: true });
+      t.add(M3U);
+      await flush();
+      t.questions[0]!.answer(no);
+      await flush();
+      expect([no, t.drafts, t.told, t.outcomes]).toEqual([no, [], [], [{ status: 'declined' }]]);
+      t.add(XTREAM);
+      await flush();
+      expect([no, t.questions.length, t.drafts]).toEqual([no, 2, []]);
+    }
+  });
+
+  it('is one at a time too: another add while it waits is `busy` and asks nothing', async () => {
+    const t = setup({ ask: true });
+    t.add(M3U);
+    t.add(XTREAM);
+    await flush();
+    expect([t.questions.length, t.outcomes]).toEqual([1, ['busy']]);
+  });
+
+  it("reads the config's refusal again after the yes; nothing is asked while it refuses", async () => {
+    const t = setup({ ask: true });
+    t.add(M3U);
+    await flush();
+    t.refusal.value = { id: 'no-new-sources', message: null };
+    t.questions[0]!.answer('add');
+    await flush();
+    expect([t.drafts, t.told, t.outcomes]).toEqual([[], [], [{ status: 'blocked' }]]);
+    t.add(M3U);
+    await flush();
+    expect([t.questions.length, t.outcomes.length]).toEqual([1, 2]);
+    t.refusal.value = null;
+    t.add(M3U);
+    await flush();
+    expect(t.questions.length).toBe(2);
+  });
+
+  it('asks nothing about a payload the form refuses, or before main has Settings', async () => {
+    const t = setup({ ask: true });
+    t.add({ v: 1, source: { type: 'm3u', url: 'https://lists.example/tv.m3u' }, epg: ['http://'] });
+    t.add(M3U, null);
+    await flush();
+    expect([t.questions.length, t.outcomes]).toEqual([0, ['bad', 'refused']]);
+  });
+});
 
 describe("a helper's source on the TV (step 79d3)", () => {
   it('loads the payload through the pairing\'s checks, the refreshes held; `ok` once it is in, then the screens read it', async () => {

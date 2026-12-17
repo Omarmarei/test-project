@@ -343,6 +343,7 @@ const licence = createLicenceSchedule({
           if (request.allow === true && result.failure === null) void saveAnswer({ trialId: true });
           return result;
         }),
+    licenceUsed: (usedFrom) => dataEngine().licenceUsed(usedFrom),
   },
   request: (allow) =>
     Promise.all([idCall('trialId', allow), offered.read()]).then(([{ said, call }, storeCountry]) => ({ base: call.base, platform: __PLATFORM__, appVersion: __APP_VERSION__, appId: call.appId, secret: call.secret, declined: said === false, storeCountry })),
@@ -1493,6 +1494,11 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
         },
       );
   }
+  // Something plays, full screen: a licence that is paid back only while it wasn't used is used now.
+  const using = player;
+  effect(() => {
+    if (licence.view.value !== null && using.open.value && using.status.value.state === 'playing') licence.played();
+  });
   // The reminders' alerts (step 68b1): one minute before, through the alert host, while the app shows.
   // Watch plays the channel from its group, as a search hit (the player closed first).
   const watching = player;

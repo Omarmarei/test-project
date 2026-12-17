@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { backupCodeText, householdKeys, licenceKeys, newBoxKeyPair, openHouseholdLink, openSeatLabel, sealSeatLabel, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, utf8 } from '@lablo/crypto';
-import { LICENCE_DEV_SEED_LABEL, SAMSUNG_LIST_PAGES_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, paymentStartRequestSchema, purchaseRequestSchema, samsungListRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
+import { LICENCE_DEV_SEED_LABEL, SAMSUNG_LIST_PAGES_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, licenceRefundRequestSchema, paymentStartRequestSchema, purchaseRequestSchema, samsungListRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
 import type { SealedPayloadWire } from '@lablo/protocol/pairing';
 import { sealedPayloadSchema } from '@lablo/protocol/pairing';
 import { tvIdLabel } from '@lablo/protocol/tv-id';
@@ -20,6 +20,7 @@ import {
   LICENCE_MASTER_KEY,
   LICENCE_TIMEOUT_MS,
   LICENCE_TOKEN_KEY,
+  LICENCE_USED_KEY,
   LicenceService,
   licenceHandlers,
 } from './licence-service';
@@ -1991,6 +1992,164 @@ describe('LicenceService: a purchase and a voucher (step 74a2)', () => {
   });
 });
 
+describe('LicenceService: a new code, and a code that was replaced', () => {
+  const LABEL = 'LG OLED55A1PVA';
+  const FRESH: LicenceRunRequest = { ...REQUEST, household: { label: LABEL, fresh: true } };
+  const OLD = '0'.repeat(26);
+  const OLD_KEY = fakeHouseholdKey(OLD);
+  const kept = { code: OLD, key: toBase64Url(OLD_KEY) };
+  const MINE = toBase64Url(new Uint8Array(16).fill(1));
+  const THEIRS = toBase64Url(new Uint8Array(16).fill(2));
+  const AGAIN = T0 + 9 * DAY;
+  const yes = { yes: true, at: T0, lang: 'en' };
+  const row = (seat: string, self: boolean) => ({ seat, label: sealSeatLabel('TV', householdKeys(OLD_KEY).labelKey), addedAt: T0, seenAt: T0, self });
+  const list = (...rows: unknown[]): FakeResponse => ({ body: JSON.stringify({ seats: rows }) });
+  const seated: FakeResponse = { body: answer({ seats: 1 }) };
+  const idOf = (body: string | undefined) => (JSON.parse(body!) as { householdId: string }).householdId;
+
+  async function ready(...answers: FakeResponse[]) {
+    const t = setup({ respond: inTurn(...answers) });
+    await put(t.factory, LICENCE_MASTER_KEY, { source: 'seed', master: toBase64Url(SEED) });
+    await put(t.factory, LICENCE_HOUSEHOLD_KEY, kept);
+    await put(t.factory, TV_ANSWERS_KEY, { v: 1, sync: yes, backup: yes });
+    return t;
+  }
+
+  it('frees this TV’s own seat on the kept code, then makes a household of a new code, kept in its place; a yes to the sync goes with the old one', async () => {
+    const t = await ready(list(row(THEIRS, false), row(MINE, true)), list(row(THEIRS, false)), seated);
+    const result = await t.service.run(FRESH);
+    expect([result.failure, result.household, result.status.seats, result.until]).toEqual([null, true, 1, undefined]);
+    expect(t.sent.map((s) => s.url)).toEqual([BASE + '/v1/licence/seats', BASE + '/v1/licence/seat/remove', BASE + '/v1/licence/household']);
+    expect((JSON.parse(t.sent[1]!.body!) as { seat: string }).seat).toBe(MINE);
+    const old = householdKeys(OLD_KEY).householdId;
+    expect(t.sent.map((s) => idOf(s.body))).toEqual([old, old, householdKeys(fakeHouseholdKey(CODES[0]!)).householdId]);
+    expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toEqual({ code: CODES[0], key: toBase64Url(fakeHouseholdKey(CODES[0]!)) });
+    expect(await kv(t.factory, TV_ANSWERS_KEY)).toEqual({ v: 1, backup: yes });
+  });
+
+  it('has no seat to free on a code the server doesn’t know, that was replaced, or whose seat is gone: the new code is made', async () => {
+    for (const answers of [[{ status: 404 }], [{ status: 410 }], [list(row(THEIRS, false))], [list(row(MINE, true)), { status: 404 }], [list(row(MINE, true)), { status: 410 }]] as FakeResponse[][]) {
+      const t = await ready(...answers, seated);
+      const result = await t.service.run(FRESH);
+      expect([result.failure, await t.service.code()], JSON.stringify(answers)).toEqual([null, CODES[0]]);
+    }
+  });
+
+  it('leaves everything as it was when the seat can’t be freed: why, and past the household’s cap when one more may be', async () => {
+    const cases: [FakeResponse[], LicenceResult['failure'], number | undefined][] = [
+      [[list(row(MINE, true)), { status: 409, body: JSON.stringify({ error: 'conflict', until: AGAIN }) }], 'conflict', AGAIN],
+      [[{ status: 503 }], 'status', undefined],
+      [[list(row(MINE, true)), { status: 429 }], 'rate', undefined],
+    ];
+    for (const [answers, failure, until] of cases) {
+      const t = await ready(...answers);
+      const result = await t.service.run(FRESH);
+      expect([result.failure, result.until, result.household], String(failure)).toEqual([failure, until, true]);
+      expect(t.sent.length).toBe(answers.length);
+      expect([t.codes, await kv(t.factory, LICENCE_HOUSEHOLD_KEY)]).toEqual([[], kept]);
+    }
+  });
+
+  it('keeps the new code when its create fails after the old seat went: the next create sends it', async () => {
+    const t = await ready(list(row(MINE, true)), list(), { status: 503 }, seated);
+    const failed = await t.service.run(FRESH);
+    expect([failed.failure, failed.household]).toEqual(['status', true]);
+    expect((await t.service.run({ ...REQUEST, household: { label: LABEL } })).failure).toBeNull();
+    const made = householdKeys(fakeHouseholdKey(CODES[0]!)).householdId;
+    expect(t.sent.slice(2).map((s) => [s.url, idOf(s.body)])).toEqual([
+      [BASE + '/v1/licence/household', made],
+      [BASE + '/v1/licence/household', made],
+    ]);
+  });
+
+  it('a create on a replaced code (410) says so and forgets the code; a typed one leaves the kept code alone', async () => {
+    const t = await ready({ status: 410 });
+    const result = await t.service.run({ ...REQUEST, household: { label: LABEL } });
+    expect([result.failure, result.household]).toEqual(['replaced', false]);
+    expect([await t.service.code(), await kv(t.factory, TV_ANSWERS_KEY)]).toEqual([null, { v: 1, backup: yes }]);
+    const u = await ready({ status: 410 });
+    const join = await u.service.run({ ...REQUEST, household: { label: LABEL, code: CODES[1]! } });
+    expect([join.failure, join.household]).toEqual(['replaced', true]);
+    expect([await kv(u.factory, LICENCE_HOUSEHOLD_KEY), await kv(u.factory, TV_ANSWERS_KEY)]).toEqual([kept, { v: 1, sync: yes, backup: yes }]);
+    // A payment start on it says so too.
+    expect(await u.service.paymentStart({ base: BASE })).toEqual({ ok: false, failure: 'replaced' });
+  });
+
+  it('refuses a new code that is also a typed one', async () => {
+    const t = setup();
+    await expect(t.service.run({ ...REQUEST, household: { label: LABEL, fresh: true, code: CODES[1]! } })).rejects.toThrow(TypeError);
+    expect(t.sent).toEqual([]);
+  });
+});
+
+describe('LicenceService: the money asked back', () => {
+  const UNTIL = T0 + 15 * DAY;
+  const licensed = (refund?: unknown, fields: Record<string, unknown> = {}): FakeResponse => ({
+    body: answer({ state: 'licensed', licence: { kind: 'one' }, trialEnds: undefined, ...(refund === undefined ? {} : { refund }), ...fields }),
+  });
+
+  it('says what the token says: until when, or that it was asked; nothing once the days are over', async () => {
+    const t = setup({ respond: () => licensed({ state: 'open', until: UNTIL }) });
+    expect((await t.service.run(REQUEST)).refund).toEqual({ state: 'open', until: UNTIL });
+    const asked = setup({ respond: () => licensed({ state: 'asked' }) });
+    expect((await asked.service.run(REQUEST)).refund).toEqual({ state: 'asked' });
+    const none = setup({ respond: () => licensed() });
+    expect(await none.service.run(REQUEST)).not.toHaveProperty('refund');
+    // The kept token's, at its last moment and after it.
+    const late = setup({ respond: inTurn(licensed({ state: 'open', until: UNTIL }), { status: 503 }) });
+    await late.service.run(REQUEST);
+    late.time.set(UNTIL - 1);
+    expect((await late.service.run(REQUEST)).refund).toEqual({ state: 'open', until: UNTIL });
+    late.time.set(UNTIL);
+    expect(await late.service.run(REQUEST)).not.toHaveProperty('refund');
+  });
+
+  it('asks with the check’s four fields in place of the check, and takes the token, which says `asked`', async () => {
+    const t = setup({ respond: () => licensed({ state: 'asked' }) });
+    const result = await t.service.run({ ...REQUEST, refund: true });
+    expect([result.failure, result.refund, result.token]).toEqual([null, { state: 'asked' }, 'fresh']);
+    expect(t.sent.map((s) => s.url)).toEqual([BASE + '/v1/licence/refund-request']);
+    const body = JSON.parse(t.sent[0]!.body!) as Record<string, unknown>;
+    expect(licenceRefundRequestSchema.parse(body)).toEqual({ tvId: SEED_KEYS.tvId, secret: SEED_KEYS.secret, platform: 'webos', appVersion: '1.1.0' });
+  });
+
+  it('a 409 is `conflict`, and the check after it brings the token that offers it no more; another failure keeps the offer', async () => {
+    const t = setup({ respond: inTurn(licensed({ state: 'open', until: UNTIL }), { status: 409 }, licensed()) });
+    await t.service.run(REQUEST);
+    const late = await t.service.run({ ...REQUEST, refund: true });
+    expect([late.failure, late.refund, late.token]).toEqual(['conflict', undefined, 'fresh']);
+    expect(t.sent.map((s) => s.url.slice(BASE.length))).toEqual(['/v1/licence/check', '/v1/licence/refund-request', '/v1/licence/check']);
+    const u = setup({ respond: inTurn(licensed({ state: 'open', until: UNTIL }), { status: 503 }) });
+    await u.service.run(REQUEST);
+    const failed = await u.service.run({ ...REQUEST, refund: true });
+    expect([failed.failure, failed.refund]).toEqual(['status', { state: 'open', until: UNTIL }]);
+  });
+
+  it('where a used licence isn’t paid back, its first use ends the offer for good; a later licence has its own', async () => {
+    let usedFrom = T0 + DAY;
+    const t = setup({ respond: () => licensed({ state: 'open', until: UNTIL, usedFrom }) });
+    const open = { state: 'open', until: UNTIL, usedFrom };
+    expect((await t.service.run(REQUEST)).refund).toEqual(open);
+    await t.service.used(usedFrom);
+    expect(await t.service.run(REQUEST)).not.toHaveProperty('refund');
+    // A rule with no `usedFrom` pays a used one back too.
+    const both = setup({ factory: t.factory, respond: () => licensed({ state: 'open', until: UNTIL }) });
+    expect((await both.service.run(REQUEST)).refund).toEqual({ state: 'open', until: UNTIL });
+    usedFrom = T0 + 2 * DAY;
+    expect((await t.service.run(REQUEST)).refund).toEqual({ state: 'open', until: UNTIL, usedFrom });
+    await expect(t.service.used(NaN)).rejects.toThrow(TypeError);
+  });
+
+  it('is one thing at a time, never quiet, and nothing without a policy', async () => {
+    const t = setup();
+    await expect(t.service.run({ ...REQUEST, refund: true, voucher: '0123456789AB' })).rejects.toThrow(TypeError);
+    await expect(t.service.run({ ...REQUEST, refund: true, quiet: true })).rejects.toThrow(TypeError);
+    await expect(t.service.run({ ...REQUEST, refund: 'yes' as unknown as boolean })).rejects.toThrow(TypeError);
+    expect((await t.service.run({ ...REQUEST, refund: true, policy: null })).failure).toBe('refused');
+    expect(t.sent).toEqual([]);
+  });
+});
+
 describe('licenceHandlers', () => {
   it('serves `run` over RPC: the cached state as an event, then the check’s answer', async () => {
     const factory = freshFactory();
@@ -2019,6 +2178,8 @@ describe('licenceHandlers', () => {
     // `code` (step 73a) and `householdId` (step 74a2): none kept here.
     expect(await client.call('code')).toBeNull();
     expect(await client.call('householdId')).toBeNull();
+    await client.call('used', T0);
+    expect(await kv(factory, LICENCE_USED_KEY)).toBe(T0);
     // `seats` and `remove` (step 73b1): no household kept here, so nothing sent.
     expect(await client.call('seats', { base: BASE })).toEqual({ ok: false, failure: 'refused' });
     expect(await client.call('remove', { base: BASE, seat: toBase64Url(new Uint8Array(16)) })).toEqual({ ok: false, failure: 'refused' });

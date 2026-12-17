@@ -268,7 +268,7 @@ describe('the relay bodies (ADR-017, step 77b2)', () => {
 
   it("adds a helper's source (step 79d3): the pairing's own payload, no file; the answer is an add's status and, when asked, the PIN", () => {
     // An add's statuses are the pairing's (`pairStatusFits`), in its order; its guide links its cap.
-    expect(RELAY_ADD_STATUSES).toEqual(PAIR_STATUSES.filter((status) => status !== 'declined').filter((status) => pairStatusFits('add', status)));
+    expect(RELAY_ADD_STATUSES).toEqual(PAIR_STATUSES.filter((status) => pairStatusFits('add', status)));
     expect(RELAY_ADD_GUIDES_MAX).toBe(PAIR_EPG_MAX);
     const xtream = { v: 1, source: { type: 'xtream', server: 'http://panel.example:8080', username: 'ali', password: 'secret' }, name: 'Home', epg: ['http://guide.example/a.xml'] };
     const m3u = { v: 1, source: { type: 'm3u', url: 'https://lists.example/tv.m3u' } };

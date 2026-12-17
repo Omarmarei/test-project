@@ -5,6 +5,11 @@ import { EN } from '../apps/tv/src/i18n/en';
 import { EN_LICENCE } from '../apps/tv/src/i18n/en-licence';
 import { ES } from '../apps/tv/src/i18n/es';
 import { FR } from '../apps/tv/src/i18n/fr';
+import { arabicHelp } from '../apps/tv/src/i18n/help-ar';
+import { englishHelp } from '../apps/tv/src/i18n/help-en';
+import { spanishHelp } from '../apps/tv/src/i18n/help-es';
+import { frenchHelp } from '../apps/tv/src/i18n/help-fr';
+import { helpNamesBy } from '../apps/tv/src/settings/help-text';
 import type { MessageKey as WebKey } from '../apps/web/src/phone/catalog';
 import { t } from '../apps/web/src/phone/catalog';
 import type { Lang } from '../apps/web/src/phone/lang';
@@ -51,6 +56,14 @@ describe('the website’s offers in the TV’s words (step 90b4)', () => {
     expect(numbers('buy.refundQatar')).toEqual([QA.days]);
     expect(numbers('buy.refundSaudiArabia')).toEqual([SA.days, SA.moneyDays]);
     for (const key of ['buy.refundNone', 'buy.refundUnknown'] as const) expect(numbers(key), key).toEqual([]);
+  });
+
+  it.each(['en', 'ar', 'fr', 'es'] as const)('in %s: the Help names each country’s days, and the Licence page’s button', (lang) => {
+    const help = { en: englishHelp, ar: arabicHelp, fr: frenchHelp, es: spanishHelp }[lang](helpNamesBy((_, name) => name)).licence.blocks.map((block) => ('text' in block ? block.text : ''));
+    const line = help.filter((text) => text.includes(TV[lang]['licence.refund']!.replace(/'/g, '’')));
+    expect(line).toHaveLength(1);
+    const { EG, QA, SA } = REFUND_RULES;
+    expect((line[0]!.match(/\d+/g) ?? []).map(Number)).toEqual([EG.days, QA.days, SA.days, +SA.from.slice(8), +SA.from.slice(0, 4)]);
   });
 
   it('keeps the One’s line the website’s own: a code covers the TV it is typed on, not "this TV"', () => {

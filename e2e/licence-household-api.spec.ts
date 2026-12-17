@@ -238,12 +238,13 @@ for (const { locale, tag } of [
         await expect(page.getByTestId('licence-code-screen')).toBeVisible({ timeout: 60_000 });
         const code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
         expect(await text(page, 'licence-code-value')).toBe(groups(code));
-        // Back on "Your TVs", where the make was; "Check now" and "Close" after it (steps 73a, 73b1 and 96k2).
+        // Back on "Your TVs", where the make was; "Make a new code", "Check now" and "Close" after it (steps 73a, 73b1 and 96k2).
         await remote.press('OK');
         if (!add) await answerShare(remote, true);
         await remote.expectFocus('licence/actions/1');
         await remote.go(next, 'licence/actions/2');
         await remote.go(next, 'licence/actions/3');
+        await remote.go(next, 'licence/actions/4');
         await goSettingsRow(remote, 'OK', 'licence');
         await remote.press('BACK');
         await expect.poll(() => page.evaluate(() => window.__LABLO_TEST__?.focusPath() ?? '')).toMatch(/^live\//);

@@ -48,6 +48,6 @@ export function openRemote(options: RemoteFileOptions): RemoteFile {
     Screen: RemoteScreen,
     screens: REMOTE_SCREENS,
     Mark: HelperMark,
-    helpers: createHelperRequests({ lineup: options.lineup, edits: options.edits, settings: options.settings, gated: options.keys.gated, lifecycle: options.keys.lifecycle }),
+    helpers: createHelperRequests({ lineup: options.lineup, edits: options.edits, settings: options.settings, alerts: options.alerts, gated: options.keys.gated, lifecycle: options.keys.lifecycle }),
   };
 }

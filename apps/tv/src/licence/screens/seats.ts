@@ -60,7 +60,7 @@ export const JOIN_FIELD = 'licence-join-code';
 /** The join screen's state: the field and its button, or a join running. */
 export type JoinPhase = 'typing' | 'joining';
 /** Why a join didn't work. */
-export type JoinNotice = 'unknown' | 'full' | 'elsewhere' | 'failed';
+export type JoinNotice = 'unknown' | 'replaced' | 'full' | 'elsewhere' | 'failed';
 /** The join's buttons: "Add this TV", "See the TVs" when the code is full, a plain "Close" (T11). */
 export type JoinAction = 'join' | 'see' | 'close';
 /** Your TVs: loading, the list, or a failure. */
@@ -187,7 +187,7 @@ export function syncMinutes(at: number, now: number): number {
 export function joinNotice(result: LicenceResult | null, seated: boolean): JoinNotice | null {
   if (result === null) return 'failed';
   if (result.failure === null) return null;
-  if (result.failure === 'unknown') return 'unknown';
+  if (result.failure === 'unknown' || result.failure === 'replaced') return result.failure;
   if (result.failure === 'conflict') return seated ? 'elsewhere' : 'full';
   return 'failed';
 }
@@ -472,7 +472,7 @@ export function createSeats(options: SeatsOptions): Seats {
     });
     refresh();
     if (form === null || nav.top !== form) return;
-    if (found === 'unknown') form.focus('field', 0);
+    if (found === 'unknown' || found === 'replaced') form.focus('field', 0);
     else form.focus('actions', found === 'full' ? 1 : 0);
   };
 

@@ -174,7 +174,7 @@ for (const { locale, tag } of [
       await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
       expect(await text(page, 'licence-household-line')).toBe(words['licence.joined']);
       expect(await licence(page)).toMatchObject({ seats: 3, household: true });
-      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-renew', 'licence-check', 'licence-close']);
       expect(await text(page, 'licence-tvs')).toBe(words['licence.tvs']);
     });
 

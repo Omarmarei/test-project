@@ -31,6 +31,9 @@ export const EN_REMOTE = {
   // A taken phone asks to be kept as a helper (RELAY step 79a2): the alert's title and message; its buttons are "Allow" and "Don't allow".
   'remote.trustTitle': 'Keep {name} as a helper?',
   'remote.trustBody': 'A helper can add a source and change your favourites, groups, channels and some settings from anywhere while Lablo is open, never parental control. Allow it only if the phone shows {sas}.',
+  // A helper's phone sent a source: the alert's message, with or without the name it gave. The title and "Add" are the pairing's (`pair.confirmTitle`, `pair.add`).
+  'remote.addBody': "A helper's phone sent a source from this server: {server}. Lablo doesn't open it until you choose Add.",
+  'remote.addNamed': "A helper's phone sent a source from this server: {server}. Its name: “{name}”. Lablo doesn't open it until you choose Add.",
   // The mark over every screen while a helper is connected (RELAY step 79b3b): a line per helper, so no plural forms.
   'remote.helperConnected': '{name} is connected',
   'remote.typeHere': 'Type on your phone',

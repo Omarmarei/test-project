@@ -55,6 +55,8 @@ interface LabloLicenceView {
   readonly reach?: 'checking' | 'answered' | 'no-internet' | 'us-down';
   /** The TV ID support asks for (step 94c4). */
   readonly tvId?: string;
+  /** The money back for a licence this TV bought. */
+  readonly refund?: { readonly state: 'open'; readonly until: number; readonly usedFrom?: number } | { readonly state: 'asked' };
 }
 
 /** A test alert's words (`TestWords` in src/test-hook.ts): both languages, French and Spanish if given (step 84f). */

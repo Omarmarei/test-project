@@ -79,7 +79,7 @@ describe('the Licence page’s state', () => {
   it('keeps its screen, its buttons and the seats’ limit by value', () => {
     expect(LICENCE_SCREEN).toBe('licence');
     // (No "Get reminders by email" since Q6, step 90b4b.)
-    expect(LICENCE_ACTIONS).toEqual(['buy', 'allow', 'make', 'add', 'join', 'show', 'tvs', 'check', 'close']);
+    expect(LICENCE_ACTIONS).toEqual(['buy', 'allow', 'make', 'add', 'join', 'show', 'tvs', 'renew', 'refund', 'check', 'close']);
     expect(LICENCE_SEAT_LIMIT).toBe(5);
     expect(LICENCE_SEAT_LIMIT).toBe(LICENCE_SEATS_MAX);
   });

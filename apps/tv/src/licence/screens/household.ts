@@ -37,14 +37,16 @@ export const LICENCE_CODE_SCREEN = 'licence-code';
 /** A label's characters at most (the server keeps 160 bytes of UTF-8: 40 characters at 4 bytes each). */
 export const HOUSEHOLD_LABEL_MAX = 40;
 
-/** The page's household buttons: make the code, add this TV with the kept one, type one, show it, the TVs. */
-export type HouseholdAction = 'make' | 'add' | 'join' | 'show' | 'tvs';
+/** The page's household buttons: make the code, add this TV with the kept one, type one, show it, the TVs, a new code in its place. */
+export type HouseholdAction = 'make' | 'add' | 'join' | 'show' | 'tvs' | 'renew';
 
 /**
  * "Make a Lablo code"'s (and "Add this TV"'s) state: none since the page opened, making, why it
- * didn't work, or `joined` (step 73b1: this TV is on a code now, by "Add this TV" or a typed code).
+ * didn't work (`replaced`: the kept code's licences moved to a new one), or that it did: `joined`
+ * (step 73b1: this TV is on a code now, by "Add this TV" or a typed code) or `renewed` (by "Make a
+ * new code").
  */
-export type HouseholdMaking = 'idle' | 'making' | 'failed' | 'conflict' | 'joined';
+export type HouseholdMaking = 'idle' | 'making' | 'failed' | 'conflict' | 'replaced' | 'joined' | 'renewed';
 
 /** What licence.js needs from main for the household. */
 export interface HouseholdHost {
@@ -112,13 +114,13 @@ export type HouseholdSync = Pick<SyncSchedule, 'last' | 'at' | 'idle' | 'keep'>;
 /**
  * The household's buttons for `view`: with no seat, `make` (no code kept) or `add` (a code kept:
  * a create that failed, a restored code, or this TV removed, seats the TV with that code), then
- * `join`; with a seat and a code kept, `show` and `tvs`; with a seat and no code kept (its code is
+ * `join`; with a seat and a code kept, `show`, `tvs` and `renew` (sure.ts); with a seat and no code kept (its code is
  * on the other TVs), `join`.
  */
 export function householdActions(view: LicenceView | null): HouseholdAction[] {
   if (view === null) return [];
   if (view.seats === 0) return [view.household ? 'add' : 'make', 'join'];
-  return view.household ? ['show', 'tvs'] : ['join'];
+  return view.household ? ['show', 'tvs', 'renew'] : ['join'];
 }
 
 /** This TV's label in the household: its brand and model, at most `HOUSEHOLD_LABEL_MAX` characters. */
@@ -142,9 +144,10 @@ export function householdLine(i18n: AppI18n, view: LicenceView | null, making: H
   if (making === 'making') return { text: t(adding ? 'licence.adding' : 'licence.making'), tone: 'info' };
   if (making === 'failed') return { text: t(adding ? 'licence.addFailed' : 'licence.makeFailed'), tone: 'warn' };
   if (making === 'conflict') return { text: t('licence.makeConflict'), tone: 'warn' };
+  if (making === 'replaced') return { text: t('licence.replaced'), tone: 'warn' };
   if (view === null) return null;
   // Only while the TV has a seat: one removed since (Your TVs) reads as below.
-  if (making === 'joined' && view.seats > 0) return { text: t('licence.joined'), tone: 'info' };
+  if ((making === 'joined' || making === 'renewed') && view.seats > 0) return { text: t(making === 'joined' ? 'licence.joined' : 'licence.renewed'), tone: 'info' };
   if (view.seats === 0) return { text: t(view.household ? 'licence.codeKept' : 'licence.about'), tone: null };
   return view.household ? null : { text: t('licence.codeElsewhere'), tone: null };
 }

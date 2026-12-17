@@ -1247,12 +1247,15 @@ for (const { locale, tag } of [
             await expect.poll(() => focus(page)).toMatch(/^licence-tvs\//);
             await remote.go('BACK', 'licence/actions/2');
             config.licence.household = null;
-            // "Check now", just before "Close" (step 96k2).
+            // "Check now", just before "Close" (step 96k2), past "Make a new code".
             await remote.go(next, 'licence/actions/3');
+            await remote.go(next, 'licence/actions/4');
             // The lock card (step 72c): the server says locked; Back out of Settings meets the card. Then "Check now"
             // failing, "Exit Lablo?" over it, and the longer line of a TV not checked for too long; a trial lifts it again.
             // First a TV its code's One covers (step 90c2): the page's Buy button says "Upgrade to Home".
-            config.licence.next = { state: 'licensed', licence: { kind: 'one' }, seats: 2, codeLicence: { kind: 'one', ones: 1 } };
+            // Bought on it a short while ago: "Ask for your money back" too, so every button the page can have at once.
+            const covered = { state: 'licensed', licence: { kind: 'one' }, seats: 2, codeLicence: { kind: 'one', ones: 1 } } as const;
+            config.licence.next = { ...covered, refund: { state: 'open', until: Date.now() + 10 * 86_400_000 } };
             // The page is licensed already, so its state can't tell this check's answer from the last one: wait for the
             // stand-in to take the check and the page to finish it, or the next OK joins it under load (step 95c).
             const checks = (): number => config.licence.requests.filter((request) => request.path === LICENCE_CHECK_PATH).length;
@@ -1262,9 +1265,42 @@ for (const { locale, tag } of [
             await expect(shown).toHaveAttribute('data-check', 'checked', { timeout: 15_000 });
             await expect(shown).toHaveAttribute('data-state', 'licensed', { timeout: 15_000 });
             await expect(page.locator('.licence__buttons [data-testid=licence-buy]')).toContainText(CATALOG[tag]['licence.upgrade']);
+            await expect(page.locator('.licence__buttons [data-testid]')).toHaveCount(7);
             await look('settings-licence-upgrade');
             // Still on "Check now" (step 96k2); "Upgrade to Home" first.
-            await remote.expectFocus('licence/actions/3');
+            await remote.expectFocus('licence/actions/5');
+            // The questions before the money is asked back and before a new code, each with its lines: no answer, the
+            // days over; the code's five removals used up.
+            const sure = page.getByTestId('licence-sure');
+            await remote.go(back, 'licence/actions/4');
+            await remote.go('OK', 'licence-sure/actions/0');
+            await expect(page.getByTestId('licence-sure-note')).toBeVisible();
+            await remote.press('OK');
+            await expect(sure).toHaveAttribute('data-state', 'failed', { timeout: 30_000 });
+            await look('licence-refund-failed');
+            config.licence.refund = { status: 409 };
+            await remote.press('OK');
+            await expect(sure).toHaveAttribute('data-state', 'late', { timeout: 30_000 });
+            await look('licence-refund-late');
+            config.licence.refund = null;
+            await remote.go('OK', 'licence/actions/4');
+            await remote.go(back, 'licence/actions/3');
+            await remote.go('OK', 'licence-sure/actions/0');
+            await look('licence-renew');
+            removals.push(...[20, 15, 10, 5, 1].map((days) => Date.now() - days * 86_400_000));
+            await remote.press('OK');
+            await expect(sure).toHaveAttribute('data-state', 'capped', { timeout: 30_000 });
+            await look('licence-renew-capped');
+            removals.splice(0);
+            await remote.go('OK', 'licence/actions/3');
+            // Asked: its line on the page, the button gone.
+            config.licence.next = { ...covered, refund: { state: 'asked' } };
+            await remote.go(next, 'licence/actions/4');
+            await remote.go(next, 'licence/actions/5');
+            await remote.press('OK');
+            await expect(page.getByTestId('licence-refund-line')).toBeVisible({ timeout: 15_000 });
+            await look('settings-licence-refund-asked');
+            await remote.expectFocus('licence/actions/4');
             // From here the code holds a One that covers another TV (step 90b3): the page, the card and the Buy screen add
             // its line, the longer of the language's two (one One, or several).
             const ones = CATALOG[tag]['licence.onesElsewhere'].length > CATALOG[tag]['licence.oneElsewhere'].length ? 2 : 1;

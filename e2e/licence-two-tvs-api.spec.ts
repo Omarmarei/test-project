@@ -380,7 +380,7 @@ test('a TV on a code whose One covers another TV: the Licence page, the Buy scre
     await test.step('the Buy screen: on Home (two TVs on the code), the same line above the promise', async () => {
       // The page's buttons: Buy a licence, Show the Lablo code, Your TVs, Check now, Close (step 96k2). The focus
       // on "Your TVs", where the make left it: it moved with its button when the trial's check put "Buy a licence" first.
-      expect(await testIds(b.page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+      expect(await testIds(b.page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-renew', 'licence-check', 'licence-close']);
       await b.remote.expectFocus('licence/actions/2');
       await b.remote.go('LEFT', 'licence/actions/1');
       await b.remote.go('LEFT', 'licence/actions/0');
@@ -477,7 +477,7 @@ test('the upgrade with the fake store: a trial TV on a One code buys a One, then
 
     await test.step('B covered: "Upgrade to Home" on the Licence page; the upgrade alone on the Buy screen', async () => {
       // The focus back on the button it bought from, the first (step 96k2).
-      expect(await testIds(b.page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+      expect(await testIds(b.page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-renew', 'licence-check', 'licence-close']);
       await b.remote.expectFocus('licence/actions/0');
       expect(await text(b.page, 'licence-buy')).toBe(b.words['licence.upgrade']);
       await b.page.screenshot({ path: path.join(shots, 'licence-upgrade-en-page.png') });

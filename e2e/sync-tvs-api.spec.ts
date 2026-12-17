@@ -726,7 +726,7 @@ test('80h1: an edit on one TV shows on the other, and a removal stays removed (A
         first = (await favourites(a.page))[0]!;
         await pushedAfter(a, fa!, pushes);
         // B is still on its Licence page from the join: "Your TVs" is its second button, after "Show the Lablo code" (step 96k2: "Check now" after them).
-        expect(await b.page.locator('.licence__buttons [data-testid]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid')))).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+        expect(await b.page.locator('.licence__buttons [data-testid]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid')))).toEqual(['licence-show', 'licence-tvs', 'licence-renew', 'licence-check', 'licence-close']);
         const at = Number(/^licence\/actions\/(\d+)$/.exec(await focus(b.page))?.[1] ?? Number.NaN);
         for (let i = at; i < 1; i += 1) await b.remote.go(b.next, `licence/actions/${i + 1}`);
         for (let i = at; i > 1; i -= 1) await b.remote.go(b.next === 'LEFT' ? 'RIGHT' : 'LEFT', `licence/actions/${i - 1}`);

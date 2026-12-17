@@ -82,7 +82,7 @@ export type BuyPhase = 'loading' | 'ready' | 'buying' | 'paying' | 'confirming' 
  * or for this TV on another one; the code may no longer upgrade (step 90c2); our server didn't
  * answer the payment start; or Lablo isn't offered in this country.
  */
-export type BuyNotice = 'failed' | 'full' | 'elsewhere' | 'changed' | 'no-answer' | 'not-offered';
+export type BuyNotice = 'failed' | 'full' | 'elsewhere' | 'replaced' | 'changed' | 'no-answer' | 'not-offered';
 /** The screen's buttons. */
 export type BuyAction = 'phone' | 'see' | 'voucher' | 'retry' | 'again' | 'close';
 
@@ -90,9 +90,11 @@ export type BuyAction = 'phone' | 'see' | 'voucher' | 'retry' | 'again' | 'close
  * The line of a create run that didn't work (`result`): refused (`conflict`), which the server
  * sends for a full code and for this TV on another one alike, told apart as a join tells them
  * (`joinNotice`, ./seats.ts) by the view held at the start: a TV with a seat is on another code,
- * else its code is full; any other failure, or no answer, `failed`.
+ * else its code is full; a code replaced by a new one (`replaced`); any other failure, or no
+ * answer, `failed`.
  */
 export function createNotice(result: LicenceResult | null, held: LicenceView | null): BuyNotice {
+  if (result !== null && result.failure === 'replaced') return 'replaced';
   if (result === null || result.failure !== 'conflict') return 'failed';
   return held !== null && held.seats > 0 ? 'elsewhere' : 'full';
 }
@@ -105,7 +107,7 @@ export function createNotice(result: LicenceResult | null, held: LicenceView | n
 export function startNotice(result: LicencePaymentStartResult, product: StoreProduct | undefined): BuyNotice | null {
   if (result.ok) return null;
   const why = result.failure;
-  if (why === 'not-offered') return why;
+  if (why === 'not-offered' || why === 'replaced') return why;
   if (why === 'network' || why === 'timeout' || why === 'rate' || why === 'status') return 'no-answer';
   return why === 'conflict' && product === 'upgrade' ? 'changed' : 'failed';
 }
@@ -572,7 +574,8 @@ export function createBuy(options: BuyOptions): BuyScreen {
     nav,
     licence,
     editor: options.editor,
-    redeemed: (licensed) => options.done(false, screen, licensed),
+    info: () => host.info(),
+    redeemed: (licensed, made) => options.done(made, screen, licensed),
   });
 
   /** A showing of "Buy on your phone" made the Lablo code (none was kept before): shown once the licence comes. */

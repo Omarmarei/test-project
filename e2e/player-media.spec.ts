@@ -11,6 +11,7 @@ import { EN } from '../apps/tv/src/i18n/en';
 import { EN_TIPS } from '../apps/tv/src/i18n/en-tips';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
+import { lockingLicence } from '../tools/engines/src/licence-stand-in';
 import { colours } from './colours';
 import { doc, startConfigServer } from './config-server';
 import { programmes } from '../apps/mock-provider/src/epg';
@@ -20,6 +21,7 @@ import { addXtreamAndWatch, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
 import { misfits } from './text-fit';
+import { checkNow, licence, tvOn } from './two-tvs';
 import { NO_PRODUCTION_FLAGS } from '../tv-defines.config';
 
 /**
@@ -78,6 +80,10 @@ import { NO_PRODUCTION_FLAGS } from '../tv-defines.config';
  *
  * The setup funnel (RELAY step 63a): the first play to its first frame sends `first_play` once,
  * with nothing of the source; a zap sends none, and Lablo's test stream counts as no play.
+ *
+ * A licence that is used: where only an unused one is paid back, the list's preview and a play
+ * before its time leave "Ask for your money back" there; the first full-screen play from then on
+ * takes it away, for good (a check and a restart); a licence bought later has its own.
  *
  * The live list's preview (RELAY step 67b), in English and Arabic: resting on "Lablo Test 1 SMPTE"
  * plays it in the box at the list's inline end, its picture moving, the screen's background
@@ -509,6 +515,67 @@ test("the first play to its first frame sends the funnel's first play, once; a z
     expect(funnelSteps(server.telemetry.posts)).toEqual(['install', 'first_source', 'first_play']);
     for (const body of server.telemetry.posts) for (const secret of [U, P, host, 'http']) expect(body).not.toContain(secret);
     expect(errors).toEqual([]);
+  } finally {
+    await server.close();
+  }
+});
+
+test('a licence paid back only while it is unused: the first full-screen play from its time on uses it, the preview never does', async ({ page }) => {
+  test.setTimeout(180_000);
+  const tv = tvOn('TV', page, 'en-US');
+  const { remote } = tv;
+  const server = await startConfigServer(devSignedAnswer(doc({ licence: lockingLicence(42, Date.now() - 86_400_000) })));
+  try {
+    const open = (usedFrom: number) => ({ state: 'licensed', licence: { kind: 'home' }, refund: { state: 'open', until: Date.now() + 3 * 86_400_000, usedFrom } }) as const;
+    const refund = () => licence(page).then((v) => (v === null ? 'no view' : (v.refund ?? null)));
+    const column = page.getByTestId('live-preview');
+    const player = page.getByTestId('player');
+    const query = `locale=en-US&api=${encodeURIComponent(server.origin)}`;
+    /** OK on the list's channel: full screen, playing; then back on the list, its preview playing. */
+    const play = async (): Promise<void> => {
+      await remote.press('OK');
+      await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+      await backHidesBar(page, remote);
+      await remote.go('BACK', 'live/channels/0');
+      await expect(column).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    };
+    await addXtreamAndWatch(remote, { host, username: U, password: P }, query);
+    await remote.expectFocus('live/channels/0');
+    await expect(column).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+
+    // The trial still runs for an hour: a play now doesn't use what was bought.
+    const later = Date.now() + 3_600_000;
+    server.licence.next = open(later);
+    expect((await checkNow(page))?.refund).toMatchObject({ state: 'open', usedFrom: later });
+    await play();
+    expect(await refund()).toMatchObject({ state: 'open', usedFrom: later });
+
+    // It counts from a minute ago: the preview playing leaves it as it is, full screen uses it.
+    const now = Date.now() - 60_000;
+    server.licence.next = open(now);
+    expect((await checkNow(page))?.refund).toMatchObject({ state: 'open', usedFrom: now });
+    await page.waitForTimeout(2_000);
+    await expect(column).toHaveAttribute('data-state', 'playing');
+    expect(await refund()).toMatchObject({ state: 'open', usedFrom: now });
+    await play();
+    expect(await refund()).toBeNull();
+
+    // The same answer from the server again, and a restart: it stays used, and the page has no button.
+    expect((await checkNow(page))?.refund).toBeUndefined();
+    await page.goto(`/?${query}`);
+    await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 30_000 }).toBe('licensed');
+    expect((await checkNow(page))?.refund).toBeUndefined();
+    // (The app starts on the channel watched last.)
+    await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    await backHidesBar(page, remote);
+    await remote.press('BACK');
+    await expect.poll(() => remote.focusPath()).toMatch(/^live\//);
+
+    // One bought after that play is unused, until the next.
+    const bought = Date.now() - 1_000;
+    server.licence.next = open(bought);
+    expect((await checkNow(page))?.refund).toMatchObject({ state: 'open', usedFrom: bought });
+    expect(tv.errors).toEqual([]);
   } finally {
     await server.close();
   }
