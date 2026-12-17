@@ -38,6 +38,10 @@
  * - **No check without a reason:** a run nobody asked for (`quiet`, the schedule's own) sends
  *   nothing while no rule locks the TV, its kept token is `exempt` and under `LICENCE_QUIET_DAYS`
  *   (30) old, and it is on no Lablo code: the kept token is its answer.
+ * - **What this TV agreed to** (`tv.answers`, ./tv-answers.ts): the terms, and that its data may be kept
+ *   abroad, go with the check (`agreed`, `abroad`) until a token has answered one under this TV's
+ *   number, which is kept beside them (`sentFor`); under another number (`allow`) they go again. One
+ *   that still has to go ends the quiet days.
  * - **What a failed check reached** (`reach`, ./server-reach.ts): our server's answer, or none. For
  *   a licence past its days without our server (`overdue`, ./licence-state.ts) that got none,
  *   other servers are asked (`otherHost`), and the state goes by what they say.
@@ -108,7 +112,7 @@
 import { deriveBackupMaster, deriveHouseholdKey, fromBase64Url, householdKeys, licenceKeys, newHouseholdCode, openSeatLabel, randomBytes, sealHouseholdLink, sealSeatLabel, toBase64Url, utf8, verifyLicenceToken } from '@lablo/crypto';
 import type { HouseholdKeys, LicenceKeys } from '@lablo/crypto';
 import type { LicencePlatform, LicenceProduct, LicenceTokenDoc, PurchaseStore, SamsungZone, TokenRefund } from '@lablo/protocol/licence';
-import { LICENCE_PLATFORMS, LICENCE_PRODUCTS, PURCHASE_STORES, SAMSUNG_LIST_PAGES_MAX, SEAT_LABEL_MAX_BYTES, licenceTokenDocSchema, licenceTokenResponseSchema, samsungListResponseSchema, seatListResponseSchema, seatRemoveRefusalSchema, storeRef, voucherCode } from '@lablo/protocol/licence';
+import { AGREEMENT_LANGS, LICENCE_PLATFORMS, LICENCE_PRODUCTS, PURCHASE_STORES, SAMSUNG_LIST_PAGES_MAX, SEAT_LABEL_MAX_BYTES, licenceTokenDocSchema, licenceTokenResponseSchema, samsungListResponseSchema, seatListResponseSchema, seatRemoveRefusalSchema, storeRef, voucherCode } from '@lablo/protocol/licence';
 import type { PairStatus } from '@lablo/protocol/pairing';
 import { pairCode, pairProgressResponseSchema, pairTvKeyResponseSchema } from '@lablo/protocol/pairing';
 import { LICENCE_QUIET_DAYS, RULE_DAY_MS, versionParts } from '@lablo/protocol/rules';
@@ -129,7 +133,10 @@ import { STORE } from './schema';
 import { askRoot, otherHost, reachOf, unanswered } from './server-reach';
 import type { Clock } from './throttle';
 import { REAL_CLOCK } from './throttle';
-import { forgetTvAnswer } from './tv-answers-store';
+import type { TvAnswers } from './tv-answers';
+import { TV_ANSWERS_KEY, readTvAnswers } from './tv-answers';
+import type { TvSent } from './tv-answers-store';
+import { forgetTvAnswer, markTvSent } from './tv-answers-store';
 
 // The master's `kv` record is licence-master.ts's: the sync worker reads it too (step 80e1b).
 export type { LicenceMasterRecord, LicenceSource } from './licence-master';
@@ -606,6 +613,8 @@ export class LicenceService {
       let source: LicenceTokenSource = 'none';
       let failure: LicenceFailure | null = null;
       let fresh: unknown = null;
+      /** What the server has now of this TV's agreements, under which number. */
+      let sent: { texts: TvSent[]; tvIdHash: string } | null = null;
       let household = readHousehold(await kvValue(db, LICENCE_HOUSEHOLD_KEY)) !== null;
       // A TV with no trial (step 78x1a) has none before its first token either; a choice that
       // couldn't be kept goes by what it would have chosen.
@@ -625,7 +634,8 @@ export class LicenceService {
           if (token !== null) source = 'cached';
         }
         const cached = this.result(policy, token, starts, clock, source, null, household, trial, tvId, seedNoTrial);
-        silent = request.quiet === true && !household && policy.lockFrom === null && token !== null && token.state === 'exempt' && cached.status.now < token.serverNow + LICENCE_QUIET_DAYS * RULE_DAY_MS;
+        const answers = readTvAnswers(await kvValue(db, TV_ANSWERS_KEY));
+        silent = request.quiet === true && (keys === null || unsent(answers, keys.keys.tvIdHash).length === 0) && !household && policy.lockFrom === null && token !== null && token.state === 'exempt' && cached.status.now < token.serverNow + LICENCE_QUIET_DAYS * RULE_DAY_MS;
         if (onCached) onCached(cached);
         // The device ID's identity (step 96y), kept only once its token is taken.
         let allowed: LicenceMasterRecord | null = null;
@@ -658,13 +668,14 @@ export class LicenceService {
         } else if (buying !== null && paying === null) {
           failure = 'refused';
         } else {
-          let answer = made !== null ? await this.create(request, keys, made, request.household!.label, joining !== null) : paying !== null ? await this.purchase(request, keys, paying, buying!) : voucher !== null ? await this.redeem(request, keys, voucher) : refund ? await this.refund(request, keys) : await this.check(request, keys);
+          let answer = made !== null ? await this.create(request, keys, made, request.household!.label, joining !== null) : paying !== null ? await this.purchase(request, keys, paying, buying!) : voucher !== null ? await this.redeem(request, keys, voucher) : refund ? await this.refund(request, keys) : await this.check(request, keys, answers);
           // A blocked TV is refused at every route but the check (step 94c4), whose token says so: the lock shows it now.
           const blocked = answer.failure === 'blocked';
           // Its days are over, or there is nothing to pay back: the check's token offers none.
           const late = refund && answer.failure === 'conflict';
+          const checked = made === null && paying === null && voucher === null && !refund;
           if (blocked || late) {
-            answer = await this.check(request, keys);
+            answer = await this.check(request, keys, answers);
             failure = blocked ? 'blocked' : 'conflict';
           }
           if (answer.failure !== null) {
@@ -692,6 +703,7 @@ export class LicenceService {
               token = doc;
               source = 'fresh';
               fresh = value;
+              if (checked || blocked || late) sent = { texts: unsent(answers, keys.keys.tvIdHash), tvIdHash: keys.keys.tvIdHash };
               clock = advanceClock(clock, request.counted, doc.serverNow);
               // A refused join (blocked) keeps no code.
               if (made !== null && joining !== null && !blocked) {
@@ -706,7 +718,7 @@ export class LicenceService {
         // No key could verify the token of a create, a purchase, a voucher or an allow.
         if (create || buying !== null || voucher !== null || request.allow === true || refund) failure = 'refused';
       }
-      await this.keep(db, clock, first !== keptFirst ? first : null, contact !== keptContact ? contact : null, fresh);
+      await this.keep(db, clock, first !== keptFirst ? first : null, contact !== keptContact ? contact : null, fresh, sent);
       let result = this.result(policy, token, starts, clock, source, failure, household, trial, tvId, seedNoTrial);
       const overdue = failure !== null && result.status.overdue === true;
       // (A create, a purchase or a voucher may be refused on the TV itself, which says nothing of our server.)
@@ -1004,7 +1016,7 @@ export class LicenceService {
   }
 
   /** Keeps the clock, the first start and the last contact (each when it is new or moved) and a fresh token: best effort, the next run tries again. */
-  private async keep(db: IDBDatabase, clock: LicenceClock, first: number | null, contact: number | null, token: unknown): Promise<void> {
+  private async keep(db: IDBDatabase, clock: LicenceClock, first: number | null, contact: number | null, token: unknown, sent: { texts: TvSent[]; tvIdHash: string } | null): Promise<void> {
     try {
       await transact(db, STORE.kv, 'readwrite', (tx) => {
         const kv = tx.objectStore(STORE.kv);
@@ -1012,6 +1024,7 @@ export class LicenceService {
         if (first !== null) kv.put(first, LICENCE_FIRST_KEY);
         if (contact !== null) kv.put(contact, LICENCE_CONTACT_KEY);
         if (token !== null) kv.put(token, LICENCE_TOKEN_KEY);
+        if (sent !== null && sent.texts.length > 0) markTvSent(kv, sent.texts, sent.tvIdHash);
       });
     } catch {
       // The state answered stands; the next run counts from what was kept.
@@ -1028,10 +1041,16 @@ export class LicenceService {
     return tv.trial ? app : app + ',"trial":false';
   }
 
-  /** The check: its fields, and the store's country when the TV gave one (step 94c4; checked as two capitals). */
-  private check(request: LicenceRunRequest, keys: TvKeys): Promise<Answer> {
+  /** The check: its fields, the store's country when the TV gave one (step 94c4; checked as two capitals), and what this TV agreed to that has still to go. */
+  private check(request: LicenceRunRequest, keys: TvKeys, answers: TvAnswers): Promise<Answer> {
     const store = request.storeCountry;
-    return this.post(request.base + '/v1/licence/check', this.fields(request, keys) + (typeof store === 'string' ? ',"storeCountry":"' + store + '"' : '') + '}');
+    let body = this.fields(request, keys) + (typeof store === 'string' ? ',"storeCountry":"' + store + '"' : '');
+    const texts = unsent(answers, keys.keys.tvIdHash);
+    for (let i = 0; i < texts.length; i++) {
+      const { text, said } = texts[i]!;
+      body += ',"' + text + '":{"version":"' + said.version + '","lang":"' + said.lang + '","at":' + said.at + '}';
+    }
+    return this.post(request.base + '/v1/licence/check', body + '}');
   }
 
   /**
@@ -1130,6 +1149,20 @@ export class LicenceService {
     if (status === 403) return { failure: refusalOf(parseJson(text)), status, text };
     return status === 409 ? { failure: 'conflict', status, text } : { failure: null, text };
   }
+}
+
+/** The agreements that the server keeps. */
+const SENT_TEXTS = ['agreed', 'abroad'] as const;
+
+/** What this TV agreed to that the server doesn't have under the number `tvIdHash`. One it would refuse is left out: the check must not fail for it. */
+function unsent(answers: TvAnswers, tvIdHash: string): TvSent[] {
+  const texts: TvSent[] = [];
+  for (let i = 0; i < SENT_TEXTS.length; i++) {
+    const text = SENT_TEXTS[i]!;
+    const said = answers[text];
+    if (said !== undefined && said.sentFor !== tvIdHash && /^\d{4}-\d{2}-\d{2}$/.test(said.version) && AGREEMENT_LANGS.indexOf(said.lang as (typeof AGREEMENT_LANGS)[number]) !== -1 && said.at >= 0 && said.at % 1 === 0) texts.push({ text, said });
+  }
+  return texts;
 }
 
 /** A `kv` value, or `undefined` when it can't be read (a broken record counts as none). */

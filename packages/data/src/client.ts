@@ -332,6 +332,7 @@ export function createHelperListenerClient(port: RpcPort & { onerror?: ((event: 
 // The extras worker (RELAY steps 62b and 68c): the scan's request and its answer, and an answer given at this TV.
 export type { GuideScanFound, GuideScanRequest, GuideScanResult, TextScan, TvAnswerRequest } from './extras-service';
 export type { TvAnswers } from './tv-answers';
+export type { TvTexts } from './tv-answers-store';
 export { answeredYes, readTvAnswers, saidYes } from './tv-answers';
 
 /** The extras worker's RPC methods (extras.worker.ts, RELAY step 62b). */

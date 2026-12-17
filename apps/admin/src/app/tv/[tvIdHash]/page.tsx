@@ -71,6 +71,13 @@ export default async function TvPage({ params }: { readonly params: Promise<{ re
         <DeskTable testId="tv-countries" columns={words.countryColumns} rows={desk.countries.map((row) => [row.country, when(row.firstSeen), when(row.lastSeen), String(row.checks)])} />
       )}
 
+      <h2>{words.agreementsHeading}</h2>
+      {desk.agreements.length === 0 ? (
+        <p>{words.noAgreements}</p>
+      ) : (
+        <DeskTable testId="tv-agreements" columns={words.agreementColumns} rows={desk.agreements.map((row) => [row.kind === 'terms' ? words.agreedTerms : words.agreedAbroad, row.version, row.lang, when(row.agreedAt), when(row.receivedAt), row.country ?? '', row.storeCountry ?? ''])} />
+      )}
+
       <h2>{WORDS.household.issuesHeading}</h2>
       <PaymentIssueTable issues={desk.paymentIssues} />
 

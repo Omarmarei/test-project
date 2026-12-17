@@ -26,7 +26,7 @@ function terms(k: LegalFacts): LegalDoc {
         heading: 'What Lablo is',
         paragraphs: [
           'Lablo is a media player for your TV. It provides no channels, films, series, music or other content, and it is not linked to any content provider, reseller or panel.',
-          'By using Lablo you accept these terms. If you do not accept them, please do not use the app.',
+          'You accept these terms by pressing "I agree" when you set up Lablo. If you do not accept them, please do not use the app.',
         ],
       },
       {
@@ -100,7 +100,7 @@ function terms(k: LegalFacts): LegalDoc {
         heading: 'No warranty, limits, contact',
         paragraphs: [
           'Lablo is provided as it is and as available, without any promise that it works with your provider or never fails. To the extent the law allows, we are not liable for loss from its use, or from what you watch with it.',
-          `We may update these terms; the date is on the web page. Questions: ${k.contact}.`,
+          `We may change these terms. Your TV shows a change and asks you again; with a licence you may keep the old terms, without one you have ${k.noticeDays} days. Questions: ${k.contact}.`,
           GEONAMES,
         ],
       },
@@ -178,7 +178,7 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Your licence record',
         paragraphs: [
-          'For each TV, our licence server keeps a hash of its licence ID and of a secret, which cannot be linked to its backup or its device ID, with the kind of TV, the day it was first seen, and the day its trial started and its country.',
+          'For each TV, our licence server keeps a hash of its licence ID and of a secret, which cannot be linked to its backup or its device ID, with the kind of TV, the day it was first seen, and the day its trial started and its country. With it: your agreement to the terms, with its version, language, time and country.',
           "For each Lablo code: a hashed ID, each TV's brand and model sealed so that only the code's TVs can read them, when TVs joined, were last seen and were removed, refused joins, a freeze, and the last payment started.",
         ],
       },

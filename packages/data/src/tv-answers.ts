@@ -3,6 +3,10 @@
  * backup, sends usage reports, and syncs with the TVs on its code. Each is a "yes" or a "no" given
  * at this TV, with when and in which language; a question with no answer counts as a no.
  *
+ * Beside them, what it said to a text that has versions (`TvText`): the terms it agreed to, and, where
+ * the TV asks, that its data may be kept abroad. The licence's check sends those two once under each
+ * number this TV has had there (`sentFor`; licence-service.ts).
+ *
  * They are never in the profile: a backup, a typed code or another TV's sync brings a profile, and
  * none of them can bring a "yes" that nobody gave here. The profile's older fields for the same
  * things (`onboarding.consent`, `telemetry`) and the older keys (`backup.off`, `sync.off`) are
@@ -26,12 +30,21 @@ export interface TvAnswer {
   readonly lang: string;
 }
 
-/** The answer to the terms: which version, and the household it was sent for (`null`: not sent). */
+/**
+ * A text with versions, and what was said to it here:
+ * - `agreed`: the terms, agreed to;
+ * - `abroad`: the data may be kept in another country;
+ * - `kept`: changed terms, where a TV with a licence keeps the old ones;
+ * - `later`: changed terms, where a TV without one said "not now" (its days count from `at`);
+ * - `policy`: the privacy policy, shown.
+ */
+export type TvText = 'agreed' | 'abroad' | 'kept' | 'later' | 'policy';
+
+/** Which version, in which language, when (this TV's clock), and the licence number our server has it under (`null`: not sent). */
 export interface TvAgreement {
   readonly version: string;
   readonly lang: string;
   readonly at: number;
-  readonly yes: boolean;
   readonly sentFor: string | null;
 }
 
@@ -42,9 +55,14 @@ export interface TvAnswers {
   readonly reports?: TvAnswer;
   readonly sync?: TvAnswer;
   readonly agreed?: TvAgreement;
+  readonly abroad?: TvAgreement;
+  readonly kept?: TvAgreement;
+  readonly later?: TvAgreement;
+  readonly policy?: TvAgreement;
 }
 
 const QUESTIONS: readonly TvQuestion[] = ['trialId', 'backup', 'reports', 'sync'];
+const TEXTS: readonly TvText[] = ['agreed', 'abroad', 'kept', 'later', 'policy'];
 
 function isAnswer(value: unknown): value is TvAnswer {
   if (typeof value !== 'object' || value === null) return false;
@@ -53,9 +71,9 @@ function isAnswer(value: unknown): value is TvAnswer {
 }
 
 function isAgreement(value: unknown): value is TvAgreement {
-  if (!isAnswer(value)) return false;
-  const { version, sentFor } = value as Partial<TvAgreement>;
-  return typeof version === 'string' && (sentFor === null || typeof sentFor === 'string');
+  if (typeof value !== 'object' || value === null) return false;
+  const { version, lang, at, sentFor } = value as Partial<TvAgreement>;
+  return typeof version === 'string' && typeof lang === 'string' && typeof at === 'number' && (sentFor === null || typeof sentFor === 'string');
 }
 
 /** The kept record as it reads: anything malformed counts as not answered. */
@@ -68,8 +86,10 @@ export function readTvAnswers(stored: unknown): TvAnswers {
     const answer = record[question];
     if (isAnswer(answer)) answers[question] = { yes: answer.yes, at: answer.at, lang: answer.lang };
   }
-  const agreed = record['agreed'];
-  if (isAgreement(agreed)) answers.agreed = { version: agreed.version, lang: agreed.lang, at: agreed.at, yes: agreed.yes, sentFor: agreed.sentFor };
+  for (let i = 0; i < TEXTS.length; i++) {
+    const said = record[TEXTS[i]!];
+    if (isAgreement(said)) answers[TEXTS[i]!] = { version: said.version, lang: said.lang, at: said.at, sentFor: said.sentFor };
+  }
   return answers;
 }
 

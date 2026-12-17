@@ -40,6 +40,7 @@ import type { CancelToken } from './rpc';
 import type { Clock } from './throttle';
 import { Throttle } from './throttle';
 import type { TvAnswers, TvQuestion } from './tv-answers';
+import type { TvTexts } from './tv-answers-store';
 import { putTvAnswer } from './tv-answers-store';
 
 /** Texts one scan takes (step 68d's page follows up to 10). */
@@ -57,12 +58,13 @@ export interface ExtrasServiceOptions {
   now?: () => number;
 }
 
-/** An answer given at this TV: the same one for each of `questions` (one screen may ask two things). */
+/** An answer given at this TV: the same one for each of `questions` (one screen may ask two things), and what was said to each of `texts` (its version). */
 export interface TvAnswerRequest {
   readonly questions: readonly TvQuestion[];
   readonly yes: boolean;
   /** The language the question was shown in. */
   readonly lang: string;
+  readonly texts?: TvTexts;
 }
 
 /** What to scan for: raw user texts, normalized as names are. */
@@ -133,10 +135,10 @@ export class ExtrasService {
 
   /** Keeps this TV's answer, with when it was given; answers every answer now kept. */
   async answerTv(req: TvAnswerRequest): Promise<TvAnswers> {
-    const { questions, yes, lang } = req;
+    const { questions, yes, lang, texts } = req;
     if (typeof yes !== 'boolean' || typeof lang !== 'string') throw new TypeError('An answer is a yes or a no, in a language');
     const at = (this.options.now ?? Date.now)();
-    return transact<TvAnswers>(await this.db(), STORE.kv, 'readwrite', (tx, done) => putTvAnswer(tx.objectStore(STORE.kv), questions, { yes, at, lang }, done));
+    return transact<TvAnswers>(await this.db(), STORE.kv, 'readwrite', (tx, done) => putTvAnswer(tx.objectStore(STORE.kv), questions, { yes, at, lang }, done, texts));
   }
 
   /** The guide scan (see the module comment). Rejects with a `RangeError` for more than `SCAN_TEXTS_MAX` texts. */

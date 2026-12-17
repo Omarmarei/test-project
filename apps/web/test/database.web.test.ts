@@ -97,6 +97,7 @@ describe('the tables', () => {
       'SyncSlot',
       'Takedown',
       'TelemetryEvent',
+      'TermsAgreement',
       'Trial',
       'TvCountry',
       'Voucher',
@@ -176,6 +177,7 @@ describe('the tables', () => {
     expect(columns('Household')).toStrictEqual(['id', 'authHash', 'createdAt', 'seatRemovals', 'syncFloor', 'frozenAt', 'refusedJoins', 'lastRefusedJoinAt', 'movedTo'].sort());
     expect(columns('PaymentIssue')).toStrictEqual(['id', 'kind', 'store', 'refHash', 'householdId', 'tvIdHash', 'at', 'amount', 'currency'].sort());
     expect(columns('TvCountry')).toStrictEqual(['tvIdHash', 'country', 'firstSeen', 'lastSeen', 'checks'].sort());
+    expect(columns('TermsAgreement')).toStrictEqual(['tvIdHash', 'kind', 'version', 'lang', 'agreedAt', 'receivedAt', 'country', 'storeCountry'].sort());
     expect(columns('Seat')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'labelNonce', 'labelCt', 'addedAt', 'seenAt'].sort());
     // `coveredTvIdHash` from step 90b1 (decision 20): the TV a One covers; `PaymentStart` names it where the payment can't.
     // Step 94e: what the buyer paid (when the store says), its US dollar value, and the country of the request that set the price.
@@ -535,6 +537,29 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
     expect(await refusal(COUNTRY, [day, null, hash('u')])).toStrictEqual({});
     // (node-postgres sent `day` as local time, so only the country is compared.)
     expect(await client.trial.findUniqueOrThrow({ where: { tvIdHash: hash('t') } })).toMatchObject({ lockCountry: 'SA' });
+  });
+
+  it('keep what a TV agreed to as a known text, a day, a language and country codes, once for each version, gone with its TV', async () => {
+    const ROW = 'INSERT INTO "TermsAgreement" ("tvIdHash", "kind", "version", "lang", "agreedAt", "country", "storeCountry") VALUES ($1, $2, $3, $4, now(), $5, $6)';
+    const good = [hash('y'), 'terms', '2026-12-16', 'ar', 'SA', 'EG'] as const;
+    expect(await refusal(ROW, [...good])).toStrictEqual({ code: '23503', constraint: 'TermsAgreement_tvIdHash_fkey' });
+    await client.trial.create({ data: { tvIdHash: hash('y'), secretHash: hash('s'), platform: 'webos' } });
+    const BAD: ReadonlyArray<readonly [number, string | null, string]> = [
+      [1, 'privacy', 'TermsAgreement_kind'],
+      [2, '2026-12', 'TermsAgreement_version'],
+      [2, 'x2026-12-16', 'TermsAgreement_version'],
+      [3, 'de', 'TermsAgreement_lang'],
+      [4, 'sa', 'TermsAgreement_countries'],
+      [5, 'EGY', 'TermsAgreement_countries'],
+    ];
+    for (const [at, value, constraint] of BAD) expect(await refusal(ROW, good.map((one, n) => (n === at ? value : one))), String(value)).toStrictEqual({ code: '23514', constraint });
+    expect(await refusal(ROW, [...good])).toStrictEqual({});
+    expect(await refusal(ROW, [...good])).toStrictEqual({ code: '23505', constraint: 'TermsAgreement_pkey' });
+    expect(await refusal(ROW, [hash('y'), 'abroad', '2026-12-16', 'fr', null, null])).toStrictEqual({});
+    expect(await refusal(ROW, [hash('y'), 'terms', '2027-06-01', 'es', null, null])).toStrictEqual({});
+    expect(await client.termsAgreement.count({ where: { tvIdHash: hash('y') } })).toBe(3);
+    await client.trial.delete({ where: { tvIdHash: hash('y') } });
+    expect(await client.termsAgreement.count({ where: { tvIdHash: hash('y') } })).toBe(0);
   });
 
   it('keep a TV’s countries only as country codes, one row per country, gone with its TV (step 94c1)', async () => {

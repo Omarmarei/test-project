@@ -425,7 +425,7 @@ export default defineConfig(
             { target: ['app-web'], allow: ['admin/index.ts'] },
             // platform-tizen's Samsung Checkout (step 76a2), which only licence.js imports (main.js never holds it).
             { target: ['platform-tizen'], allow: ['src/samsung-checkout.ts'] },
-            { target: ['protocol'], allow: ['src/address.ts', 'src/check-samples.ts', 'src/backup-limits.ts', 'src/scrub.ts', 'src/telemetry-buckets.ts', 'src/legal.ts', 'src/legal-common.ts', 'src/legal-en.ts', 'src/legal-ar.ts', 'src/legal-fr.ts', 'src/legal-es.ts', 'src/rules.ts', 'src/refunds.ts', 'src/licence.ts', 'src/pairing.ts', 'src/relay.ts', 'src/relay-frames.ts', 'src/sync.ts', 'src/sync-limits.ts', 'src/tv-id.ts', 'src/mark.ts'] },
+            { target: ['protocol'], allow: ['src/address.ts', 'src/check-samples.ts', 'src/backup-limits.ts', 'src/scrub.ts', 'src/telemetry-buckets.ts', 'src/legal.ts', 'src/legal-common.ts', 'src/legal-en.ts', 'src/legal-ar.ts', 'src/legal-fr.ts', 'src/legal-es.ts', 'src/legal-key-en.ts', 'src/legal-key-ar.ts', 'src/legal-key-fr.ts', 'src/legal-key-es.ts', 'src/legal-version.ts', 'src/rules.ts', 'src/refunds.ts', 'src/licence.ts', 'src/pairing.ts', 'src/relay.ts', 'src/relay-frames.ts', 'src/sync.ts', 'src/sync-limits.ts', 'src/tv-id.ts', 'src/mark.ts'] },
           ],
         },
       ],
