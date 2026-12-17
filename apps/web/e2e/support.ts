@@ -161,7 +161,7 @@ export const test = base.extend<Fixtures>({
   },
   requests: [
     async ({ page, address, baseURL }, use) => {
-      await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': address });
+      await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': address, 'x-vercel-ip-country': 'US' });
       const urls: string[] = [];
       page.on('request', (request) => urls.push(request.url()));
       await use(urls);

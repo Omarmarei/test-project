@@ -47,6 +47,16 @@ describe('the buy page and its database', () => {
     expect(seen.shown).toStrictEqual(['household EG']);
   });
 
+  it('asks for a new QR where the household’s country isn’t known, and only there', async () => {
+    const nowhere = async (query: Record<string, string>): Promise<unknown> => ((await page(query)).props as { nowhere?: unknown }).nowhere;
+    expect([await nowhere(QR), await nowhere({})]).toStrictEqual([false, false]);
+    Object.assign(seen, { tvs: { country: null, upgrade: false } });
+    expect([await nowhere(QR), await nowhere({})]).toStrictEqual([true, false]);
+    // Not read (the caller's limit, a failed read): the phone's country's offers.
+    Object.assign(seen, { tvs: null });
+    expect(await nowhere(QR)).toBe(false);
+  });
+
   it('shows the refund of the country whose prices it shows: the QR’s TVs’, else the phone’s', async () => {
     const refund = async (query: Record<string, string>): Promise<unknown> => ((await page(query)).props as { refund?: unknown }).refund;
     expect(await refund({})).toBe('EG');

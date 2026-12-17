@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { sha256, signKeyPairFromSeed, toBase64Url, tokenHash, utf8, verifyLicenceToken } from '@lablo/crypto';
 import { LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema, samsungListResponseSchema } from '@lablo/protocol/licence';
 import { describe, expect, it } from 'vitest';
-import { LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_PURCHASE_PATH, LICENCE_REDEEM_PATH, LICENCE_SAMSUNG_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_PATH, LICENCE_SEAT_REMOVE_PATH, LicenceStandIn, STAND_IN_SAMSUNG, devLicenceTokenKey, licencePath, lockingLicence, samsungCheckValue } from './licence-stand-in';
+import { LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_PAYMENT_PATH, LICENCE_PURCHASE_PATH, LICENCE_REDEEM_PATH, LICENCE_SAMSUNG_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_PATH, LICENCE_SEAT_REMOVE_PATH, LicenceStandIn, STAND_IN_SAMSUNG, devLicenceTokenKey, licencePath, lockingLicence, samsungCheckValue } from './licence-stand-in';
 
 // RELAY step 72b: the e2e's stand-in for apps/web's `POST /v1/licence/check`.
 
@@ -459,6 +459,32 @@ describe('LicenceStandIn', () => {
     ];
     for (const one of bad) expect((await one).status).toBe(400);
     expect(standIn.requests.filter((r) => r.path === LICENCE_SAMSUNG_PATH).map((r) => r.status)).toEqual([401, 401, 200, 200, 404, 401, 200, 200, 503, 503, 200, 400, 400, 400, 400, 400, 400, 400, 400, 400]);
+  });
+
+  it('answers the payment start as the server: 204 for a TV seated in the household, with the upgrade named or not; why not otherwise', async () => {
+    expect([LICENCE_PAYMENT_PATH, licencePath(LICENCE_PAYMENT_PATH)]).toEqual(['/v1/licence/payment', true]);
+    const standIn = new LicenceStandIn(() => NOW);
+    const home = toBase64Url(new Uint8Array(32).fill(3));
+    const start = (fields: Record<string, unknown> = {}) => {
+      const base = JSON.parse(new TextDecoder().decode(body())) as Record<string, unknown>;
+      return standIn.answer('POST', LICENCE_PAYMENT_PATH, new TextEncoder().encode(JSON.stringify({ tvId: base.tvId, secret: base.secret, householdId: home, auth: home, ...fields })));
+    };
+    // A TV that never asked anything; then one with no household there, then seated in it.
+    expect((await start()).status).toBe(401);
+    standIn.next = { state: 'locked' };
+    await standIn.answer('POST', LICENCE_CHECK_PATH, body());
+    expect((await start()).status).toBe(404);
+    standIn.seat(home, home, { nonce: 'n', ct: 'c' });
+    expect((await start()).status).toBe(409);
+    standIn.household = { state: 'locked' };
+    await standIn.answer('POST', LICENCE_HOUSEHOLD_PATH, body({ householdId: home, auth: home, label: { nonce: toBase64Url(new Uint8Array(24)), ct: toBase64Url(new Uint8Array(20)) } }));
+    const yes = await start();
+    expect([yes.status, yes.body, (await start({ product: 'upgrade' })).status]).toEqual([204, '', 204]);
+    expect((await start({ auth: toBase64Url(new Uint8Array(32).fill(4)) })).status).toBe(401);
+    for (const bad of [{ product: 'two' }, { extra: 1 }]) expect((await start(bad)).status).toBe(400);
+    standIn.payment = { status: 403, error: 'not_offered' };
+    const no = await start();
+    expect([no.status, no.body]).toEqual([403, '{"error":"not_offered"}']);
   });
 
   it('answers the TV\u2019s preflight', async () => {

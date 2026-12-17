@@ -437,6 +437,9 @@ describe('a TV’s QR (step 78w4a)', () => {
       expect(firstView(null, bad, false)).toStrictEqual({ kind: 'tvLink' });
       expect(firstView(ORDER, bad, true)).toStrictEqual({ kind: 'tvLink' });
     }
+    // A household the server has no country for: no price, so a new QR; paid already stays paid.
+    expect(firstView(null, HOME, false, true)).toStrictEqual({ kind: 'tvLink' });
+    expect(firstView(null, HOME, true, true)).toStrictEqual({ kind: 'tvPaid' });
     // Without one, as before: the offers, the order's poll, or no such order.
     expect(firstView(null, null, false)).toStrictEqual({ kind: 'offers' });
     expect(firstView(null, null, true)).toStrictEqual({ kind: 'offers' });

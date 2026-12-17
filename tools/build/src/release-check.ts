@@ -88,6 +88,15 @@ export function storePlaceholderProblems(files: ReadonlyArray<{ readonly name: s
   return problems;
 }
 
+/** The config the website serves until the admin panel publishes one, signed. */
+export const SIGNED_CONFIG_FILE = 'config/config.signed.json';
+
+/** The signed config (`text`, the file's) lists the countries where Lablo is offered: without the list it is offered, and sold, everywhere. */
+export function offerProblems(text: string): string[] {
+  const doc = JSON.parse((JSON.parse(text) as { doc: string }).doc) as { offer?: unknown };
+  return doc.offer === undefined ? [`${SIGNED_CONFIG_FILE} lists no countries (\`offer\`): Lablo would be offered everywhere. Add the list to config/config.json and sign it`] : [];
+}
+
 /** Files that never belong in the public repo, by extension. */
 const FORBIDDEN_FILE = /\.(p12|pfx|pem|key|jks|keystore|ipk|wgt|tpk|apk|exe|dll|zip|sdk|crt|cer)$/i;
 /** Allowed despite the extension (public test material); none yet. */

@@ -58,12 +58,17 @@
  * anything (the ask doesn't make it known) or another `auth`, 404 for a household it doesn't know;
  * else the app id, the zone and the list's `CheckValue`, made with the stand-in's own made-up key
  * (`STAND_IN_SAMSUNG`) by Samsung's formula (`samsungCheckValue`), so a test recomputes it.
+ *
+ * **The payment start** (`POST /v1/licence/payment`, the route's exact fields, else 400): `payment`
+ * set answers it (a status and its `error`, as the server's 403 `not_offered`); 401 for a TV that
+ * never asked anything or another `auth`, 404 for a household it doesn't know, 409 for a TV with no
+ * seat there; else 204. The TV pays only after that yes.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHmac, randomBytes } from 'node:crypto';
 import { sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
 import type { CodeLicence, SealedLabel } from '@lablo/protocol/licence';
-import { LICENCE_DEV_SEED_LABEL, LICENCE_SEATS_MAX, SEAT_REMOVALS_DAYS, SEAT_REMOVALS_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, purchaseRequestSchema, samsungListRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
+import { LICENCE_DEV_SEED_LABEL, LICENCE_SEATS_MAX, SEAT_REMOVALS_DAYS, SEAT_REMOVALS_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, paymentStartRequestSchema, purchaseRequestSchema, samsungListRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
 import type { StandInAnswer } from './pair-stand-in';
 
 /** The check's route. */
@@ -79,7 +84,9 @@ export const LICENCE_PURCHASE_PATH = '/v1/licence/purchase';
 export const LICENCE_REDEEM_PATH = '/v1/licence/redeem';
 /** Samsung's lists' keys (step 76a3). */
 export const LICENCE_SAMSUNG_PATH = '/v1/licence/samsung';
-const PATHS = [LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_SEAT_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_REMOVE_PATH, LICENCE_PURCHASE_PATH, LICENCE_REDEEM_PATH, LICENCE_SAMSUNG_PATH];
+/** This TV is about to pay at Paymentwall. */
+export const LICENCE_PAYMENT_PATH = '/v1/licence/payment';
+const PATHS = [LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_SEAT_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_REMOVE_PATH, LICENCE_PURCHASE_PATH, LICENCE_REDEEM_PATH, LICENCE_SAMSUNG_PATH, LICENCE_PAYMENT_PATH];
 
 /** The stand-in's Samsung setup (step 76a3): made up, never a real DPI key or app. */
 export const STAND_IN_SAMSUNG = { key: 'stand-in-dpi-key-76a3', appId: '3201911000001', zone: 'DEV' } as const;
@@ -192,6 +199,8 @@ const FOUR_FIELDS = 'auth,householdId,secret,tvId';
 const SEVEN_FIELDS = 'appVersion,auth,householdId,label,platform,secret,tvId';
 const PURCHASE_FIELDS = 'appVersion,auth,country,householdId,platform,product,receipt,secret,store,tvId';
 const REDEEM_FIELDS = 'appVersion,code,platform,secret,tvId';
+/** The payment start that names the upgrade (without: `FOUR_FIELDS`). */
+const PAYMENT_UPGRADE_FIELDS = 'auth,householdId,product,secret,tvId';
 const SAMSUNG_PRODUCTS_FIELDS = 'country,list,secret,tvId';
 const SAMSUNG_PURCHASES_FIELDS = 'auth,country,householdId,list,page,secret,tvId';
 
@@ -227,6 +236,8 @@ export class LicenceStandIn {
   redeem: LicenceStandInNext | null = null;
   /** What the next asks for Samsung's lists' keys get: a status (the server's env unset: 503), or `null`: the keys (step 76a3). */
   samsung: { readonly status: number } | null = null;
+  /** What the next payment starts get: a refusal, or `null`: the server's own answer (204 for a seated TV). */
+  payment: { readonly status: number; readonly error: string } | null = null;
   /** The receipts taken, and the household each paid for (step 74a3). */
   readonly receipts = new Map<string, string>();
   /** The vouchers the test gave: each one's licence (`lock`: a reviewer's, none; step 74b), `null` once used (step 74a3). */
@@ -269,7 +280,9 @@ export class LicenceStandIn {
                   ? this.use(parsed)
                   : path === LICENCE_SAMSUNG_PATH
                     ? this.samsungKey(parsed)
-                    : this.handle(parsed);
+                    : path === LICENCE_PAYMENT_PATH
+                      ? this.start(parsed)
+                      : this.handle(parsed);
     this.requests.push({ path, body: parsed, status });
     return Promise.resolve(json(status, answer));
   }
@@ -339,6 +352,18 @@ export class LicenceStandIn {
     const seated = this.seatIn(householdId, tvId, label);
     if (seated !== 'seated') return [409, '{"error":"conflict"}'];
     return this.token(tvId, this.forTv(tvId, next));
+  }
+
+  private start(parsed: unknown): [number, string] {
+    const request = paymentStartRequestSchema.safeParse(parsed);
+    if (!request.success || keysOf(parsed) !== (request.data.product === undefined ? FOUR_FIELDS : PAYMENT_UPGRADE_FIELDS)) return [400, '{"error":"invalid"}'];
+    if (this.payment !== null) return [this.payment.status, JSON.stringify({ error: this.payment.error })];
+    const { householdId, auth, tvId } = request.data;
+    if (!this.tvs.has(tvId)) return [401, '{"error":"unauthorized"}'];
+    const household = this.households.get(householdId);
+    if (household === undefined) return [404, '{"error":"not_found"}'];
+    if (household.authHash !== tokenHash(auth)) return [401, '{"error":"unauthorized"}'];
+    return this.seatOf(tvId)?.householdId === householdId ? [204, ''] : [409, '{"error":"conflict"}'];
   }
 
   private joinOne(parsed: unknown): [number, string] {

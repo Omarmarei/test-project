@@ -165,7 +165,7 @@ async function typeVoucher(remote: RemoteDriver, screen: Locator, typed: string)
 }
 
 for (const { locale, tag, product, goodsid, country, amount, currency, revenue } of [
-  { locale: 'en-US', tag: 'en', product: 'home', goodsid: 'LABLO_HOME', country: null, amount: '24.99', currency: 'USD', revenue: '24.99' },
+  { locale: 'en-US', tag: 'en', product: 'home', goodsid: 'LABLO_HOME', country: 'US', amount: '24.99', currency: 'USD', revenue: '24.99' },
   // (Paymentwall's REVENUE_PAYMENT is in US dollars: SAR 49.00 is about US$13.07.)
   { locale: 'ar-SA', tag: 'ar', product: 'one', goodsid: 'LABLO_ONE', country: 'SA', amount: '49.00', currency: 'SAR', revenue: '13.07' },
 ] as const) {
@@ -178,9 +178,11 @@ for (const { locale, tag, product, goodsid, country, amount, currency, revenue }
     const remote = new RemoteDriver(page);
     const device = `e2e-api-78w5-${tag}-${Date.now()}`;
     // (The phone's country, as the host's geo header gives it: the page's prices.)
-    const phone = await browser.newContext({ ...devices['Pixel 7'], ...(country === null ? {} : { extraHTTPHeaders: { 'x-vercel-ip-country': country } }) });
+    const phone = await browser.newContext({ ...devices['Pixel 7'], extraHTTPHeaders: { 'x-vercel-ip-country': country } });
     try {
       await withFront(async (front) => {
+        // (The TV is where the code is bought: a website code works only there.)
+        front.setCountry(country);
         // Every TV locked; the checks can't reach the server, so the TV counts its own trial.
         front.serve(devSignedAnswer(doc({ licence: lockingLicence(42, Date.now() - DAY) })));
         await page.route(CHECK, (route) => route.abort());

@@ -45,7 +45,7 @@ export type BuyView =
   | { readonly kind: 'unknown' }
   /** A TV's QR (step 78w4a): back from the widget, paid; the TV picks the licence up itself. */
   | { readonly kind: 'tvPaid' }
-  /** A TV's QR whose household the page can't use: a malformed `h`, or one the server doesn't know. */
+  /** A TV's QR whose household the page can't use: a malformed `h`, one the server doesn't know, or one whose country it doesn't know (the TV says it as it shows a new QR). */
   | { readonly kind: 'tvLink' };
 
 /** A buyer's address for the code mail (step 87b2), as `normalEmail` gives it, and whether the code is a gift (the code mail's opening). */
@@ -58,12 +58,13 @@ export type StartResult ={ readonly kind: 'leave'; readonly widget: string } | {
 
 /**
  * The page's first view from its query: a TV's QR (`h`, step 78w4a) wins over an order; then the
- * offers, or, back from the widget, its paid view (`paid`) or the order's poll (`order`).
+ * offers, or, back from the widget, its paid view (`paid`) or the order's poll (`order`). `nowhere`:
+ * the server knows no country for the household, so it has no price to show.
  */
-export function firstView(order: string | null, household: string | null, paid: boolean): BuyView {
+export function firstView(order: string | null, household: string | null, paid: boolean, nowhere = false): BuyView {
   if (household !== null) {
     if (!isHouseholdId(household)) return { kind: 'tvLink' };
-    return paid ? { kind: 'tvPaid' } : { kind: 'offers' };
+    return paid ? { kind: 'tvPaid' } : { kind: nowhere ? 'tvLink' : 'offers' };
   }
   if (order === null) return { kind: 'offers' };
   return isOrderId(order) ? { kind: 'confirming' } : { kind: 'unknown' };

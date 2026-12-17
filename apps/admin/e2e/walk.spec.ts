@@ -850,8 +850,9 @@ test('the prices page: the book’s first website price, with its warnings, a fl
   await expect(page.getByTestId('copy-form')).toBeVisible();
   await expect(page.getByTestId('price-countries').locator('tbody tr')).toHaveText([['EG', words.no, words.yes].join('')]);
 
-  // The website's One at US$12.99 for every country, from now: the preview warns that the book takes over and the sale opens.
+  // The website's One at US$12.99 in the US, from now: the preview warns that the book takes over and the sale opens.
   const form = page.getByTestId('price-form');
+  await form.locator('input[name="country"]').fill('us');
   await form.locator('input[name="amount"]').fill('12.99');
   const change = page.getByTestId('price-change');
   await change.getByRole('button', { name: words.change }).click();
@@ -864,7 +865,7 @@ test('the prices page: the book’s first website price, with its warnings, a fl
   await expect(page.getByTestId('price-switch')).toHaveText(words.inCharge);
   const row = page.getByTestId('prices').locator('tbody tr');
   await expect(row).toHaveCount(1);
-  await expect(row.locator('td').nth(0)).toHaveText('*');
+  await expect(row.locator('td').nth(0)).toHaveText('US');
   await expect(row.locator('td').nth(2)).toContainText('12.99 USD (US$12.99)');
   await expect(row.locator('td').nth(3)).toHaveText(/^\s*$/);
   await expect(page.getByTestId('copy-form')).toHaveCount(0);
@@ -932,7 +933,7 @@ test('the prices page: the book’s first website price, with its warnings, a fl
   ]);
   const prices = await mainRows(`SELECT "product" AS "product", "channel" AS "channel", "country" AS "country", "amount" AS "amount", "validTo" AS "validTo" FROM "PriceBook" ORDER BY "channel" DESC`);
   expect(prices).toStrictEqual([
-    { product: 'one', channel: 'web', country: '*', amount: '12.99', validTo: null },
+    { product: 'one', channel: 'web', country: 'US', amount: '12.99', validTo: null },
     { product: 'one', channel: 'lg', country: 'SA', amount: '60.00', validTo: null },
   ]);
   expect(await mainRows(`SELECT "channel" AS "channel", "country" AS "country", "doneAt" IS NOT NULL AS "done" FROM "PortalTask"`)).toStrictEqual([{ channel: 'lg', country: 'SA', done: true }]);
@@ -1213,6 +1214,12 @@ test('the control room: a draft started, a lock rule saved with its TVs counted,
     { id: 'walk-news', match: {}, mode: 'notice', message: { en: 'Walk news.', ar: 'أخبار الجولة.', fr: 'Nouvelles de la visite.' } },
   ]);
 
+  // Where Lablo is offered: the whole list, in any case and order, shown sorted.
+  await expect(page.getByTestId('control-offer-list')).toHaveText(words.offerEverywhere);
+  await page.getByTestId('control-form-offer').getByTestId('control-offer-offerCountries').fill('us, eg');
+  await page.getByTestId('control-form-offer').getByTestId('control-form-offer-save').click();
+  await expect(page.getByTestId('control-offer-list')).toHaveText(words.offerList(['EG', 'US']));
+
   // Another tab saves first: this page's form is at an older revision, so its save is refused.
   await asOwner('UPDATE "ConfigDraft" SET "revision" = "revision" + 1');
   const grace = page.getByTestId('control-form-grace');
@@ -1228,6 +1235,7 @@ test('the control room: a draft started, a lock rule saved with its TVs counted,
   await expect(page.getByTestId('control-no-draft')).toHaveText(words.noDraft);
   expect(await ownerRows(`SELECT "action" AS "action", "outcome" AS "outcome" FROM "AdminAudit" WHERE "action" LIKE 'control.%' AND "outcome" <> 'start' ORDER BY "id"`)).toStrictEqual([
     { action: 'control.start', outcome: 'ok' },
+    { action: 'control.save', outcome: 'ok' },
     { action: 'control.save', outcome: 'ok' },
     { action: 'control.save', outcome: 'ok' },
     { action: 'control.save', outcome: 'refused' },

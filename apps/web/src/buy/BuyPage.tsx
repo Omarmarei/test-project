@@ -55,6 +55,8 @@ export interface BuyPageProps {
   readonly order: string | null;
   /** `?h=` as given (a TV's QR, step 78w4a: its household), or null. */
   readonly household?: string | null;
+  /** The server knows no country for that household (or no such household): no price to show, so the page asks for a new QR. */
+  readonly nowhere?: boolean;
   /** `?paid=1` (Paymentwall's success URL for a TV's QR). */
   readonly paid?: boolean;
   /** Whether the server can mail (step 87b2, `mailOffered`): the address box and "Lost your code?" show only then. */
@@ -79,12 +81,12 @@ const LINE: Readonly<Record<LicenceProduct, MessageKey>> = { one: 'buy.oneLine',
 const localStore: StorageOf = () => window.localStorage;
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function BuyPage({ lang, model, order: givenOrder, household = null, paid = false, mail = false, locked = null, refund = 'unknown', contact, footer, notice = null, api: givenApi }: BuyPageProps): ReactNode {
+export function BuyPage({ lang, model, order: givenOrder, household = null, nowhere = false, paid = false, mail = false, locked = null, refund = 'unknown', contact, footer, notice = null, api: givenApi }: BuyPageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createBuyApi(), [givenApi]);
   // A TV's QR (step 78w4a) wins over an order: no code, no poll.
   const tv = household !== null && isHouseholdId(household) ? household : null;
   const order = household === null ? givenOrder : null;
-  const [view, setView] = useState<BuyView>(() => firstView(order, household, paid));
+  const [view, setView] = useState<BuyView>(() => firstView(order, household, paid, nowhere));
   const [canCopy, setCanCopy] = useState(false);
   const [copied, setCopied] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);

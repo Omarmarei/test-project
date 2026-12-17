@@ -67,6 +67,7 @@ export default async function Page(props: PageProps): Promise<ReactNode> {
       model={model}
       order={first(query.order)}
       household={household}
+      nowhere={tvs !== null && tvs.country === null}
       paid={first(query.paid) === '1'}
       mail={mailOffered()}
       locked={locked}

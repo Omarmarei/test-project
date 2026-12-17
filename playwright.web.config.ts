@@ -47,7 +47,8 @@ export default defineConfig({
     // minute to 62 (leg 312), back to back to 57 (leg 314). The relay here allows 240 joins a minute (step 79e1);
     // production's 60 is one household's.
     { ...TV, name: 'tv-helpers', testMatch: /(phone-remote-api|helper-no-plaintext)\.spec\.ts$/, grep: HELPER_TESTS, fullyParallel: false },
-    { name: 'phone', testDir: 'apps/web/e2e', use: { ...devices['Pixel 7'], baseURL: `http://127.0.0.1:${PORT}` } },
+    // (Its visitor is in the US unless a spec says otherwise: the website sells by country, with no default price.)
+    { name: 'phone', testDir: 'apps/web/e2e', use: { ...devices['Pixel 7'], baseURL: `http://127.0.0.1:${PORT}`, extraHTTPHeaders: { 'x-vercel-ip-country': 'US' } } },
     {
       ...TV,
       grepInvert: HELPER_TESTS,
