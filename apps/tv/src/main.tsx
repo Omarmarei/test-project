@@ -3,10 +3,11 @@ import { render } from 'preact';
 import type { CatalogItem, ContentKey, DeviceTier, SearchHit } from '@lablo/core';
 import { normalizeLang } from '@lablo/core';
 import type { BackupCallRequest, DiagSendResult, LastChannel, LoadedProfile } from '@lablo/data';
+import { answeredYes, saidYes } from '@lablo/data/client';
 import { followsOf, prayerOf, prayerOffOf, sameFollow, tipsShownOf, titleFollow, trialWarnedOf } from '@lablo/data/client';
 import type { Language, Navigator } from '@lablo/ui';
 import { Spinner, setScreenKeyboardLabels, setScreenKeyboardPhone, sharedScreenKeyboard } from '@lablo/ui';
-import { backupRequest, consentOf, declinedOf } from './backup/backup-request';
+import { answersOf, backupRequest } from './backup/backup-request';
 import { createBackupSchedule } from './backup/backup-schedule';
 import { applySync } from './sync/sync-apply';
 import { createSyncSchedule } from './sync/sync-schedule';
@@ -115,7 +116,7 @@ import { createPlatform } from './platform';
 import { createCrashReporter, listenForCrashes } from './telemetry/crash-state';
 import { appStartEvent, capabilityEvent, deviceProbes, diagParts } from './telemetry/telemetry-events';
 import { onboardingSends } from './telemetry/onboarding-sends';
-import { createTelemetry, telemetryOn } from './telemetry/telemetry-state';
+import { createTelemetry } from './telemetry/telemetry-state';
 import { createFunnel, licenceStep, recordPlayer, recordRefresh, tipEvent } from './telemetry/usage-events';
 import { installTestHook } from './test-hook';
 
@@ -223,28 +224,40 @@ const BACKUP_BUILD = { platform: __PLATFORM__, appId: __APP_ID__ };
 const PAIR_PLATFORM = __PLATFORM__ === 'browser' ? null : __PLATFORM__;
 
 /**
- * The backup worker's request for an upload or Settings' backup page: the profile's consent read
- * afresh, the device ID only after "Allow" (`backupRequest`), else the backup code.
+ * The backup worker's request for an upload or Settings' backup page: the device ID only after this
+ * TV's "yes" to the backup, read afresh, else the backup code.
  */
 function backupCall(): Promise<BackupCallRequest> {
-  return consentCall(false).then((asked) => asked.call);
+  return idCall('backup', false).then((asked) => asked.call);
 }
 
-/** The profile's consent read afresh, and the backup's request for it; `allow` (step 96y): the user has just said "Allow". */
-function consentCall(allow: boolean): Promise<{ consent: boolean | null; call: BackupCallRequest }> {
+/**
+ * This TV's answer about one use of its ID, read afresh, and the request it allows
+ * (`backupRequest`): a yes to the backup reads no ID for the trial, nor the other way round.
+ * `allow` (step 96y): the user has just said "Allow".
+ */
+function idCall(use: 'trialId' | 'backup', allow: boolean): Promise<{ said: boolean | null; call: BackupCallRequest }> {
   return dataEngine()
     .profile()
     .then((profile) => {
-      const consent = allow || consentOf(profile);
-      return backupRequest(platform, consent, BACKUP_BUILD).then((prepared) => ({ consent, call: { platform: prepared.platform, appId: prepared.appId, secret: prepared.secret, base: configRequest.base } }));
+      const said = allow || answeredYes(answersOf(profile), use);
+      return backupRequest(platform, said, BACKUP_BUILD).then((prepared) => ({ said, call: { platform: prepared.platform, appId: prepared.appId, secret: prepared.secret, base: configRequest.base } }));
     });
 }
 
-/** Keeps an onboarding answer in the profile. Best effort: one that can't be saved is asked again on the next start. */
+/** The app's language now, kept with each answer given at this TV. */
+const tvLang = (): string => document.documentElement.lang;
+
+/**
+ * Keeps an onboarding answer: the language and the disclaimer in the profile, the consent as this
+ * TV's own answers, one for the trial and one for the backup (its screen asks for both). Best
+ * effort: one that can't be saved is asked again on the next start, and counts as a no until then.
+ */
 function saveAnswer(answer: OnboardingAnswer): void {
-  dataEngine()
-    .editProfile(answerEdit(answer))
-    .catch((error: unknown) => console.warn('The onboarding answer was not saved', error));
+  const data = dataEngine();
+  const saved: Promise<unknown> =
+    answer.consent === undefined ? data.editProfile(answerEdit(answer)) : data.answerTv({ questions: ['trialId', 'backup'], yes: answer.consent, lang: tvLang() });
+  saved.catch((error: unknown) => console.warn('The onboarding answer was not saved', error));
 }
 
 /**
@@ -267,6 +280,7 @@ const backup = createBackupSchedule({
 const sync = createSyncSchedule({
   engine: { syncNow: (request) => dataEngine().syncNow(request) },
   request: { base: configRequest.base },
+  lang: tvLang,
   lifecycle: (listener) => platform.onLifecycle(listener),
 });
 /** The look-up at a start with no profile is running (step 32c2): its backup worker may be in the database. */
@@ -287,8 +301,8 @@ const config = createConfigSchedule({
 /**
  * The licence (RELAY step 72a, ADR-016 §E): a licence worker once the live screen has painted and
  * the config's cached copy is read, then every 12 h; `licence.view` is main's small state signal.
- * The request is the backup's (the device ID only after "Allow"), and `declined` after "Not now"
- * (step 78x1b: no free trial; not asked yet keeps one); the worker reads them only the first time
+ * The request is the backup's (the device ID only after a "yes" to the trial), and `declined` after
+ * a "no" to it (step 78x1b: no free trial; not asked yet keeps one); the worker reads them only the first time
  * it chooses the TV's licence key. A TV that never had a verified config counts its own 42 days
  * where the build says so (step 78x2, `licencePolicyOf`).
  */
@@ -299,13 +313,13 @@ const licence = createLicenceSchedule({
       dataEngine()
         .checkLicence(request, onCached)
         .then((result) => {
-          // "Allow this TV's ID" (step 96y), once the server's answer is kept: the profile says so too, and the backup follows it.
+          // "Allow this TV's ID" (step 96y), once the server's answer is kept: this TV's answers say so too, and the backup follows it.
           if (request.allow === true && result.failure === null) saveAnswer({ consent: true });
           return result;
         }),
   },
   request: (allow) =>
-    Promise.all([consentCall(allow), platform.storeCountry === undefined ? null : platform.storeCountry()]).then(([{ consent, call }, storeCountry]) => ({ base: call.base, platform: __PLATFORM__, appVersion: __APP_VERSION__, appId: call.appId, secret: call.secret, declined: declinedOf(consent), storeCountry })),
+    Promise.all([idCall('trialId', allow), platform.storeCountry === undefined ? null : platform.storeCountry()]).then(([{ said, call }, storeCountry]) => ({ base: call.base, platform: __PLATFORM__, appVersion: __APP_VERSION__, appId: call.appId, secret: call.secret, declined: said === false, storeCountry })),
   policy: computed(() => licencePolicyOf(config.last.value, neverOnline)),
   config: config.last,
   lifecycle: (listener) => platform.onLifecycle(listener),
@@ -1081,6 +1095,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       engine: dataEngine(),
       host: {
         request: backupCall,
+        lang: tvLang,
         schedule: backup,
         quiet,
         // The start's path again: "Welcome back".
@@ -1091,8 +1106,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     // Sources › "Add a source" (step 40f): the same loader as the phone's add, the refreshes held while it runs; a removal runs with the refreshes held too.
     addSource: { loader: addLoader, refusal: addRefusal, busy: holdRefreshes, setPin: (kept) => parental.choose(kept) },
     quiet,
-    // "Usage and crash reports" (step 33b3): the profile's switch, then telemetry follows what it stored.
-    telemetry: { engine: dataEngine(), setOn: (on) => telemetry.setOn(on) },
+    // "Usage and crash reports" (step 33b3): this TV's answer, then telemetry follows what was stored.
+    telemetry: { engine: dataEngine(), lang: tvLang, setOn: (on) => telemetry.setOn(on) },
     // "Send a report to support" (step 33d2): main's parts and the session's last events; the worker adds the rest.
     report: { send: sendReport },
     // "Check the connection" (step 40a): the TV's online flag and the run's last stream; the servers through the data engine.
@@ -1789,22 +1804,21 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
  * Onboarding (RELAY steps 13a and 13b): the source loads through the data engine, and every
  * answer goes into the profile as it is given. "Start watching" opens the live screen.
  *
- * Telemetry's sends start once the consent screen's note has said what they carry (step 63b), so
- * a dropout after it is seen; at once when an earlier start showed it (`noted`: the profile holds
- * a consent answer). The gate's `disable-app` stops them meanwhile, as on the live screen.
+ * Telemetry's sends start here only on a TV that said yes to the reports before (`reports`): its
+ * sources are all gone. The gate's `disable-app` stops them meanwhile, as on the live screen.
  *
  * The screens come from onboarding.js (step 96a), with the start's spinner up while it loads.
  */
-function showOnboarding(into: Element, language: Language | null, noted: boolean): void {
-  void loadOnboarding().then((file) => openOnboarding(into, file, language, noted));
+function showOnboarding(into: Element, language: Language | null, reports: boolean): void {
+  void loadOnboarding().then((file) => openOnboarding(into, file, language, reports));
 }
 
-function openOnboarding(into: Element, { createOnboarding, OnboardingApp }: OnboardingFile, language: Language | null, noted: boolean): void {
+function openOnboarding(into: Element, { createOnboarding, OnboardingApp }: OnboardingFile, language: Language | null, reports: boolean): void {
   const data = dataEngine();
   let onboarding: Onboarding | null = null;
   const sends = onboardingSends(telemetry, () => gateStopped);
   gated = sends;
-  if (noted) sends.shown();
+  if (reports) sends.agreed();
   const loader = createEngineLoader({
     engine: data,
     tier: () => platform.info().then(
@@ -1831,6 +1845,7 @@ function openOnboarding(into: Element, { createOnboarding, OnboardingApp }: Onbo
     restoreCode: {
       engine: data,
       build: { platform: BACKUP_BUILD.platform, appId: BACKUP_BUILD.appId, base: configRequest.base },
+      underId: () => backupCall().then((call) => call.secret !== null),
       slotFree: refreshSlotFree,
       restart: (restored) => {
         // Restored: "Welcome back", as after Settings' "Restore it"; kept (a source got there meanwhile): a plain start.
@@ -1843,7 +1858,6 @@ function openOnboarding(into: Element, { createOnboarding, OnboardingApp }: Onbo
     answer: saveAnswer,
     // What "Not now" costs (step 96y, S5): the trial where the config locks this TV, followed while the consent shows.
     trial: computed(() => trialWeeksAtStake(licencePolicyOf(config.last.value, neverOnline))),
-    noted: () => sends.shown(),
   });
   onboarding = started;
   showFocus(started.nav);
@@ -1891,7 +1905,7 @@ function severalIn(profile: LoadedProfile | null): boolean {
 function introDue(profile: LoadedProfile): boolean {
   if (severalIn(profile) || tipsShownOf(profile.doc).indexOf('who-intro') !== -1 || licence.locked.peek() !== null) return false;
   const policy = licencePolicyOf(config.last.peek(), neverOnline);
-  return consentOf(profile) !== false || policy === null || policy === undefined || policy.lockFrom === null;
+  return answeredYes(answersOf(profile), 'trialId') !== false || policy === null || policy === undefined || policy.lockFrom === null;
 }
 
 /** What main keeps of the viewer watching, beside the player's memory. */
@@ -1928,11 +1942,12 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
     return;
   }
   loadViewer(profile);
-  // Telemetry's switch (step 33b1): on unless the profile says `telemetry: false`.
-  telemetry.load(telemetryOn(profile));
+  // Telemetry's switch (step 33b1): this TV's answer, off without a "yes".
+  const reports = saidYes(answersOf(profile), 'reports');
+  telemetry.load(reports);
   // (A picked viewer's view keeps the TV's viewers: the header's "Who's watching?" and Settings' row, step 81c3.)
   if (start.screen === 'home') showLive(into, start.language, restored ? null : start.resume, restored, toSources, toGuides, several, profile?.kids === true);
-  else showOnboarding(into, start.language, consentOf(profile) !== null);
+  else showOnboarding(into, start.language, reports);
   recordStart();
   // The helper's mark (step 79b3b): "‹name› is connected" over every screen and the player, in its own root before the alerts' (under them and the gate).
   const markRoot = document.createElement('div');

@@ -12,7 +12,7 @@ export const COUNSEL_PENDING: readonly string[] = [
   'onboarding.consentBackup',
   'onboarding.consentId',
   'onboarding.notNowNoTrial',
-  'onboarding.telemetryNote',
+  'onboarding.policyNote',
   'licence.noTrial',
   'licence.allow',
   'licence.allowTitle',

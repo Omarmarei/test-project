@@ -115,15 +115,9 @@ test('shows the logins row, "Welcome back"’s line, the sources row and its for
     await remote.go('OK', SETTINGS_FIRST);
     const settings = page.getByTestId('settings-screen');
     await expect(settings).toHaveAttribute('data-language', 'pseudo');
-    // Settings' "Usage and crash reports" row (step 33b3): on, then off, then on again.
+    // Settings' "Usage and crash reports" row (step 33b3): off, as on every new TV, then on, then off again.
     await toSettingsRow(remote, 'telemetry');
     const reports = page.getByTestId('settings-telemetry');
-    await expect(reports).toHaveAttribute('data-value', 'true');
-    await settled(settings, 20_000);
-    expect(await unbracketed(page, '[data-testid=settings-screen]')).toEqual([]);
-    expect(await cut(page, '[data-testid=settings-screen]')).toEqual([]);
-    await shoot(page, 'telemetry-row-en-XA');
-    await remote.go('OK', settingsRow('telemetry'));
     await expect(reports).toHaveAttribute('data-value', 'false');
     await settled(settings, 20_000);
     expect(await unbracketed(page, '[data-testid=settings-screen]')).toEqual([]);
@@ -131,6 +125,12 @@ test('shows the logins row, "Welcome back"’s line, the sources row and its for
     await shoot(page, 'telemetry-row-off-en-XA');
     await remote.go('OK', settingsRow('telemetry'));
     await expect(reports).toHaveAttribute('data-value', 'true');
+    await settled(settings, 20_000);
+    expect(await unbracketed(page, '[data-testid=settings-screen]')).toEqual([]);
+    expect(await cut(page, '[data-testid=settings-screen]')).toEqual([]);
+    await shoot(page, 'telemetry-row-en-XA');
+    await remote.go('OK', settingsRow('telemetry'));
+    await expect(reports).toHaveAttribute('data-value', 'false');
     await settled(settings, 20_000);
     // Settings' "Send a report to support" row (step 33d2), then its code (data: not bracketed).
     await fromSettingsRow(remote, 'telemetry', 'report');

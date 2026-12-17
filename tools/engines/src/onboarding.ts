@@ -92,7 +92,7 @@ export function stageBlankPage(root: string): void {
 }
 
 /** The app's database (packages/data `DB_NAME`), its profile store and the profile's key. */
-export const APP_DATABASE = { name: 'lablo', profileStore: 'profile', profileKey: 'current' } as const;
+export const APP_DATABASE = { name: 'lablo', profileStore: 'profile', profileKey: 'current', answersStore: 'kv', answersKey: 'tv.answers' } as const;
 
 /** The playlist field's input (apps/tv onboarding `fieldDomId('playlist')`). */
 export const PLAYLIST_INPUT = 'onboarding-playlist';
@@ -367,6 +367,7 @@ export interface StoredProfile {
   /** `[id, type, name]` of each source; null when there is no profile at all. */
   readonly sources: ReadonlyArray<readonly [string, string, string]> | null;
   readonly language: string | null;
+  /** This TV's own answer to the consent screen (`kv`'s `tv.answers`, the backup's): null for none. */
   readonly consent: boolean | null;
   /** What went wrong reading it. */
   readonly error?: string;
@@ -385,19 +386,22 @@ export const PROFILE_EXPRESSION = `(function () {
   open.onsuccess = function () {
     var db = open.result;
     try {
-      var request = db.transaction('${APP_DATABASE.profileStore}').objectStore('${APP_DATABASE.profileStore}').get('${APP_DATABASE.profileKey}');
-      request.onsuccess = function () {
+      var tx = db.transaction(['${APP_DATABASE.profileStore}', '${APP_DATABASE.answersStore}']);
+      var request = tx.objectStore('${APP_DATABASE.profileStore}').get('${APP_DATABASE.profileKey}');
+      var said = tx.objectStore('${APP_DATABASE.answersStore}').get('${APP_DATABASE.answersKey}');
+      tx.oncomplete = function () {
         db.close();
         var doc = request.result ? request.result.doc : null;
         if (!doc) return done({ sources: null, language: null, consent: null });
         var onboarding = doc.onboarding || {};
+        var backup = said.result ? said.result.backup : null;
         done({
           sources: (doc.sources || []).map(function (s) { return [s.id, s.type, s.name]; }),
           language: onboarding.language === undefined ? null : onboarding.language,
-          consent: onboarding.consent === undefined ? null : onboarding.consent
+          consent: backup ? backup.yes : null
         });
       };
-      request.onerror = function () { db.close(); failed(request.error); };
+      tx.onerror = function () { db.close(); failed(tx.error); };
     } catch (error) {
       db.close();
       failed(error);

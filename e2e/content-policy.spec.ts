@@ -13,7 +13,7 @@ import { devSignedAnswer } from '../tools/engines/src/config';
 import { TV_KEYS } from '../tools/engines/src/live';
 import { tvDefines } from '../tv-defines.config';
 import { doc, startConfigServer } from './config-server';
-import { settled, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto } from './onboard';
+import { settled, toSourceRow, toSourceTypes, toStartButton, trackErrors, typeInto } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, toSettingsRow } from './settings-rows';
 
@@ -284,13 +284,19 @@ for (const platform of PLATFORMS) {
       const asked = (url: string): number => provider.asked.filter((each) => each === url).length;
 
       await test.step('a playlist over http is added', async () => {
-        const onboarding = await toSourceTypes(remote, query, 'not-now');
+        const onboarding = await toSourceTypes(remote, query);
         await toSourceRow(remote, 'm3u');
         await remote.go('OK', 'form/fields/0');
         await typeInto(remote, onboarding, 'playlist', `${provider.origin}/list.m3u`);
         await remote.go('DOWN', 'form/fields/2');
         await remote.go('DOWN', 'form/actions/0');
-        await settled(await startWatching(remote, onboarding, 20_000));
+        await remote.press('OK');
+        await expect(onboarding).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });
+        await toStartButton(remote, onboarding);
+        // A store build shows the one viewer's intro after "Allow" (step 96w): "Start watching" again.
+        await remote.go('OK', 'who/start/0');
+        await remote.go('OK', 'live/channels/0');
+        await settled(page.getByTestId('live'));
       });
 
       await test.step('a channel plays', async () => {
@@ -300,11 +306,7 @@ for (const platform of PLATFORMS) {
         expect(asked('/one.wav')).toBeGreaterThan(0);
         await pressBack(page, platform);
         await expect.poll(() => remote.focusPath(), { timeout: 10_000 }).toMatch(/^live\/channels\//);
-        // A store build shows its welcome tour after the first play; Back ends it.
-        const tour = page.getByText('Welcome to Lablo (1 of 3)');
-        await expect(tour).toBeVisible({ timeout: 10_000 });
-        await pressBack(page, platform);
-        await expect(tour).toHaveCount(0);
+        // (No welcome tour after the first play: this start has shown the intro.)
       });
 
       let code = '';
@@ -331,7 +333,7 @@ for (const platform of PLATFORMS) {
           const tvRefusals = await watchRefusals(tv);
           const keys = new RemoteDriver(tv, start);
           const before = asked('/list.m3u');
-          const onboarding = await toSourceTypes(keys, query, 'not-now');
+          const onboarding = await toSourceTypes(keys, query);
           await toSourceRow(keys, 'restore');
           await keys.go('OK', 'restore-code/field/0');
           await typeInto(keys, onboarding, 'code', code);

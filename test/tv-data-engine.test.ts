@@ -46,7 +46,7 @@ import { epgMatch } from '../apps/tv/src/telemetry/usage-events';
 import type { SourceDraft } from '../apps/tv/src/onboarding/form';
 import { fileError } from '../apps/tv/src/pairing/pair-draft';
 import type { FakeResponse } from '../packages/data/src/test-support';
-import { configAnswer, configDocFields, configSigner, dumpStore, fakeTransport, fillStore, freshFactory, ingest, item } from '../packages/data/src/test-support';
+import { configAnswer, configDocFields, configSigner, dumpStore, fakeTransport, fillStore, freshFactory, giveAnswers, ingest, item } from '../packages/data/src/test-support';
 
 const opened: MessagePort[] = [];
 const engines: DataEngine[] = [];
@@ -1281,6 +1281,7 @@ describe('DataEngine (the app wiring of the data workers)', () => {
   it('sends the profile, then restores it on a wiped TV, each in a backup worker of its own (step 32c1)', async () => {
     const s = setup(() => ({ status: 404 }));
     const source = { id: 's1', type: 'm3u' as const, name: 'Home', url: 'http://p.test/list.m3u', added: 1 };
+    await giveAnswers(s.factory, { backup: true });
     expect(await s.engine.editProfile({ kind: 'source', source })).toBe(true);
     expect(await s.engine.uploadBackup(BACKUP_CALL)).toEqual({ state: 'sent' });
     expect(s.backup).toEqual({ started: 1, live: 0 });
@@ -1306,6 +1307,7 @@ describe('DataEngine (the app wiring of the data workers)', () => {
   it("serves Settings' backup page, each call in a backup worker of its own (step 32d2a)", async () => {
     const s = setup(() => ({ status: 404 }));
     const source = { id: 's1', type: 'm3u' as const, name: 'Home', url: 'http://p.test/list.m3u', added: 1 };
+    await giveAnswers(s.factory, { backup: true });
     expect(await s.engine.editProfile({ kind: 'source', source })).toBe(true);
     expect(await s.engine.uploadBackup(BACKUP_CALL)).toEqual({ state: 'sent' });
     // A new install of the same TV: its own profile, and the backup held.
@@ -1313,6 +1315,7 @@ describe('DataEngine (the app wiring of the data workers)', () => {
     for (const [id, blob] of s.backupApi.blobs) after.backupApi.blobs.set(id, blob);
     for (const [id, hash] of s.backupApi.hashes) after.backupApi.hashes.set(id, hash);
     const other = { ...source, name: 'Other' };
+    await giveAnswers(after.factory, { backup: true });
     expect(await after.engine.editProfile({ kind: 'source', source: other })).toBe(true);
     expect(await after.engine.uploadBackup(BACKUP_CALL)).toEqual({ state: 'held' });
     expect(await after.engine.backupStatus(BACKUP_REQUEST)).toMatchObject({ on: true, source: 'device', code: null, deleting: false });
@@ -1322,9 +1325,9 @@ describe('DataEngine (the app wiring of the data workers)', () => {
     expect(await after.engine.editProfile({ kind: 'source', source: { ...source, id: 's2', name: 'Third' } })).toBe(true);
     expect(await after.engine.restoreHeldBackup(BACKUP_CALL)).toEqual({ state: 'restored', language: null, sources: 1 });
     expect((await after.engine.profile())!.doc.sources).toEqual([other]);
-    expect(await after.engine.setBackup({ ...BACKUP_CALL, on: false })).toEqual({ state: 'off', deleted: true });
+    expect(await after.engine.setBackup({ ...BACKUP_CALL, on: false, lang: 'en' })).toEqual({ state: 'off', deleted: true });
     expect(await after.engine.uploadBackup(BACKUP_CALL)).toEqual({ state: 'off' });
-    expect(await after.engine.setBackup({ ...BACKUP_CALL, on: true })).toEqual({ state: 'on' });
+    expect(await after.engine.setBackup({ ...BACKUP_CALL, on: true, lang: 'en' })).toEqual({ state: 'on' });
     expect(after.backupApi.requests.map((r) => `${r.method} ${r.status}`)).toEqual(['GET 200', 'PUT 200', 'GET 200', 'DELETE 200']);
     expect(after.backup).toEqual({ started: 7, live: 0 });
     expect(after.started).toEqual({ query: 1, ingest: 0, epg: 0, config: 0, pair: 0 });
@@ -1334,12 +1337,14 @@ describe('DataEngine (the app wiring of the data workers)', () => {
     const s = setup(() => ({ status: 404 }));
     const source = { id: 's1', type: 'm3u' as const, name: 'Home', url: 'http://p.test/list.m3u', added: 1 };
     expect(await s.engine.editProfile({ kind: 'source', source })).toBe(true);
-    const NOT_NOW = { ...BACKUP_CALL, secret: null };
-    expect(await s.engine.uploadBackup(NOT_NOW)).toEqual({ state: 'sent' });
+    // (A TV that gives no ID.)
+    const NO_ID = { ...BACKUP_CALL, secret: null };
+    await giveAnswers(s.factory, { backup: true });
+    expect(await s.engine.uploadBackup(NO_ID)).toEqual({ state: 'sent' });
     const db = await openDatabase(s.factory);
     const code = (await getValue(db, STORE.kv, BACKUP_CODE_KEY)) as string;
     db.close();
-    const typed = { platform: BACKUP_CALL.platform, appId: BACKUP_CALL.appId, base: BACKUP_CALL.base, code: code.toLowerCase() };
+    const typed = { platform: BACKUP_CALL.platform, appId: BACKUP_CALL.appId, base: BACKUP_CALL.base, code: code.toLowerCase(), underId: false };
 
     // A cancel while it looks ends the worker and keeps nothing.
     const cancelled = setup(() => ({ status: 404 }));
@@ -1361,6 +1366,7 @@ describe('DataEngine (the app wiring of the data workers)', () => {
     for (const [id, blob] of s.backupApi.blobs) wiped.backupApi.blobs.set(id, blob);
     const progress: number[] = [];
     expect(await wiped.engine.restoreBackupCode(typed, { onProgress: (f) => progress.push(f) })).toEqual({ state: 'restored', language: null, sources: 1 });
+    await giveAnswers(wiped.factory, { backup: true });
     expect(progress).toEqual([0.5, 1]);
     expect(wiped.backup).toEqual({ started: 1, live: 0 });
     expect(wiped.started).toEqual({ query: 0, ingest: 0, epg: 0, config: 0, pair: 0 });
@@ -1391,10 +1397,11 @@ describe('DataEngine (the app wiring of the data workers)', () => {
     db.close();
   });
 
-  it('sends telemetry in a telemetry worker of its own, ended when it answers, and stops with the profile switch off (step 33b1)', async () => {
+  it('sends telemetry in a telemetry worker of its own, ended when it answers, and stops without a yes to the reports (step 33b1)', async () => {
     const s = setup(() => ({ status: 404 }));
     const event = { kind: 'app_start' as const, at: NOW, tier: 'full' as const, coldStartMs: 900, catalog: '0' as const };
     const request = { events: [event], base: 'http://api.test', platform: 'webos', appVersion: '1.2.3', sampling: null };
+    await giveAnswers(s.factory, { reports: true });
     expect(await s.engine.sendTelemetry(request)).toEqual({ state: 'sent', sent: 1, queued: 0 });
     expect(s.telemetry).toMatchObject({ started: 1, live: 0 });
     expect(s.telemetry.posts.map((p) => p.url)).toEqual(['http://api.test/v1/telemetry']);
@@ -1402,9 +1409,8 @@ describe('DataEngine (the app wiring of the data workers)', () => {
     // No other worker starts for it.
     expect(s.started).toEqual({ query: 0, ingest: 0, epg: 0, config: 0, pair: 0 });
 
-    // The switch, kept by the query worker, is read by the next telemetry worker.
-    expect(await s.engine.editProfile({ kind: 'telemetry', on: false })).toBe(true);
-    expect(s.profileChanges.n).toBe(1);
+    // The answer is read by the next telemetry worker.
+    await giveAnswers(s.factory, { reports: false });
     expect(await s.engine.sendTelemetry(request)).toEqual({ state: 'off' });
     expect(s.telemetry).toMatchObject({ started: 2, live: 0 });
     expect(s.telemetry.posts).toHaveLength(1);
@@ -1451,7 +1457,7 @@ describe('DataEngine (the app wiring of the data workers)', () => {
     await expect(engine.prepareBackup(BACKUP_REQUEST)).rejects.toThrow('This data engine has no backup worker');
     await expect(engine.uploadBackup(BACKUP_CALL)).rejects.toThrow('This data engine has no backup worker');
     await expect(engine.restoreBackup(BACKUP_CALL)).rejects.toThrow('This data engine has no backup worker');
-    await expect(engine.restoreBackupCode({ platform: 'webos', appId: 'com.lablo.iptv', base: 'http://api.test', code: '0' })).rejects.toThrow('This data engine has no backup worker');
+    await expect(engine.restoreBackupCode({ platform: 'webos', appId: 'com.lablo.iptv', base: 'http://api.test', code: '0', underId: false })).rejects.toThrow('This data engine has no backup worker');
   });
 
   it('refuses to pair without a pair worker', () => {

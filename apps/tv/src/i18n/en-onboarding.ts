@@ -23,10 +23,9 @@ export const EN_ONBOARDING = {
   'onboarding.consentTrial':
     '{weeks, plural, =0 {It starts your free trial} one {It starts your #-week free trial} other {It starts your #-week free trial}} and keeps an encrypted backup of your channels and favourites.',
   'onboarding.consentBackup': 'It keeps an encrypted backup of your channels and favourites.',
-  'onboarding.consentId': 'The ID never leaves this TV.',
-  // Under the consent's buttons (step 33b3): they answer the TV ID only. The setup steps since step 85a2 (`FUNNEL_STEPS`), the policy's place since 96y.
-  'onboarding.telemetryNote':
-    'Lablo also sends anonymous usage and crash reports, and a few setup steps, never your links, logins or channel names. You can turn them off in Settings; the privacy policy is there too, under "About Lablo".',
+  'onboarding.consentId': "Lablo makes a number from the TV's ID and sends that number, not the ID.",
+  // Under the consent's buttons, which answer the TV ID only: the policy's place (step 96y).
+  'onboarding.policyNote': 'The privacy policy is in Settings, under "About Lablo".',
   'onboarding.allow': 'Allow',
   'onboarding.notNow': 'Not now',
   'onboarding.notNowNoTrial': 'Not now (no free trial)',

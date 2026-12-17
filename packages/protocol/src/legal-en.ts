@@ -154,7 +154,7 @@ function privacy(k: LegalFacts): LegalDoc {
         heading: 'Usage and crash reports',
         paragraphs: [
           'Lablo can send anonymous reports: which app version and kind of TV, how often playback starts, stalls or fails (as rough counts), and the kind of error. They never hold your links, logins or channel names, and use a random install number that changes after a wipe.',
-          `They are kept ${k.retention.telemetry} days. You can turn them off in Settings.`,
+          `They are off until you turn them on in Settings, and you can turn them off there again at any time. Reports already sent are kept ${k.retention.telemetry} days.`,
         ],
       },
       {

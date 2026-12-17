@@ -22,7 +22,8 @@
  *    again with no key pressed: "Looking for your backup", "Welcome back" in the walk's language
  *    with one source (inside the title-safe area, no label cut; a screenshot), then the live screen
  *    by itself, its rows filled, its rail, count and rows as the fixture says (a screenshot);
- * 4. the profile read back holds the phone's source, the language and `consent: true`; the stand-in
+ * 4. the profile read back holds the phone's source and the language, and this TV has no answer of
+ *    its own to the consent (the wipe took it, and a backup brings none); the stand-in
  *    answered `GET 404, GET 404, PUT 200, GET 200`, all under the lookup ID the simulated LGUDID
  *    gives (`simLookupId`); the bridge was asked for the LGUDID on both pages.
  * The database is deleted after the walks, and the stand-in forgets the backup.
@@ -536,8 +537,8 @@ export function evaluateBackupWalk(walk: BackupWalk, lookupId: string, categorie
   else {
     const sources = profile.sources === null ? 'no profile' : profile.sources.map((s) => s.join(',')).join('; ') || 'none';
     if (sources !== want) failures.push(`the restored profile has the sources ${sources}, expected ${want}`);
-    if (profile.language !== walk.language || profile.consent !== true) {
-      failures.push(`the restored answers are language ${profile.language ?? '-'}, consent ${String(profile.consent)}, expected ${walk.language} and true`);
+    if (profile.language !== walk.language || profile.consent !== null) {
+      failures.push(`the restored answers are language ${profile.language ?? '-'}, consent ${String(profile.consent)}, expected ${walk.language} and null`);
     }
   }
   return failures;

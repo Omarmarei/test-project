@@ -121,6 +121,7 @@ function fakeHost(engine: FakeEngine) {
   let restarts = 0;
   const host: BackupPageHost = {
     request: () => Promise.resolve(REQUEST),
+    lang: () => 'fr',
     schedule: {
       held: heldSignal,
       last,
@@ -337,7 +338,7 @@ describe('the backup page', () => {
     expect(t.page.busy.value).toBe('off');
     expect(t.page.pending.value).toBeGreaterThan(0);
     await flush();
-    expect(t.engine.switches).toEqual([{ platform: 'webos', appId: 'com.lablo.iptv', secret: null, base: 'http://127.0.0.1:3100', on: false }]);
+    expect(t.engine.switches).toEqual([{ platform: 'webos', appId: 'com.lablo.iptv', secret: null, base: 'http://127.0.0.1:3100', on: false, lang: 'fr' }]);
     expect(t.engine.log).toEqual(['status', 'hold', 'switch false', 'hold end', 'status']);
     expect(t.page.busy.value).toBeNull();
     expect(t.page.notice.value).toBeNull();

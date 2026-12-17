@@ -38,7 +38,6 @@ function setup(
     refusal?: OnboardingOptions['refusal'];
     pairing?: OnboardingOptions['pairing'];
     pad?: OnboardingOptions['pad'];
-    noted?: OnboardingOptions['noted'];
     offered?: OnboardingOptions['offered'];
     catalogs?: OnboardingOptions['catalogs'];
   } = {},
@@ -74,7 +73,6 @@ function setup(
     refusal: options.refusal,
     pairing: options.pairing,
     pad: options.pad,
-    noted: options.noted,
     offered: options.offered,
     catalogs: options.catalogs,
   });
@@ -190,41 +188,6 @@ describe('onboarding by remote (RELAY step 13a)', () => {
     s.ob.nav.setDir('rtl');
     s.press('LEFT');
     expect(s.at()).toBe('language · languages 1');
-  });
-});
-
-describe('the telemetry note (RELAY step 63b)', () => {
-  it('tells `noted` each time the consent screen, which carries the note, is shown; never before it', () => {
-    let noted = 0;
-    const s = setup({
-      noted: () => {
-        noted += 1;
-      },
-    });
-    expect(noted).toBe(0);
-    s.press('OK');
-    expect(s.at()).toBe('disclaimer · actions 0');
-    expect(noted).toBe(0);
-    s.press('OK');
-    expect(s.at()).toBe('consent · actions 0');
-    expect(noted).toBe(1);
-    // Answered: no more; Back onto it shows the same screen again, not a new one.
-    s.press('OK');
-    expect(s.at()).toBe('source · types 0');
-    s.ob.nav.handle('BACK');
-    expect(s.at()).toBe('consent · actions 0');
-    expect(noted).toBe(1);
-    // Back past it and on again: shown again.
-    s.ob.nav.handle('BACK');
-    s.press('OK');
-    expect(s.at()).toBe('consent · actions 0');
-    expect(noted).toBe(2);
-  });
-
-  it('walks the same without one', () => {
-    const s = setup();
-    s.press('OK', 'OK');
-    expect(s.at()).toBe('consent · actions 0');
   });
 });
 

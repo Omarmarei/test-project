@@ -491,7 +491,6 @@ describe('QueryService: what a kids viewer may change (step 81e1)', () => {
     { kind: 'epgOffset', epgSrc: 'tv', minutes: 60 },
     { kind: 'epgOverride', key: ch(1).key, pin: { epgSrc: 'tv:xmltv', channel: 'a.tv' } },
     { kind: 'backupLogins', on: false },
-    { kind: 'telemetry', on: false },
     { kind: 'group', change: { op: 'hide', group: { src: 'tv', name: 'News' } } },
     { kind: 'channel', change: { op: 'lock', item: favItem(ch(7)) } },
     { kind: 'cleanNames', on: true },

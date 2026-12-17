@@ -5,14 +5,15 @@ import { expect, test } from '@playwright/test';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
-import { addM3uAndWatch, settled, startWatching, toSourceRow, trackErrors, typeInto } from './onboard';
+import { addM3uAndWatch, settled, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, toSettingsRow } from './settings-rows';
+import { answersOnTv } from './tv-answers';
 
 /**
  * Settings' backup page in the app (RELAY step 32d2b), against the stand-in API on the test's
  * config server (`?api=`):
- * - English, "Not now" at the consent: the backup code shown in groups is `kv`'s; the last send
+ * - English, "Allow" on a TV that gives no ID: the backup code shown in groups is `kv`'s; the last send
  *   after an upload; off asks first, then the stand-in's `DELETE` and its copy gone, and an upload
  *   answers `off` with no request; on again sends at once (`GET`, `PUT`);
  * - Arabic, a held backup (a backup made, the TV wiped, the look-up skipped, onboarding again, an
@@ -21,6 +22,8 @@ import { SETTINGS_FIRST, toSettingsRow } from './settings-rows';
  *   "Welcome back" in Arabic after the app starts again, the old profile back, the replaced one in
  *   a snapshot, and the live list the old playlist's: the replaced profile's catalog under the
  *   same source id is gone.
+ * - English, "Not now" at the consent: the backup is off, and nothing is asked of the server until
+ *   Settings turns it on.
  * Screenshots in English and Arabic go to artifacts/screenshots.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
@@ -175,27 +178,14 @@ async function heldBackup(remote: RemoteDriver, server: ConfigServer, locale: 'a
   expect(asked(server, before)).toEqual(['GET 200']);
 }
 
-test('English, "Not now": the backup code is shown in groups; off deletes the copy and sends nothing; on sends again', async ({ page }) => {
+test('English, "Allow" on a TV that gives no ID: the backup code is shown in groups; off deletes the copy and sends nothing; on sends again', async ({ page }) => {
   test.setTimeout(120_000);
   const errors = trackErrors(page);
   const remote = new RemoteDriver(page);
   await withServer(async (server) => {
     const host = server.origin.replace(/^http:\/\//, '');
-    // Onboarding with "Not now": no device ID is read, the backup code is the secret.
-    await page.goto(`/?api=${server.origin}&locale=en-US`);
-    const onboarding = page.getByTestId('onboarding');
-    await expect(onboarding).toHaveAttribute('data-ready', 'true');
-    await remote.expectFocus('language/languages/0');
-    await remote.go('OK', 'disclaimer/actions/0');
-    await remote.go('OK', 'consent/actions/0');
-    await remote.go('RIGHT', 'consent/actions/1');
-    await remote.go('OK', 'source/types/0');
-    await toSourceRow(remote, 'm3u');
-    await remote.go('OK', 'form/fields/0');
-    await typeInto(remote, onboarding, 'playlist', `${host}/list.m3u`);
-    await remote.go('DOWN', 'form/fields/2');
-    await remote.go('DOWN', 'form/actions/0');
-    await startWatching(remote, onboarding, 20_000);
+    // No `?device=`: the TV gives no ID, so the backup code is the secret.
+    await addM3uAndWatch(remote, `${host}/list.m3u`, `api=${server.origin}&locale=en-US`);
     await appIdle(page);
     expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('sent');
     expect(asked(server)).toEqual(['GET 404', 'PUT 200']);
@@ -245,6 +235,43 @@ test('English, "Not now": the backup code is shown in groups; off deletes the co
     expect(asked(server, beforeOff + 1)).toEqual(['GET 404', 'PUT 200']);
     expect(server.backup.blobs.has(lookupId)).toBe(true);
     await expect(page.getByTestId('backup-code')).toHaveAttribute('data-code', kept as string);
+    await expect(page.getByTestId('backup-line')).toContainText('Last backed up ');
+  });
+  expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
+});
+
+test('English, "Not now": the backup is off and asks nothing of the server, until Settings turns it on', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  await withServer(async (server) => {
+    const onboarding = await toSourceTypes(remote, `device=${DEVICE}&api=${server.origin}&locale=en-US`, 'not-now');
+    await toSourceRow(remote, 'm3u');
+    await remote.go('OK', 'form/fields/0');
+    await typeInto(remote, onboarding, 'playlist', `${server.origin.replace(/^http:\/\//, '')}/list.m3u`);
+    await remote.go('DOWN', 'form/fields/2');
+    await remote.go('DOWN', 'form/actions/0');
+    // (The start looks for a backup under the TV's ID while there is no profile: what comes after is counted.)
+    const before = server.backup.requests.length;
+    await startWatching(remote, onboarding, 20_000);
+    await appIdle(page);
+    expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('off');
+    expect(server.backup.requests).toHaveLength(before);
+
+    const backup = await openBackup(remote, false);
+    await expect(backup).toHaveAttribute('data-on', 'false');
+    await expect(page.getByTestId('backup-value')).toHaveText('Off');
+    await expect(page.getByTestId('backup-line')).toHaveText('Nothing is sent while it is off.');
+    await expect(page.getByTestId('backup-code-box')).toHaveCount(0);
+    expect((await stored(page)).code).toBeUndefined();
+
+    // On: this TV's yes to the backup alone (the trial's stays a no), and a send at once under its ID.
+    await remote.press('OK');
+    await expect(backup).toHaveAttribute('data-on', 'true');
+    await expect(backup).toHaveAttribute('data-busy', '');
+    await expect(backup).toHaveAttribute('data-source', 'device');
+    expect(await answersOnTv(page)).toEqual({ trialId: false, backup: true });
+    expect(asked(server, before)).toEqual(['GET 404', 'PUT 200']);
     await expect(page.getByTestId('backup-line')).toContainText('Last backed up ');
   });
   expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);

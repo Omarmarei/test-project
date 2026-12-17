@@ -327,13 +327,15 @@ export function createHelperListenerClient(port: RpcPort & { onerror?: ((event: 
   return createRelayClient(port) as unknown as HelperListenerClient;
 }
 
-// The extras worker (RELAY steps 62b and 68c): the scan's request and its answer.
-export type { GuideScanFound, GuideScanRequest, GuideScanResult, TextScan } from './extras-service';
+// The extras worker (RELAY steps 62b and 68c): the scan's request and its answer, and an answer given at this TV.
+export type { GuideScanFound, GuideScanRequest, GuideScanResult, TextScan, TvAnswerRequest } from './extras-service';
+export type { TvAnswers } from './tv-answers';
+export { answeredYes, readTvAnswers, saidYes } from './tv-answers';
 
 /** The extras worker's RPC methods (extras.worker.ts, RELAY step 62b). */
 export type ExtrasHandlers = ReturnType<ExtrasService['handlers']>;
 
-/** Calls the extras worker: `scan`, `setBusy`. */
+/** Calls the extras worker: `scan`, `setBusy`, `answerTv`. */
 export type ExtrasClient = RpcClient<ExtrasHandlers>;
 
 /**

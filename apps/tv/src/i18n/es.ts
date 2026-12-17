@@ -111,10 +111,10 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'onboarding.consentTitle': '¿Permitir que Lablo use el ID de este televisor?',
   'onboarding.consentTrial': '{weeks, plural, =0 {Sirve para iniciar su prueba gratuita} one {Sirve para iniciar su prueba gratuita de # semana} many {Sirve para iniciar su prueba gratuita de # de semanas} other {Sirve para iniciar su prueba gratuita de # semanas}} y guardar una copia de seguridad cifrada de sus canales y favoritos.',
   'onboarding.consentBackup': 'Sirve para guardar una copia de seguridad cifrada de sus canales y favoritos.',
-  'onboarding.consentId': 'El ID nunca sale de este televisor.',
+  'onboarding.consentId': 'Lablo crea un número a partir del ID de este televisor y envía ese número, no el ID.',
 
 
-  'onboarding.telemetryNote': 'Lablo también envía informes anónimos de uso y de fallos, y algunos pasos de configuración, nunca sus enlaces, datos de acceso ni nombres de canales. Puede desactivarlos en Configuración, donde también está la política de privacidad, en “Acerca de Lablo”.',
+  'onboarding.policyNote': 'La política de privacidad está en Configuración, en “Acerca de Lablo”.',
 
   'keyboard.title': 'Teclado',
   'keyboard.done': 'Listo',
@@ -1145,7 +1145,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'licence.allow': 'Permitir el ID de este televisor',
   'licence.allowTitle': '¿Permitir que Lablo use el ID de este televisor?',
   'licence.allowBody': 'Sirve para iniciar su prueba gratuita, si este televisor aún no ha tenido una, y guardar una copia de seguridad cifrada de sus canales y favoritos.',
-  'licence.allowId': 'El ID nunca sale de este televisor.',
+  'licence.allowId': 'Lablo crea un número a partir del ID de este televisor y envía ese número, no el ID.',
   'licence.allowYes': 'Permitir',
   'licence.allowNo': 'Ahora no',
   'licence.allowing': 'Iniciando su prueba gratuita…',

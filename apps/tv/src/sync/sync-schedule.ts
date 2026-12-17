@@ -55,6 +55,8 @@ export interface SyncScheduleOptions {
   readonly engine: SyncScheduleEngine;
   /** Every run's request: the API's origin. */
   readonly request: SyncRunRequest;
+  /** The app's language now, kept with "Keep this TV in sync"'s answer. */
+  readonly lang: () => string;
   /** Subscribes to the app's visibility (`Platform.onLifecycle`). */
   readonly lifecycle?: (listener: (event: LifecycleEvent) => void) => () => void;
   readonly now?: () => number;
@@ -154,7 +156,7 @@ export function createSyncSchedule(options: SyncScheduleOptions): SyncSchedule {
     // This run sends the changes so far; one made during it is pending for the next.
     const since = changedAt;
     changedAt = null;
-    const request = turn === null ? options.request : { base: options.request.base, on: turn };
+    const request = turn === null ? options.request : { base: options.request.base, on: turn, lang: options.lang() };
     turn = null;
     let answer: SyncRunResult | null = null;
     try {

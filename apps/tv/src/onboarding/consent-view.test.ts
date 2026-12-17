@@ -47,9 +47,11 @@ describe('the consent screen as drawn (step 96y)', () => {
     expect(JSON.stringify(drawn.map((p) => [p.children, p.label]))).not.toMatch(/trial/i);
   });
 
-  it('has one note, the usage reports’, after the buttons', () => {
+  it('says what is made of the ID, and has one note, where the privacy policy is, after the buttons', () => {
+    const texts = draw(null).map((p) => p.children);
+    expect(texts).toContain("Lablo makes a number from the TV's ID and sends that number, not the ID.");
     const notes = draw(6).filter((p) => String(p.class ?? '').indexOf('onboarding__note') === 0);
-    expect(notes.map((p) => p['data-testid'])).toEqual(['consent-telemetry']);
+    expect(notes.map((p) => p['data-testid'])).toEqual(['consent-policy']);
   });
 });
 

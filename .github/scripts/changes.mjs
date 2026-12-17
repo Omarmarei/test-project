@@ -45,7 +45,7 @@ const MEDIA_TESTS = /\.media\.test\.ts$|-media\.spec\.ts$/;
  * they load outside the apps and packages (step 80h3: test/ci-changes.test.ts walks their imports).
  */
 const WEB =
-  /^apps\/(web|tv|mock-provider|relay)\/|^packages\/(protocol|crypto)\/|^packages\/[^/]+\/src\/|^config\/|^vitest\.web\.config\.ts$|^playwright\.web\.config\.ts$|^tv-defines\.config\.ts$|^e2e\/[a-z0-9-]+-api\.spec\.ts$|^e2e\/((relay-|helper-)?no-plaintext|backup-logins)\.spec\.ts$|^e2e\/(relay-wire|no-plaintext|web-rows|remote-relay|api-front|pairing-steps|config-server|onboard|remote-driver|remote-keys|two-tvs|new-tv|settings-rows|parental-steps|live-rows|text-fit|profile-edit|playlist-only|alerts|phone-helpers|helper-phone|fake-samsung-billing|fake-pwsmart|retry-summary-reporter)\.ts$|^tools\/engines\/src\/(pair-phone|pair-server|pair-stand-in|config|licence-stand-in|backup-stand-in)\.ts$/;
+  /^apps\/(web|tv|mock-provider|relay)\/|^packages\/(protocol|crypto)\/|^packages\/[^/]+\/src\/|^config\/|^vitest\.web\.config\.ts$|^playwright\.web\.config\.ts$|^tv-defines\.config\.ts$|^e2e\/[a-z0-9-]+-api\.spec\.ts$|^e2e\/((relay-|helper-)?no-plaintext|backup-logins)\.spec\.ts$|^e2e\/(relay-wire|no-plaintext|web-rows|remote-relay|api-front|pairing-steps|config-server|onboard|remote-driver|remote-keys|two-tvs|tv-answers|new-tv|settings-rows|parental-steps|live-rows|text-fit|profile-edit|playlist-only|alerts|phone-helpers|helper-phone|fake-samsung-billing|fake-pwsmart|retry-summary-reporter)\.ts$|^tools\/engines\/src\/(pair-phone|pair-server|pair-stand-in|config|licence-stand-in|backup-stand-in)\.ts$/;
 
 /**
  * The relay (step 77a, ADR-017): its app (the worker, its tests and `wrangler dev`'s), the two

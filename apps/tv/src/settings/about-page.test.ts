@@ -282,32 +282,32 @@ describe('the about views', () => {
     }
   });
 
-  it("quotes the screen's own words: the support button's name, and the onboarding note's row name", () => {
+  it("quotes the screen's own words: the support button's name, and the consent screen's row for the policy", () => {
     expect(legalDoc('en', 'privacy').sections[8]!.paragraphs[0]).toContain(`"${en.t('settings.report')}"`);
     expect(legalDoc('ar', 'privacy').sections[8]!.paragraphs[0]).toContain(`«${ar.t('settings.report')}»`);
-    expect(en.t('onboarding.telemetryNote')).toContain(`"${en.t('settings.about')}"`);
-    expect(ar.t('onboarding.telemetryNote')).toContain(`«${ar.t('settings.about')}»`);
+    expect(en.t('onboarding.policyNote')).toBe(`The privacy policy is in ${en.t('settings.title')}, under "${en.t('settings.about')}".`);
+    expect(ar.t('onboarding.policyNote')).toContain(`«${ar.t('settings.about')}»`);
     expect(en.t('settings.about')).toBe('About Lablo');
   });
 
   // (The consent no longer names the licence ID, the trial says it: step 96y, S5. The policy still does.)
-  it('says on the consent screen what the privacy policy says: the reports carry the setup steps (step 85a2)', () => {
+  it('names the licence ID and the setup steps in the reports in the privacy policy (step 85a2), and the policy\'s place on the consent screen', () => {
     LOADED.fr = FR;
     LOADED.es = ES;
     try {
       const fr = appI18n('fr-CA', { isolate: false });
       const es = appI18n('es-US', { isolate: false });
-      // [language, the catalog, its words for the licence ID, for the setup steps, and the policy's heading's (Arabic's definite)]
+      // [language, the catalog, the policy's words for the licence ID, and its heading for the setup steps]
       const SAID = [
-        ['en', en, 'licence ID', 'setup steps', 'setup steps'],
-        ['ar', ar, 'معرّف ترخيص', 'خطوات إعداد', 'خطوات الإعداد'],
-        ['fr', fr, 'ID de licence', 'étapes de configuration', 'étapes de configuration'],
-        ['es', es, 'ID de licencia', 'pasos de configuración', 'pasos de configuración'],
+        ['en', en, 'licence ID', 'setup steps'],
+        ['ar', ar, 'معرّف ترخيص', 'خطوات الإعداد'],
+        ['fr', fr, 'ID de licence', 'étapes de configuration'],
+        ['es', es, 'ID de licencia', 'pasos de configuración'],
       ] as const;
-      for (const [lang, i18n, licenceId, steps, heading] of SAID) {
+      for (const [lang, i18n, licenceId, heading] of SAID) {
         const privacy = legalDoc(lang, 'privacy').sections;
         expect(privacy[2]!.paragraphs[0], lang).toContain(licenceId);
-        expect(i18n.t('onboarding.telemetryNote'), lang).toContain(steps);
+        expect(i18n.t('onboarding.policyNote'), lang).toContain(i18n.t('settings.about'));
         expect(privacy[7]!.heading.toLowerCase(), lang).toContain(heading.toLowerCase());
       }
     } finally {

@@ -9,7 +9,7 @@ import { getValue, openDatabase, transact } from './idb';
 import type { RpcPort } from './rpc';
 import { RpcClient, serveRpc } from './rpc';
 import { STORE } from './schema';
-import { freshFactory } from './test-support';
+import { freshFactory, giveAnswersOnce } from './test-support';
 
 const VECTOR = (
   JSON.parse(readFileSync(join(import.meta.dirname, '../../crypto/test/vectors.json'), 'utf8')) as {
@@ -37,6 +37,8 @@ const codeBytes = (n: number): Uint8Array => Uint8Array.from({ length: 16 }, (_,
 
 interface Options {
   factory?: IDBFactory;
+  /** This TV hasn't said whether it keeps a backup. */
+  unanswered?: boolean;
   /** Wraps each opened database (to make its transactions fail). */
   wrap?: (db: IDBDatabase) => IDBDatabase;
   derive?: DeriveMaster;
@@ -44,12 +46,15 @@ interface Options {
 
 function setup(options: Options = {}) {
   const factory = options.factory ?? freshFactory();
+  // (Awaited before each opening: a TV that said yes to the backup, unless the test says otherwise.)
+  const said = options.unanswered === true ? Promise.resolve() : giveAnswersOnce(factory, { backup: true });
   const derived: { secret: string; platform: string; appId: string; progress: boolean }[] = [];
   const randoms: number[] = [];
   let opens = 0;
   let closes = 0;
   const service = new BackupService({
     openDb: async () => {
+      await said;
       opens++;
       const db = await openDatabase(factory);
       opened.push(db);

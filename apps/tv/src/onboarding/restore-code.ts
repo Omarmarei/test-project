@@ -65,6 +65,8 @@ export interface RestoreCodeHost {
   readonly engine: RestoreCodeEngine;
   /** The request's half from the build: the scrypt salt's platform and app id, and the API's origin. */
   readonly build: { readonly platform: string; readonly appId: string; readonly base: string };
+  /** Whether this TV keeps its backup under its own ID: it said yes to the backup, and the platform gives the ID. A typed code then stays the other TV's. */
+  underId(): Promise<boolean>;
   /** Resolves once no catalog or guide refresh holds the data engine's slot. */
   slotFree(): Promise<void>;
   /** The app starts again on the profile: `true` after a restore ("Welcome back"), `false` plainly. */
@@ -210,7 +212,9 @@ export function createRestoreCode(options: RestoreCodeOptions): RestoreCode {
     notice.value = null;
     // "Restore" was pressed: the focus is on the button, which stays as "Cancel".
     screen?.update(zones(0)[0]!);
-    void host.slotFree().then(() => {
+    // (An answer that can't be read: the code stays the other TV's, so its backup is never touched.)
+    const underId = host.underId().catch(() => true);
+    void Promise.all([underId, host.slotFree()]).then(([own]) => {
       // Cancelled or disposed while waiting (both drop it).
       if (current !== mine) return;
       mine.limit = timers.set(
@@ -220,7 +224,7 @@ export function createRestoreCode(options: RestoreCodeOptions): RestoreCode {
         },
         host.limitMs ?? CODE_LIMIT_MS,
       );
-      const request: BackupCodeRequest = { platform: host.build.platform, appId: host.build.appId, base: host.build.base, code: typed };
+      const request: BackupCodeRequest = { platform: host.build.platform, appId: host.build.appId, base: host.build.base, code: typed, underId: own };
       let answer: Promise<BackupRestoreResult>;
       try {
         answer = engine.restoreBackupCode(request, {

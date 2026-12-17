@@ -14,7 +14,7 @@ import type { BackupEvents, BackupPrepareRequest, BackupPrepareResult, BackupSta
 import { BACKUP_CODE_KEY, BACKUP_MASTER_KEY, BACKUP_SENT_KEY, backupStandIn, createBackupClient, getValue, openDatabase, readMasterRecord, saveProfile, secretCheck, storedProfileDoc, STORE } from '@lablo/data';
 import { describe, expect, it } from 'vitest';
 import { BACKUP_CHECK_NAMES, checkProfile } from '@lablo/data/check-backup';
-import { freshFactory } from '../packages/data/src/test-support';
+import { freshFactory, giveAnswers } from '../packages/data/src/test-support';
 import { BACKUP_CHECKS } from '../tools/engines/src/vectors';
 import { checkBudget, formatBudget } from '../tools/build/src/budgets';
 import { bundleIife } from '../tools/build/src/bundle';
@@ -153,6 +153,7 @@ describe('the bundled backup worker', () => {
     const db = await openDatabase(tv);
     await saveProfile(db, checkProfile());
     db.close();
+    await giveAnswers(tv, { backup: true });
 
     const sender = createBackupClient(startWorker(code, tv, randoms, standInFetch(api)));
     expect(await sender.call('upload', call)).toEqual({ state: 'sent' });

@@ -117,7 +117,7 @@ function walk(over: Partial<BackupWalk> = {}): BackupWalk {
     lunaAfter: [DEVICE_ID_URI],
     requests: [...WALK_REQUESTS],
     lookupIds: [LOOKUP],
-    profile: { sources: [['s1', 'm3u', PHONE_NAMES[language]]], language, consent: true },
+    profile: { sources: [['s1', 'm3u', PHONE_NAMES[language]]], language, consent: null },
     screenshots: [],
     screenshotError: null,
     ...over,
@@ -510,18 +510,18 @@ describe('evaluateBackupWalk', () => {
     expect(evaluateBackupWalk(walk({ lunaAfter: null }), LOOKUP, CATEGORIES)).toEqual(['the page after the wipe never read the LGUDID']);
   });
 
-  it("checks the restored profile: the phone's source, the language and the consent", () => {
+  it("checks the restored profile: the phone's source, the language and no answer of this TV's", () => {
     expect(evaluateBackupWalk(walk({ profile: null }), LOOKUP, CATEGORIES)).toEqual(['the restored profile could not be read']);
     expect(evaluateBackupWalk(walk({ profile: { sources: null, language: null, consent: null, error: 'NotFoundError' } }), LOOKUP, CATEGORIES)).toEqual(['the restored profile could not be read: NotFoundError']);
-    expect(evaluateBackupWalk(walk({ profile: { sources: null, language: 'en', consent: true } }), LOOKUP, CATEGORIES)).toEqual(['the restored profile has the sources no profile, expected s1,m3u,Phone list']);
-    expect(evaluateBackupWalk(walk({ profile: { sources: [], language: 'en', consent: true } }), LOOKUP, CATEGORIES)).toEqual(['the restored profile has the sources none, expected s1,m3u,Phone list']);
-    expect(evaluateBackupWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list'], ['s2', 'm3u', 'x']], language: 'en', consent: true } }), LOOKUP, CATEGORIES)).toEqual([
+    expect(evaluateBackupWalk(walk({ profile: { sources: null, language: 'en', consent: null } }), LOOKUP, CATEGORIES)).toEqual(['the restored profile has the sources no profile, expected s1,m3u,Phone list']);
+    expect(evaluateBackupWalk(walk({ profile: { sources: [], language: 'en', consent: null } }), LOOKUP, CATEGORIES)).toEqual(['the restored profile has the sources none, expected s1,m3u,Phone list']);
+    expect(evaluateBackupWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list'], ['s2', 'm3u', 'x']], language: 'en', consent: null } }), LOOKUP, CATEGORIES)).toEqual([
       'the restored profile has the sources s1,m3u,Phone list; s2,m3u,x, expected s1,m3u,Phone list',
     ]);
-    expect(evaluateBackupWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'ar', consent: true } }), LOOKUP, CATEGORIES)).toEqual(['the restored answers are language ar, consent true, expected en and true']);
-    expect(evaluateBackupWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: null, consent: false } }), LOOKUP, CATEGORIES)).toEqual(['the restored answers are language -, consent false, expected en and true']);
-    expect(evaluateBackupWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'en', consent: null } }), LOOKUP, CATEGORIES)).toEqual(['the restored answers are language en, consent null, expected en and true']);
-    expect(evaluateBackupWalk(walk({ language: 'ar', profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'ar', consent: true } }), LOOKUP, CATEGORIES)).toEqual([`the restored profile has the sources s1,m3u,Phone list, expected s1,m3u,${PHONE_NAMES.ar}`]);
+    expect(evaluateBackupWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'ar', consent: null } }), LOOKUP, CATEGORIES)).toEqual(['the restored answers are language ar, consent null, expected en and null']);
+    expect(evaluateBackupWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: null, consent: false } }), LOOKUP, CATEGORIES)).toEqual(['the restored answers are language -, consent false, expected en and null']);
+    expect(evaluateBackupWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'en', consent: true } }), LOOKUP, CATEGORIES)).toEqual(['the restored answers are language en, consent true, expected en and null']);
+    expect(evaluateBackupWalk(walk({ language: 'ar', profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'ar', consent: null } }), LOOKUP, CATEGORIES)).toEqual([`the restored profile has the sources s1,m3u,Phone list, expected s1,m3u,${PHONE_NAMES.ar}`]);
   });
 });
 

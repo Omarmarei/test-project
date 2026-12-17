@@ -143,7 +143,7 @@ export type OnboardingAnswers = {
   language: string | null;
   /** When the disclaimer was accepted (epoch ms); `null`: not yet. */
   disclaimerAt: number | null;
-  /** The device-ID consent: allowed, "not now", or not asked yet (`null`). Step 32 reads it. */
+  /** An older app's answer about the TV's ID: neither read nor written since this TV's answers have their own record (tv-answers.ts). */
   consent: boolean | null;
 };
 
@@ -336,9 +336,8 @@ export type ProfileV9 = Omit<ProfileV8, 'v' | 'sources' | 'guides'> & {
    */
   backupLogins?: false;
   /**
-   * `false`: no usage or crash reports (step 33b1, Settings' switch from step 33b3). No field: on,
-   * as onboarding says. Optional, so version 9 documents written before it need no migration. It
-   * travels in the backup, so a restore brings an "off" back; the telemetry worker reads it raw.
+   * An older app's "off" for the usage and crash reports: neither read nor written since this TV's
+   * answers have their own record (tv-answers.ts). Documents that hold it keep it.
    */
   telemetry?: false;
   /**
@@ -586,7 +585,7 @@ export type GuideChange =
 
 /** A change the app makes to the profile through the query worker (step 13b). */
 export type ProfileEdit =
-  | { kind: 'answers'; answers: Partial<OnboardingAnswers> }
+  | { kind: 'answers'; answers: Partial<Pick<OnboardingAnswers, 'language' | 'disclaimerAt'>> }
   /** Adds the source, or replaces the one with its id (in place). */
   | { kind: 'source'; source: SourceRecord }
   /** One thing the player keeps (step 20c1). */
@@ -623,11 +622,6 @@ export type ProfileEdit =
    * on takes the field away. One that isn't a boolean changes nothing.
    */
   | { kind: 'backupLogins'; on: boolean }
-  /**
-   * Whether usage and crash reports are sent (step 33b1): off keeps `telemetry: false`, on takes
-   * the field away. One that isn't a boolean changes nothing.
-   */
-  | { kind: 'telemetry'; on: boolean }
   /** The favourites lists (step 35a, favourite-edits.ts). One that changes nothing, or goes past a cap, writes nothing. */
   | { kind: 'favourite'; change: FavouriteChange }
   /** The live groups' hiding and order (step 35a, favourite-edits.ts). One that changes nothing writes nothing. */
@@ -879,7 +873,7 @@ export function applyProfileEdit(doc: ProfileDoc, edit: ProfileEdit, caps: Viewe
   if (edit.kind === 'answers') {
     const onboarding: OnboardingAnswers = { ...doc.onboarding };
     let changed = false;
-    for (const field of ['language', 'disclaimerAt', 'consent'] as const) {
+    for (const field of ['language', 'disclaimerAt'] as const) {
       const value = edit.answers[field];
       if (value === undefined || value === onboarding[field]) continue;
       (onboarding as Record<string, unknown>)[field] = value;
@@ -945,13 +939,6 @@ export function applyProfileEdit(doc: ProfileDoc, edit: ProfileEdit, caps: Viewe
     const next: ProfileDoc = { ...doc };
     if (edit.on) delete next.backupLogins;
     else next.backupLogins = false;
-    return next;
-  }
-  if (edit.kind === 'telemetry') {
-    if (typeof edit.on !== 'boolean' || edit.on === (doc.telemetry !== false)) return null;
-    const next: ProfileDoc = { ...doc };
-    if (edit.on) delete next.telemetry;
-    else next.telemetry = false;
     return next;
   }
   if (edit.kind === 'favourite') {
@@ -1124,6 +1111,8 @@ export interface LoadedProfile {
   migratedFrom: number | null;
   /** The query worker's view of a kids viewer (step 81e2: the TV then shows no Settings); absent for an adult. */
   kids?: true;
+  /** This TV's own answers (`kv`'s `tv.answers`) as stored: main reads them with `readTvAnswers`. The query worker's `profile()` adds it. */
+  tv?: unknown;
 }
 
 export interface ProfileOptions {
@@ -1288,39 +1277,23 @@ export function codeRestoreMayWrite(stored: unknown): boolean {
   return typeof v === 'number' && v <= PROFILE_VERSION && !(Array.isArray(sources) && sources.length > 0);
 }
 
-/** The device-ID consent in `stored`, a document as it is: `null` for none, or one that is no answer. */
-function consentIn(stored: unknown): boolean | null {
-  const answers = (stored as { onboarding?: { consent?: unknown } | null } | undefined)?.onboarding;
-  const consent = answers?.consent;
-  return consent === true || consent === false ? consent : null;
-}
-
-/** `doc` with `consent` as its answer about the device ID, and its other answers as they are. */
-function withConsent(doc: AnyProfile, consent: boolean | null): AnyProfile {
-  const { onboarding } = doc as { onboarding?: OnboardingAnswers | null };
-  return { ...doc, onboarding: { ...(onboarding ?? noAnswers()), consent } } as AnyProfile;
-}
-
 /**
  * Puts `doc` as the current profile in a running transaction over the profile and kv stores where
  * `codeRestoreMayWrite` allows it (a typed backup code's restore, step 32d3b), with no snapshot:
- * onboarding's answers, all a sourceless profile holds, come back with the backup, but for the
- * device-ID consent (step 98b1). That one is about this TV's ID, so this TV's own stays, and a
- * TV with none takes none from the backup. `then` says whether it was put, and this TV's consent.
+ * onboarding's answers, all a sourceless profile holds, come back with the backup. (What this TV
+ * allows is not among them: `tv.answers`, tv-answers.ts.) `then` says whether it was put.
  */
-export function putProfileFromCode(store: IDBObjectStore, doc: AnyProfile, now: number, then: (put: boolean, consent: boolean | null) => void): void {
+export function putProfileFromCode(store: IDBObjectStore, doc: AnyProfile, now: number, then: (put: boolean) => void): void {
   onSuccess(store.get(CURRENT), (value) => {
     const record = value as ProfileRecord | undefined;
     const old = record === undefined ? undefined : record.doc;
-    const consent = consentIn(old);
     if (!codeRestoreMayWrite(old)) {
-      then(false, consent);
+      then(false);
       return;
     }
-    const own = withConsent(doc, consent);
-    stampProfileWrite(store.transaction, old, own, now, RESTORE);
-    store.put({ id: CURRENT, savedAt: now, doc: own } satisfies ProfileRecord);
-    then(true, consent);
+    stampProfileWrite(store.transaction, old, doc, now, RESTORE);
+    store.put({ id: CURRENT, savedAt: now, doc } satisfies ProfileRecord);
+    then(true);
   });
 }
 

@@ -4,9 +4,10 @@
  * memory and hands them over here; this side keeps them in `kv` until the API has them.
  *
  * `send({events, base, platform, appVersion, sampling})`:
- * 1. **The switch:** the stored profile's `telemetry: false` (read raw, as it is stored) deletes the
- *    queue, the install ID, the last `capability` and the funnel's record, and answers `off`: nothing
- *    is posted. A new ID is made when it is on again, so rows from before and after can't be linked.
+ * 1. **The switch:** without this TV's own "yes" to the reports (`tv.answers`, tv-answers.ts), the
+ *    queue, the install ID, the last `capability` and the funnel's record are deleted and the answer
+ *    is `off`: nothing is posted. A new ID is made when it is on again, so rows from before and after
+ *    can't be linked.
  * 2. **The install ID** (`telemetry.id`): 16 random bytes as unpadded base64url, made at first
  *    need. It is never in the backup, so a wipe gives a new one.
  * 3. **Sampling** per kind (the config's `telemetrySampling`; a kind with no rate is kept), decided
@@ -36,11 +37,12 @@ import { ageBucket, countBucket, DIAG_EVENTS_MAX, DIAG_GUIDES_MAX, DIAG_SOURCES_
 import type { ByteResponse, ByteTransport } from './bytes';
 import type { SourceMeta } from './catalog-store';
 import type { EpgMeta } from './epg-store';
-import { onSuccess, transact } from './idb';
+import { getValue, onSuccess, transact } from './idb';
 import { storedProfileDoc } from './profile';
 import { STORE } from './schema';
 import type { Clock } from './throttle';
 import { REAL_CLOCK } from './throttle';
+import { TV_ANSWERS_KEY, readTvAnswers, saidYes } from './tv-answers';
 
 /** `kv`'s key for the install ID (22 characters). */
 export const TELEMETRY_ID_KEY = 'telemetry.id';
@@ -76,7 +78,7 @@ export interface TelemetrySendRequest {
 }
 
 export type TelemetrySendResult =
-  /** The profile's switch is off: the queue and the ID are gone, nothing was posted. */
+  /** No "yes" to the reports on this TV: the queue and the ID are gone, nothing was posted. */
   | { readonly state: 'off' }
   /** Nothing to post. */
   | { readonly state: 'empty' }
@@ -96,9 +98,9 @@ export interface TelemetryServiceOptions {
   clock?: Clock;
 }
 
-/** Whether a stored profile turns telemetry off (`telemetry: false`). */
-export function telemetryOff(doc: unknown): boolean {
-  return typeof doc === 'object' && doc !== null && (doc as { telemetry?: unknown }).telemetry === false;
+/** Whether this TV said yes to the usage reports. */
+async function reportsOn(db: IDBDatabase): Promise<boolean> {
+  return saidYes(readTvAnswers(await getValue<unknown>(db, STORE.kv, TV_ANSWERS_KEY)), 'reports');
 }
 
 /** Where `kind` falls for this install, in [0, 1): FNV-1a of `id:kind` over 2^32. */
@@ -264,10 +266,10 @@ export function diagGuide(meta: EpgMeta, now: number): DiagGuide {
 /**
  * The report (the protocol's `diagReportSchema`): main's parts; the stored profile's sources in its
  * order, each with its catalog's record (at most `DIAG_SOURCES_MAX`); the guides in rank order (at
- * most `DIAG_GUIDES_MAX`); the switch; and main's last events (at most `DIAG_EVENTS_MAX`, the
+ * most `DIAG_GUIDES_MAX`); this TV's answer about the reports; and main's last events (at most `DIAG_EVENTS_MAX`, the
  * newest), each crash scrubbed with the profile's known strings.
  */
-export function diagReport(doc: unknown, metas: readonly SourceMeta[], guides: readonly EpgMeta[], request: DiagSendRequest, now: number): DiagReport {
+export function diagReport(doc: unknown, reports: boolean, metas: readonly SourceMeta[], guides: readonly EpgMeta[], request: DiagSendRequest, now: number): DiagReport {
   const list = typeof doc === 'object' && doc !== null ? (doc as { sources?: unknown }).sources : undefined;
   const records: unknown[] = Array.isArray(list) ? list : [];
   const sources: DiagSource[] = [];
@@ -299,7 +301,7 @@ export function diagReport(doc: unknown, metas: readonly SourceMeta[], guides: r
     firmware: parts.firmware,
     chromium: parts.chromium,
     probes: parts.probes,
-    telemetry: !telemetryOff(doc),
+    telemetry: reports,
     config: parts.config,
     sources,
     guides: shown,
@@ -376,8 +378,7 @@ class TelemetryService {
   async send(request: TelemetrySendRequest): Promise<TelemetrySendResult> {
     const db = await this.options.openDb();
     try {
-      const doc = await storedProfileDoc(db);
-      if (telemetryOff(doc)) {
+      if (!(await reportsOn(db))) {
         await transact(db, STORE.kv, 'readwrite', (tx) => {
           const kv = tx.objectStore(STORE.kv);
           kv.delete(TELEMETRY_QUEUE_KEY);
@@ -387,7 +388,7 @@ class TelemetryService {
         });
         return { state: 'off' };
       }
-      const { id, queue } = await this.enqueue(db, request, knownStrings(doc));
+      const { id, queue } = await this.enqueue(db, request, knownStrings(await storedProfileDoc(db)));
       if (queue.length === 0) return { state: 'empty' };
       const { body, count } = batchBody(id, request.platform, request.appVersion, queue);
       const answer = await this.post(request.base + '/v1/telemetry', body);
@@ -474,7 +475,7 @@ class TelemetryService {
           onSuccess(tx.objectStore(STORE.epgMeta).getAll(), (guides) => done({ sources: sources as SourceMeta[], guides: guides as EpgMeta[] }));
         });
       });
-      const report = diagReport(doc, stored.sources, stored.guides, request, this.clock.now());
+      const report = diagReport(doc, await reportsOn(db), stored.sources, stored.guides, request, this.clock.now());
       body = JSON.stringify({ platform: request.platform, appVersion: request.appVersion, report });
     } finally {
       db.close();

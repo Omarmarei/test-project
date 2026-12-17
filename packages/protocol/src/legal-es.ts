@@ -156,7 +156,7 @@ function privacy(k: LegalFacts): LegalDoc {
         heading: 'Informes de uso y de fallos',
         paragraphs: [
           'Lablo puede enviar informes anónimos: la versión de la aplicación y el tipo de televisor, con qué frecuencia la reproducción empieza, se detiene o falla (en cifras aproximadas) y el tipo de error. Nunca contienen sus enlaces, credenciales ni nombres de canales, y usan un número de instalación aleatorio que cambia después de un borrado.',
-          `Se conservan ${k.retention.telemetry} días. Puede desactivarlos en Configuración.`,
+          `Están desactivados hasta que usted los active en Configuración, y puede desactivarlos ahí en cualquier momento. Los informes ya enviados se conservan ${k.retention.telemetry} días.`,
         ],
       },
       {

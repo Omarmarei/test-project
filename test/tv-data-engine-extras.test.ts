@@ -226,6 +226,38 @@ describe('the data engine: the extras worker', () => {
   });
 });
 
+describe("the data engine: this TV's own answers", () => {
+  it('keeps an answer through the extras worker: the profile has it beside it from then on, and what follows the profile hears of it', async () => {
+    let changes = 0;
+    const t = await setup({
+      onProfileChanged: () => {
+        changes += 1;
+      },
+    });
+    await t.engine.editProfile({ kind: 'answers', answers: { language: 'ar' } });
+    expect((await t.engine.profile())!.tv).toBeUndefined();
+    changes = 0;
+    const before = Date.now();
+    const kept = await t.engine.answerTv({ questions: ['trialId', 'backup'], yes: true, lang: 'ar' });
+    expect(kept).toEqual({ v: 1, trialId: { yes: true, at: expect.any(Number) as number, lang: 'ar' }, backup: kept.trialId });
+    expect(kept.backup!.at).toBeGreaterThanOrEqual(before);
+    expect(changes).toBe(1);
+    expect((await t.engine.profile())!.tv).toEqual(kept);
+    expect(await t.engine.answerTv({ questions: ['backup'], yes: false, lang: 'en' })).toEqual({ v: 1, trialId: kept.trialId, backup: { yes: false, at: expect.any(Number) as number, lang: 'en' } });
+    expect(t.started).toHaveLength(1);
+  });
+
+  it('refuses an answer that is neither yes nor no, and rejects without an extras worker', async () => {
+    const t = await setup();
+    await expect(t.engine.answerTv({ questions: ['backup'], yes: 'yes' as unknown as boolean, lang: 'en' })).rejects.toThrow('An answer is a yes or a no');
+    await expect(t.engine.answerTv({ questions: ['backup'], yes: true } as never)).rejects.toThrow('in a language');
+    await t.engine.editProfile({ kind: 'answers', answers: { language: 'ar' } });
+    expect((await t.engine.profile())!.tv).toBeUndefined();
+    const none = await setup({ startExtrasWorker: undefined });
+    await expect(none.engine.answerTv({ questions: ['backup'], yes: true, lang: 'en' })).rejects.toThrow('This data engine has no extras worker');
+  });
+});
+
 describe('the data engine: guideMatches (step 68c)', () => {
   it("gives each text's programmes on the live channels that show them, in their own time, by start then channel", async () => {
     const t = await setup();
