@@ -87,6 +87,9 @@ export type PurchaseStore = (typeof PURCHASE_STORES)[number];
 export const LICENCE_STATES = ['trial', 'licensed', 'locked', 'exempt'] as const;
 export type LicenceState = (typeof LICENCE_STATES)[number];
 
+/** The languages a TV asks in (./legal-common.ts's `LegalLang`). */
+export const AGREEMENT_LANGS = ['en', 'ar', 'fr', 'es'] as const;
+
 /**
  * The platforms a licence request names (step 71b2): the TVs', and the desktop dev app's `browser`,
  * which matches only licence rules naming no platform. A production server refuses `browser`, as
@@ -121,14 +124,19 @@ export type SealedLabel = z.infer<typeof sealedLabelSchema>;
  */
 const appFields = { platform: z.enum(LICENCE_PLATFORMS), appVersion, trial: z.optional(z.boolean()) };
 
+/** What a TV said yes to: the version it was shown, in which language, and when by the TV's clock. */
+const agreement = z.object({ version: z.string().check(z.regex(/^\d{4}-\d{2}-\d{2}$/)), lang: z.enum(AGREEMENT_LANGS), at: epochMs });
+
 /**
  * `POST /v1/licence/check`, at the first paint and every 12 h (once in 30 days where nothing locks the TV): registers the TV the first time,
  * then answers its token. The country comes from the request's geo header, as for the config.
  * `storeCountry` (RELAY step 94c2) is the country the TV's own store says it is in (Samsung's
  * service country, LG's "LG Services country"), two capital letters; the server keeps the latest,
  * for the admin panel's VPN sign. Optional: a TV that gives none still checks.
+ * `agreed` and `abroad` are what this TV said yes to and the server doesn't have yet (the terms, and
+ * the question about data kept abroad): the first one of each version is kept (apps/web's agreements.ts).
  */
-export const licenceCheckRequestSchema = z.object({ ...tvFields, ...appFields, storeCountry: z.optional(country) });
+export const licenceCheckRequestSchema = z.object({ ...tvFields, ...appFields, storeCountry: z.optional(country), agreed: z.optional(agreement), abroad: z.optional(agreement) });
 export type LicenceCheckRequest = z.infer<typeof licenceCheckRequestSchema>;
 
 /** `POST /v1/licence/redeem`: a voucher (a beta tester's Home, a reviewer's). */

@@ -83,6 +83,7 @@ import {
 import { RETENTION_DAYS } from '@lablo/protocol/legal-common';
 import { refundRule } from '@lablo/protocol/refunds';
 import type { PrismaClient } from '../generated/prisma/client';
+import { recordAgreements } from './agreements';
 import { codeMailLater } from './buyer-mail';
 import { requestCountry } from './config';
 import { db } from './db';
@@ -785,7 +786,7 @@ async function recordCheck(client: PrismaClient, tvIdHash: string, request: Requ
 
 /**
  * `POST /v1/licence/check`: registers the TV at its first check, records the check
- * (`recordCheck`), then answers its token. A TV we don't know yet, whose store says a country where
+ * (`recordCheck`) and what the TV agreed to (`recordAgreements`), then answers its token. A TV we don't know yet, whose store says a country where
  * Lablo isn't offered, gets a 403 (`not_offered`) and no row; one we know goes on as before.
  */
 export async function checkLicence(deps: LicenceDeps, request: Request): Promise<Response> {
@@ -798,6 +799,7 @@ export async function checkLicence(deps: LicenceDeps, request: Request): Promise
   const tv = await claimTv(deps, request, body.value, now);
   if (tv instanceof Response) return tv;
   await recordCheck(deps.db(), tv.tvIdHash, request, body.value, now);
+  await recordAgreements(deps.db(), tv.tvIdHash, body.value, requestCountry(request.headers), now);
   return json(await tokenFor(deps, tv, ruleInput(request, body.value), now), 200, TV_CORS);
 }
 

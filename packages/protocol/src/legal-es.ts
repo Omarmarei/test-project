@@ -28,7 +28,7 @@ function terms(k: LegalFacts): LegalDoc {
         heading: 'Qué es Lablo',
         paragraphs: [
           'Lablo es un reproductor multimedia para su televisor. No ofrece canales, películas, series, música ni ningún otro contenido, y no está vinculado a ningún proveedor de contenido, revendedor ni panel de suscripciones.',
-          'Al usar Lablo, usted acepta estos términos. Si no los acepta, por favor no use la aplicación.',
+          'Usted acepta estos términos al presionar “Acepto” cuando configura Lablo. Si no los acepta, por favor no use la aplicación.',
         ],
       },
       {
@@ -102,7 +102,7 @@ function terms(k: LegalFacts): LegalDoc {
         heading: 'Sin garantía, límites, contacto',
         paragraphs: [
           'Lablo se ofrece tal como está y según su disponibilidad, sin ninguna promesa de que funcione con su proveedor o de que nunca falle. En la medida en que la ley lo permita, no somos responsables de pérdidas derivadas de su uso ni de lo que usted vea con él.',
-          `Podemos actualizar estos términos; la fecha aparece en la página web. Preguntas: ${k.contact}.`,
+          `Podemos cambiar estos términos. Su televisor muestra el cambio y le pregunta de nuevo; con una licencia puede conservar los anteriores, sin ella tiene ${k.noticeDays} días. Preguntas: ${k.contact}.`,
           GEONAMES,
         ],
       },
@@ -180,7 +180,7 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'El registro de su licencia',
         paragraphs: [
-          'Por cada televisor, nuestro servidor de licencias guarda un hash de su ID de licencia y de un secreto, que no pueden vincularse con su copia de seguridad ni con su ID de dispositivo, junto con el tipo de televisor, el día en que se vio por primera vez, y el día en que empezó su prueba y su país.',
+          'Por cada televisor, nuestro servidor de licencias guarda un hash de su ID de licencia y de un secreto, que no se vinculan con su copia de seguridad ni con su ID de dispositivo, con el tipo de televisor, el día en que se vio por primera vez, y el día en que empezó su prueba y su país. Y su acuerdo con los términos (versión, idioma, fecha, país).',
           'Por cada código Lablo: un ID con hash, la marca y el modelo de cada televisor, sellados para que solo los televisores del código puedan leerlos, cuándo se agregaron, se vieron y se quitaron televisores, los intentos rechazados, una congelación y el último pago iniciado.',
         ],
       },

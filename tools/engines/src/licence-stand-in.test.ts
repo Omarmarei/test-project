@@ -87,6 +87,20 @@ describe('LicenceStandIn', () => {
     expect((await standIn.answer('GET', LICENCE_CHECK_PATH, new Uint8Array())).status).toBe(405);
   });
 
+  it('takes the store’s country and what the TV agreed to in a check as the server does, keeping them in the request; no other request may bring them', async () => {
+    const standIn = new LicenceStandIn(() => NOW);
+    standIn.next = { state: 'exempt' };
+    const said = { version: '2026-12-16', lang: 'ar', at: NOW };
+    expect((await standIn.answer('POST', LICENCE_CHECK_PATH, body({ storeCountry: 'EG', agreed: said, abroad: said }))).status).toBe(200);
+    expect(standIn.requests[0]!.body).toMatchObject({ storeCountry: 'EG', agreed: said, abroad: said });
+    for (const bad of [{ storeCountry: 'eg' }, { agreed: { ...said, version: '1' } }, { agreed: true }, { abroad: { ...said, lang: 'de' } }, { agreed: said, extra: 1 }]) {
+      expect((await standIn.answer('POST', LICENCE_CHECK_PATH, body(bad))).status, JSON.stringify(bad)).toBe(400);
+    }
+    standIn.redeem = { state: 'locked' };
+    standIn.voucher('K7Q2M9XW4HTB', { kind: 'home' });
+    expect((await standIn.answer('POST', LICENCE_REDEEM_PATH, body({ code: 'K7Q2M9XW4HTB', agreed: said }))).status).toBe(400);
+  });
+
   it('takes a TV with no free trial’s `"trial":false` (step 78x1b) as the server does, keeping it in the request; a `trial` that isn’t true or false is refused', async () => {
     const standIn = new LicenceStandIn(() => NOW);
     standIn.next = { state: 'locked' };

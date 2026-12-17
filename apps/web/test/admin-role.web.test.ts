@@ -215,6 +215,7 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
       `INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses", "createdAt", "failedTries") SELECT 'x', 'one', 1, 0, now(), 0 WHERE false`,
       'UPDATE "Voucher" SET "failedTries" = "failedTries" + 1 WHERE false',
     ],
+    ['nothing on what a TV agreed to', 'SELECT "version" FROM "TermsAgreement" WHERE false', 'UPDATE "TermsAgreement" SET "lang" = "lang" WHERE false'],
   ])('94c1 grants %s, and nothing beside it', async (_what, granted, beside) => {
     expect(await asAdmin(granted)).toBeNull();
     expect(await asAdmin(beside)).toBe('42501');

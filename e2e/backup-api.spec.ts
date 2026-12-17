@@ -314,7 +314,8 @@ for (const language of ['en', 'ar'] as const) {
 
       // The licence (step 72a), against the real check route: after a yes to the trial the licence key is the
       // device ID's master's, and the token the dev server signed verifies. No rule locks (the
-      // committed config's block), so the TV is exempt. Each check carries exactly the four fields.
+      // committed config's block), so the TV is exempt. Each check carries exactly the four fields,
+      // and the terms agreed to at setup: no answer that this TV takes has said that they came (`us-down`).
       // Since step 94c4 the answer names the TV's ID: its licence ID's hash, as the TV shows it.
       const licence = licenceKeys(master);
       // (`us-down`: the bundled config lists no dev licence key, so the dev server's token is dropped.)
@@ -324,7 +325,7 @@ for (const language of ['en', 'ar'] as const) {
       expect(checks.length).toBeGreaterThanOrEqual(2);
       for (const check of checks) {
         const body = JSON.parse(check.body.toString('utf8')) as Record<string, unknown>;
-        expect(Object.keys(body)).toEqual(['tvId', 'secret', 'platform', 'appVersion']);
+        expect(Object.keys(body)).toEqual(['tvId', 'secret', 'platform', 'appVersion', 'agreed']);
         expect([body.tvId, body.secret, body.platform]).toEqual([licence.tvId, licence.secret, 'browser']);
       }
       expect(front.forwarded.filter((f) => f.path === '/v1/licence/check' && f.method === 'POST').map((f) => f.status)).toEqual(checks.map(() => 200));

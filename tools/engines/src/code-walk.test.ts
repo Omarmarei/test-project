@@ -272,33 +272,33 @@ describe('the steps', () => {
   const keys = (steps: readonly CodeStep[]): string[] =>
     steps.flatMap((s) => [...(s.navigate === true ? ['(start)'] : []), ...(s.keys ?? []).map((k) => k.key), ...(s.type === undefined ? [] : [`"${s.type}"`])]);
 
-  /** From "New here" to the source screen: the disclaimer, the trial, the backup's row turned on, "Continue". */
-  const questions = ['Enter', 'Enter', 'Enter', 'ArrowUp', 'ArrowUp', 'Enter', 'ArrowDown', 'ArrowDown', 'Enter'];
+  /** From the terms to the source screen: "I agree", "New here", the trial, the backup's row turned on, "Continue". */
+  const questions = (next: 'ArrowLeft' | 'ArrowRight'): string[] => [next, 'Enter', 'Enter', 'Enter', 'ArrowUp', 'ArrowUp', 'Enter', 'ArrowDown', 'ArrowDown', 'Enter'];
 
   it('walks onboarding by phone as the wipe walk does, with the backup on and the intro after it', () => {
     for (const language of ['en', 'ar'] as const) expect(codeFirstSteps(language)).toEqual(backupSteps(language));
     // "Use your phone" is the first row (step 96f1): OK on it, no Downs.
-    expect(keys(codeFirstSteps('en'))).toEqual(['(start)', 'Enter', ...questions, 'Enter', 'Enter', 'Enter']);
-    expect(keys(codeFirstSteps('ar'))).toEqual(['(start)', 'ArrowRight', 'Enter', ...questions, 'Enter', 'Enter', 'Enter']);
+    expect(keys(codeFirstSteps('en'))).toEqual(['(start)', 'Enter', ...questions('ArrowRight'), 'Enter', 'Enter', 'Enter']);
+    expect(keys(codeFirstSteps('ar'))).toEqual(['(start)', 'ArrowRight', 'Enter', ...questions('ArrowLeft'), 'Enter', 'Enter', 'Enter']);
   });
 
   it('after the wipe: onboarding to "Use a backup code", the mistyped code, then the real one typed', () => {
     const wrong = '3F7K Q9XM 2HD8 VBN4 T6WC RY1P AH';
     const clear = Array<string>(CLEAR_KEYS).fill('Backspace');
     expect(keys(codeRestoreSteps('en', CODE))).toEqual([
-      '(start)', 'Enter', ...questions,
+      '(start)', 'Enter', ...questions('ArrowRight'),
       'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter',
       'Enter', `"${wrong}"`, 'Enter', 'Enter',
       'Enter', ...clear, '"3f7k q9xm 2hd8 vbn4 t6wc ry1p ag"', 'Enter',
     ]);
     expect(keys(codeRestoreSteps('ar', CODE))).toEqual([
-      '(start)', 'ArrowRight', 'Enter', ...questions,
+      '(start)', 'ArrowRight', 'Enter', ...questions('ArrowLeft'),
       'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter',
       'Enter', `"${wrong}"`, 'Enter', 'Enter',
       'Enter', ...clear, '"3f7k q9xm 2hd8 vbn4 t6wc ry1p ag"', 'Enter',
     ]);
     expect(codeRestoreSteps('ar', CODE).map((s) => s.id)).toEqual([
-      'restart', 'pick-arabic', 'language', 'new-here', 'disclaimer', 'trial', 'backup-on', 'choices', 'to-code', 'code', 'open-field', 'type-wrong', 'end-wrong', 'wrong', 'reopen', 'clear', 'type', 'end-edit',
+      'restart', 'pick-arabic', 'language', 'to-agree', 'agree', 'new-here', 'trial', 'backup-on', 'choices', 'to-code', 'code', 'open-field', 'type-wrong', 'end-wrong', 'wrong', 'reopen', 'clear', 'type', 'end-edit',
     ]);
   });
 
@@ -345,9 +345,9 @@ describe('the steps', () => {
     }
   });
 
-  it('waits a key for each step but the disclaimer, which may wait for the config, and the answer, which waits for scrypt and the look-up', () => {
+  it('waits a key for each step but "New here", which may wait for the config, and the answer, which waits for scrypt and the look-up', () => {
     const steps = codeRestoreSteps('en', CODE);
-    expect(steps.filter((s) => s.wait !== 'key').map((s) => `${s.id} ${s.wait}`)).toEqual(['restart boot', 'disclaimer boot', 'wrong load']);
+    expect(steps.filter((s) => s.wait !== 'key').map((s) => `${s.id} ${s.wait}`)).toEqual(['restart boot', 'new-here boot', 'wrong load']);
     expect(steps.filter((s) => s.shot !== undefined).map((s) => s.shot)).toEqual(['none', 'typed']);
   });
 });

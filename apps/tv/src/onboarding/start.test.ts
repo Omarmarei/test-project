@@ -56,8 +56,8 @@ describe('readStartProfile', () => {
 describe('answerEdit', () => {
   it('turns an answer into a profile edit with only the fields given', () => {
     expect(answerEdit({ language: 'ar' })).toEqual({ kind: 'answers', answers: { language: 'ar' } });
-    expect(answerEdit({ disclaimerAt: 5 })).toEqual({ kind: 'answers', answers: { disclaimerAt: 5 } });
-    // (What this TV allows is its own answer, not the profile's.)
+    // (What this TV agreed to and what it allows are its own answers, not the profile's.)
+    expect(answerEdit({ texts: { agreed: '2026-12-16' } })).toEqual({ kind: 'answers', answers: {} });
     expect(answerEdit({ trialId: false, choices: { backup: true, reports: false } })).toEqual({ kind: 'answers', answers: {} });
     expect(answerEdit({})).toEqual({ kind: 'answers', answers: {} });
   });

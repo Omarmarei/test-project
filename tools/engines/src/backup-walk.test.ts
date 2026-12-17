@@ -261,7 +261,7 @@ describe('the walk', () => {
 
   it('goes to "I used Lablo on this TV before" after the wipe, and answers what the TV is asked after "Welcome back"', () => {
     const look = lookSteps('ar');
-    expect(look.map((s) => s.id)).toEqual(['start', 'pick-arabic', 'language', 'used-before']);
+    expect(look.map((s) => s.id)).toEqual(['start', 'pick-arabic', 'language', 'to-agree', 'agree', 'used-before']);
     expect(look[look.length - 1]).toMatchObject({ keys: [{ key: 'ArrowDown' }], expect: { screen: 'used', zone: 'rows', index: 1 } });
     const asked = askedSteps('ar');
     expect(asked.map((s) => s.id)).toEqual(['asked', 'trial', 'backup-on', 'choices']);

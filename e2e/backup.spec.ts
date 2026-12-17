@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
-import { addM3uAndWatch, answerQuestions, lookForBackup, trackErrors, welcomeBack } from './onboard';
+import { addM3uAndWatch, agree, answerQuestions, lookForBackup, trackErrors, welcomeBack } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { fromSettingsRow, goSettingsRow, openSettings, toSettingsRow } from './settings-rows';
 import { answersOnTv } from './tv-answers';
@@ -308,7 +308,9 @@ test('a TV that gives no ID: the rows say so, and nothing is asked of the server
   await withServer(async (server) => {
     await page.goto(`/?api=${server.origin}&locale=en-US`);
     await expect(page.getByTestId('onboarding')).toHaveAttribute('data-ready', 'true');
-    await remote.go('OK', 'used/rows/0');
+    await remote.press('OK');
+    await agree(remote, false);
+    await remote.expectFocus('used/rows/0');
     await remote.go('DOWN', 'used/rows/1');
     await remote.press('OK');
     await expect(page.getByTestId('used-notice')).toHaveAttribute('data-notice', 'no-id');

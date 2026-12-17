@@ -1,8 +1,7 @@
 import type { MessageKey } from './en';
 
-/** Settings › "Help" and "About Lablo"'s terms and privacy policy in French ride this file too (RELAY steps 84e1 and 84e3: ./help-fr.ts, @lablo/protocol's legal-fr.ts). */
+/** Settings › "Help" in French rides this file too (RELAY step 84e1: ./help-fr.ts). */
 export { frenchHelp } from './help-fr';
-export { frenchLegal } from '@lablo/protocol/legal-fr';
 
 /**
  * The French catalog (Canadian French, for Quebec viewers: RELAY step 84c). Formal "vous" and
@@ -103,10 +102,31 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'onboarding.closedTitle': "Lablo n'est pas encore offert dans le pays de cette télé",
   'onboarding.closedBody': 'Le pays vient de la boutique de cette télé. Pour le moment, Lablo ne peut pas être configuré sur cette télé.',
   'onboarding.closedLanguage': 'Langue',
-  'onboarding.disclaimerTitle': 'Lablo est un lecteur',
-  'onboarding.disclaimerBody': "Lablo ne fournit aucune chaîne, aucun film ni aucun autre contenu, et n'est lié à aucun fournisseur.",
-  'onboarding.disclaimerAdd': "Pour regarder, ajoutez une liste de lecture ou les identifiants d'un fournisseur que vous avez le droit d'utiliser. Vous êtes responsable de ce que vous ajoutez.",
-  'onboarding.understand': 'Je comprends',
+  // The terms: the ten key points are the legal text's (@lablo/protocol's legal-key-*.ts).
+  'agree.title': "Les conditions d'utilisation en dix points",
+  'agree.changedTitle': "Les conditions d'utilisation ont changé",
+  'agree.declare': "En appuyant sur « {agree} », vous acceptez les conditions d'utilisation. Vous déclarez aussi que vous êtes majeur là où vous vivez, ou qu'un parent ou tuteur accepte, et que vous vivez dans un pays où Lablo est offert.",
+  'agree.yes': "J'accepte",
+  'agree.read': 'Tout lire',
+  'agree.old': 'Garder les anciennes conditions',
+  'agree.later': 'Pas maintenant',
+  'agree.before': 'Lire les anciennes conditions',
+  'agree.keepNote': 'Vous avez une licence, vous pouvez donc choisir « {old} » : rien ne vous est retiré.',
+  'agree.laterNote': 'Avec « {later} », les anciennes conditions valent encore {days} jours. Ensuite, Lablo a besoin de votre accord pour continuer.',
+  'agree.overNote': 'Les {days} jours des anciennes conditions sont passés. Pour continuer, Lablo a besoin de votre accord.',
+  'agree.scan': 'Pour imprimer ou garder les conditions : {address}',
+  'abroad.title': 'Lablo peut-il garder vos données hors de votre pays?',
+  'abroad.body': 'Ce que Lablo garde sur cette télé est conservé en Allemagne et aux États-Unis, pas dans votre pays.',
+  'abroad.why': 'Lablo en a besoin pour fonctionner. La politique de confidentialité dit ce qui est gardé, et combien de temps.',
+  'abroad.yes': 'Oui, les garder là-bas',
+  'abroad.no': 'Non',
+  'abroad.noTitle': 'Sans cela, Lablo ne peut pas être utilisé ici',
+  'abroad.noBody': "Les serveurs de Lablo sont seulement dans ces pays. Vos réponses n'ont pas été envoyées. Vous pouvez revenir et dire oui, ou quitter Lablo.",
+  'abroad.back': 'Retour',
+  'policy.title': 'La politique de confidentialité a changé',
+  'policy.body': 'Vous pouvez la lire maintenant, ou à tout moment dans les Paramètres, sous « À propos de Lablo ».',
+  'policy.ok': 'OK',
+  'policy.read': 'La lire',
   // [draft for counsel] Step 96y (`COUNSEL_PENDING`).
   'used.title': 'Lablo est-il nouveau sur cette télé?',
   'used.new': "C'est la première fois",

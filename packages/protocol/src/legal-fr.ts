@@ -37,7 +37,7 @@ function terms(k: LegalFacts): LegalDoc {
         heading: 'Ce qu’est Lablo',
         paragraphs: [
           'Lablo est un lecteur multimédia pour votre télé. Il ne fournit aucune chaîne, aucun film, aucune série, aucune musique ni aucun autre contenu, et il n’est lié à aucun fournisseur de contenu, revendeur ou panneau d’abonnements.',
-          'En utilisant Lablo, vous acceptez ces conditions. Si vous ne les acceptez pas, veuillez ne pas utiliser l’application.',
+          `Vous acceptez ces conditions en appuyant sur «${NB}J’accepte${NB}» à la configuration de Lablo. Si vous ne les acceptez pas, veuillez ne pas utiliser l’application.`,
         ],
       },
       {
@@ -111,7 +111,7 @@ function terms(k: LegalFacts): LegalDoc {
         heading: 'Aucune garantie, limites, contact',
         paragraphs: [
           'Lablo est fourni tel quel et selon sa disponibilité, sans promesse qu’il fonctionne avec votre fournisseur ni qu’il soit sans panne. Dans la mesure permise par la loi, nous ne sommes pas responsables des pertes liées à son utilisation ou à ce que vous regardez.',
-          `Ces conditions peuvent changer; la date figure sur la page Web. Questions${NB}: ${k.contact}.`,
+          `Si ces conditions changent, votre télé le montre et redemande votre accord; avec une licence, vous pouvez garder les anciennes, sinon vous avez ${k.noticeDays}${NB}jours. Questions${NB}: ${k.contact}.`,
           GEONAMES,
         ],
       },
@@ -189,7 +189,7 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Votre dossier de licence',
         paragraphs: [
-          'Pour chaque télé, notre serveur de licences conserve un hachage de son ID de licence et d’un secret, qui ne peuvent pas être reliés à sa sauvegarde ni à son ID d’appareil, avec le type de télé, le jour où elle a été vue pour la première fois, ainsi que le jour où son essai a commencé et son pays.',
+          'Pour chaque télé, notre serveur de licences conserve un hachage de son ID de licence et d’un secret, qui ne peuvent pas être reliés à sa sauvegarde ni à son ID d’appareil, avec le type de télé, le jour où elle a été vue pour la première fois, ainsi que le jour où son essai a commencé et son pays. Avec lui, votre accord aux conditions (version, langue, date, pays).',
           `Pour chaque code Lablo${NB}: un ID haché, la marque et le modèle de chaque télé, scellés pour que seules les télés du code puissent les lire, quand des télés ont été ajoutées, vues et retirées, les ajouts refusés, un gel et le dernier paiement commencé.`,
         ],
       },

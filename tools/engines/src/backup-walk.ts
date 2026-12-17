@@ -12,7 +12,7 @@
  * **Each walk** (English, then Arabic), from a fresh database and with no backup under the TV's
  * lookup ID on the pair server's backup stand-in (`BackupStandIn`, which the container reaches as its
  * own 127.0.0.1:`PAIR_PORT`):
- * 1. onboarding by phone as the pairing walk ("New here", the disclaimer, the trial, the backup on,
+ * 1. onboarding by phone as the pairing walk (the terms, "New here", the trial, the backup on,
  *    "Use your phone", the scripted phone sends the fixture's playlist link) and "Start watching",
  *    there and on the one viewer's intro (step 96w). When the trial's question shows, the bridge
  *    has not been asked for the ID: nothing reads it before a question about it;
@@ -151,7 +151,7 @@ export function backupSteps(language: WalkLanguage): BackupStep[] {
 /** The live screen in `language`, on its first channel, every data request answered. */
 const onLive = (language: WalkLanguage): Expectation => ({ live: true, liveIdle: true, screen: 'live', zone: 'channels', index: 0, language, dir: language === 'ar' ? 'rtl' : 'ltr' });
 
-/** After the wipe, at the same address: the language again, then "I used Lablo on this TV before". (Its OK, which looks for the backup, is the walk's: the app starts again after it.) */
+/** After the wipe, at the same address: the language and the terms again, then "I used Lablo on this TV before". (Its OK, which looks for the backup, is the walk's: the app starts again after it.) */
 export function lookSteps(language: WalkLanguage): BackupStep[] {
   const steps = pairSteps(language);
   return [
@@ -163,7 +163,7 @@ export function lookSteps(language: WalkLanguage): BackupStep[] {
 /** After "Welcome back", which ends by itself: what the TV has not answered, then the live screen. */
 export function askedSteps(language: WalkLanguage): BackupStep[] {
   return [
-    { id: 'asked', label: 'the trial\'s question after "Welcome back"', expect: { ...QUESTION_STEPS.disclaimer.expect, language, dir: language === 'ar' ? 'rtl' : 'ltr' }, wait: 'boot' },
+    { id: 'asked', label: 'the trial\'s question after "Welcome back"', expect: { ...QUESTION_STEPS.newHere.expect, language, dir: language === 'ar' ? 'rtl' : 'ltr' }, wait: 'boot' },
     QUESTION_STEPS.trial,
     QUESTION_STEPS.backupOn,
     { ...QUESTION_STEPS.choices, expect: onLive(language), wait: 'boot' },
@@ -443,7 +443,7 @@ async function backupOnce(
       into.push({ id: step.id, label: step.label, expect: step.expect, met, state: landed.state, ms: Date.now() - started });
       if (!met) return false;
       // The trial's question is up, unanswered.
-      if (step.id === 'disclaimer') lunaUnasked = await readProbe<string[]>(client, LUNA_RESULT);
+      if (step.id === 'new-here') lunaUnasked = await readProbe<string[]>(client, LUNA_RESULT);
       if (step.id === 'phone') {
         // The pair worker's code, as the stand-in holds it.
         const shown = await waitForProbe<PairState | null>(client, PAIR_EXPRESSION, (s) => s !== null && (s.view === 'code' || s.view === 'unavailable'), options.bootTimeoutMs);

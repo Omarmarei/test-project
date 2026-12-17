@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, i
 import { leaks } from '../../../e2e/no-plaintext';
 import * as checkRouteModule from '../src/app/v1/licence/check/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
+import { recordAgreements } from '../src/server/agreements';
 import type { LicenceDeps } from '../src/server/licence';
 import {
   checkLicence,
@@ -98,6 +99,9 @@ interface Options {
   readonly trial?: boolean;
   /** The body's `storeCountry` (step 94c2); left out when undefined. */
   readonly storeCountry?: string;
+  /** What the TV agreed to and the server doesn't have yet; left out when undefined. */
+  readonly agreed?: unknown;
+  readonly abroad?: unknown;
 }
 
 function request(tv: LicenceKeys, options: Options = {}, method = 'POST'): Request {
@@ -109,6 +113,8 @@ function request(tv: LicenceKeys, options: Options = {}, method = 'POST'): Reque
     platform: options.platform ?? 'webos',
     appVersion: options.appVersion ?? '1.1.0',
     ...(options.storeCountry === undefined ? {} : { storeCountry: options.storeCountry }),
+    ...(options.agreed === undefined ? {} : { agreed: options.agreed }),
+    ...(options.abroad === undefined ? {} : { abroad: options.abroad }),
   };
   const body = options.body ?? (options.trial === undefined ? fields : { ...fields, trial: options.trial });
   return new Request('http://localhost:3100/v1/licence/check', { method, headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
@@ -218,6 +224,64 @@ beforeEach(async () => {
 });
 
 afterEach(() => vi.restoreAllMocks());
+
+describe('what a TV agreed to', () => {
+  const agreements = (tv: LicenceKeys) => client.termsAgreement.findMany({ where: { tvIdHash: tv.tvIdHash }, orderBy: [{ kind: 'asc' }, { version: 'asc' }] });
+  const AGREED = { version: '2026-12-16', lang: 'ar', at: T0 - 60_000 };
+
+  it('is kept from the first check on, with the TV’s time, ours and both countries', async () => {
+    const tv = newTv();
+    await state(tv, { country: 'SA', storeCountry: 'EG', agreed: AGREED, abroad: { ...AGREED, lang: 'en', at: T0 - 5000 } });
+    const both = { tvIdHash: tv.tvIdHash, version: '2026-12-16', receivedAt: new Date(T0), country: 'SA', storeCountry: 'EG' };
+    expect(await agreements(tv)).toStrictEqual([
+      { ...both, kind: 'abroad', lang: 'en', agreedAt: new Date(T0 - 5000) },
+      { ...both, kind: 'terms', lang: 'ar', agreedAt: new Date(T0 - 60_000) },
+    ]);
+  });
+
+  it('is never changed by the same version sent again; a later version is a row of its own', async () => {
+    const tv = newTv();
+    await state(tv, { country: 'SA', agreed: AGREED });
+    clock = T0 + DAY;
+    await state(tv, { country: 'AE', storeCountry: 'AE', agreed: { version: '2026-12-16', lang: 'en', at: T0 + 5 } });
+    const first = { tvIdHash: tv.tvIdHash, kind: 'terms', version: '2026-12-16', lang: 'ar', agreedAt: new Date(T0 - 60_000), receivedAt: new Date(T0), country: 'SA', storeCountry: null };
+    expect(await agreements(tv)).toStrictEqual([first]);
+    const later = { terms: ['2026-12-16', '2027-06-01'], abroad: ['2026-12-16'] };
+    await recordAgreements(client, tv.tvIdHash, { agreed: { version: '2027-06-01', lang: 'en', at: clock } }, null, clock, later);
+    expect(await agreements(tv)).toStrictEqual([first, { ...first, version: '2027-06-01', lang: 'en', agreedAt: new Date(clock), receivedAt: new Date(clock), country: null }]);
+  });
+
+  it('is kept only for a version that was published: a made-up day is left out, and the check still answers', async () => {
+    const tv = newTv();
+    for (const version of ['2026-12-15', '2027-06-01', '9999-99-99']) {
+      expect((await state(tv, { country: 'SA', agreed: { ...AGREED, version }, abroad: { ...AGREED, version } })).state, version).toBe('exempt');
+    }
+    expect(await agreements(tv)).toStrictEqual([]);
+    // One made up beside one that is real: the real one is kept.
+    await state(tv, { country: 'SA', agreed: AGREED, abroad: { ...AGREED, version: '2027-06-01' } });
+    expect((await agreements(tv)).map(({ kind, version }) => `${kind} ${version}`)).toStrictEqual(['terms 2026-12-16']);
+  });
+
+  it('is nothing for a check without it, for a TV the server refuses, and for one whose proof is wrong', async () => {
+    const tv = newTv();
+    await state(tv, { country: 'SA' });
+    expect(await agreements(tv)).toStrictEqual([]);
+    expect(await check(tv, { secret: newTv().secret, agreed: AGREED })).toMatchObject({ status: 401 });
+    expect(await agreements(tv)).toStrictEqual([]);
+    const closed = newTv();
+    expect(await check(closed, { storeCountry: 'DE', agreed: AGREED }, deps({ offer: { countries: ['SA'] } }))).toMatchObject({ status: 403 });
+    expect(await client.termsAgreement.count()).toBe(0);
+  });
+
+  it('keeps a clock far in the future as a date the database holds, and refuses a broken one with nothing kept', async () => {
+    const tv = newTv();
+    await state(tv, { agreed: { ...AGREED, at: Number.MAX_SAFE_INTEGER } });
+    expect((await agreements(tv))[0]!.agreedAt.getUTCFullYear()).toBe(2999);
+    const other = newTv();
+    for (const agreed of [{ ...AGREED, lang: 'de' }, { ...AGREED, version: '2026' }, 'yes']) expect(await check(other, { agreed }), JSON.stringify(agreed)).toMatchObject({ status: 400 });
+    expect(await trial(other)).toBeUndefined();
+  });
+});
 
 describe('a TV’s first check', () => {
   it('registers it and answers a signed token: exempt while the config has no licence policy', async () => {

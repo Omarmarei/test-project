@@ -7,11 +7,11 @@ import { devSignedAnswer } from '../tools/engines/src/config';
 import type { ConfigServer } from './config-server';
 import { DIAG_STAND_IN_CODE, doc, startConfigServer } from './config-server';
 import type { Consent } from './onboard';
-import { addM3uAndWatch, answerQuestions, settled, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto } from './onboard';
+import { addM3uAndWatch, answerQuestions, pastTerms, settled, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto } from './onboard';
 import { restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, fromSettingsRow, settingsRow, toSettingsRow } from './settings-rows';
-import { answerOnTv, answersOnTv } from './tv-answers';
+import { answerOnTv, answersOnTv, textsOnTv } from './tv-answers';
 import { HELP_TOPICS } from '../apps/tv/src/settings/help-text';
 
 /**
@@ -207,8 +207,8 @@ async function toChoices(page: Page, server: ConfigServer, locale: string): Prom
   await page.goto(`/?api=${server.origin}&locale=${locale}`);
   await expect(page.getByTestId('onboarding')).toHaveAttribute('data-ready', 'true');
   await remote.expectFocus(locale === 'ar-SA' ? 'language/languages/1' : 'language/languages/0');
-  await remote.go('OK', 'used/rows/0');
-  await remote.go('OK', 'disclaimer/actions/0');
+  await remote.press('OK');
+  await pastTerms(remote, locale === 'ar-SA');
   await remote.go('OK', 'choices/actions/0');
   return remote;
 }
@@ -462,6 +462,25 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
     expect(pageErrors(errors)).toEqual([]);
   });
 }
+
+test('a TV that said yes, sets up again and has changed terms to agree to: nothing is sent before its new answers', async ({ page }) => {
+  const errors = trackErrors(page);
+  await withServer({}, async (server) => {
+    await toSourceTypes(new RemoteDriver(page), `api=${server.origin}&locale=en-US`, 'all');
+    await textsOnTv(page, { agreed: { version: '2026-01-01' } });
+    const remote = await toChoices(page, server, 'en-US');
+    await setHidden(page, true);
+    await setHidden(page, false);
+    // Long enough for a send that was on its way (the test above sees it at once).
+    await page.waitForTimeout(1_000);
+    expect(server.telemetry.posts).toEqual([]);
+    await answerQuestions(remote, false, 'all');
+    await remote.expectFocus('source/types/0');
+    await setHidden(page, true);
+    await expect.poll(() => server.telemetry.posts.length).toBe(1);
+  });
+  expect(pageErrors(errors)).toEqual([]);
+});
 
 test('a yes in setup starts the reports there: this TV and its first source, and nothing of the time before the yes', async ({ page }) => {
   const errors = trackErrors(page);

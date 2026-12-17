@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals';
 import type { BackupRestoreResult } from '@lablo/data';
 import type { Intent, KeyLike, RootBackPolicy, TextKey } from '@lablo/platform-api';
+import { POLICY_VERSION, TERMS_VERSION } from '@lablo/protocol/legal-version';
 import type { Catalog, EditableLike } from '@lablo/ui';
 import { OK_CLICK_WINDOW_MS } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
@@ -45,6 +46,7 @@ function setup(
     ask?: OnboardingOptions['ask'];
     closed?: OnboardingOptions['closed'];
     lookBack?: OnboardingOptions['lookBack'];
+    terms?: OnboardingOptions['terms'];
   } = {},
 ) {
   const exitApp = vi.fn();
@@ -84,6 +86,7 @@ function setup(
     trial: options.trial,
     ask: options.ask,
     closed: options.closed,
+    terms: options.terms,
     lookBack: options.lookBack,
     later: (run, ms) => {
       const wait = { run, ms, stopped: false };
@@ -120,9 +123,12 @@ function setup(
   return { ob, exitApp, at, press, flush, later, type, inputs, waits, starts: () => starts };
 }
 
-/** Language → disclaimer → your choices → source → the form, by keys. */
+/** "I agree", from the first key point. */
+const AGREE: readonly Intent[] = ['RIGHT', 'OK'];
+
+/** Language → the terms → your choices → source → the form, by keys. */
 function toForm(s: ReturnType<typeof setup>, type: 'xtream' | 'm3u' = 'xtream'): void {
-  s.press('OK', 'OK', 'OK');
+  s.press('OK', ...AGREE, 'OK');
   if (type === 'm3u') s.press('DOWN');
   s.press('OK');
 }
@@ -136,8 +142,8 @@ describe('onboarding by remote (RELAY step 13a)', () => {
     expect(s.at()).toBe('language · languages 1');
     s.press('OK');
     expect(s.ob.language.value).toBe('ar');
-    expect(s.at()).toBe('disclaimer · actions 0');
-    s.press('OK');
+    expect(s.at()).toBe('agree · points 0');
+    s.press(...AGREE);
     expect(s.at()).toBe('choices · actions 0');
     s.press('OK');
     expect(s.at()).toBe('source · types 0');
@@ -150,7 +156,7 @@ describe('onboarding by remote (RELAY step 13a)', () => {
 
   it('Back goes one screen back, keeping each screen\'s focus and the answers', () => {
     const s = setup();
-    s.press('RIGHT', 'OK', 'OK', 'UP', 'OK', 'DOWN', 'OK', 'DOWN', 'OK');
+    s.press('RIGHT', 'OK', ...AGREE, 'UP', 'OK', 'DOWN', 'OK', 'DOWN', 'OK');
     expect(s.at()).toBe('form · fields 0');
     s.ob.nav.back();
     expect(s.at()).toBe('source · types 1');
@@ -203,14 +209,13 @@ describe('onboarding by remote (RELAY step 13a)', () => {
 });
 
 describe('the answers (RELAY step 13b)', () => {
-  it('hands out each answer as it is given: the language, when the disclaimer was accepted, the two choices at once', () => {
+  it('hands out each answer as it is given: the language, the terms agreed to with the policy of today, the two choices at once', () => {
     const answers: OnboardingAnswer[] = [];
     const s = setup({ answer: (a) => answers.push(a) });
     s.press('RIGHT', 'OK');
     expect(answers).toEqual([{ language: 'ar' }]);
-    s.later(1234);
-    s.press('OK');
-    expect(answers[1]).toEqual({ disclaimerAt: 1234 });
+    s.press(...AGREE);
+    expect(answers[1]).toEqual({ texts: { agreed: TERMS_VERSION, policy: POLICY_VERSION } });
     s.press('OK');
     expect(answers[2]).toEqual({ choices: { backup: false, reports: false } });
     expect(s.at()).toBe('source · types 0');
@@ -236,7 +241,7 @@ describe('"Your choices"', () => {
   it('opens with both off and "Continue" focused; OK turns a row on and off again', () => {
     const answers: OnboardingAnswer[] = [];
     const s = setup({ answer: (a) => answers.push(a) });
-    s.press('OK', 'OK');
+    s.press('OK', ...AGREE);
     expect(s.at()).toBe('choices · actions 0');
     expect([s.ob.choices.backup.value, s.ob.choices.reports.value]).toEqual([false, false]);
     s.press('UP');
@@ -256,11 +261,11 @@ describe("the free trial's question", () => {
   type Weeks = number | null | undefined;
   const trial = (weeks: Weeks, unknown: number | null = null) => ({ weeks: signal<Weeks>(weeks), unknown });
 
-  it('comes after the disclaimer where a trial is at stake: its weeks, yes first, then "Your choices"', () => {
+  it('comes after the terms where a trial is at stake: its weeks, yes first, then "Your choices"', () => {
     for (const [keys, trialId] of [[['OK'], true], [['RIGHT', 'OK'], false]] as const) {
       const answers: OnboardingAnswer[] = [];
       const s = setup({ trial: trial(6), answer: (a) => answers.push(a) });
-      s.press('OK', 'OK');
+      s.press('OK', ...AGREE);
       expect(s.at()).toBe('trial · actions 0');
       expect(s.ob.trialWeeks.value).toBe(6);
       s.press(...keys);
@@ -271,7 +276,7 @@ describe("the free trial's question", () => {
 
   it('isn’t asked where none is at stake', () => {
     const s = setup({ trial: trial(null) });
-    s.press('OK', 'OK');
+    s.press('OK', ...AGREE);
     expect(s.at()).toBe('choices · actions 0');
     expect(s.waits).toEqual([]);
   });
@@ -281,8 +286,8 @@ describe("the free trial's question", () => {
       const answers: OnboardingAnswer[] = [];
       const at = trial(undefined, 6);
       const s = setup({ trial: at, answer: (a) => answers.push(a) });
-      s.press('OK', 'OK', 'OK');
-      expect(s.at()).toBe('disclaimer · actions 0');
+      s.press('OK', ...AGREE, 'OK');
+      expect(s.at()).toBe('agree · actions 0');
       expect(answers).toHaveLength(2);
       expect(s.waits.map((w) => w.ms)).toEqual([TRIAL_WAIT_MS]);
       at.weeks.value = known;
@@ -296,12 +301,12 @@ describe("the free trial's question", () => {
 
   it('goes by the build’s own trial when the config takes too long', () => {
     const s = setup({ trial: trial(undefined, 6) });
-    s.press('OK', 'OK');
+    s.press('OK', ...AGREE);
     s.waits[0]!.run();
     expect(s.at()).toBe('trial · actions 0');
     expect(s.ob.trialWeeks.value).toBe(6);
     const none = setup({ trial: trial(undefined, null) });
-    none.press('OK', 'OK');
+    none.press('OK', ...AGREE);
     none.waits[0]!.run();
     expect(none.at()).toBe('choices · actions 0');
   });
@@ -309,25 +314,25 @@ describe("the free trial's question", () => {
   it('Back, or leaving, while it waits drops the wait; the next OK waits afresh', () => {
     const at = trial(undefined);
     const s = setup({ trial: at });
-    s.press('OK', 'OK');
+    s.press('OK', ...AGREE);
     s.ob.nav.back();
-    s.press('OK', 'OK');
+    s.press('OK', ...AGREE);
     expect(s.waits.map((w) => w.stopped)).toEqual([true, false]);
     at.weeks.value = 6;
     expect(s.at()).toBe('trial · actions 0');
     const back = trial(undefined);
     const left = setup({ trial: back });
-    left.press('OK', 'OK');
+    left.press('OK', ...AGREE);
     left.ob.nav.back();
     back.weeks.value = 6;
     expect(left.at()).toBe('language · languages 0');
     const gone = trial(undefined);
     const disposed = setup({ trial: gone });
-    disposed.press('OK', 'OK');
+    disposed.press('OK', ...AGREE);
     disposed.ob.dispose();
     expect(disposed.waits[0]!.stopped).toBe(true);
     gone.weeks.value = 6;
-    expect(disposed.at()).toBe('disclaimer · actions 0');
+    expect(disposed.at()).toBe('agree · actions 0');
   });
 });
 
@@ -408,7 +413,7 @@ describe('the languages as a list (RELAY step 84a2)', () => {
     s.press('OK');
     expect(s.ob.language.value).toBe('fr');
     expect(answers).toEqual([{ language: 'fr' }]);
-    expect(s.at()).toBe('disclaimer · actions 0');
+    expect(s.at()).toBe('agree · points 0');
     expect(setup({ offered: THREE, initial: { language: 'fr' } }).at()).toBe('language · languages 2');
     // A saved language no longer offered: none picked.
     expect(setup({ offered: THREE, initial: { language: 'es' } }).ob.language.value).toBeNull();
@@ -418,7 +423,7 @@ describe('the languages as a list (RELAY step 84a2)', () => {
     expect(setup().ob.offered).toBe(LANGUAGES);
   });
 
-  it('waits for a pick’s file before the disclaimer, so it paints in that language', async () => {
+  it('waits for a pick’s file before the terms, so they paint in that language', async () => {
     const french = frenchFile();
     const answers: OnboardingAnswer[] = [];
     const s = setup({ offered: THREE, catalogs: french.catalogs, answer: (a) => answers.push(a) });
@@ -436,7 +441,7 @@ describe('the languages as a list (RELAY step 84a2)', () => {
     expect(french.catalogs.has('fr')).toBe(true);
     expect(s.ob.language.value).toBe('fr');
     expect(answers).toEqual([{ language: 'fr' }]);
-    expect(s.at()).toBe('disclaimer · actions 0');
+    expect(s.at()).toBe('agree · points 0');
     expect(s.ob.nav.snapshot().depth).toBe(2);
   });
 
@@ -445,7 +450,7 @@ describe('the languages as a list (RELAY step 84a2)', () => {
     const s = setup({ offered: THREE, catalogs: french.catalogs });
     s.press('OK');
     expect(s.ob.language.value).toBe('en');
-    expect(s.at()).toBe('disclaimer · actions 0');
+    expect(s.at()).toBe('agree · points 0');
     expect(french.asked).toHaveLength(0);
   });
 
@@ -457,7 +462,7 @@ describe('the languages as a list (RELAY step 84a2)', () => {
     expect(s.at()).toBe('language · languages 2');
     french.asked[0]!.reject(new Error('missing'));
     await settle();
-    expect(s.at()).toBe('disclaimer · actions 0');
+    expect(s.at()).toBe('agree · points 0');
     expect(s.ob.language.value).toBe('fr');
     expect(answers).toEqual([{ language: 'fr' }]);
     expect(french.catalogs.has('fr')).toBe(false);
@@ -468,7 +473,7 @@ describe('the languages as a list (RELAY step 84a2)', () => {
     const newer = setup({ offered: THREE, catalogs: french.catalogs });
     newer.press('RIGHT', 'RIGHT', 'OK', 'LEFT', 'LEFT', 'OK');
     expect(newer.ob.language.value).toBe('en');
-    expect(newer.at()).toBe('disclaimer · actions 0');
+    expect(newer.at()).toBe('agree · points 0');
     newer.ob.nav.back();
     expect(newer.at()).toBe('language · languages 0');
     french.asked[0]!.resolve(ENGLISH);
@@ -844,10 +849,11 @@ describe('where Lablo isn’t offered in this TV’s country (`closed`)', () => 
 
   it('known late, it takes setup back there from any screen before the source is added; a pick once it is offered goes on', () => {
     const steps: Array<[string, Intent[]]> = [
-      ['disclaimer', ['OK']],
-      ['choices', ['OK', 'OK']],
-      ['source', ['OK', 'OK', 'OK']],
-      ['form', ['OK', 'OK', 'OK', 'OK']],
+      ['agree', ['OK']],
+      ['about-doc', ['OK', 'RIGHT', 'DOWN', 'OK']],
+      ['choices', ['OK', ...AGREE]],
+      ['source', ['OK', ...AGREE, 'OK']],
+      ['form', ['OK', ...AGREE, 'OK', 'OK']],
     ];
     for (const [screen, keys] of steps) {
       const closed = signal(false);
@@ -858,7 +864,7 @@ describe('where Lablo isn’t offered in this TV’s country (`closed`)', () => 
       expect([s.at(), s.ob.nav.snapshot().depth], screen).toEqual(['closed · actions 0', 2]);
       closed.value = false;
       s.press('OK', 'OK');
-      expect(s.at(), screen).toBe('disclaimer · actions 0');
+      expect(s.at(), screen).toBe('agree · points 0');
     }
   });
 
@@ -909,7 +915,7 @@ describe('where Lablo isn’t offered in this TV’s country (`closed`)', () => 
           restart,
         },
       });
-      s.press('OK', 'DOWN', 'OK');
+      s.press('OK', ...AGREE, 'DOWN', 'OK');
       await settle();
       expect([s.ob.nav.top.id, restores.length]).toEqual(['looking', 1]);
       if (found) {
@@ -951,7 +957,7 @@ describe('where Lablo isn’t offered in this TV’s country (`closed`)', () => 
     left.press('OK');
     left.ob.dispose();
     gone.value = true;
-    expect(left.ob.nav.top.id).toBe('disclaimer');
+    expect(left.ob.nav.top.id).toBe('agree');
   });
 
   it('is on setup’s first step', () => {
@@ -986,8 +992,8 @@ describe('loads that answer late', () => {
     const settle = async (): Promise<void> => {
       for (let i = 0; i < 3; i++) await Promise.resolve();
     };
-    // English, I understand, Allow, M3U link, a playlist, Add source.
-    for (const k of ['OK', 'OK', 'OK', 'DOWN', 'OK'] as const) ob.nav.handle(k);
+    // English, I agree, Continue, M3U link, a playlist, Add source.
+    for (const k of ['OK', ...AGREE, 'OK', 'DOWN', 'OK'] as const) ob.nav.handle(k);
     ob.setValue('playlist', 'p.example/l.m3u');
     for (const k of ['DOWN', 'DOWN', 'DOWN', 'OK'] as const) ob.nav.handle(k);
     return { ob, loads, at, settle };
@@ -1044,7 +1050,7 @@ describe('"Use your phone" (RELAY step 31c2a)', () => {
     const { s, pairing, made } = withPairing();
     expect(s.ob.pairing).toBe(pairing);
     expect(made().nav).toBe(s.ob.nav);
-    s.press('OK', 'OK', 'OK');
+    s.press('OK', ...AGREE, 'OK');
     expect(s.at()).toBe('source · types 0');
     expect((s.ob.nav.top.zone('types') as { count: number }).count).toBe(SOURCE_TYPES.length + 1);
     s.press('OK');
@@ -1061,7 +1067,7 @@ describe('"Use your phone" (RELAY step 31c2a)', () => {
 
   it("takes the phone's source to the done screen, as the new root", () => {
     const { s, made } = withPairing();
-    s.press('OK', 'OK', 'OK');
+    s.press('OK', ...AGREE, 'OK');
     const draft: SourceDraft = { type: 'm3u', name: 'Phone list', url: 'http://lists.test/a.m3u', epgUrls: [] };
     made().added(draft, { live: 4, movies: 0, series: 0 });
     expect(s.at()).toBe('done · actions 0');
@@ -1081,7 +1087,7 @@ describe('"Use your phone" (RELAY step 31c2a)', () => {
   it('keeps two rows without a way to pair', () => {
     const s = setup();
     expect(s.ob.pairing).toBeNull();
-    s.press('OK', 'OK', 'OK');
+    s.press('OK', ...AGREE, 'OK');
     expect((s.ob.nav.top.zone('types') as { count: number }).count).toBe(SOURCE_TYPES.length);
   });
 });
@@ -1206,7 +1212,7 @@ describe('the PIN prompt on the done screen (RELAY step 38c3)', () => {
         return { open: vi.fn(), dispose: vi.fn() } as unknown as Pairing;
       },
     });
-    s.press('OK', 'OK', 'OK');
+    s.press('OK', ...AGREE, 'OK');
     added!({ type: 'm3u', name: 'Phone list', url: 'http://lists.test/a.m3u', epgUrls: [] }, LOCKED);
     expect(s.at()).toBe(`done · actions ${DONE_START}`);
     expect(s.ob.asksPin.value).toBe(true);

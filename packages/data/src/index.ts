@@ -170,7 +170,8 @@ export { ExtrasService, SCAN_CACHE_TEXTS, SCAN_SHIFT_MARGIN, SCAN_TEXTS_MAX } fr
 export type { GuideFound, GuidePass, GuideVisit, WalkOptions, WalkResult } from './guide-scan';
 export { GuideScanError, MAX_PASSES, SCAN_CHUNK, walkGuides } from './guide-scan';
 // This TV's own answers (`tv.answers`): what may leave it.
-export type { TvAgreement, TvAnswer, TvAnswers, TvQuestion } from './tv-answers';
+export type { TvAgreement, TvAnswer, TvAnswers, TvQuestion, TvText } from './tv-answers';
+export type { TvTexts } from './tv-answers-store';
 export { TV_ANSWERS_KEY, answeredYes, readTvAnswers, saidYes } from './tv-answers';
 export type { Clock, DutyCycle, ThrottleOptions, ThrottleStats } from './throttle';
 export { BUSY_MAX_MS, BUSY_POLL_MS, LOW_TIER_DUTY, REAL_CLOCK, Throttle, YIELD_EVERY_MS } from './throttle';

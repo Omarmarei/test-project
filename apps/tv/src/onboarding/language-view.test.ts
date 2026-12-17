@@ -108,8 +108,8 @@ describe('where setup is (RELAY step 96g4, S7)', () => {
 
   it('counts every setup screen as one of six steps: the form, loading, the phone and the backup code as "source"', () => {
     expect(SETUP_STEPS).toBe(6);
-    const steps = ['language', 'used', 'looking', 'disclaimer', 'trial', 'choices', 'source', 'form', 'loading', 'pair', 'restore-code', 'done'].map(setupStep);
-    expect(steps).toEqual([1, 2, 2, 3, 4, 4, 5, 5, 5, 5, 5, 6]);
+    const steps = ['language', 'agree', 'about-doc', 'abroad', 'abroad-no', 'used', 'looking', 'trial', 'choices', 'source', 'form', 'loading', 'pair', 'restore-code', 'done'].map(setupStep);
+    expect(steps).toEqual([1, 2, 2, 2, 2, 3, 3, 4, 4, 5, 5, 5, 5, 5, 6]);
   });
 
   it('draws six dots, hidden from a screen reader, with the current step filled and the ones before it done', () => {

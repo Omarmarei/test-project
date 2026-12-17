@@ -1,9 +1,11 @@
+import type { ReadonlySignal } from '@preact/signals';
 import { computed, effect, signal } from '@preact/signals';
 import { render } from 'preact';
 import type { CatalogItem, ContentKey, DeviceTier, SearchHit } from '@lablo/core';
 import type { DeviceInfo } from '@lablo/platform-api';
 import { normalizeLang } from '@lablo/core';
 import type { BackupCallRequest, DiagSendResult, LastChannel, LoadedProfile } from '@lablo/data';
+import type { TvAnswers } from '@lablo/data/client';
 import { answeredYes, saidYes } from '@lablo/data/client';
 import { followsOf, prayerOf, prayerOffOf, sameFollow, tipsShownOf, titleFollow, trialWarnedOf } from '@lablo/data/client';
 import type { Language, Navigator } from '@lablo/ui';
@@ -55,7 +57,8 @@ import { mark } from './marks';
 import { createAppDataEngine } from './data/workers';
 import type { Languages } from './i18n';
 import { appI18n, hasLanguage, loadLanguage } from './i18n';
-import { HELP, LEGAL, addEnglish } from './i18n/loaded';
+import { HELP, addEnglish } from './i18n/loaded';
+import { loadLegal } from './legal/legal-files';
 import { introOn, showDevScreen, tourOn, whatsNewFixture } from './dev/dev-screens';
 import { AlertApp } from './alerts/AlertApp';
 import { ALERT_PRIORITY, createAlertHost } from './alerts/alert-host';
@@ -113,7 +116,9 @@ import { createStage, setPlayerChrome, setPreviewChrome } from './player/stage';
 import { offeredLanguage } from './onboarding/languages';
 import type { LifecycleSource } from './parental/parental';
 import { createParental } from './parental/parental';
-import { missingQuestions } from './onboarding/questions';
+import type { TermsHost } from './onboarding/agree';
+import type { AgreeDue } from './onboarding/questions';
+import { abroadDue, agreeDue, missingQuestions } from './onboarding/questions';
 import { answerEdit, readStartProfile, startPoint } from './onboarding/start';
 import { createPlatform } from './platform';
 import { createCrashReporter, listenForCrashes } from './telemetry/crash-state';
@@ -252,7 +257,7 @@ function idCall(use: 'trialId' | 'backup', allow: boolean): Promise<{ said: bool
 const tvLang = (): string => document.documentElement.lang;
 
 /** Whether Lablo is offered in this TV's country (data/offered.ts): the store's country is asked for now, and again with each licence check. */
-const offered = createOffered(platform, () => config.policy.value.offer);
+const offered = createOffered(platform, () => config.policy.value.offer, localStore());
 void offered.read();
 
 /** The upload's request; none where Lablo isn't offered, but for a "no" whose copies are still to delete. */
@@ -264,13 +269,12 @@ function uploadCall(): Promise<BackupCallRequest | null> {
 const trialAnswered = signal(false);
 
 /**
- * Keeps an onboarding answer: the language and the disclaimer in the profile, the others as this
- * TV's own answers. Best effort: one that can't be saved is asked again on the next start, and
+ * Keeps an onboarding answer: the language in the profile, the others as this TV's own answers. Best effort: one that can't be saved is asked again on the next start, and
  * counts as a no until then. Resolves once it is kept, or failed.
  */
 function saveAnswer(answer: OnboardingAnswer): Promise<void> {
   const data = dataEngine();
-  const { trialId, choices } = answer;
+  const { trialId, choices, texts } = answer;
   const say = (question: 'trialId' | 'backup' | 'reports', yes: boolean): Promise<unknown> => data.answerTv({ questions: [question], yes, lang: tvLang() });
   const saved: Promise<unknown> =
     trialId !== undefined
@@ -279,7 +283,9 @@ function saveAnswer(answer: OnboardingAnswer): Promise<void> {
         })
       : choices !== undefined
         ? say('backup', choices.backup).then(() => say('reports', choices.reports))
-        : data.editProfile(answerEdit(answer));
+        : texts !== undefined
+          ? data.answerTv({ questions: [], yes: true, lang: tvLang().slice(0, 2), texts })
+          : data.editProfile(answerEdit(answer));
   return saved.then(
     () => undefined,
     (error: unknown) => console.warn('The onboarding answer was not saved', error),
@@ -927,7 +933,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   // "Coming up for you" (step 68e2): main's reminders; OK opens the programme's details over Home.
   // "Get more from Lablo" (step 96q1, ux-pass L6), last, never for a kids viewer: the features not used yet, each opening over Home.
   const tvCountry = (): Promise<string | null> => platform.info().then((info) => info.country, () => null);
-  const uiLanguage = (): string => offeredLanguage(normalizeLang(document.documentElement.lang));
+  const uiLanguage = (): Language => offeredLanguage(normalizeLang(document.documentElement.lang));
   const more: HomeMore = {
     tiles: (doc) =>
       tvCountry().then((country) => moreTiles(doc, prayer.settings.peek() === null && prayer.enabled.peek() && prayerMarket(uiLanguage(), country))),
@@ -1131,6 +1137,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   const settingsOptions: SettingsOptions = {
     nav: live.nav,
     version: __APP_VERSION__,
+    legal: { load: () => loadLegal(uiLanguage()), language: uiLanguage },
     engine: dataEngine(),
     refreshNow: () => (refreshes === null ? Promise.resolve() : refreshes.refreshNow()),
     offsetChanged: () => {
@@ -1864,18 +1871,23 @@ function restartOn(restored: boolean): void {
 /** How long a start waits for the config, when it has to know whether a trial is at stake. */
 const CONFIG_WAIT_MS = 4_000;
 
-/** Runs `then` with the trial at stake once the config has answered, or after `CONFIG_WAIT_MS`. */
-function whenTrialKnown(then: (weeks: number | null) => void): void {
+/** Runs `then` once `known` holds a value, or with `unknown` after `CONFIG_WAIT_MS`. */
+function whenKnown<T>(known: ReadonlySignal<T | undefined>, unknown: T, then: (value: T) => void): void {
   let done = false;
-  const settle = (weeks: number | null): void => {
+  const settle = (value: T): void => {
     if (done) return;
     done = true;
-    then(weeks);
+    then(value);
   };
-  trialAtStake.subscribe((weeks) => {
-    if (weeks !== undefined) settle(weeks);
+  known.subscribe((value) => {
+    if (value !== undefined) settle(value);
   });
-  setTimeout(() => settle(trialWeeksUnknown(neverOnline)), CONFIG_WAIT_MS);
+  setTimeout(() => settle(unknown), CONFIG_WAIT_MS);
+}
+
+/** What setup needs to know of the terms: why they are asked about, and this TV's answers so far. */
+function termsHost(due: AgreeDue | null, licensed: boolean, answers: TvAnswers): TermsHost {
+  return { due, licensed, country: offered.country, abroad: () => abroadDue(answers, offered.country.peek()), load: loadLegal, page: (language) => configRequest.base + '/terms?lang=' + language };
 }
 
 /** The start's spinner, until its screen is ready. */
@@ -1895,12 +1907,13 @@ function starting(into: Element): void {
  *
  * Only a TV that misses one waits for the config (is a trial at stake?). One that was never asked
  * about a trial, because no rule locked TVs at its setup, is asked once such a rule has come
- * (`readTrialAsk`).
+ * (`readTrialAsk`). One that agreed to older terms waits for its licence's kept state too: with a
+ * licence it may keep them, and a state that doesn't come in time counts as one.
  */
 function startAnswered(into: Element, profile: LoadedProfile | null, restored: boolean, toSources = false, toGuides = false): void {
   const go = (asked: LoadedProfile | null): void => startWith(into, asked, restored, toSources, toGuides);
   const answers = answersOf(profile);
-  const missing = missingQuestions(answers, null, readTrialAsk(localStore()));
+  const missing = missingQuestions(answers, Date.now(), readTrialAsk(localStore()), offered.country.peek());
   if (profile === null || missing.length === 0 || startPoint(profile).screen !== 'home') {
     go(profile);
     return;
@@ -1909,21 +1922,24 @@ function startAnswered(into: Element, profile: LoadedProfile | null, restored: b
   applyLook(profile);
   // (Started again by `startWith`: only the first call counts.)
   config.start();
-  whenTrialKnown((weeks) => {
-    const ask = missingQuestions(answers, null, weeks !== null);
+  const due = agreeDue(answers, Date.now());
+  const language = startPoint(profile).language;
+  const show = (weeks: number | null, licensed: boolean): void => {
+    const ask = missingQuestions(answers, Date.now(), weeks !== null, offered.country.peek());
     if (ask.length === 0) {
       go(profile);
       return;
     }
-    void loadOnboarding().then(({ createOnboarding, OnboardingApp }) => {
+    void Promise.all([loadOnboarding(), loadLegal(language ?? 'en')]).then(([{ createOnboarding, OnboardingApp }]) => {
       let saved: Promise<unknown> = Promise.resolve();
       const asking = createOnboarding({
         platform,
         // (No source is added here.)
         loader: createEngineLoader({ engine: dataEngine(), tier: () => Promise.resolve('full'), languages: () => [] }),
-        initial: { language: startPoint(profile).language },
+        initial: { language },
         catalogs: CATALOGS,
         ask,
+        terms: termsHost(due, licensed, answers),
         trial: { weeks: signal(weeks), unknown: weeks },
         answer: (answer) => {
           saved = Promise.all([saved, saveAnswer(answer)]);
@@ -1940,7 +1956,22 @@ function startAnswered(into: Element, profile: LoadedProfile | null, restored: b
         );
       };
       render(<OnboardingApp platform={platform} onboarding={asking} PairPage={PairPage} onFinish={finish} />, into);
-    });
+    }, () => go(profile)); // (A file of the app's own package that doesn't load is a broken install: asked at the next start, not locked out.)
+  };
+  whenKnown(trialAtStake, trialWeeksUnknown(neverOnline), (weeks) => {
+    // (Where its data's country is still to be answered, nothing is sent first: such a TV may keep the old terms.)
+    const abroad = abroadDue(answers, offered.country.peek());
+    if (due === null || due === 'first' || abroad) {
+      show(weeks, abroad);
+      return;
+    }
+    if (answers.trialId !== undefined) trialAnswered.value = true;
+    licence.start();
+    whenKnown(
+      computed(() => (licence.view.value === null ? undefined : licence.view.value.state === 'licensed')),
+      true,
+      (licensed) => show(weeks, licensed),
+    );
   });
 }
 
@@ -1948,23 +1979,24 @@ function startAnswered(into: Element, profile: LoadedProfile | null, restored: b
  * Onboarding (RELAY steps 13a and 13b): the source loads through the data engine, and every
  * answer goes into the profile as it is given. "Start watching" opens the live screen.
  *
- * Telemetry's sends start here only on a TV that said yes to the reports before (`reports`): its
+ * Telemetry's sends start here only on a TV that said yes to the reports before (`answers`) and has no terms due: its
  * sources are all gone. The gate's `disable-app` stops them meanwhile, as on the live screen.
  *
  * `before`: the live screen was shown on this TV before, so it isn't stopped where Lablo isn't offered.
  *
  * The screens come from onboarding.js (step 96a), with the start's spinner up while it loads.
  */
-function showOnboarding(into: Element, language: Language | null, reports: boolean, before: boolean): void {
-  void loadOnboarding().then((file) => openOnboarding(into, file, language, reports, before));
+function showOnboarding(into: Element, language: Language | null, answers: TvAnswers, before: boolean): void {
+  void loadOnboarding().then((file) => openOnboarding(into, file, language, answers, before));
 }
 
-function openOnboarding(into: Element, { createOnboarding, OnboardingApp }: OnboardingFile, language: Language | null, reports: boolean, before: boolean): void {
+function openOnboarding(into: Element, { createOnboarding, OnboardingApp }: OnboardingFile, language: Language | null, answers: TvAnswers, before: boolean): void {
   const data = dataEngine();
   let onboarding: Onboarding | null = null;
   const sends = onboardingSends(telemetry, () => gateStopped);
   gated = sends;
-  if (reports) sends.agreed();
+  // (Not before terms that are due: "Your choices" asks about the reports again.)
+  if (saidYes(answers, 'reports') && agreeDue(answers, Date.now()) === null && !abroadDue(answers, offered.country.peek())) sends.agreed();
   const loader = createEngineLoader({
     engine: data,
     tier: () => platform.info().then(
@@ -1980,8 +2012,10 @@ function openOnboarding(into: Element, { createOnboarding, OnboardingApp }: Onbo
     platform,
     loader,
     initial: { language },
-    // A pick loads its language's file before the disclaimer (step 84a2).
+    // A pick loads its language's file before the terms (step 84a2), and the terms in it.
     catalogs: CATALOGS,
+    // A TV that agreed to these terms before (its sources are all gone) isn't asked again.
+    terms: termsHost(agreeDue(answers, Date.now()) === null ? null : 'first', false, answers),
     // Lablo isn't offered in this TV's country: setup stops after the language.
     ...(before ? {} : { closed: offered.notOffered }),
     // The config's block-new-sources (step 30c2b), read at "Add source".
@@ -2130,7 +2164,7 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
   // (A picked viewer's view keeps the TV's viewers: the header's "Who's watching?" and Settings' row, step 81c3.)
   if (start.screen === 'home') showLive(into, start.language, restored ? null : start.resume, restored, toSources, toGuides, several, child);
   // (A tip shown: only the live screen and the end of setup show one.)
-  else showOnboarding(into, start.language, reports, profile !== null && tipsShownOf(profile.doc).length > 0);
+  else showOnboarding(into, start.language, answers, profile !== null && tipsShownOf(profile.doc).length > 0);
   if (reports && !child) recordStart();
   // The helper's mark (step 79b3b): "‹name› is connected" over every screen and the player, in its own root before the alerts' (under them and the gate).
   const markRoot = document.createElement('div');
@@ -2182,12 +2216,11 @@ function startRestored(into: Element, profile: LoadedProfile): void {
   );
 }
 
-/** settings.js with its English words (en-settings.js, step 82c1), and the English "Help" and legal text (step 84e1; the other languages' come with their catalogs). */
+/** settings.js with its English words (en-settings.js, step 82c1), and the English "Help" (step 84e1; the other languages' come with their catalogs). */
 const loadSettingsFile = () =>
   Promise.all([import('./settings/settings'), import('./i18n/en-settings')]).then(([file, words]) => {
     addEnglish(words.EN_SETTINGS);
     HELP.en = words.englishHelp;
-    LEGAL.en = words.englishLegal;
     return file;
   });
 

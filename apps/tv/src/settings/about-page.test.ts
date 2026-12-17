@@ -1,17 +1,24 @@
 import type { VNode } from 'preact';
-import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DOCS, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
+import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DOCS, LEGAL_DRAFT_MARK, LEGAL_FACTS, legalDoc } from '@lablo/protocol/legal';
 import type { ItemBinding } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
+import { arabicKeys } from '@lablo/protocol/legal-key-ar';
+import { englishKeys } from '@lablo/protocol/legal-key-en';
 import { englishLegal } from '@lablo/protocol/legal-en';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appI18n } from '../i18n';
-import { arabicLegal } from '../i18n/ar';
-import { ES, spanishLegal } from '../i18n/es';
-import { FR, frenchLegal } from '../i18n/fr';
+import { ES } from '../i18n/es';
+import { FR } from '../i18n/fr';
 import { LEGAL, LOADED } from '../i18n/loaded';
-import { ABOUT_DOC_SCREEN, ABOUT_INFO_SCREEN, ABOUT_ROWS, ABOUT_SCREEN, DOC_BUTTONS, createAboutPage } from './about-page';
-import { AboutDocView, AboutInfoView, AboutListView, aboutRowText, paragraphPieces } from './AboutPage';
-import { legalText } from './legal-text';
+import { DOC_BUTTONS, DOC_SCREEN } from '../legal/doc-page';
+import { DocView, paragraphPieces } from '../legal/DocPage';
+import { FILE as ARABIC } from '../legal/legal-ar';
+import { FILE as SPANISH } from '../legal/legal-es';
+import { loadLegal } from '../legal/legal-files';
+import { FILE as FRENCH } from '../legal/legal-fr';
+import { legalKeys, legalText } from '../legal/legal-text';
+import { ABOUT_INFO_SCREEN, ABOUT_ROWS, ABOUT_SCREEN, createAboutPage } from './about-page';
+import { AboutInfoView, AboutListView, aboutRowText } from './AboutPage';
 import { SETTINGS_VISIBLE } from './settings-window';
 
 /**
@@ -93,14 +100,14 @@ describe('the about pages (RELAY step 40d)', () => {
       nav.top.focus('rows', i);
       nav.handle('OK');
       // On Next, never on the dimmed Previous (step 96b, V1).
-      expect(nav.snapshot()).toMatchObject({ screen: ABOUT_DOC_SCREEN, zone: 'actions', index: 1 });
+      expect(nav.snapshot()).toMatchObject({ screen: DOC_SCREEN, zone: 'actions', index: 1 });
       expect(DOC_BUTTONS[1]).toBe('next');
       expect(nav.top.zone('actions')).toMatchObject({ count: DOC_BUTTONS.length });
-      expect(page.doc.value).toBe(i === 1 ? 'terms' : 'privacy');
-      expect(page.page.value).toBe(0);
+      expect(page.docs.doc.value).toBe(i === 1 ? 'terms' : 'privacy');
+      expect(page.docs.page.value).toBe(0);
       // Privacy: 15 pages since step 87h's two on a buyer's email, 16 since step 94c6's licence check, 17 since step 94e4's
       // purchase prices, 18 since step 94f2's daily totals. Terms: 11 since step 90e's country price.
-      expect(page.pages(page.doc.value)).toBe(i === 1 ? 11 : 18);
+      expect(page.docs.pages(page.docs.doc.value)).toBe(i === 1 ? 11 : 18);
     }
   });
 
@@ -112,30 +119,30 @@ describe('the about pages (RELAY step 40d)', () => {
     // Previous on the first page does nothing.
     nav.top.focus('actions', 0);
     nav.handle('OK');
-    expect(page.page.value).toBe(0);
+    expect(page.docs.page.value).toBe(0);
     nav.top.focus('actions', 1);
     for (let n = 1; n <= 17; n++) {
       nav.handle('OK');
-      expect(page.page.value).toBe(n);
+      expect(page.docs.page.value).toBe(n);
     }
     // Next on the last page does nothing.
     nav.handle('OK');
-    expect(page.page.value).toBe(17);
+    expect(page.docs.page.value).toBe(17);
     nav.top.focus('actions', 0);
     nav.handle('OK');
-    expect(page.page.value).toBe(16);
+    expect(page.docs.page.value).toBe(16);
     nav.top.focus('actions', 2);
     nav.handle('OK');
     expect(nav.snapshot()).toMatchObject({ screen: ABOUT_SCREEN, index: 2 });
     // A document opened again starts on its first section.
     nav.handle('OK');
-    expect(page.page.value).toBe(0);
+    expect(page.docs.page.value).toBe(0);
   });
 
   it('has the same page count in both languages', () => {
     const { page } = setup();
-    expect(page.pages('terms')).toBe(LEGAL_DOCS.ar.terms.sections.length);
-    expect(page.pages('privacy')).toBe(LEGAL_DOCS.ar.privacy.sections.length);
+    expect(page.docs.pages('terms')).toBe(LEGAL_DOCS.ar.terms.sections.length);
+    expect(page.docs.pages('privacy')).toBe(LEGAL_DOCS.ar.privacy.sections.length);
   });
 });
 
@@ -202,7 +209,7 @@ describe('the about views', () => {
   });
 
   it("draws a document's section: the title, the draft mark, the heading, the paragraphs, the page counter and three buttons", () => {
-    const view = AboutDocView({ i18n: en, doc: 'privacy', page: 2, pages: 7, button: () => idle });
+    const view = DocView({ i18n: en, doc: 'privacy', page: 2, pages: 7, button: () => idle });
     expect(textOf(byTestId(view, 'about-doc-title')[0])).toBe('Privacy policy');
     expect(textOf(byTestId(view, 'about-draft')[0])).toBe('Draft for counsel');
     const section = legalDoc('en', 'privacy').sections[2]!;
@@ -211,20 +218,20 @@ describe('the about views', () => {
     expect(textOf(byTestId(view, 'about-page-of')[0])).toBe('Page 3 of 7');
     expect(buttons(view)).toEqual(['about-previous', 'about-next', 'about-close']);
     // The contact address, on the terms' infringement page, is left to right and never translated.
-    const notice = AboutDocView({ i18n: en, doc: 'terms', page: 9, pages: 11, button: () => idle });
+    const notice = DocView({ i18n: en, doc: 'terms', page: 9, pages: 11, button: () => idle });
     const addresses = walk(notice).filter((n) => String(propsOf(n)['class']) === 'help__address');
     expect(addresses.map((n) => [textOf(n), propsOf(n)['dir'], propsOf(n)['translate']])).toEqual([[LEGAL_CONTACT, 'ltr', false]]);
-    const arView = AboutDocView({ i18n: ar, doc: 'terms', page: 0, pages: 6, button: () => idle });
+    const arView = DocView({ i18n: ar, doc: 'terms', page: 0, pages: 6, button: () => idle });
     expect(textOf(byTestId(arView, 'about-heading')[0])).toBe(legalDoc('ar', 'terms').sections[0]!.heading);
     expect(textOf(byTestId(arView, 'about-page-of')[0])).toBe('صفحة 1 من 6');
   });
 
   it('dims Previous on the first page and Next on the last', () => {
     const disabled = (view: unknown, id: string): unknown => propsOf(walk(view).find((n) => propsOf(n)['testId'] === id))['disabled'];
-    const first = AboutDocView({ i18n: en, doc: 'terms', page: 0, pages: 6, button: () => idle });
+    const first = DocView({ i18n: en, doc: 'terms', page: 0, pages: 6, button: () => idle });
     expect(disabled(first, 'about-previous')).toBe(true);
     expect(disabled(first, 'about-next')).toBe(false);
-    const last = AboutDocView({ i18n: en, doc: 'terms', page: 5, pages: 6, button: () => idle });
+    const last = DocView({ i18n: en, doc: 'terms', page: 5, pages: 6, button: () => idle });
     expect(disabled(last, 'about-previous')).toBe(false);
     expect(disabled(last, 'about-next')).toBe(true);
   });
@@ -317,7 +324,7 @@ describe('the about views', () => {
   });
 });
 
-describe("the about pages in the page's language (RELAY step 84e1: each language's text rides its file)", () => {
+describe("the about pages in the page's language (RELAY step 84e1: each language's text is a file of its own)", () => {
   const kept = { en: LEGAL.en, ar: LEGAL.ar };
   afterEach(() => {
     LEGAL.en = kept.en;
@@ -331,14 +338,14 @@ describe("the about pages in the page's language (RELAY step 84e1: each language
   it('reads French and Spanish in their own words once their files have brought them (step 84e3), the draft mark and the buttons too', () => {
     LOADED.fr = FR;
     LOADED.es = ES;
-    LEGAL.fr = frenchLegal;
-    LEGAL.es = spanishLegal;
+    LEGAL.fr = FRENCH;
+    LEGAL.es = SPANISH;
     for (const [tag, lang] of [['fr-CA', 'fr'], ['es-US', 'es']] as const) {
       const i18n = appI18n(tag, { isolate: false });
       expect(i18n.locale.language, tag).toBe(lang);
       expect(legalText(i18n.locale.language).lang).toBe(lang);
       expect(legalText(i18n.locale.language).docs).toEqual(LEGAL_DOCS[lang]);
-      const view = AboutDocView({ i18n, doc: 'terms', page: 1, pages: 6, button: () => idle });
+      const view = DocView({ i18n, doc: 'terms', page: 1, pages: 6, button: () => idle });
       expect(textOf(byTestId(view, 'about-doc-title')[0]), tag).toBe(legalDoc(lang, 'terms').title);
       expect(textOf(byTestId(view, 'about-heading')[0]), tag).toBe(legalDoc(lang, 'terms').sections[1]!.heading);
       expect(textOf(byTestId(view, 'about-draft')[0]), tag).toBe(LEGAL_DRAFT_MARK[lang]);
@@ -352,7 +359,7 @@ describe("the about pages in the page's language (RELAY step 84e1: each language
       const info = AboutInfoView({ i18n, version: null, button: () => idle });
       expect(textOf(byTestId(info, 'about-draft')[0]), tag).toBe(LEGAL_DRAFT_MARK[lang]);
     }
-    expect(textOf(byTestId(AboutDocView({ i18n: appI18n('fr-CA', { isolate: false }), doc: 'privacy', page: 0, pages: 8, button: () => idle }), 'about-doc-title')[0])).toBe('Politique de confidentialité');
+    expect(textOf(byTestId(DocView({ i18n: appI18n('fr-CA', { isolate: false }), doc: 'privacy', page: 0, pages: 8, button: () => idle }), 'about-doc-title')[0])).toBe('Politique de confidentialité');
   });
 
   it('reads English in French and Spanish until their files have brought their text, the draft mark too', () => {
@@ -362,7 +369,7 @@ describe("the about pages in the page's language (RELAY step 84e1: each language
       const i18n = appI18n(tag, { isolate: false });
       expect(i18n.locale.language, tag).toBe(tag.slice(0, 2));
       expect(legalText(i18n.locale.language).lang).toBe('en');
-      const view = AboutDocView({ i18n, doc: 'terms', page: 0, pages: 6, button: () => idle });
+      const view = DocView({ i18n, doc: 'terms', page: 0, pages: 6, button: () => idle });
       expect(textOf(byTestId(view, 'about-doc-title')[0]), tag).toBe('Terms of use');
       expect(textOf(byTestId(view, 'about-draft')[0]), tag).toBe(LEGAL_DRAFT_MARK.en);
       expect(aboutRowText(i18n, 'privacy').name, tag).toBe('Privacy policy');
@@ -372,46 +379,97 @@ describe("the about pages in the page's language (RELAY step 84e1: each language
   it("reads a language's own text once its file has brought one, and English's until then (the draft mark follows the text)", () => {
     LOADED.fr = FR;
     const fr = appI18n('fr-CA', { isolate: false });
-    LEGAL.fr = (facts) => {
-      const english = englishLegal(facts);
-      return { lang: 'en', chrome: english.chrome, docs: { terms: { title: 'MARK-TERMS', sections: english.docs.terms.sections }, privacy: english.docs.privacy } };
+    LEGAL.fr = {
+      keys: englishKeys,
+      texts: (facts) => {
+        const english = englishLegal(facts);
+        return { lang: 'en', chrome: english.chrome, docs: { terms: { title: 'MARK-TERMS', sections: english.docs.terms.sections }, privacy: english.docs.privacy } };
+      },
     };
-    expect(textOf(byTestId(AboutDocView({ i18n: fr, doc: 'terms', page: 0, pages: 6, button: () => idle }), 'about-doc-title')[0])).toBe('MARK-TERMS');
+    expect(textOf(byTestId(DocView({ i18n: fr, doc: 'terms', page: 0, pages: 6, button: () => idle }), 'about-doc-title')[0])).toBe('MARK-TERMS');
     // Arabic before ar.js has brought its text: English's, with English's mark.
     delete LEGAL.ar;
-    const view = AboutDocView({ i18n: ar, doc: 'privacy', page: 0, pages: 8, button: () => idle });
+    const view = DocView({ i18n: ar, doc: 'privacy', page: 0, pages: 8, button: () => idle });
     expect(textOf(byTestId(view, 'about-doc-title')[0])).toBe('Privacy policy');
     expect(textOf(byTestId(view, 'about-draft')[0])).toBe('Draft for counsel');
     expect(textOf(byTestId(AboutInfoView({ i18n: ar, version: null, button: () => idle }), 'about-draft')[0])).toBe('Draft for counsel');
-    LEGAL.ar = arabicLegal;
+    LEGAL.ar = ARABIC;
     expect(textOf(byTestId(AboutInfoView({ i18n: ar, version: null, button: () => idle }), 'about-draft')[0])).toBe(LEGAL_DRAFT_MARK.ar);
   });
 
   it("writes each text from the facts the web's pages quote, and counts the pages from English's", () => {
     expect(legalText('en').docs).toEqual(LEGAL_DOCS.en);
     expect(legalText('ar').docs).toEqual(LEGAL_DOCS.ar);
-    LEGAL.fr = frenchLegal;
-    LEGAL.es = spanishLegal;
+    LEGAL.fr = FRENCH;
+    LEGAL.es = SPANISH;
     expect(legalText('fr').docs).toEqual(LEGAL_DOCS.fr);
     expect(legalText('es').docs).toEqual(LEGAL_DOCS.es);
-    expect(setup().page.pages('privacy')).toBe(LEGAL_DOCS.en.privacy.sections.length);
-    LEGAL.en = (facts) => {
-      const english = englishLegal(facts);
-      return { lang: 'en', chrome: english.chrome, docs: { terms: english.docs.terms, privacy: { title: 'x', sections: english.docs.privacy.sections.slice(0, 3) } } };
+    expect(setup().page.docs.pages('privacy')).toBe(LEGAL_DOCS.en.privacy.sections.length);
+    LEGAL.en = {
+      keys: englishKeys,
+      texts: (facts) => {
+        const english = englishLegal(facts);
+        return { lang: 'en', chrome: english.chrome, docs: { terms: english.docs.terms, privacy: { title: 'x', sections: english.docs.privacy.sections.slice(0, 3) } } };
+      },
     };
-    expect(setup().page.pages('privacy')).toBe(3);
+    expect(setup().page.docs.pages('privacy')).toBe(3);
   });
 
   it('shows an empty page, never a crash, with no text at all (main keeps English before Settings opens, so it never happens)', () => {
     delete LEGAL.en;
     delete LEGAL.ar;
-    const view = AboutDocView({ i18n: ar, doc: 'terms', page: 0, pages: 0, button: () => idle });
+    const view = DocView({ i18n: ar, doc: 'terms', page: 0, pages: 0, button: () => idle });
     expect(textOf(byTestId(view, 'about-doc-title')[0])).toBe('');
     expect(textOf(byTestId(view, 'about-heading')[0])).toBe('');
     expect(textOf(byTestId(view, 'about-page-of')[0])).toBe('');
-    expect(setup().page.pages('terms')).toBe(0);
+    expect(setup().page.docs.pages('terms')).toBe(0);
     // (The first row's name is the TV catalog's own since step 96d, G6: no legal text needed for it.)
     expect(aboutRowText(en, 'info')).toEqual({ name: 'Version and what Lablo is', hint: '' });
     expect(legalText('en').lang).toBe('en');
+  });
+
+  it("loads a language's file once, into what the pages read; the key points with it", async () => {
+    delete LEGAL.ar;
+    delete LEGAL.fr;
+    expect(legalText('fr').lang).toBe('en');
+    await loadLegal('fr');
+    expect(LEGAL.fr).toBe(FRENCH);
+    expect(legalText('fr').lang).toBe('fr');
+    const own = { ...ARABIC };
+    LEGAL.ar = own;
+    await loadLegal('ar');
+    expect(LEGAL.ar).toBe(own);
+    expect(legalKeys('ar')!.points[0]).toBe(arabicKeys(LEGAL_FACTS).points[0]);
+    delete LEGAL.ar;
+    delete LEGAL.en;
+    expect(legalKeys('ar')).toBeNull();
+    expect(legalText('ar').docs.terms.sections).toEqual([]);
+  });
+
+  it('opens the list once the text is in: not over another screen, and not at all when it does not load', async () => {
+    const { nav } = setup();
+    let end: { in(): void; out(): void } | null = null;
+    const page = createAboutPage({ nav, texts: () => new Promise<void>((resolve, reject) => (end = { in: resolve, out: () => reject(new Error('gone')) })), language: () => 'ar' });
+    const told = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    page.open();
+    expect(nav.snapshot().screen).toBe('settings');
+    end!.in();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(nav.snapshot().screen).toBe(ABOUT_SCREEN);
+    nav.handle('BACK');
+    page.open();
+    nav.handle('BACK');
+    end!.in();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(nav.snapshot().screen).toBe('live');
+    page.open();
+    end!.out();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(nav.snapshot().screen).toBe('live');
+    expect(told).toHaveBeenCalledTimes(1);
+    told.mockRestore();
   });
 });

@@ -515,7 +515,7 @@ describe('the legal text (RELAY step 40d)', () => {
   it('imports nothing but its own parts: legal-common.ts the refund table, each language only its types (step 84e1: the TV takes each with its language file; zod stays out)', () => {
     const read = (file: string): string => readFileSync(new URL(file, import.meta.url), 'utf8');
     const imports = (source: string): string[] => source.split('\n').filter((line) => /^\s*(import|export)\s.*\sfrom\s/.test(line) || /require\(/.test(line));
-    expect(imports(read('./legal-common.ts'))).toEqual(["import type { RefundRule } from './refunds';", "import { REFUND_RULES } from './refunds';"]);
+    expect(imports(read('./legal-common.ts'))).toEqual(["import type { RefundRule } from './refunds';", "import { REFUND_RULES } from './refunds';", "import { TERMS_NOTICE_DAYS } from './legal-version';"]);
     for (const lang of LANGS) expect(imports(read(`./legal-${lang}.ts`)), lang).toEqual(["import type { LegalChrome, LegalDoc, LegalFacts, LegalText } from './legal-common';"]);
     for (const line of imports(read('./legal.ts'))) expect(line).toMatch(/ from '\.\/legal-(common|en|ar|fr|es)';$/);
   });
@@ -533,6 +533,8 @@ describe('the legal text (RELAY step 40d)', () => {
       room: { hours: 41, idleMinutes: 43 },
       // Step 87h.
       buyerMail: { lostLinkHours: 61, codeRetryDays: 67, unusedKeptDays: 71 },
+      liabilityUsd: 79,
+      noticeDays: 107,
     };
     const has = (text: string, n: number | string): boolean => new RegExp(`(^|\\D)${n}(\\D|$)`).test(text);
     expect(WRITERS.map(([lang]) => lang)).toEqual(LANGS);
@@ -542,7 +544,7 @@ describe('the legal text (RELAY step 40d)', () => {
       const privacy = text.docs.privacy.sections.map((s) => s.paragraphs.join(' ')).join(' ');
       const terms = text.docs.terms.sections.map((s) => s.paragraphs.join(' ')).join(' ');
       for (const n of [11, 13, 17, 19, 23, 41, 43, 47, 53, 61, 67, 71]) expect(has(privacy, n), `${lang} privacy ${n}`).toBe(true);
-      for (const n of [7, 8, 29, 31, 73, 83, 89, 97, 101, 103]) expect(has(terms, n), `${lang} terms ${n}`).toBe(true);
+      for (const n of [7, 8, 29, 31, 73, 83, 89, 97, 101, 103, 107]) expect(has(terms, n), `${lang} terms ${n}`).toBe(true);
       // (Not the lost-code link's 24 hours: a file sent from the phone lasts 24 hours too. The 61 above is the link's.)
       const mail = BUYER_MAIL_FACTS;
       for (const n of [RETENTION_DAYS.backup, RETENTION_DAYS.telemetry, RETENTION_DAYS.report, RETENTION_DAYS.sync, RETENTION_DAYS.country, EMAIL_CONFIRM_HOURS, REPORTS_TERMS.idDays, RELAY_ROOM_LIMITS.hours, RELAY_ROOM_LIMITS.idleMinutes, mail.codeRetryDays, mail.unusedKeptDays]) {
@@ -558,6 +560,6 @@ describe('the legal text (RELAY step 40d)', () => {
       // legal.ts's are written from LEGAL_FACTS.
       expect(write(LEGAL_FACTS).docs).toEqual(LEGAL_DOCS[lang]);
     }
-    expect(LEGAL_FACTS).toEqual({ contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS, reports: REPORTS_TERMS, licence: LICENCE_TERMS, refunds: REFUND_RULES, room: RELAY_ROOM_LIMITS, buyerMail: BUYER_MAIL_FACTS });
+    expect(LEGAL_FACTS).toEqual({ contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS, reports: REPORTS_TERMS, licence: LICENCE_TERMS, refunds: REFUND_RULES, room: RELAY_ROOM_LIMITS, buyerMail: BUYER_MAIL_FACTS, liabilityUsd: 50, noticeDays: 30 });
   });
 });

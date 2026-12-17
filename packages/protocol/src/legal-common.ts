@@ -15,11 +15,12 @@
  * check (`tools/build/src/legal-gate.ts`, `pnpm build:tv --release`) refuses a build while it is
  * true, and a unit test ties the privacy text to the retention numbers below.
  *
- * Plain data: this module imports only ./refunds.ts, plain data too (an e2e spec, the web app and
+ * Plain data: this module imports only ./refunds.ts and ./legal-version.ts, plain data too (an e2e spec, the web app and
  * the TV read it; zod stays out of the TV's settings.js).
  */
 import type { RefundRule } from './refunds';
 import { REFUND_RULES } from './refunds';
+import { TERMS_NOTICE_DAYS } from './legal-version';
 
 export type LegalLang = 'en' | 'ar' | 'fr' | 'es';
 export type LegalDocId = 'terms' | 'privacy';
@@ -70,6 +71,9 @@ export const LICENCE_TERMS = { oneTvs: 1, tvs: 5, removals: 5, removalDays: 30, 
  */
 export const RELAY_ROOM_LIMITS = { hours: 12, idleMinutes: 10 } as const;
 
+/** The most we pay under the terms, in US dollars, where the buyer paid less (the key points say it). */
+export const LIABILITY_USD = 50;
+
 /** A buyer's optional email, as the privacy text tells it (`BUYER_MAIL_FACTS`). */
 export interface BuyerMailFacts {
   /** How long a "Lost your code?" link works, in hours. */
@@ -102,9 +106,12 @@ export interface LegalFacts {
   readonly room: { readonly [K in keyof typeof RELAY_ROOM_LIMITS]: number };
   /** Since step 87h. */
   readonly buyerMail: BuyerMailFacts;
+  readonly liabilityUsd: number;
+  /** The days a TV without a licence may go on after a "no" to changed terms. */
+  readonly noticeDays: number;
 }
 
-export const LEGAL_FACTS: LegalFacts = { contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS, reports: REPORTS_TERMS, licence: LICENCE_TERMS, refunds: REFUND_RULES, room: RELAY_ROOM_LIMITS, buyerMail: BUYER_MAIL_FACTS };
+export const LEGAL_FACTS: LegalFacts = { contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS, reports: REPORTS_TERMS, licence: LICENCE_TERMS, refunds: REFUND_RULES, room: RELAY_ROOM_LIMITS, buyerMail: BUYER_MAIL_FACTS, liabilityUsd: LIABILITY_USD, noticeDays: TERMS_NOTICE_DAYS };
 
 export interface LegalSection {
   readonly heading: string;
@@ -146,7 +153,53 @@ export interface LegalText {
   readonly lang: LegalLang;
   readonly docs: Readonly<Record<LegalDocId, LegalDoc>>;
   readonly chrome: LegalChrome;
+  /** The terms until the last change, for as long as a TV may go on under them (docs/runbooks/licence.md, "When the terms change"). */
+  readonly before?: LegalDoc;
 }
 
 /** A language's legal text, written from the facts (./legal-en.ts's `englishLegal`, ./legal-ar.ts's `arabicLegal`, ./legal-fr.ts's `frenchLegal`, ./legal-es.ts's `spanishLegal`). */
 export type LegalTexts = (facts: LegalFacts) => LegalText;
+
+/** One language's ten key points (./legal-key-en.ts and the others), before they are cut to a country (`keyPoints`). */
+export interface LegalKeys {
+  /** Points 1 to 10 in order. The sixth (a change of mind) is followed by lines of `refunds`; the ninth is empty: `law` has its sentences. */
+  readonly points: readonly string[];
+  /** The sixth point's lines: each country with a refund of its own, then every other. */
+  readonly refunds: { readonly [K in keyof typeof REFUND_RULES]: string } & { readonly none: string };
+  /** The ninth point's sentences. */
+  readonly law: { readonly egypt: string; readonly saudi: string; readonly saudiAlone: string; readonly california: string };
+  /** What the last change changed, and why: shown over the points where a TV agreed to older terms, or saw an older privacy policy. */
+  readonly changed?: { readonly terms?: readonly string[]; readonly policy?: readonly string[] };
+}
+
+/** One language's key points, written from the facts (./legal-key-en.ts's `englishKeys`, and the others). */
+export type LegalKeyTexts = (facts: LegalFacts) => LegalKeys;
+
+/** A key point as drawn: its sentences, then its lines if it has any. */
+export interface KeyPoint {
+  readonly text: string;
+  readonly lines: readonly string[];
+}
+
+/** The key points that say something else in some countries (from 0). */
+const REFUND_POINT = 5;
+const LAW_POINT = 8;
+
+/**
+ * The ten key points for a TV whose store is in `country`: its own refund line and its own law. With
+ * no country (the website's page, a TV whose store doesn't say) every line. Saudi Arabia reads two
+ * refund lines: its own has a first day, and the other says what holds before it.
+ */
+export function keyPoints(keys: LegalKeys, country: string | null): KeyPoint[] {
+  const { refunds, law } = keys;
+  return keys.points.map((text, n): KeyPoint => {
+    if (n === REFUND_POINT) {
+      if (country === null) return { text, lines: [refunds.EG, refunds.QA, refunds.SA, refunds.none] };
+      if (country === 'SA') return { text, lines: [refunds.SA, refunds.none] };
+      return { text, lines: [country === 'EG' ? refunds.EG : country === 'QA' ? refunds.QA : refunds.none] };
+    }
+    if (n !== LAW_POINT) return { text, lines: [] };
+    if (country === 'SA') return { text: law.saudiAlone, lines: [] };
+    return { text: law.egypt + (country === null ? ' ' + law.saudi : '') + (country === null || country === 'US' ? ' ' + law.california : ''), lines: [] };
+  });
+}

@@ -88,7 +88,7 @@ export type AtQuestion = (screen: 'trial' | 'choices') => Promise<void>;
  * to expect. Setup asks them, and so does the start of a TV whose profile came back from a backup.
  */
 export async function answerQuestions(remote: RemoteDriver, rtl: boolean, consent: Consent = 'allow', atQuestion?: AtQuestion, timeout = 10_000): Promise<void> {
-  // (The disclaimer waits for the config a moment, to know whether a trial is at stake.)
+  // (The screen before waits for the config a moment, to know whether a trial is at stake.)
   await expect.poll(() => remote.focusPath(), { timeout, message: 'a question of setup should show' }).toMatch(/^(trial|choices)\/actions\/0$/);
   if ((await remote.focusPath()) === 'trial/actions/0') {
     await remote.expectFocus('trial/actions/0');
@@ -115,10 +115,32 @@ async function turnOn(remote: RemoteDriver, id: string): Promise<void> {
   await expect(remote.page.getByTestId(id)).toHaveAttribute('data-on', 'true');
 }
 
-/** From the language screen, the TV's language focused, to the source types: "New here", the disclaimer, the questions. */
+/** From the terms' first key point to "I agree" and its OK. What comes next is the caller's to expect. */
+export async function agree(remote: RemoteDriver, rtl: boolean): Promise<void> {
+  await remote.expectFocus('agree/points/0');
+  await remote.go(rtl ? 'LEFT' : 'RIGHT', 'agree/actions/0');
+  await remote.press('OK');
+}
+
+/**
+ * From OK on the language to "New here": the terms, which a TV that agreed to them before isn't asked
+ * again, and the question about its data's country on a TV of Egypt's or Oman's store (a yes;
+ * agreement.spec.ts walks both).
+ */
+export async function pastTerms(remote: RemoteDriver, rtl: boolean): Promise<void> {
+  const next = async (screens: RegExp): Promise<string | null> => {
+    await expect.poll(() => remote.focusPath(), { timeout: 10_000, message: 'the terms, or what comes after them' }).toMatch(screens);
+    return remote.focusPath();
+  };
+  if ((await next(/^(agree\/points|abroad\/actions|used\/rows)\/0$/)) === 'agree/points/0') await agree(remote, rtl);
+  if ((await next(/^(abroad\/actions|used\/rows)\/0$/)) === 'abroad/actions/0') await remote.press('OK');
+  await remote.expectFocus('used/rows/0');
+}
+
+/** From the language screen, the TV's language focused, to the source types: the terms, "New here", the questions. */
 export async function fromLanguage(remote: RemoteDriver, rtl: boolean, consent: Consent = 'allow', atQuestion?: AtQuestion): Promise<void> {
-  await remote.go('OK', 'used/rows/0');
-  await remote.go('OK', 'disclaimer/actions/0');
+  await remote.press('OK');
+  await pastTerms(remote, rtl);
   await remote.press('OK');
   await answerQuestions(remote, rtl, consent, atQuestion);
   await remote.expectFocus('source/types/0');
@@ -138,7 +160,8 @@ async function openSetup(remote: RemoteDriver, query: string): Promise<Locator> 
 /** A TV whose data was wiped, at its next start: the TV's language, then "I used Lablo on this TV before", which looks for its backup. */
 export async function lookForBackup(remote: RemoteDriver, query: string): Promise<void> {
   await openSetup(remote, query);
-  await remote.go('OK', 'used/rows/0');
+  await remote.press('OK');
+  await pastTerms(remote, /locale=ar/.test(query));
   await remote.go('DOWN', 'used/rows/1');
   await remote.go('OK', 'looking/actions/0');
 }

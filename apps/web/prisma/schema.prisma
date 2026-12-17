@@ -163,6 +163,7 @@ model Trial {
   seat       Seat?
   licences   Licence[]
   countries  TvCountry[]
+  agreements TermsAgreement[]
 }
 
 /// A country a TV's checks came from (RELAY step 94c): one row per TV and country, so the panel
@@ -179,6 +180,29 @@ model TvCountry {
   trial     Trial    @relation(fields: [tvIdHash], references: [tvIdHash], onDelete: Cascade)
 
   @@id([tvIdHash, country])
+}
+
+/// What a TV agreed to (src/server/agreements.ts): one row for each text and version, the first
+/// yes the server heard of, never changed. It goes with the TV's `Trial` row.
+model TermsAgreement {
+  tvIdHash     String
+  /// `terms` (the terms of use) or `abroad` (its data may be kept in another country). CHECK
+  /// `TermsAgreement_kind`.
+  kind         String
+  /// The text's version, a day (CHECK `TermsAgreement_version`).
+  version      String
+  /// The language it was shown in: en, ar, fr or es (CHECK `TermsAgreement_lang`).
+  lang         String
+  /// When, by the TV's clock, which may be wrong; and when the server heard of it.
+  agreedAt     DateTime
+  receivedAt   DateTime @default(now())
+  /// The country of the request's internet address, and the one the TV's store says it is in (CHECK
+  /// `TermsAgreement_countries`); null where not known.
+  country      String?
+  storeCountry String?
+  trial        Trial    @relation(fields: [tvIdHash], references: [tvIdHash], onDelete: Cascade)
+
+  @@id([tvIdHash, kind, version])
 }
 
 /// The TVs under one Lablo code (ADR-016 §B). The server never sees the code or its key.

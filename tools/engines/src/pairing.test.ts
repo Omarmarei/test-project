@@ -127,7 +127,7 @@ describe('the pairing walk', () => {
 
   it('opens the pair screen from the source screen\'s first row (step 96f1), then waits for the done screen', () => {
     const steps = pairSteps('en');
-    expect(steps.map((s) => s.id)).toEqual(['start', 'language', 'new-here', 'disclaimer', 'trial', 'backup-on', 'choices', 'phone', 'added']);
+    expect(steps.map((s) => s.id)).toEqual(['start', 'language', 'to-agree', 'agree', 'new-here', 'trial', 'backup-on', 'choices', 'phone', 'added']);
     expect(steps[0]).toMatchObject({ navigate: true, wait: 'boot' });
     expect(steps.find((s) => s.id === 'choices')).toMatchObject({ expect: { screen: 'source', zone: 'types', index: 0 } });
     expect(steps.find((s) => s.id === 'phone')).toMatchObject({ keys: [{ key: 'Enter' }], expect: { screen: 'pair', zone: 'actions', index: 0 } });

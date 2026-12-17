@@ -88,6 +88,8 @@ beforeAll(async () => {
   await owner.seat.create({ data: { id: 'seat-f', householdId: HOUSE_F, tvIdHash: TV_F, labelNonce: 'n', labelCt: 'c', addedAt: ago(24), seenAt: ago(1) } });
   await owner.tvCountry.create({ data: { tvIdHash: TV_F, country: 'AE', firstSeen: ago(20), lastSeen: ago(8), checks: 2 } });
   await owner.tvCountry.create({ data: { tvIdHash: TV_F, country: 'SA', firstSeen: ago(10), lastSeen: ago(1), checks: 5 } });
+  await owner.termsAgreement.create({ data: { tvIdHash: TV_F, kind: 'terms', version: '2026-12-16', lang: 'ar', agreedAt: ago(12), receivedAt: ago(10), country: 'SA', storeCountry: 'AE' } });
+  await owner.termsAgreement.create({ data: { tvIdHash: TV_F, kind: 'terms', version: '2027-06-01', lang: 'en', agreedAt: ago(2), receivedAt: ago(1) } });
   await owner.paymentIssue.create({ data: { kind: 'blocked', store: 'paymentwall', refHash: sha('pi-f-house'), householdId: HOUSE_F, tvIdHash: TV_F, at: ago(2) } });
   await owner.paymentIssue.create({ data: { kind: 'blocked', store: 'samsung', refHash: sha('pi-f-own'), tvIdHash: TV_F, at: ago(1) } });
   await owner.paymentIssue.create({ data: { kind: 'blocked', store: 'paymentwall', refHash: sha('pi-f-site'), householdId: HOUSE_F, at: ago(1) } });
@@ -254,12 +256,16 @@ describe('block, freeze and the checks on the pages (step 94c3b)', () => {
       { country: 'SA', firstSeen: ago(10), lastSeen: ago(1), checks: 5 },
       { country: 'AE', firstSeen: ago(20), lastSeen: ago(8), checks: 2 },
     ]);
+    expect(page!.agreements).toStrictEqual([
+      { kind: 'terms', version: '2027-06-01', lang: 'en', agreedAt: ago(2), receivedAt: ago(1), country: null, storeCountry: null },
+      { kind: 'terms', version: '2026-12-16', lang: 'ar', agreedAt: ago(12), receivedAt: ago(10), country: 'SA', storeCountry: 'AE' },
+    ]);
     expect(page!.paymentIssues.map((row) => [row.store, row.householdId])).toStrictEqual([
       ['paymentwall', HOUSE_F],
       ['samsung', null],
     ]);
     // A TV never checked, seated nowhere.
-    expect(await tvDesk(admin, TV_C, NOW)).toMatchObject({ blockedAt: null, lastCheckAt: null, lastAppVersion: null, country: null, storeCountry: null, vpnSeenAt: null, householdFrozenAt: null, countries: [], paymentIssues: [] });
+    expect(await tvDesk(admin, TV_C, NOW)).toMatchObject({ blockedAt: null, lastCheckAt: null, lastAppVersion: null, country: null, storeCountry: null, vpnSeenAt: null, householdFrozenAt: null, countries: [], agreements: [], paymentIssues: [] });
   });
 });
 

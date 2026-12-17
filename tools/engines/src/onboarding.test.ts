@@ -344,8 +344,9 @@ describe('walkSteps', () => {
   it('walks the English flow by keys only, the M3U link typed into its field, then the live screen', () => {
     expect(keys(walkSteps('en', LINK, 'tizen'))).toEqual([
       '(start)',
-      // The language, "New here", the disclaimer, the trial's two buttons, "Your choices".
+      // The language, the terms' "I agree", "New here", the trial's two buttons, "Your choices".
       'Enter',
+      'ArrowRight',
       'Enter',
       'Enter',
       'ArrowRight',
@@ -457,7 +458,7 @@ describe('walkSteps', () => {
 
   it('picks Arabic with ArrowRight, and swaps LEFT and RIGHT along a row once it is right to left', () => {
     const steps = walkSteps('ar', LINK, 'tizen');
-    expect(keys(steps).slice(0, 7)).toEqual(['(start)', 'ArrowRight', 'Enter', 'Enter', 'Enter', 'ArrowLeft', 'ArrowRight']);
+    expect(keys(steps).slice(0, 8)).toEqual(['(start)', 'ArrowRight', 'Enter', 'ArrowLeft', 'Enter', 'Enter', 'ArrowLeft', 'ArrowRight']);
     expect(steps.find((s) => s.id === 'language')?.expect).toMatchObject({ language: 'ar', dir: 'rtl' });
     expect(steps.find((s) => s.id === 'trial-other')?.expect).toEqual({ screen: 'trial', index: 1 });
   });
@@ -505,7 +506,7 @@ describe('walkSteps', () => {
   });
 
   it('measures the eight screens of setup on the way ("Your choices" twice, the second with the backup on), then the intro, the live screen, its next window, a category, (Tizen) the exit dialog, the guide, the movies screen and the city picker; saves the settings, the picker and the prayer page', () => {
-    const setup = ['language', 'used', 'disclaimer', 'trial', 'choices', 'choices, the backup on', 'source', 'form', 'done'];
+    const setup = ['language', 'agree', 'used', 'trial', 'choices', 'choices, the backup on', 'source', 'form', 'done'];
     const guide = ['guide', 'paged guide', 'later guide', 'earlier guide'];
     const movies = ['movies', 'paged movies', 'movies category'];
     const looks = ["dark look's live", "light look's live", "contrast look's live", "black look's live", 'compact guide'];
@@ -982,12 +983,12 @@ describe('evaluateWalk', () => {
 
   it('reports a failed load with its code, and a language that did not switch', () => {
     expect(evaluateWalk(stoppedAt('en', 'add', { screen: 'loading', error: 'network' }), CHECK)[0]).toMatch(/^OK on "Add source": expected done · actions 0; saw .*the load failed: network/);
-    expect(evaluateWalk(stoppedAt('ar', 'language', { language: 'en', dir: 'ltr' }), CHECK)[0]).toMatch(/^OK on العربية: expected used · rows 0, language ar, dir="rtl"; saw used · rows 0/);
+    expect(evaluateWalk(stoppedAt('ar', 'language', { language: 'en', dir: 'ltr' }), CHECK)[0]).toMatch(/^OK on العربية: expected agree · points 0, language ar, dir="rtl"; saw agree · points 0/);
   });
 
   it('says when only the fonts kept a measured screen from settling', () => {
-    expect(evaluateWalk(stoppedAt('en', 'disclaimer', { fontsStatus: 'loading' }), CHECK)).toEqual([
-      'OK on "I understand": expected trial · actions 0; saw the fonts did not settle (loading: la400:loaded la700:loaded ar400:loaded ar700:loaded)',
+    expect(evaluateWalk(stoppedAt('en', 'new-here', { fontsStatus: 'loading' }), CHECK)).toEqual([
+      'OK on "New here": expected trial · actions 0; saw the fonts did not settle (loading: la400:loaded la700:loaded ar400:loaded ar700:loaded)',
     ]);
   });
 
@@ -1003,7 +1004,7 @@ describe('evaluateWalk', () => {
   it('measures each screen: the canvas, the scroll, the safe area and cut labels', () => {
     const steps = walkSteps('en', LINK, 'tizen').map((s) => {
       if (s.id === 'start') return record(s, { ...landed(s), viewport: [1919, 974] });
-      if (s.id === 'disclaimer') return record(s, { ...landed(s), scroll: [1920, 1200] });
+      if (s.id === 'new-here') return record(s, { ...landed(s), scroll: [1920, 1200] });
       if (s.id === 'end-edit') return record(s, { ...landed(s), outside: ['z-field: a', 'z-field: b', 'z-field: c', 'z-field: d', 'z-field: e', 'z-field: f'], cut: ['z-field__label: Playlist link'] });
       return record(s);
     });

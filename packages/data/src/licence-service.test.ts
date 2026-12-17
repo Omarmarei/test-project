@@ -534,15 +534,86 @@ describe('LicenceService', () => {
     });
   });
 
+  describe('what this TV agreed to', () => {
+    const AGREED = { version: '2026-12-16', lang: 'ar', at: T0 - 5000, sentFor: null };
+    const ABROAD = { version: '2026-12-16', lang: 'en', at: T0 - 4000, sentFor: null };
+    const CHECK = '/v1/licence/check';
+    const bodyOf = (sent: Sent): Record<string, unknown> => JSON.parse(sent.body!) as Record<string, unknown>;
+    const agreedOf = async (factory: IDBFactory): Promise<unknown> => ((await kv(factory, TV_ANSWERS_KEY)) as { agreed?: unknown }).agreed;
+
+    it('goes with the next check, once: marked with the number it went under when the token is good', async () => {
+      const t = setup();
+      await put(t.factory, TV_ANSWERS_KEY, { v: 1, agreed: AGREED, abroad: ABROAD, later: AGREED });
+      await t.service.run(REQUEST);
+      expect(t.sent.length).toBe(1);
+      const body = bodyOf(t.sent[0]!);
+      expect(body['agreed']).toEqual({ version: AGREED.version, lang: 'ar', at: AGREED.at });
+      expect(body['abroad']).toEqual({ version: ABROAD.version, lang: 'en', at: ABROAD.at });
+      expect(body).not.toHaveProperty('later');
+      expect(licenceCheckRequestSchema.safeParse(body).success).toBe(true);
+      expect(await kv(t.factory, TV_ANSWERS_KEY)).toEqual({ v: 1, agreed: { ...AGREED, sentFor: SEED_KEYS.tvIdHash }, abroad: { ...ABROAD, sentFor: SEED_KEYS.tvIdHash }, later: AGREED });
+      await t.service.run(REQUEST);
+      expect(bodyOf(t.sent[1]!)).not.toHaveProperty('agreed');
+      expect(bodyOf(t.sent[1]!)).not.toHaveProperty('abroad');
+    });
+
+    it('goes again after a check that failed, or whose token is not good', async () => {
+      const bad: readonly (FakeResponse | 'offline')[] = ['offline', { status: 503 }, { body: answer({}, OTHER) }, { body: answer({}, DEV, DEVICE_KEYS.tvIdHash) }];
+      for (const first of bad) {
+        let good = false;
+        const t = setup({ respond: () => (good ? { body: answer() } : first) });
+        await put(t.factory, TV_ANSWERS_KEY, { v: 1, agreed: AGREED });
+        await t.service.run(REQUEST);
+        expect(bodyOf(t.sent[0]!)).toHaveProperty('agreed');
+        expect(await agreedOf(t.factory)).toEqual(AGREED);
+        good = true;
+        await t.service.run(REQUEST);
+        expect(bodyOf(t.sent[1]!)).toHaveProperty('agreed');
+        expect(await agreedOf(t.factory)).toEqual({ ...AGREED, sentFor: SEED_KEYS.tvIdHash });
+      }
+    });
+
+    it("goes again under the TV's new number after a later yes to its ID", async () => {
+      const t = setup({ respond: () => ({ body: answer({}, DEV, DEVICE_KEYS.tvIdHash) }) });
+      await put(t.factory, LICENCE_MASTER_KEY, { source: 'seed', master: toBase64Url(SEED), trial: false });
+      await put(t.factory, TV_ANSWERS_KEY, { v: 1, agreed: { ...AGREED, sentFor: SEED_KEYS.tvIdHash } });
+      const result = await t.service.run({ ...REQUEST, secret: DEVICE_ID, allow: true });
+      expect(result.failure).toBeNull();
+      expect(bodyOf(t.sent[0]!)).toMatchObject({ tvId: DEVICE_KEYS.tvId, agreed: { version: AGREED.version } });
+      expect(await agreedOf(t.factory)).toEqual({ ...AGREED, sentFor: DEVICE_KEYS.tvIdHash });
+    });
+
+    it('is not in a create or a voucher, which leave it to the next check', async () => {
+      for (const beside of [{ household: { label: 'TV' } }, { voucher: '0123456789AB' }] as const) {
+        const t = setup();
+        await put(t.factory, TV_ANSWERS_KEY, { v: 1, agreed: AGREED });
+        expect((await t.service.run({ ...REQUEST, ...beside })).failure).toBeNull();
+        expect(t.sent[0]!.url.endsWith(CHECK)).toBe(false);
+        expect(bodyOf(t.sent[0]!)).not.toHaveProperty('agreed');
+        expect(await agreedOf(t.factory)).toEqual(AGREED);
+      }
+    });
+
+    it('leaves out one that the server would refuse, and checks all the same', async () => {
+      for (const broken of [{ version: '2026-12' }, { lang: 'en-XA' }, { at: -1 }, { at: 1.5 }]) {
+        const t = setup();
+        await put(t.factory, TV_ANSWERS_KEY, { v: 1, agreed: { ...AGREED, ...broken } });
+        expect((await t.service.run(REQUEST)).failure).toBeNull();
+        expect(bodyOf(t.sent[0]!), JSON.stringify(broken)).not.toHaveProperty('agreed');
+      }
+    });
+  });
+
   describe('a run nobody asked for (`quiet`) where nothing locks the TV', () => {
     const FREE: LicenceRunRequest = { ...REQUEST, policy: { ...POLICY, lockFrom: null }, quiet: true };
     const EXEMPT = { state: 'exempt', trialEnds: undefined };
     /** A TV whose last check answered `fields` at `T0`, asked again `days` later. */
-    const later = async (days: number, fields: Record<string, unknown> = EXEMPT, request: LicenceRunRequest = FREE, code = false): Promise<{ sent: number; result: LicenceResult }> => {
+    const later = async (days: number, fields: Record<string, unknown> = EXEMPT, request: LicenceRunRequest = FREE, code = false, answers?: unknown): Promise<{ sent: number; result: LicenceResult }> => {
       const t = setup({ respond: () => ({ body: answer({ ...fields, serverNow: T0 + days * DAY, expiresAt: T0 + (days + 7) * DAY }) }) });
       await put(t.factory, LICENCE_MASTER_KEY, { source: 'seed', master: toBase64Url(SEED) });
       await put(t.factory, LICENCE_TOKEN_KEY, JSON.parse(answer(fields)));
       await put(t.factory, LICENCE_FIRST_KEY, T0);
+      if (answers !== undefined) await put(t.factory, TV_ANSWERS_KEY, answers);
       if (code) await put(t.factory, LICENCE_HOUSEHOLD_KEY, { code: CODES[0], key: toBase64Url(fakeHouseholdKey(CODES[0]!)) });
       t.time.set(T0 + days * DAY);
       return { result: await t.service.run(request), sent: t.sent.length };
@@ -566,6 +637,14 @@ describe('LicenceService', () => {
       expect((await later(1, { state: 'licensed', licence: { kind: 'home' }, trialEnds: undefined })).sent, 'licensed').toBe(1);
       expect((await later(1, {})).sent, 'a trial').toBe(1);
       expect((await later(1, { state: 'locked', trialEnds: undefined, blocked: true })).sent, 'blocked').toBe(1);
+    });
+
+    it('checks at once with an agreement still to send, and is quiet again once it went', async () => {
+      const agreed = { version: '2026-12-16', lang: 'en', at: T0, sentFor: null as string | null };
+      expect((await later(1, EXEMPT, FREE, false, { v: 1, agreed })).sent).toBe(1);
+      expect((await later(1, EXEMPT, FREE, false, { v: 1, abroad: agreed })).sent).toBe(1);
+      expect((await later(1, EXEMPT, FREE, false, { v: 1, agreed: { ...agreed, sentFor: SEED_KEYS.tvIdHash } })).sent).toBe(0);
+      expect((await later(1, EXEMPT, FREE, false, { v: 1, policy: agreed, later: agreed })).sent).toBe(0);
     });
 
     it('checks when it has no token', async () => {

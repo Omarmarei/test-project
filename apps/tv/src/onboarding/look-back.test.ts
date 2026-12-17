@@ -76,9 +76,12 @@ function setup(id: BackupCallRequest | null | Error = REQUEST) {
   return { ob, look: ob.lookBack!, press, at, calls, restart, warn, timers, state, answer };
 }
 
-/** The language, then "I used Lablo on this TV before". */
+/** "I agree", from the first key point. */
+const AGREE: readonly Intent[] = ['RIGHT', 'OK'];
+
+/** The language, the terms, then "I used Lablo on this TV before". */
 async function looking(s: ReturnType<typeof setup>): Promise<void> {
-  s.press('OK', 'DOWN', 'OK');
+  s.press('OK', ...AGREE, 'DOWN', 'OK');
   await flush();
 }
 
@@ -86,9 +89,9 @@ describe('"New here"', () => {
   it('reads no ID on the way to the source: "New here", "Not now", "Continue"', async () => {
     const s = setup();
     s.press('OK');
+    expect(s.at()).toBe('agree · points 0');
+    s.press(...AGREE);
     expect(s.at()).toBe('used · rows 0');
-    s.press('OK');
-    expect(s.at()).toBe('disclaimer · actions 0');
     s.press('OK');
     expect(s.at()).toBe('trial · actions 0');
     s.press('RIGHT', 'OK');
@@ -104,7 +107,7 @@ describe('"New here"', () => {
 describe('"I used Lablo on this TV before"', () => {
   it('reads the ID at its press, once, and looks with it, showing the progress', async () => {
     const s = setup();
-    s.press('OK', 'DOWN');
+    s.press('OK', ...AGREE, 'DOWN');
     expect(s.at()).toBe('used · rows 1');
     expect(s.state.reads).toBe(0);
     s.press('OK');
@@ -117,7 +120,7 @@ describe('"I used Lablo on this TV before"', () => {
     s.calls[0]!.onProgress!(0.25);
     expect(s.look.progress.value).toBe(0.25);
     // It answers none of setup's questions.
-    expect(s.answer.mock.calls).toEqual([[{ language: 'en' }]]);
+    expect(s.answer.mock.calls.map(([said]) => Object.keys(said as object).join())).toEqual(['language', 'texts']);
   });
 
   it('starts the app again on the profile that came back, and takes no key meanwhile', async () => {
@@ -183,7 +186,7 @@ describe('"I used Lablo on this TV before"', () => {
 
   it('skipped before the ID was read: no worker starts', async () => {
     const s = setup();
-    s.press('OK', 'DOWN', 'OK', 'OK');
+    s.press('OK', ...AGREE, 'DOWN', 'OK', 'OK');
     await flush();
     expect(s.calls).toEqual([]);
     expect(s.at()).toBe('used · rows 1');

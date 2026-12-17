@@ -13,7 +13,7 @@ Paste into the store's test-information field at submission. The values in angle
 - The account never expires and allows unlimited device activations and 4 simultaneous streams.
 
 **How to add it**
-1. First launch: choose a language (English, Arabic, French or Spanish), then "New here" and "I understand". Where Lablo needs a licence, one question comes next, "Start your 6-week free trial?": **press "Start the trial"**. ("Not now (no free trial)" works too, but the TV is then locked from the start: see "Licence" below.) On "Your choices" both switches are off: press Continue, or turn the backup on first if you want to see it in Settings.
+1. First launch: choose a language (English, Arabic, French or Spanish), then the terms of use in ten points: press Right (Left in Arabic) to "I agree" and OK ("Read everything" below it opens the whole text). Then "New here". Where Lablo needs a licence, one question comes next, "Start your 6-week free trial?": **press "Start the trial"**. ("Not now (no free trial)" works too, but the TV is then locked from the start: see "Licence" below.) On "Your choices" both switches are off: press Continue, or turn the backup on first if you want to see it in Settings.
 2. Choose "Add a source" › "Type it on the TV" (or scan the QR code and use a phone).
 3. Pick Xtream, enter the server, user and password above, then Done. Wait for the library to load (about 10 seconds).
 4. The app opens on Live TV.

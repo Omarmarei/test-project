@@ -319,3 +319,149 @@
 .onboarding__tips-list li + li {
   margin-top: var(--space-2);
 }
+
+/*
+ * The agreement (./AgreePage.tsx): the key points in a list that scrolls by the focus, and beside it
+ * what "I agree" says, the buttons and the QR code of the page that prints. It takes the whole safe
+ * area under the dots, so the list is as high as the screen gives.
+ */
+.agree {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+}
+
+.agree__header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-bottom: var(--space-5);
+}
+
+.agree__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.agree__header .about__draft {
+  flex: none;
+  margin: 0;
+}
+
+.agree__columns {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.agree__points {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.agree__point {
+  display: flex;
+  box-sizing: border-box;
+  padding: var(--space-3) var(--space-5);
+  border: var(--focus-ring) solid transparent;
+  border-radius: var(--radius-m);
+}
+
+.agree__point.is-focused {
+  border-color: var(--color-focus-ring);
+  background: var(--color-focus);
+  color: var(--color-on-focus);
+}
+
+.agree__number {
+  flex: none;
+  width: 56px;
+  color: var(--color-accent);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: var(--font-weight-bold);
+}
+
+.agree__point.is-focused .agree__number {
+  color: var(--color-on-focus);
+}
+
+.agree__words {
+  flex: 1;
+  min-width: 0;
+}
+
+.agree__text,
+.agree__line {
+  margin: 0;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+.agree__line {
+  margin-top: var(--space-1);
+  padding-left: var(--space-5);
+}
+
+.agree__side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 520px;
+  margin-left: var(--space-7);
+}
+
+/* Changed terms say more there. */
+.agree--changed .agree__side {
+  width: 600px;
+}
+
+.agree__declare {
+  flex: none;
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+}
+
+.agree__buttons {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.agree__buttons > * + * {
+  margin-top: var(--space-3);
+}
+
+.agree__print {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 0;
+  margin-top: var(--space-4);
+}
+
+.agree__qr {
+  display: block;
+  flex: none;
+}
+
+.agree__scan {
+  flex: none;
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+}
+
+/* A document's page inside setup: as wide and high as the safe area. */
+.onboarding > .settings__page {
+  width: 100%;
+}

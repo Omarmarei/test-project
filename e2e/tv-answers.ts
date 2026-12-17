@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect } from '@playwright/test';
-import type { TvQuestion } from '@lablo/data';
+import type { TvAgreement, TvAnswers, TvQuestion, TvText } from '@lablo/data';
 import type { RemoteDriver } from './remote-driver';
 
 /**
@@ -40,6 +40,57 @@ export function answerOnTv(page: Page, questions: readonly TvQuestion[], yes: bo
         };
       }),
     { questions, yes },
+  );
+}
+
+/** Writes `texts` (what was said to which version of the terms, and the others) over the record's own; `null` takes one out. */
+export function textsOnTv(page: Page, texts: Partial<Record<TvText, Partial<TvAgreement> | null>>): Promise<void> {
+  return page.evaluate(
+    (changes) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('lablo');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction('kv', 'readwrite');
+          const kv = tx.objectStore('kv');
+          const read = kv.get('tv.answers');
+          read.onsuccess = () => {
+            const record: Record<string, unknown> = { v: 1, ...(read.result as Record<string, unknown> | undefined) };
+            for (const [text, change] of Object.entries(changes)) {
+              if (change === null) delete record[text];
+              else record[text] = { version: '', lang: 'en', at: Date.now(), sentFor: null, ...(record[text] as object | undefined), ...change };
+            }
+            kv.put(record, 'tv.answers');
+          };
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+    texts,
+  );
+}
+
+/** The whole record as kept: the texts with their versions too. */
+export function storedAnswers(page: Page): Promise<Partial<TvAnswers>> {
+  return page.evaluate(
+    () =>
+      new Promise<Partial<TvAnswers>>((resolve, reject) => {
+        const open = indexedDB.open('lablo');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const read = db.transaction('kv').objectStore('kv').get('tv.answers');
+          read.onsuccess = () => {
+            db.close();
+            resolve((read.result as Partial<TvAnswers> | undefined) ?? {});
+          };
+          read.onerror = () => reject(read.error);
+        };
+      }),
   );
 }
 

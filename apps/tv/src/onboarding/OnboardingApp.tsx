@@ -9,8 +9,12 @@ import type { AppI18n } from '../i18n';
 import { CHOOSE_LANGUAGE, LANGUAGE_NAMES, appI18n, loadLanguage, pickedLocale } from '../i18n';
 import { PAIR_SCREEN } from '../pairing/pair-state';
 import type { PairPage as PairPageView } from '../pairing/PairPage';
+import { DOC_SCREEN } from '../legal/doc-page';
+import { DocPage } from '../legal/DocPage';
 import { PIN_SCREEN } from '../parental/parental';
 import { PinPadScreen } from '../parental/PinPad';
+import { ABROAD_NO_SCREEN, ABROAD_SCREEN, AGREE_SCREEN, POLICY_SCREEN } from './agree';
+import { AbroadNoView, AbroadView, AgreeScreen, PolicyView } from './AgreePage';
 import type { FieldId, FieldProblem } from './form';
 import { FIRST_START_FIELDS, SERVER_EXAMPLE, isNamed } from './form';
 import { errorText, failedLead, loadFraction, phaseText, refusalText, slowPhase, sourceText } from './load-text';
@@ -169,18 +173,10 @@ function ClosedScreen({ ob, i18n }: ScreenProps) {
   return <ClosedView i18n={i18n} item={(i) => zone.item(i)} />;
 }
 
-function DisclaimerScreen({ ob, i18n }: ScreenProps) {
-  const { t } = i18n;
+/** A question with two buttons side by side, or the notice of a changed privacy policy. */
+function AskedScreen({ ob, i18n, View }: ScreenProps & { View: typeof AbroadView }) {
   const zone = useZone(ob.binding, ob.binding.nav.top, 'actions');
-  return (
-    <Panel title={t('onboarding.disclaimerTitle')}>
-      <p class="onboarding__text">{t('onboarding.disclaimerBody')}</p>
-      <p class="onboarding__text">{t('onboarding.disclaimerAdd')}</p>
-      <div class="onboarding__actions">
-        <Button label={t('onboarding.understand')} variant="primary" {...zone.item(0)} testId="action-0" />
-      </div>
-    </Panel>
-  );
+  return <View i18n={i18n} item={(i) => zone.item(i)} />;
 }
 
 /** Why the look-up brought nothing back. */
@@ -561,7 +557,11 @@ function OnboardingScreen({ ob, i18n, tv, PairPage }: ScreenProps & { tv: Langua
       {!ob.asking && <StepDots step={setupStep(under)} />}
       {under === 'language' && <LanguageScreen ob={ob} tv={tv} />}
       {under === CLOSED_SCREEN && <ClosedScreen ob={ob} i18n={i18n} />}
-      {under === 'disclaimer' && <DisclaimerScreen ob={ob} i18n={i18n} />}
+      {under === AGREE_SCREEN && <AgreeScreen i18n={i18n} binding={ob.binding} agreement={ob.agreement} />}
+      {under === DOC_SCREEN && <DocPage i18n={i18n} binding={ob.binding} docs={ob.agreement.docs} />}
+      {under === ABROAD_SCREEN && <AskedScreen ob={ob} i18n={i18n} View={AbroadView} />}
+      {under === ABROAD_NO_SCREEN && <AskedScreen ob={ob} i18n={i18n} View={AbroadNoView} />}
+      {under === POLICY_SCREEN && <AskedScreen ob={ob} i18n={i18n} View={PolicyView} />}
       {under === USED_SCREEN && ob.lookBack !== null && <UsedScreen look={ob.lookBack} ob={ob} i18n={i18n} />}
       {under === LOOKING_SCREEN && ob.lookBack !== null && <LookingScreen look={ob.lookBack} ob={ob} i18n={i18n} />}
       {under === TRIAL_SCREEN && <TrialScreen ob={ob} i18n={i18n} />}
