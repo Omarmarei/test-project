@@ -1,6 +1,6 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { batch, signal } from '@preact/signals';
-import type { LicenceResult } from '@lablo/data/client';
+import type { LicenceAgreed, LicenceResult } from '@lablo/data/client';
 import type { LifecycleEvent, Store, StoreProduct } from '@lablo/platform-api';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
 import type { PairTimers } from '../../pairing/pair-state';
@@ -323,7 +323,7 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
             ...(host.lang === undefined ? {} : { lang: () => host.lang!() }),
             // The TV about to pay at Paymentwall, which the One covers (step 90b1); the upgrade's
             // start, which the server may refuse (step 90c2).
-            ...(host.paymentStart === undefined ? {} : { paymentStart: (product?: StoreProduct) => (product === undefined ? host.paymentStart!() : host.paymentStart!(product)) }),
+            ...(host.paymentStart === undefined ? {} : { paymentStart: (product?: StoreProduct, agreed?: LicenceAgreed) => host.paymentStart!(product, agreed) }),
             ...(host.country === undefined ? {} : { country: host.country }),
           },
           store: options.store,

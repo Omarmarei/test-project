@@ -21,6 +21,7 @@ import { resetLicenceSetup } from '../src/server/licence-setup';
 import { resetLiveConfig } from '../src/server/live-config';
 import { MemoryRateLimiter, rateKey } from '../src/server/rate-limit';
 import { resetServices, services } from '../src/server/services';
+import { AGREED_NOW } from './web-db';
 
 /**
  * Redeem, the household and its seats against a real Postgres (RELAY step 71b2, ADR-016 §B, §D
@@ -1012,7 +1013,7 @@ describe('the routes', () => {
     expect(tokenFrom(await post('redeem', { ...tvBody(one), code }))).toMatchObject({ state: 'licensed' });
     expect(tokenFrom(await post('household', { ...tvBody(one), ...homeBody(home), label: label(home, texts[0]) }))).toMatchObject({ state: 'licensed', seats: 1 });
     expect(tokenFrom(await post('seat', { ...tvBody(two), ...homeBody(home), label: label(home, texts[1]) }))).toMatchObject({ state: 'licensed', seats: 2 });
-    const list = seatList(await post('seats', { tvId: two.tvId, secret: two.secret, ...homeBody(home) }));
+    const list = seatList(await post('seats', { tvId: two.tvId, secret: two.secret, ...homeBody(home), ...AGREED_NOW }));
     expect(list.map((seat) => openSeatLabel(seat.label, home.labelKey))).toStrictEqual(texts);
     expect(seatList(await post('seat/remove', { tvId: two.tvId, secret: two.secret, ...homeBody(home), seat: list[0]!.seat }))).toHaveLength(1);
     expect((await post('seats', { tvId: two.tvId, secret: newTv().secret, ...homeBody(home) })).status).toBe(401);
@@ -1073,7 +1074,7 @@ describe('no address stored (step 94c2)', () => {
       expect(await sent(redeemLicence, 'redeem', { ...tvBody(one), code })).toBe(200);
       expect(await sent(createHousehold, 'household', { ...tvBody(one), ...homeBody(home), label: label(home) })).toBe(200);
       expect(await sent(joinHousehold, 'seat', { ...tvBody(two), ...homeBody(home), label: label(home, 'Bedroom') })).toBe(200);
-      expect(await sent(startPayment, 'payment', { tvId: two.tvId, secret: two.secret, ...homeBody(home) })).toBe(204);
+      expect(await sent(startPayment, 'payment', { tvId: two.tvId, secret: two.secret, ...homeBody(home), ...AGREED_NOW })).toBe(204);
       expect(await sent(checkLicence, 'check', tvBody(two))).toBe(200);
     }
 
@@ -1099,7 +1100,7 @@ describe('block and freeze (step 94c3a)', () => {
   const BLOCKED = refusal(403, 'blocked');
   /** `payment`'s 204 has no body: 204, or the refusal's answer. */
   const pay = async (tv: LicenceKeys, home: HouseholdKeys): Promise<Answer | 204> => {
-    const response = await startPayment(deps(), request('payment', { tvId: tv.tvId, secret: tv.secret, ...homeBody(home) }));
+    const response = await startPayment(deps(), request('payment', { tvId: tv.tvId, secret: tv.secret, ...homeBody(home), ...AGREED_NOW }));
     return response.status === 204 ? 204 : answer(response);
   };
 

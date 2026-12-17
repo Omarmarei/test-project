@@ -83,7 +83,7 @@ import {
 import { RETENTION_DAYS } from '@lablo/protocol/legal-common';
 import { refundRule } from '@lablo/protocol/refunds';
 import type { PrismaClient } from '../generated/prisma/client';
-import { paidTerms, recordAgreements } from './agreements';
+import { agreedNow, paidTerms, recordAgreements } from './agreements';
 import { codeMailLater } from './buyer-mail';
 import { saleCompany } from './company';
 import { requestCountry, requestRegion } from './config';
@@ -1232,7 +1232,9 @@ export async function samsungList(deps: LicenceDeps, request: Request): Promise<
   // start a purchase.
   if (ask.list === 'products') {
     if (await refusalOf(deps.db(), tvIdHash)) return blockedAnswer();
-    return saleCompany() !== null && offeredIn(deps.offer, ask.country) ? json(samsung.productsKey(ask.country), 200, TV_CORS) : apiError(403, 'not_offered', TV_CORS);
+    if (saleCompany() === null || !offeredIn(deps.offer, ask.country)) return apiError(403, 'not_offered', TV_CORS);
+    // Task 10: Samsung's own checkout runs on the TV, so the last word before it is this list's.
+    return agreedNow(ask.agreed) ? json(samsung.productsKey(ask.country), 200, TV_CORS) : apiError(403, 'agree_first', TV_CORS);
   }
   const home = await deps.db().household.findUnique({ where: { id: ask.householdId }, select: { authHash: true } });
   if (home === null) return refusedBy('unknown');
@@ -1277,6 +1279,8 @@ export async function startPayment(deps: LicenceDeps, request: Request): Promise
   const country = requestCountry(request.headers);
   const store = await client.trial.findUnique({ where: { tvIdHash }, select: { storeCountry: true } });
   if (saleCompany() === null || !offeredIn(deps.offer, country) || !offeredIn(deps.offer, store?.storeCountry)) return apiError(403, 'not_offered', TV_CORS);
+  // Task 10: the box beside the pay button, on the TV (or, for a QR, the terms the TV agreed to last).
+  if (!agreedNow(body.value.agreed)) return apiError(403, 'agree_first', TV_CORS);
   const { termsVersion, agreedAt } = paidTerms(body.value.agreed, at.getTime());
   const region = requestRegion(request.headers);
   // One statement, so two starts at once leave one row: the later write's.

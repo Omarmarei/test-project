@@ -16,6 +16,7 @@ import type { PaymentEvent } from '../src/server/payment-alerts';
 import { resetPriceBook } from '../src/server/price-book';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { storeRefHash } from '../src/server/stores/products';
+import { AGREED_NOW } from './web-db';
 
 /**
  * After a payment (docs/runbooks/licence.md): what the server can't settle by itself waits for a person
@@ -397,7 +398,7 @@ describe('licences moved to another Lablo code', () => {
     expect(await join(second, old)).toStrictEqual({ status: 410, error: 'replaced' });
     // A TV that makes it again with the old code (the app's own retry) is refused too.
     expect(await create(second, old)).toStrictEqual({ status: 410, error: 'replaced' });
-    const start = await startPayment(deps(), post('payment', { tvId: second.tvId, secret: second.secret, ...homeBody(old) }));
+    const start = await startPayment(deps(), post('payment', { tvId: second.tvId, secret: second.secret, ...homeBody(old), ...AGREED_NOW }));
     expect(await read(start)).toStrictEqual({ status: 410, error: 'replaced' });
     expect((await join(second, fresh)).doc).toMatchObject({ state: 'licensed', licence: { kind: 'home' }, seats: 2 });
     // Told again for the old household: nothing new. A payment that was on its way: the new one's.

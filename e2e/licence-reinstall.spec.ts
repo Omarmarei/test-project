@@ -16,7 +16,7 @@ import { doc, startConfigServer } from './config-server';
 import { addXtreamAndWatch, lookForBackup, settled, trackErrors, welcomeBack } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
-import { answerShare } from './tv-answers';
+import { agreeAndPay, answerShare } from './tv-answers';
 
 /**
  * RELAY step 74b: after a purchase, a reinstall, then a refund, in English and Arabic, against the
@@ -156,6 +156,8 @@ for (const { locale, tag } of [
       // Home first, the focus on One: no code yet (step 90b3).
       await remote.go('OK', 'licence-buy/offers/1');
       await remote.press('OK');
+      // The box beside the pay button (legal Task 10).
+      await agreeAndPay(remote, words['licence.agreePay'].replace('{price}', FAKE_STORE_PRICES.one));
       await expect.poll(() => focus(page), { timeout: 60_000 }).toBe('licence-code/actions/0');
       code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
       expect(code).toMatch(CODE);

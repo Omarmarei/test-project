@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 
 /**
  * Helpers for `pnpm test:web` (vitest.web.config.ts, RELAY step 29a): the database the tests
@@ -26,6 +27,12 @@ function testDatabase(name: string | undefined): string {
 
 /** The same for each `pnpm e2e:web` run (RELAY step 31b; playwright.web.config.ts). */
 export const E2E_DATABASE = 'lablo_e2e';
+
+/**
+ * What a TV's payment start and Samsung's product list carry (Task 10): the terms now published,
+ * agreed to in the box beside the pay button. Spread into a request's body.
+ */
+export const AGREED_NOW = { agreed: { version: TERMS_VERSION, lang: 'en', at: 1_797_000_000_000 } } as const;
 
 /**
  * Paymentwall's keys on the `pnpm e2e:web` server (RELAY step 71c2), so the e2e can sign a

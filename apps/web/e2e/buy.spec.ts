@@ -5,6 +5,7 @@ import { householdKeys, licenceKeys, sealSeatLabel } from '@lablo/crypto';
 import type { LicenceProduct, LicenceTokenDoc, WebProduct } from '@lablo/protocol';
 import { licenceTokenDocSchema, licenceTokenResponseSchema } from '@lablo/protocol';
 import { LEGAL_CONTACT, legalDoc } from '@lablo/protocol/legal';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import { misfits } from '../../../e2e/text-fit';
 import { phoneCsp } from '../next.config';
 import { codeMailHref, groupVoucher, priceText } from '../src/buy/format';
@@ -12,7 +13,7 @@ import { KEPT_FOR_MS } from '../src/buy/keep';
 import { t } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
 import { LANG_NAMES, otherLangs } from '../src/phone/lang';
-import { E2E_SAMSUNG_PORT } from '../test/web-db';
+import { AGREED_NOW, E2E_SAMSUNG_PORT } from '../test/web-db';
 import { narrowButtons, sharedLines } from './link-pages';
 import { expect, orderPingback, shot, sql, test } from './support';
 
@@ -204,6 +205,17 @@ test('/buy in English: the US prices, the policy headers, the legal links, and t
   await expect(page.getByTestId('buy-offer-home')).toContainText(t('en', 'buy.home'));
   await expect(page.getByTestId('buy-offer-home')).toContainText(t('en', 'buy.homeLine'));
   await expect(buyRoot(page).locator('.buy__offer')).toHaveCount(2);
+  // Task 10: the box over the offers says what each button agrees to, in this order.
+  const box = page.getByTestId('buy-box');
+  await expect(box.locator('h2')).toHaveText(t('en', 'buy.boxTitle'));
+  expect(await box.locator('li').evaluateAll((items) => items.map((item) => item.getAttribute('data-testid')))).toStrictEqual(['buy-licence', 'buy-promise', 'buy-tax', 'buy-refund']);
+  await expect(page.getByTestId('buy-licence')).toHaveText(t('en', 'buy.boxLicence'));
+  await expect(page.getByTestId('buy-tax')).toHaveText(t('en', 'buy.boxTax'));
+  await expect(page.getByTestId('buy-box-terms')).toContainText(t('en', 'buy.boxTerms'));
+  await expect(page.getByTestId('buy-terms-link')).toHaveAttribute('href', '/terms?lang=en');
+  await expect(page.getByTestId('buy-terms-link')).toHaveText(t('en', 'buy.boxRead'));
+  // Above the offers, so it is read before any button.
+  expect((await box.boundingBox())!.y).toBeLessThan((await page.getByTestId('buy-offer-home').boundingBox())!.y);
   await expect(page.getByTestId('buy-privacy')).toHaveText(t('en', 'buy.privacy'));
   await expect(page.getByTestId('buy-terms')).toHaveAttribute('href', '/terms?lang=en');
   await expect(page.getByTestId('buy-terms')).toHaveText(legalDoc('en', 'terms').title);
@@ -348,7 +360,7 @@ test('buying a Home: the code kept in this browser, Paymentwall’s widget, back
 
   // The page's requests to our API: the order's POST with the product and the language only, then the state's reads; the code in none.
   // (The scripted TV's redeems go through the API context, not the page.)
-  expect(calls[0]).toBe('POST /v1/licence/order {"product":"home","lang":"en"}');
+  expect(calls[0]).toBe(`POST /v1/licence/order {"product":"home","lang":"en","terms":"${TERMS_VERSION}"}`);
   expect(new Set(calls.slice(1))).toEqual(new Set([`GET /v1/licence/order/${bought.order}`]));
   expect(requests.filter((url) => url.includes(bought.code))).toEqual([]);
   // The only other host asked: the widget's (stood in for).
@@ -372,6 +384,23 @@ test('buying a One in Arabic from Saudi Arabia: SAR prices in Latin digits, the 
     expect(label).not.toMatch(ARABIC_DIGITS);
   }
   await fits(page, 'buy-offers-ar');
+  // Task 10: the box in Arabic, Saudi Arabia's refund line (none on a change of mind until its rule of
+  // 26 May 2027, protocol's refunds.ts), the button that agrees and pays; with
+  // the browser's text twice as large it still fits (a phone's "Larger text").
+  await expect(page.getByTestId('buy-box').locator('h2')).toHaveText(t('ar', 'buy.boxTitle'));
+  await expect(page.getByTestId('buy-licence')).toHaveText(t('ar', 'buy.boxLicence'));
+  await expect(page.getByTestId('buy-tax')).toHaveText(t('ar', 'buy.boxTax'));
+  await expect(page.getByTestId('buy-refund')).toHaveText(t('ar', 'buy.refundNone'));
+  await expect(page.getByTestId('buy-terms-link')).toHaveAttribute('href', '/terms?lang=ar');
+  // (The price is isolated in the words: their part before it.)
+  expect((await page.getByTestId('buy-one').textContent()) ?? '').toContain('أوافق وأدفع');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  await fits(page, 'buy-box-ar-larger');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '';
+  });
 
   const bought = await buy(page, 'one');
   const params = bought.widget.searchParams;
@@ -460,7 +489,7 @@ async function buyWithEmail(page: Page, request: APIRequestContext, address: str
     await fits(page, `buy-email-${lang}`);
 
     const bought = await buy(page, 'one');
-    expect(calls).toEqual([`POST /v1/licence/order {"product":"one","lang":"${lang}","email":"${buyer}","gift":${gift}}`]);
+    expect(calls).toEqual([`POST /v1/licence/order {"product":"one","lang":"${lang}","terms":"${TERMS_VERSION}","email":"${buyer}","gift":${gift}}`]);
     expect([bought.widget.searchParams.get('email'), bought.widget.searchParams.get('lang')]).toStrictEqual([buyer, lang]);
     expect(await sql('SELECT 1 FROM "BuyerMail" WHERE "orderId" = $1 AND "email" = $2 AND "gift" = $3 AND "lang" = $4 AND "sealedCode" IS NOT NULL', [bought.order, buyer, gift, lang])).toBe(1);
 
@@ -700,7 +729,7 @@ async function tvJoins(request: APIRequestContext, address: string, home: Househ
  * One then paid covers this TV, and the QR sells at the price of `country`, where it is (step 98c2).
  */
 async function paymentStart(request: APIRequestContext, address: string, tv: LicenceKeys, home: HouseholdKeys, country: string): Promise<void> {
-  const started = await request.post('/v1/licence/payment', { headers: { 'x-forwarded-for': address, origin: 'null', 'x-vercel-ip-country': country }, data: { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth } });
+  const started = await request.post('/v1/licence/payment', { headers: { 'x-forwarded-for': address, origin: 'null', 'x-vercel-ip-country': country }, data: { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth, ...AGREED_NOW } });
   expect(started.status()).toBe(204);
 }
 
@@ -756,7 +785,7 @@ test('a TV’s QR in English: its household’s widget, nothing kept, the TV lic
   await fits(page, 'buy-tv-offers-en');
 
   const bought = await buyForTv(page, 'home');
-  expect(bought.body).toBe(`{"product":"home","lang":"en","household":"${householdId}"}`);
+  expect(bought.body).toBe(`{"product":"home","lang":"en","terms":"${TERMS_VERSION}","household":"${householdId}"}`);
   const hex = Buffer.from(householdId, 'base64url').toString('hex');
   const params = bought.widget.searchParams;
   expect(`${bought.widget.origin}${bought.widget.pathname}`).toBe(WIDGET);
@@ -816,7 +845,7 @@ test('a TV’s QR in Arabic, the TV in Saudi Arabia and the phone elsewhere: SAR
   await fits(page, 'buy-tv-offers-ar');
 
   const bought = await buyForTv(page, 'one');
-  expect(bought.body).toBe(`{"product":"one","lang":"ar","household":"${householdId}"}`);
+  expect(bought.body).toBe(`{"product":"one","lang":"ar","terms":"${TERMS_VERSION}","household":"${householdId}"}`);
   const params = bought.widget.searchParams;
   expect([params.get('ag_external_id'), params.get('amount'), params.get('currencyCode'), params.get('lang')]).toStrictEqual(['LABLO_ONE', '49.00', 'SAR', 'ar']);
   expect(bought.back).toBe(`/buy?h=${householdId}&paid=1&lang=ar`);
@@ -881,7 +910,7 @@ test('a TV’s QR on a code holding a One (step 90c1): the upgrade in Home’s p
 
   // The upgrade's widget: Paymentwall's product LABLO_HOME_UPGRADE at $12.00, for the household.
   const bought = await buyForTv(page, 'upgrade');
-  expect(bought.body).toBe(`{"product":"upgrade","lang":"en","household":"${householdId}"}`);
+  expect(bought.body).toBe(`{"product":"upgrade","lang":"en","terms":"${TERMS_VERSION}","household":"${householdId}"}`);
   const hex = Buffer.from(householdId, 'base64url').toString('hex');
   const params = bought.widget.searchParams;
   expect([params.get('uid'), params.get('ag_external_id'), params.get('amount'), params.get('currencyCode'), params.get('lang')]).toStrictEqual([hex, 'LABLO_HOME_UPGRADE', '12.00', 'USD', 'en']);

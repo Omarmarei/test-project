@@ -20,7 +20,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import { misfits, misfitsSaying } from './text-fit';
-import { answerShare } from './tv-answers';
+import { agreeAndPay, answerShare } from './tv-answers';
 
 /**
  * RELAY step 75a2: LG's store, Paymentwall's own TV screens, on the desktop: `?store=paymentwall`
@@ -112,9 +112,10 @@ async function openBuy(page: Page, remote: RemoteDriver, next: 'LEFT' | 'RIGHT')
   await remote.go('OK', 'licence-buy/offers/1');
 }
 
-/** OK on the focused offer: the create, then Paymentwall's form open. */
+/** OK on the focused offer, then on its box's "I agree and pay" (legal Task 10): the create, then Paymentwall's form open. */
 async function toForm(page: Page, remote: RemoteDriver): Promise<void> {
   await remote.press('OK');
+  await agreeAndPay(remote);
   await expect(page.locator('#pw_smart_wrapper')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-phase', 'paying');
 }
@@ -236,6 +237,7 @@ for (const { locale, tag } of [
         config.licence.payment = answer;
         const before = starts().length;
         await remote.press('OK');
+        await agreeAndPay(remote, words['licence.agreePay'].replace('{price}', '$12.99'));
         await expect(buy).toHaveAttribute('data-notice', notice, { timeout: 30_000 });
         await expect(buy).toHaveAttribute('data-phase', 'ready');
         expect(starts().slice(before)).toEqual([answer.status]);

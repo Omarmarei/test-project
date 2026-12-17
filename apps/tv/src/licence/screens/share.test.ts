@@ -182,6 +182,8 @@ describe('"Share with the TVs on your Lablo code?"', () => {
     t.press(0);
     await settle();
     t.nav.handle('OK');
+    // The box beside the pay button (Task 10).
+    t.nav.handle('OK');
     await settle();
     t.asks[0]!.resolve(answer());
     await settle();

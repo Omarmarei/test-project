@@ -15,6 +15,7 @@ import { resetLiveConfig } from '../src/server/live-config';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
 import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
+import { AGREED_NOW } from './web-db';
 
 /**
  * The payment start (decision 20, RELAY step 90b1, Omar's Q1), against a real Postgres: a TV seated
@@ -89,7 +90,7 @@ async function code(tvs: readonly LicenceKeys[]): Promise<HouseholdKeys> {
   return home;
 }
 
-const startBody = (tv: LicenceKeys, home: HouseholdKeys) => ({ tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth });
+const startBody = (tv: LicenceKeys, home: HouseholdKeys) => ({ tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth, ...AGREED_NOW });
 /** A start through `licenceRoute`, as the route file runs it (a throw answers 503). */
 const start = (tv: LicenceKeys, home: HouseholdKeys, d: LicenceDeps = deps(), ip?: string): Promise<Answer> =>
   answer(licenceRoute('payment', (got) => startPayment(got, request('payment', startBody(tv, home), ip)), () => d));

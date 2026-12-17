@@ -1,5 +1,5 @@
 import type { ReadonlySignal } from '@preact/signals';
-import type { LicenceLinkProgress, LicenceLinkResult, LicencePaymentStartResult, LicenceSamsungResult, LicenceSeatsResult } from '@lablo/data/client';
+import type { LicenceAgreed, LicenceLinkProgress, LicenceLinkResult, LicencePaymentStartResult, LicenceSamsungResult, LicenceSeatsResult } from '@lablo/data/client';
 import type { DeviceInfo, StoreProduct } from '@lablo/platform-api';
 import type { SamsungAsk } from '@lablo/platform-tizen/checkout';
 import type { PairSession } from '../../data/engine';
@@ -93,8 +93,9 @@ export interface HouseholdHost {
    * worker's `paymentStart` on the API's base), so the One paid covers this TV. Without it, the
    * One covers the code's earliest-added TV that no licence covers. `product`: the upgrade, when
    * that is what Paymentwall's form sells (step 90c2), which the server may refuse (`conflict`).
+   * `agreed`: the box beside the pay button (Task 10); none, the terms this TV agreed to last.
    */
-  paymentStart?(product?: StoreProduct): Promise<LicencePaymentStartResult>;
+  paymentStart?(product?: StoreProduct, agreed?: LicenceAgreed): Promise<LicencePaymentStartResult>;
   /** The country the TV's own store is in (main's; `null`: not known): the Buy screen's refund line where the shelf names none. */
   readonly country?: ReadonlySignal<string | null>;
   /** Lablo isn't offered in this TV's country (main's): the sync sends nothing, and its row says so. */

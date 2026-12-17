@@ -1377,7 +1377,7 @@ wrapper.
 
   | Call | Body | Answers |
   |---|---|---|
-  | `POST /v1/licence/samsung` | `{tvId, secret, country, list: "products"}`, or `{tvId, secret, householdId, auth, country, list: "purchases", page}` | `{appId, zone, checkValue}` |
+  | `POST /v1/licence/samsung` | `{tvId, secret, country, list: "products", agreed}` (403 `agree_first` without the terms now published, Task 10), or `{tvId, secret, householdId, auth, country, list: "purchases", page}` | `{appId, zone, checkValue}` |
 
   - **Why:** the TV reads Samsung Checkout's product list and its household's purchase list itself
     (`webapis.billing`, step 76a2), and each needs a `CheckValue` keyed with the DPI key, which
@@ -1419,7 +1419,9 @@ wrapper.
     household's payment start, `POST /v1/licence/payment`, while under 7 days old; that start
     may name its `product`, and answers 409 for `upgrade` on a household holding no One or a
     Home already, step 90c1, writing nothing, and **403 `not_offered`** where Lablo isn't
-    offered, by the request's country or the one the TV's store last said, writing nothing;
+    offered, by the request's country or the one the TV's store last said, writing nothing,
+    and **403 `agree_first`** without `agreed` naming the terms now published (`TERMS_VERSION`:
+    the box beside the TV's pay button, legal Task 10), writing nothing;
     the TV opens the form or the QR only after this route's yes); a resent
     `ref` writes nothing. **It must say what was paid** (step 75a1): `REVENUE_PAYMENT` at or above
     the product's floor (step 94e2: the admin panel's `PriceFloor` row, read with the price book

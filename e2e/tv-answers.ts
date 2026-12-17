@@ -1,7 +1,23 @@
 import type { Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 import type { TvAgreement, TvAnswers, TvQuestion, TvText } from '@lablo/data';
+import { stripIsolates } from '../packages/core/src/bidi';
 import type { RemoteDriver } from './remote-driver';
+
+/**
+ * The box beside the pay button (legal Task 10): OK on an offer, or on "Buy on your phone", opens
+ * it with its "I agree and pay" focused (`licence-buy/actions/0`). Checks that the box shows (and,
+ * given `pay`, that its button says so, bidi marks aside), then presses OK on that button: the
+ * payment goes on as the offer's own OK did before.
+ */
+export async function agreeAndPay(remote: RemoteDriver, pay?: string): Promise<void> {
+  const page = remote.page;
+  await remote.expectFocus('licence-buy/actions/0');
+  await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-phase', 'agree');
+  await expect(page.getByTestId('licence-buy-box')).toBeVisible();
+  if (pay !== undefined) await expect.poll(async () => stripIsolates((await page.getByTestId('licence-buy-pay').textContent()) ?? '')).toBe(pay);
+  await remote.press('OK');
+}
 
 /**
  * This TV's own answers (`kv`'s `tv.answers`, packages/data/src/tv-answers.ts) in the browser walks:

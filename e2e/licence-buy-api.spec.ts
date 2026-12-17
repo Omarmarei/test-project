@@ -24,7 +24,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import { checkNow, makeCode, tvOn } from './two-tvs';
-import { answerShare } from './tv-answers';
+import { agreeAndPay, answerShare } from './tv-answers';
 
 /**
  * RELAY step 74a3: the Buy screen against the real API (`next start` and `lablo_e2e`, through the
@@ -205,6 +205,8 @@ for (const { locale, tag } of [
         await openBuy();
         await remote.go('UP', 'licence-buy/offers/0');
         await remote.press('OK');
+        // The box beside the pay button (legal Task 10).
+        await agreeAndPay(remote);
         await expect.poll(() => focus(page), { timeout: 60_000 }).toBe('licence-code/actions/0');
         code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
         expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
@@ -281,6 +283,7 @@ test('a full code on the real API (step 96k1, T10): "You haven\'t paid anything"
       await a.remote.go('LEFT', 'licence/actions/0');
       await a.remote.go('OK', 'licence-buy/offers/1');
       await a.remote.press('OK');
+      await agreeAndPay(a.remote);
       const buy = page.getByTestId('licence-buy');
       await expect(buy).toHaveAttribute('data-notice', 'full', { timeout: 60_000 });
       expect(await text(page, 'licence-buy-notice')).toBe(ENGLISH['licence.buyFull']);

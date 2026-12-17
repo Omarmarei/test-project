@@ -15,6 +15,7 @@ import { MemoryRateLimiter, rateKey } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
 import type { SamsungCheckout, SamsungInvoice, SamsungListKey } from '../src/server/stores/samsung-dpi';
 import { checkValue, resetSamsungCheckout, SAMSUNG_LIST_PAGES_MAX as SERVER_PAGES_MAX } from '../src/server/stores/samsung-dpi';
+import { AGREED_NOW } from './web-db';
 
 /**
  * Samsung's lists' CheckValues (RELAY step 76a1): `POST /v1/licence/samsung` against a real
@@ -116,7 +117,7 @@ function request(path: string, body: unknown, ip?: string): Request {
 
 const tvBody = (tv: LicenceKeys) => ({ tvId: tv.tvId, secret: tv.secret });
 const homeBody = (home: HouseholdKeys) => ({ householdId: home.householdId, auth: home.auth });
-const productsBody = (tv: LicenceKeys, country = 'AE') => ({ ...tvBody(tv), country, list: 'products' });
+const productsBody = (tv: LicenceKeys, country = 'AE') => ({ ...tvBody(tv), country, list: 'products', ...AGREED_NOW });
 const purchasesBody = (tv: LicenceKeys, home: HouseholdKeys, page = 1, country = 'AE') => ({ ...tvBody(tv), ...homeBody(home), country, list: 'purchases', page });
 
 /** An ask through `licenceRoute`, as the route file runs it (a throw answers 503). */
@@ -198,6 +199,17 @@ describe('the product list’s CheckValue', () => {
     expect((await ask(productsBody(tv, 'US'), only)).status).toBe(200);
     const seated = await seatedHome();
     expect((await ask(purchasesBody(seated.tv, seated.home, 1, 'AE'), only)).status).toBe(200);
+  });
+
+  it('Task 10: is refused without the terms now published (403 `agree_first`): none, or another version; the purchase list needs none', async () => {
+    const tv = await knownTv();
+    for (const agreed of [undefined, { ...AGREED_NOW.agreed, version: '2026-01-01' }, { ...AGREED_NOW.agreed, version: '2999-01-01' }]) {
+      const refused = await ask({ ...productsBody(tv), agreed });
+      expect([refused.status, refused.body], JSON.stringify(agreed)).toStrictEqual([403, { error: 'agree_first' }]);
+    }
+    expect((await ask(productsBody(tv))).status).toBe(200);
+    const seated = await seatedHome();
+    expect((await ask(purchasesBody(seated.tv, seated.home, 1, 'AE'))).status).toBe(200);
   });
 
   it('is refused for a TV that never checked (401), registering nothing, and for another secret (401)', async () => {

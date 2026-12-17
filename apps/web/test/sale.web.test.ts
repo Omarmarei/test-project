@@ -24,6 +24,7 @@ import { createOrder, ORDER_BODY_MAX_BYTES, ORDER_UNPAID_KEPT_MS, orderState, qr
 import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
 import { resetPaymentwallSetup, widgetSignature } from '../src/server/stores/paymentwall';
 import { storeRefHash } from '../src/server/stores/products';
+import { AGREED_NOW } from './web-db';
 
 /**
  * The website's sale against a real Postgres (RELAY step 78w2, ADR-016 §F): `POST /v1/licence/order`
@@ -1281,11 +1282,12 @@ describe('the terms beside the pay button', () => {
     return request;
   };
   const start = (tv: LicenceKeys, home: HouseholdKeys, more: object, country = 'US', region = 'CA') =>
-    startPayment(licenceDeps(), fromState(tvPost('payment', { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth, ...more }, country), region));
+    startPayment(licenceDeps(), fromState(tvPost('payment', { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth, ...AGREED_NOW, ...more }, country), region));
 
   it('an order, or a TV’s QR, without the terms now published is refused before anything is paid or written', async () => {
     const { tv, home } = await seatedHome();
     expect((await start(tv, home, {})).status).toBe(204);
+    const before = await client.paymentStart.findFirstOrThrow();
     for (const household of [undefined, home.householdId]) {
       for (const terms of [undefined, '2026-01-01', '2999-01-01']) {
         const response = await order({ product: 'home', lang: 'en', household, terms });
@@ -1293,7 +1295,7 @@ describe('the terms beside the pay button', () => {
       }
     }
     expect(await client.webOrder.count()).toBe(0);
-    expect(await client.paymentStart.findFirstOrThrow({ select: { amount: true, termsVersion: true } })).toStrictEqual({ amount: null, termsVersion: null });
+    expect(await client.paymentStart.findFirstOrThrow()).toStrictEqual(before);
   });
 
   it('a website code’s reaches the licence of the TV that types it, with the time of the order', async () => {
@@ -1311,15 +1313,16 @@ describe('the terms beside the pay button', () => {
     expect(await client.webOrder.findFirstOrThrow({ select: { country: true, region: true } })).toStrictEqual({ country: 'SA', region: null });
   });
 
-  it('what the TV’s payment start says reaches an LG’s licence; a version never published, or a start that says nothing, leaves none', async () => {
+  it('what the TV’s payment start says reaches an LG’s licence; a start with other terms, or none, is refused before anything is written (`agree_first`)', async () => {
     const { tv, home } = await seatedHome();
     expect((await start(tv, home, { agreed: agreed() })).status).toBe(204);
     expect(await send(fields(home.householdId, 'home', 'terms-lg'))).toStrictEqual(OK);
     expect(await licenceRow()).toStrictEqual({ termsVersion: TERMS_VERSION, agreedAt: new Date(T0 - 5000), country: 'US', region: 'CA' });
-    for (const more of [{ agreed: agreed('2020-01-01') }, {}]) {
-      expect((await start(tv, home, { agreed: agreed() })).status).toBe(204);
-      expect((await start(tv, home, more)).status).toBe(204);
-      expect(await client.paymentStart.findFirstOrThrow({ select: { termsVersion: true, agreedAt: true } })).toStrictEqual({ termsVersion: null, agreedAt: null });
+    const before = await client.paymentStart.findFirstOrThrow();
+    for (const more of [{ agreed: agreed('2020-01-01') }, { agreed: agreed('2999-01-01') }, { agreed: undefined }]) {
+      const refused = await start(tv, home, more);
+      expect([refused.status, await refused.json()], JSON.stringify(more)).toStrictEqual([403, { error: 'agree_first' }]);
+      expect(await client.paymentStart.findFirstOrThrow(), JSON.stringify(more)).toStrictEqual(before);
     }
     // A TV's clock that runs ahead: the server's own time.
     expect((await start(tv, home, { agreed: agreed(TERMS_VERSION, T0 + 86_400_000) })).status).toBe(204);

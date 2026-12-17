@@ -8,7 +8,7 @@
  * never sent. Only versions that were published are kept (`AGREEMENT_VERSIONS`), so a TV holds at
  * most one row for each; any other is left out, and the check goes on. Only the panel reads it.
  */
-import { AGREEMENT_VERSIONS } from '@lablo/protocol/legal-version';
+import { AGREEMENT_VERSIONS, TERMS_VERSION } from '@lablo/protocol/legal-version';
 import type { LicenceCheckRequest } from '@lablo/protocol/licence';
 import type { PrismaClient } from '../generated/prisma/client';
 
@@ -25,6 +25,15 @@ type Agreed = Pick<LicenceCheckRequest, 'agreed' | 'abroad' | 'storeCountry'>;
 export function paidTerms(agreed: LicenceCheckRequest['agreed'], now: number): { readonly termsVersion: string | null; readonly agreedAt: Date | null } {
   if (agreed === undefined || !AGREEMENT_VERSIONS.terms.includes(agreed.version)) return { termsVersion: null, agreedAt: null };
   return { termsVersion: agreed.version, agreedAt: new Date(Math.min(agreed.at, now)) };
+}
+
+/**
+ * Whether a payment may start on what the buyer agreed to: the terms now published, and nothing
+ * older (the box beside the pay button, Task 10). A refusal is `agree_first`, before anything is
+ * paid or written; a store's purchase and the pingbacks take what comes, as the money is paid.
+ */
+export function agreedNow(agreed: LicenceCheckRequest['agreed']): boolean {
+  return agreed !== undefined && agreed.version === TERMS_VERSION;
 }
 
 export async function recordAgreements(client: Pick<PrismaClient, 'termsAgreement'>, tvIdHash: string, body: Agreed, country: string | null, now: number, published = AGREEMENT_VERSIONS): Promise<void> {

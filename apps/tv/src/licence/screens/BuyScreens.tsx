@@ -6,7 +6,7 @@ import type { EditorBinding, FieldEditing, Focus, FocusBinding, ItemBinding } fr
 import { Badge, Button, ListRow, Spinner, TextField, useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../../i18n';
 import { QrCode } from '../../pairing/PairPage';
-import type { BuyAction, BuyNotice, BuyPhase, BuyScreen } from './buy';
+import type { BuyAction, BuyChoice, BuyNotice, BuyPhase, BuyScreen } from './buy';
 import { buyActions } from './buy';
 import { elsewhereText } from './LicencePage';
 import type { PhoneAction, PhoneCode, PhonePhase, PhoneScreen } from './phone';
@@ -37,7 +37,15 @@ const BUY_BUTTONS: Readonly<Record<BuyAction, readonly [MessageKey, string, 'pri
   retry: ['loading.retry', 'licence-buy-retry', 'primary'],
   again: ['licence.checkAgain', 'licence-buy-again', 'primary'],
   close: ['action.close', 'licence-buy-close', undefined],
+  // The box's (Task 10): the pay button's words name the price (`payWords`).
+  pay: ['licence.agreePhone', 'licence-buy-pay', 'primary'],
+  back: ['action.cancel', 'licence-buy-back', undefined],
 };
+
+/** The box's button (Task 10): "I agree and pay {price}", or on the phone. */
+function payWords(t: Translate, chosen: BuyChoice | null): string {
+  return chosen === null || chosen === 'phone' ? t('licence.agreePhone') : t('licence.agreePay', { price: chosen.price });
+}
 
 /** What a buyer is paid back, by the buyer's country (the website's words: test/buy-words.test.ts). */
 const REFUNDS: Readonly<Record<RefundLine, MessageKey>> = {
@@ -58,6 +66,8 @@ const BUY_NOTICES: Readonly<Record<BuyNotice, MessageKey>> = {
   // The payment start didn't get its yes: nothing was paid.
   'no-answer': 'licence.buyNoAnswer',
   'not-offered': 'licence.buyNotOffered',
+  // The server wants newer terms than this app showed (Task 10).
+  agree: 'licence.buyAgree',
 };
 
 /**
@@ -88,6 +98,7 @@ export function BuyScreenView({
   web = false,
   elsewhere = null,
   oneOwned = false,
+  chosen = null,
   row,
   button,
 }: {
@@ -101,6 +112,8 @@ export function BuyScreenView({
   elsewhere?: string | null;
   /** The store account holds a One for the household already, so the shelf has none (step 90b3b). */
   oneOwned?: boolean;
+  /** What the box is open for (`BuyScreen.chosen`, Task 10). */
+  chosen?: BuyChoice | null;
   /** The store's own screens are in English only (Paymentwall's, step 75a2): said in Arabic. */
   english?: boolean;
   /** "Buy on your phone" is offered (step 78w4b2a). */
@@ -112,6 +125,7 @@ export function BuyScreenView({
   const line = buyLine(t, phase, shelf);
   const offers = phase === 'ready' && shelf !== null ? shelf.offers : [];
   const busy = BUSY.indexOf(phase) >= 0;
+  const box = phase === 'agree';
   return (
     <div class="licence__page" data-testid="licence-buy" data-phase={phase} data-notice={notice ?? ''} data-count={offers.length}>
       <header class="licence__header">
@@ -120,12 +134,28 @@ export function BuyScreenView({
         </h1>
       </header>
       <div class="licence__body">
-        {elsewhere !== null && (
+        {/* The box beside the pay button (Task 10): what the button below agrees to, then the promise and the refund as on the offers. */}
+        {box && (
+          <h2 class="licence__heading" data-testid="licence-buy-box">
+            {t('licence.boxTitle')}
+          </h2>
+        )}
+        {box && (
+          <p class="licence__p" data-testid="licence-buy-choice">
+            {chosen === null || chosen === 'phone' ? t('licence.phone') : t(PRODUCTS[chosen.product][0]) + (i18n.locale.language === 'ar' ? '، ' : ', ') + chosen.price}
+          </p>
+        )}
+        {box && (
+          <p class="licence__p" data-testid="licence-buy-licence">
+            {t('licence.boxLicence')}
+          </p>
+        )}
+        {!box && elsewhere !== null && (
           <p class="licence__p" data-testid="licence-buy-elsewhere">
             {elsewhere}
           </p>
         )}
-        {oneOwned && (
+        {!box && oneOwned && (
           <p class="licence__p" data-testid="licence-buy-owned">
             {t('licence.oneOwned')}
           </p>
@@ -133,9 +163,19 @@ export function BuyScreenView({
         <p class="licence__p" data-testid="licence-buy-promise">
           {t('licence.buyPromise')}
         </p>
+        {box && (
+          <p class="licence__p" data-testid="licence-buy-tax">
+            {t('licence.boxTax')}
+          </p>
+        )}
         <p class="licence__p" data-testid="licence-buy-refund">
           {t(REFUNDS[refundLine(country, Date.now())])}
         </p>
+        {box && (
+          <p class="licence__p" data-testid="licence-buy-terms">
+            {t('licence.boxTerms')}
+          </p>
+        )}
         {line !== null && (
           <p class={phase === 'unconfirmed' ? 'licence__p licence__check licence__check--warn' : 'licence__p'} role="status" data-testid="licence-buy-line">
             {line}
@@ -183,7 +223,7 @@ export function BuyScreenView({
       <div class="licence__buttons">
         {buyActions(phase, web, notice).map((action, i) => {
           const [words, testId, variant] = BUY_BUTTONS[action];
-          return <Button key={action} label={t(words)} variant={variant} {...button(i)} testId={testId} />;
+          return <Button key={action} label={action === 'pay' ? payWords(t, chosen) : t(words)} variant={variant} {...button(i)} testId={testId} />;
         })}
       </div>
     </div>
@@ -307,7 +347,7 @@ export function BuyScreenOn({ buy, i18n, binding, focus }: { buy: BuyScreen; i18
     i18n,
     focus,
     'licence-buy-screen',
-    <BuyScreenView i18n={i18n} phase={buy.phase.value} shelf={buy.shelf.value} notice={buy.notice.value} country={buy.country.value} english={buy.english} web={buy.web.value} elsewhere={elsewhereText(i18n, buy.view.value)} oneOwned={buy.oneOwned.value} row={(i) => rows.item(i)} button={(i) => buttons.item(i)} />,
+    <BuyScreenView i18n={i18n} phase={buy.phase.value} shelf={buy.shelf.value} notice={buy.notice.value} country={buy.country.value} english={buy.english} web={buy.web.value} elsewhere={elsewhereText(i18n, buy.view.value)} oneOwned={buy.oneOwned.value} chosen={buy.chosen.value} row={(i) => rows.item(i)} button={(i) => buttons.item(i)} />,
   );
 }
 

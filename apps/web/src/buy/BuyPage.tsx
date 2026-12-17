@@ -332,7 +332,7 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, nowh
                 <li data-testid="buy-tax">{t('buy.boxTax')}</li>
                 <li data-testid="buy-refund">{t(REFUND_KEYS[refund])}</li>
               </ul>
-              <p className="site-page__p" data-testid="buy-terms">
+              <p className="site-page__p" data-testid="buy-box-terms">
                 {t('buy.boxTerms')}{' '}
                 <a href={`/terms?lang=${lang}`} target="_blank" rel="noreferrer" data-testid="buy-terms-link">
                   {t('buy.boxRead')}

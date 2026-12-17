@@ -8,9 +8,11 @@ import { expect, test } from '@playwright/test';
 import { deriveBackupMaster, deriveHouseholdKey, householdKeys, licenceKeys, sealSeatLabel, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, utf8 } from '@lablo/crypto';
 import type { LicenceKeys } from '@lablo/crypto';
 import { LICENCE_DEV_SEED_LABEL } from '@lablo/protocol';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { E2E_DATABASE, WEB, serverUrl, withDatabase } from '../apps/web/test/web-db';
+import { FAKE_STORE_PRICES } from '../packages/platform-browser/src/fake-store';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { lockingLicence } from '../tools/engines/src/licence-stand-in';
 import { appIdFor } from '../tv-defines.config';
@@ -22,7 +24,7 @@ import { addXtreamAndWatch, settled } from './onboard';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import type { Tv } from './two-tvs';
 import { checkNow, coveredRows, focus, licence, makeCode, openTvs, removeRow, secondContext, sendTo, shownLinkCode, text, tvOn, tvRows } from './two-tvs';
-import { answerShare } from './tv-answers';
+import { agreeAndPay, answerShare } from './tv-answers';
 
 /**
  * RELAY step 73c: two TVs against the real API (`next start` and `lablo_e2e`, through the test
@@ -469,6 +471,8 @@ test('the upgrade with the fake store: a trial TV on a One code buys a One, then
       await b.page.unroute(CHECK);
       await b.remote.go('DOWN', 'licence-buy/offers/1');
       await b.remote.press('OK');
+      // The box beside the pay button (legal Task 10).
+      await agreeAndPay(b.remote, b.words['licence.agreePay']!.replace('{price}', FAKE_STORE_PRICES.one));
       await expect.poll(() => focus(b.page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
       expect(await text(b.page, 'licence-heading')).toBe(b.words['licence.one']);
       expect(await licence(b.page)).toMatchObject({ state: 'licensed', ends: null, kind: 'one', code: { kind: 'one', ones: 2 } });
@@ -490,9 +494,12 @@ test('the upgrade with the fake store: a trial TV on a One code buys a One, then
 
     await test.step('B buys the upgrade: the code holds a Home; B and A are licensed by it; B has nothing to buy', async () => {
       await b.remote.press('OK');
+      await agreeAndPay(b.remote, b.words['licence.agreePay']!.replace('{price}', FAKE_STORE_PRICES.upgrade));
       await expect.poll(() => licence(b.page).then((v) => v?.code ?? null), { timeout: 60_000 }).toEqual({ kind: 'home' });
       await expect.poll(() => focus(b.page), { timeout: 30_000 }).toMatch(/^licence\/actions\//);
       expect(products(front)).toEqual(['one', 'upgrade']);
+      // Each purchase carries the box's agreement (Task 10).
+      expect(front.received.filter((r) => r.path === '/v1/licence/purchase' && r.method === 'POST').map((r) => (JSON.parse(r.body.toString('utf8')) as { agreed?: { version?: unknown } }).agreed?.version)).toEqual([TERMS_VERSION, TERMS_VERSION]);
       expect(await licence(b.page)).toMatchObject({ state: 'licensed', ends: null, kind: 'home', seats: 2 });
       expect(await text(b.page, 'licence-heading')).toBe(b.words['licence.home']);
       await expect(buy).toHaveCount(0);

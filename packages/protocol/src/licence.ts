@@ -220,9 +220,11 @@ export type SamsungZone = (typeof SAMSUNG_ZONES)[number];
  * never ships in the app). The product list's (`AppID + CountryCode`) for any TV the server knows;
  * the purchase list's (`AppID + CustomID + CountryCode + "2" + PageNumber`, the household's id as
  * the `CustomID`) for a TV that proves the household. `country` is the TV's own, as for a purchase.
+ * The product list's `agreed` is the terms this TV agreed to last: the server answers it only for
+ * the terms now published (legal Task 10), as Samsung's checkout follows it on the TV.
  */
 export const samsungListRequestSchema = z.discriminatedUnion('list', [
-  z.object({ ...tvFields, country, list: z.literal('products') }),
+  z.object({ ...tvFields, country, list: z.literal('products'), agreed: z.optional(agreement) }),
   z.object({ ...tvFields, ...householdFields, country, list: z.literal('purchases'), page: z.int().check(z.gte(1), z.lte(SAMSUNG_LIST_PAGES_MAX)) }),
 ]);
 export type SamsungListRequest = z.infer<typeof samsungListRequestSchema>;
