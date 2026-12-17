@@ -24,6 +24,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import { checkNow, makeCode, tvOn } from './two-tvs';
+import { answerShare } from './tv-answers';
 
 /**
  * RELAY step 74a3: the Buy screen against the real API (`next start` and `lablo_e2e`, through the
@@ -222,6 +223,7 @@ for (const { locale, tag } of [
 
       await test.step('"Done": licensed with no end, thanks, and no "Buy a licence"', async () => {
         await remote.press('OK');
+        await answerShare(remote, false, next);
         await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
         expect(await text(page, 'licence-heading')).toBe(words['licence.home']);
         expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);

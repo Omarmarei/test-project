@@ -99,7 +99,7 @@ import type { ByteRequest, ByteResponse, ByteTransport } from './bytes';
 import type { PolicyLicence } from './config-policy';
 import type { HouseholdRecord } from './household-record';
 import { LICENCE_HOUSEHOLD_KEY, isHouseholdCode, readHousehold } from './household-record';
-import { getValue, transact } from './idb';
+import { getValue, onSuccess, transact } from './idb';
 import type { LicenceMasterRecord, LicenceSource } from './licence-master';
 import { LICENCE_MASTER_KEY, readKeptMaster } from './licence-master';
 import type { LicenceClock, LicenceStatus } from './licence-state';
@@ -108,6 +108,7 @@ import type { RpcContext } from './rpc';
 import { STORE } from './schema';
 import type { Clock } from './throttle';
 import { REAL_CLOCK } from './throttle';
+import { forgetTvAnswer } from './tv-answers-store';
 
 // The master's `kv` record is licence-master.ts's: the sync worker reads it too (step 80e1b).
 export type { LicenceMasterRecord, LicenceSource } from './licence-master';
@@ -641,12 +642,20 @@ export class LicenceService {
     return (await this.keepHousehold(db, { code, key })) ? { code, key } : null;
   }
 
-  /** Keeps `{code, key}` as the household (`false`: it couldn't be kept). */
+  /**
+   * Keeps `{code, key}` as the household (`false`: it couldn't be kept). Another code than the kept
+   * one forgets this TV's answer to the sync: a yes was for the TVs on the old code.
+   */
   private async keepHousehold(db: IDBDatabase, made: { code: string; key: Uint8Array }): Promise<boolean> {
     const record: HouseholdRecord = { code: made.code, key: toBase64Url(made.key) };
     try {
       await transact(db, STORE.kv, 'readwrite', (tx) => {
-        tx.objectStore(STORE.kv).put(record, LICENCE_HOUSEHOLD_KEY);
+        const kv = tx.objectStore(STORE.kv);
+        onSuccess(kv.get(LICENCE_HOUSEHOLD_KEY), (stored) => {
+          const kept = readHousehold(stored);
+          if (kept === null || kept.code !== record.code) forgetTvAnswer(kv, 'sync');
+          kv.put(record, LICENCE_HOUSEHOLD_KEY);
+        });
       });
       return true;
     } catch {

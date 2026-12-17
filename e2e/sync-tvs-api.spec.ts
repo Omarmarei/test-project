@@ -24,7 +24,7 @@ import { openSettings, toSettingsRow } from './settings-rows';
 import type { Tv } from './two-tvs';
 import { checkNow, focus, licence, makeCode, moveTo, openTvs, removeRow, secondContext, sendTo, shownLinkCode, text, tvOn, tvRows } from './two-tvs';
 import { everyRow } from './web-rows';
-import { answerOnTv } from './tv-answers';
+import { answersOnTv, answerShare } from './tv-answers';
 
 /**
  * RELAY step 80h (ADR-018): sync across real TVs. Each TV is the dev app in a browser context of
@@ -225,7 +225,6 @@ async function start(tv: Tv, front: ApiFront, device: string, pin?: string): Pro
   }
   await settled(live);
   await expect.poll(() => licence(tv.page).then((v) => (v === null ? null : [v.state, v.seats, v.household])), { timeout: 20_000 }).toEqual(['trial', 0, false]);
-  await answerOnTv(tv.page, ['sync'], true);
 }
 
 /** No worker writing the database: the backup's, telemetry's, the licence's and sync's (main.tsx's `idle`). */
@@ -508,9 +507,15 @@ async function showLinkCode(tv: Tv): Promise<string> {
 }
 
 /** `by`, on Your TVs, sends `tv`'s link code from "Add a TV": `tv` joins (back on its Licence page, which says so), and `by` lists `count` TVs. */
-async function joins(tv: Tv, by: Tv, linkCode: string, count: number): Promise<void> {
+async function joins(tv: Tv, front: ApiFront, by: Tv, linkCode: string, count: number): Promise<void> {
   await sendTo(by, linkCode);
-  await expect.poll(() => focus(tv.page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
+  // Seated, and asked: nothing is synced before its yes, not even by a run the sync schedule makes on its own.
+  await tv.remote.expectFocus('licence-share/actions/0', 60_000);
+  expect((await answersOnTv(tv.page)).sync).toBeUndefined();
+  await tv.page.waitForTimeout(2_000);
+  expect([syncs(front, 'pull'), syncs(front, 'push')]).toEqual([[], []]);
+  await answerShare(tv.remote, true);
+  await expect.poll(() => focus(tv.page)).toMatch(/^licence\/actions\//);
   expect(await text(tv.page, 'licence-household-line')).toBe(tv.words['licence.joined']);
   await expect(by.page.getByTestId('licence-add-tv')).toHaveAttribute('data-phase', 'added', { timeout: 30_000 });
   await by.remote.press('OK');
@@ -518,7 +523,7 @@ async function joins(tv: Tv, by: Tv, linkCode: string, count: number): Promise<v
 }
 
 /**
- * The household: A makes it (its first sync at once) and is licensed by a voucher; B shows a link
+ * The household: A makes it ("Share": its first sync at once) and is licensed by a voucher; B shows a link
  * code and A sends it from "Add a TV" (B's join is its own first sync). Each front serves a locking
  * config. A ends on Your TVs, B on its Licence page, both idle with no favourite. A's code. With
  * `seed`, A's profile gets it after A's onboarding, before the make (A starts again on the picker
@@ -536,14 +541,14 @@ async function household(a: Tv, b: Tv, fa: ApiFront, fb: ApiFront, devices: read
     await expect.poll(() => focus(a.page), { timeout: 20_000 }).toBe('live/channels/0');
     await settled(a.page.getByTestId('live'));
   }
-  const code = await makeCode(a);
+  const code = await makeCode(a, true);
   await expect.poll(() => syncs(fa, 'pull').length, { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
   await license(a, fa, devices[0]);
   await start(b, fb, devices[1]);
   const linkCode = await showLinkCode(b);
   await openTvs(a, 1);
-  await joins(b, a, linkCode, 2);
-  // B's join asked for a pull at once (step 80g).
+  await joins(b, fb, a, linkCode, 2);
+  // B's "Share" synced at once.
   await expect.poll(() => syncs(fb, 'pull').length, { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
   await idle(a.page);
   await idle(b.page);
@@ -1050,9 +1055,9 @@ test('80h3: a third TV joins with a union and takes the household’s PIN; remov
         const linkCode = await showLinkCode(c);
         await a.remote.go('UP', 'live/channels/0');
         await liveToTvs(a, 2, pinA);
-        await joins(c, a, linkCode, 3);
+        await joins(c, fc!, a, linkCode, 3);
         expect((await tvRows(a.page)).map(([, self]) => self)).toEqual([true, false, false]);
-        // C's join asked for a pull at once; its first sync sends C's star.
+        // C's "Share" synced at once; its first sync sends C's star.
         await expect.poll(() => syncs(fc!, 'push').length, { timeout: 60_000 }).toBeGreaterThanOrEqual(1);
         await idle(c.page);
         // A first sync's lists of one name become one: C's "Favourites" joined the household's.

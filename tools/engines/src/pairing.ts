@@ -93,6 +93,18 @@ export function phonePayload(check: Pick<DataCheck, 'file'>, language: WalkLangu
 /** The link the TV's QR code must hold for `code` and the TV's key. */
 export const pairLink = (code: string, tvPk: string): string => `${PAIR_ORIGIN}/p#c=${code}&k=${tvPk}`;
 
+/**
+ * The phone's source is on the pairing screen, waiting for its answer: OK on "Add", the button in
+ * focus. `null`, or what was there instead. `shot` runs with the question up.
+ */
+export async function addPhoneSource(client: CdpClient, timeoutMs: number, shot?: () => Promise<void>): Promise<string | null> {
+  const asked = await waitForProbe<PairState | null>(client, PAIR_EXPRESSION, (s) => s !== null && s.view === 'confirm', timeoutMs);
+  if (asked.state?.view !== 'confirm') return `the pair screen shows ${asked.state?.view ?? 'nothing'}, not the question before the phone's source`;
+  if (shot !== undefined) await shot();
+  await pressKey(client, KEY.enter);
+  return null;
+}
+
 export type PairStepId = 'start' | 'pick-arabic' | 'language' | 'new-here' | 'disclaimer' | 'trial' | 'backup-on' | 'choices' | 'to-phone' | 'phone' | 'added';
 
 export interface PairStep {
@@ -317,7 +329,7 @@ export interface PairingRun {
 
 export interface PairingOptions extends RunOptions {
   readonly loadTimeoutMs: number;
-  readonly screenshot: ((language: WalkLanguage, view: 'code' | 'done') => string) | null;
+  readonly screenshot: ((language: WalkLanguage, view: 'code' | 'confirm' | 'done') => string) | null;
   readonly save: (file: string, png: Buffer) => void;
   /** The staged playlist's text (the plain one): what the phone sends as a file. */
   readonly playlist: string;
@@ -328,7 +340,7 @@ const SETTLE_MS = 400;
 /** The phone's status read until the TV's `ok` is in (it is posted beside the load's end). */
 const STATUS_WAIT_MS = 5_000;
 
-async function shoot(client: CdpClient, options: PairingOptions, language: WalkLanguage, view: 'code' | 'done', into: string[]): Promise<string | null> {
+async function shoot(client: CdpClient, options: PairingOptions, language: WalkLanguage, view: 'code' | 'confirm' | 'done', into: string[]): Promise<string | null> {
   if (options.screenshot === null) return null;
   const file = options.screenshot(language, view);
   await delay(SETTLE_MS);
@@ -394,6 +406,10 @@ async function pairOnce(
         phoneError = error instanceof Error ? error.message : String(error);
         break;
       }
+      phoneError = await addPhoneSource(client, options.bootTimeoutMs, async () => {
+        screenshotError ??= await shoot(client, options, language, 'confirm', screenshots);
+      });
+      if (phoneError !== null) break;
     }
     for (const key of step.keys ?? []) await pressKey(client, key);
     const landed = await waitForProbe<WalkState>(

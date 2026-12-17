@@ -18,6 +18,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import { misfits } from './text-fit';
+import { answerShare } from './tv-answers';
 
 /**
  * RELAY step 75a2: LG's store, Paymentwall's own TV screens, on the desktop: `?store=paymentwall`
@@ -187,6 +188,7 @@ for (const { locale, tag } of [
 
     await test.step('"Done": the page says licensed with no end, and thanks', async () => {
       await remote.press('OK');
+      await answerShare(remote, false, next);
       await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
       expect(await text(page, 'licence-heading')).toBe(words['licence.home']);
       expect(await text(page, 'licence-line')).toBe(words['licence.homeLine']);

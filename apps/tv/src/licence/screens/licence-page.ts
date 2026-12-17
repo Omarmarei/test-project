@@ -13,6 +13,8 @@ import type { LinkScreen } from './link';
 import { createLink } from './link';
 import type { Seats } from './seats';
 import { createSeats } from './seats';
+import type { Share } from './share';
+import { createShare } from './share';
 
 /**
  * Settings › "Licence" (RELAY step 72b), licence.js's page: the licence's state in words (the
@@ -171,10 +173,12 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
       making.value = 'joined';
       adding.value = false;
     });
-    // On a code now: its first sync at once (step 80g).
-    host?.sync?.pull();
+    // On a code now: what it shares waits for this TV's yes (share.ts).
+    share.ask();
   };
   const seats = host === undefined ? null : createSeats({ nav, licence, host, editor: options.editor ?? { open: () => false }, joined, lifecycle: options.lifecycle, now: options.now, timers: options.timers });
+  // (A TV whose host doesn't sync has nothing to ask.)
+  const share: Share = host?.sync === undefined ? { ask: (then) => then?.(), resume: () => undefined } : createShare({ nav, page: LICENCE_SCREEN, answer: (yes) => seats!.turnSync(yes) });
   // (`seats` is null exactly when `host` is undefined.)
   const link =
     seats === null || host!.pairing === undefined
@@ -191,9 +195,10 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
 
   /**
    * The code screen over the page, or in place of `over` (step 74a3: the Buy screen) while that is
-   * on top, with the kept code; `none` when the worker keeps none.
+   * on top, with the kept code; `none` when the worker keeps none. `after`: once the code was seen,
+   * or when it can't show here (a new code's question, share.ts).
    */
-  const showCode = (none: () => void, over: Screen | null = null): void => {
+  const showCode = (none: () => void, over: Screen | null = null, after: () => void = () => undefined): void => {
     if (host === undefined) return;
     host.code().then(
       (kept) => {
@@ -203,20 +208,26 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
         }
         const replacing = over !== null && nav.top === over;
         // Only over the page: one closed meanwhile keeps the code behind the PIN.
-        if (!replacing && nav.top.id !== LICENCE_SCREEN) return;
+        if (!replacing && nav.top.id !== LICENCE_SCREEN) {
+          after();
+          return;
+        }
         if (replacing) nav.pop();
         code.value = kept;
+        const seen = (): void => {
+          code.value = null;
+          nav.pop();
+          after();
+        };
         nav.push({
           id: LICENCE_CODE_SCREEN,
           zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: 1 }],
           onIntent: (intent) => {
-            if (intent === 'BACK') code.value = null;
-            return false;
+            if (intent !== 'BACK') return false;
+            seen();
+            return true;
           },
-          onSelect: () => {
-            code.value = null;
-            nav.pop();
-          },
+          onSelect: seen,
         });
       },
       (error: unknown) => {
@@ -249,13 +260,16 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
             return;
           }
           making.value = 'idle';
-          // On a code now (made, or the kept one added): its first sync at once (step 80g).
-          host.sync?.pull();
-          if (add) show();
+          // On a code now: what it shares waits for this TV's yes (share.ts), after a new code was seen.
+          if (add) share.ask(show);
           else
-            showCode(() => {
-              making.value = 'failed';
-            });
+            showCode(
+              () => {
+                making.value = 'failed';
+              },
+              null,
+              () => share.ask(),
+            );
         },
         () => {
           making.value = 'failed';
@@ -273,7 +287,16 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
     const close = (): void => {
       if (over !== null && nav.top === over) nav.pop();
     };
-    if (made) showCode(close, over);
+    // (A code made for the purchase: what it shares waits for this TV's yes too.)
+    if (made)
+      showCode(
+        () => {
+          close();
+          share.ask();
+        },
+        over,
+        () => share.ask(),
+      );
     else close();
   };
   // (`host.id` is read here, not kept: a host's method may use `this`.) "Buy on your phone" (step
@@ -366,6 +389,7 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
         const at = was === undefined ? -1 : shown.indexOf(was);
         if (at >= 0) screen.remember('actions', at);
       });
+      share.resume();
     },
   };
 }

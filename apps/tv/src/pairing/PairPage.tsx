@@ -33,6 +33,7 @@ function actionLabel(t: Translate, action: PairAction): string {
   if (action === 'close') return t('pair.done');
   // The done view's prompt (step 38c3; step 96g1's words).
   if (action === 'set-pin') return t('done.setPin');
+  if (action === 'add') return t('pair.add');
   return t('action.cancel');
 }
 
@@ -127,6 +128,25 @@ export function Message({ i18n, view, name, named = true, file = false, pin = fa
       </p>
     );
   }
+  if (view.kind === 'confirm') {
+    const file = view.server === '';
+    return (
+      <div>
+        <p class="pair__text">{t(file ? 'pair.confirmFile' : 'pair.confirmServer')}</p>
+        <p class="pair__address" dir={file ? 'auto' : 'ltr'} translate={false} data-testid="pair-confirm">
+          {file ? view.name : view.server}
+        </p>
+        {!file && view.name !== '' && (
+          <p class="pair__text" data-testid="pair-confirm-name">
+            {t('pair.confirmName', { name: view.name })}
+          </p>
+        )}
+        <p class="pair__text" data-testid="pair-confirm-note">
+          {t('pair.confirmNote')}
+        </p>
+      </div>
+    );
+  }
   if (view.kind === 'loading') {
     const progress = view.progress;
     const phase = progress === null ? 'checking' : progress.phase;
@@ -189,6 +209,7 @@ export function titleOf(t: Translate, view: PairView, name: string, check = fals
   if (view.kind === 'loading') return sourceText(t, 'loading', name, named);
   if (view.kind === 'failed' || view.kind === 'refused') return sourceText(t, 'failed', name, named);
   if (view.kind === 'done') return t('done.title');
+  if (view.kind === 'confirm') return t('pair.confirmTitle');
   return t('pair.title');
 }
 

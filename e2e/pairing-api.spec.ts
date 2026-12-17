@@ -19,6 +19,7 @@ import { doc } from './config-server';
 import { addXtreamAndWatch, toSourceTypes, toStartButton, trackErrors } from './onboard';
 import { SHOTS, closeDone, openSources, shoot, shownCode, storedProfile, usePhone } from './pairing-steps';
 import { RemoteDriver } from './remote-driver';
+import { addFromPhone } from './tv-answers';
 
 /**
  * The TV's pairing against the real API (RELAY step 31c3): `next start` and its `lablo_e2e`
@@ -165,6 +166,7 @@ test('onboarding by phone: an Xtream login reaches the TV through the real API, 
     });
     try {
       await phoneSends(front.origin, code, xtream(U, P, 'Phone panel'));
+      await addFromPhone(remote, '127.0.0.1');
       await expect(page.getByTestId('pair')).toHaveAttribute('data-view', 'loading', { timeout: 10_000 });
       await expect.poll(() => phoneSees(front.origin, code)).toEqual({ state: 'received' });
       expect(await sessionRow(code)).toEqual({ status: null, payload: null, fileId: null, delivered: true });
@@ -206,6 +208,7 @@ test('from Settings in Arabic: an M3U link and its guide reach the TV through th
     await shoot(page, 'pair-api-code-ar');
 
     await phoneSends(front.origin, code, { v: 1, source: { type: 'm3u', url: m3uLink() }, name: 'قائمة الهاتف', epg: [guideLink()] });
+    await addFromPhone(remote, '127.0.0.1');
     const pair = page.getByTestId('pair');
     await expect(pair).toHaveAttribute('data-view', 'done', { timeout: 30_000 });
     await expect.poll(() => phoneSees(front.origin, code)).toEqual({ state: 'done', status: 'ok' });
@@ -240,6 +243,7 @@ test('one screen, a new code each time: a wrong password, an expired account and
     await usePhone(remote);
     const first = await apiCode(page, front);
     await phoneSends(front.origin, first, xtream(U, 'wrong-password', 'Wrong'));
+    await addFromPhone(remote, '127.0.0.1');
     await failsWith(page, front, first, 'auth', 'auth_failed');
     await expect(page.getByTestId('pair-error')).toHaveText("The provider didn't accept this username and password. Check them against your provider's message; capital letters matter.");
     // A refused login: "Show a new code" leads (S8, step 96g2).
@@ -250,12 +254,14 @@ test('one screen, a new code each time: a wrong password, an expired account and
     const second = await apiCode(page, front);
     expect(second).not.toBe(first);
     await phoneSends(front.origin, second, xtream('expired', 'expired-test', 'Old'));
+    await addFromPhone(remote, '127.0.0.1');
     await failsWith(page, front, second, 'expired', 'expired');
     await expect(page.getByTestId('pair-error')).toHaveText('This account has expired. Contact your provider.');
 
     await remote.press('OK');
     const third = await apiCode(page, front);
     await phoneSends(front.origin, third, { v: 1, source: { type: 'm3u', url: `http://127.0.0.1:${closedPort}/list.m3u` } });
+    await addFromPhone(remote, '127.0.0.1');
     await failsWith(page, front, third, 'network', 'unreachable');
     await expect(page.getByTestId('pair-error')).toHaveText("Couldn't reach the server. Check the address and your internet connection.");
     await shoot(page, 'pair-api-unreachable-en');
@@ -278,6 +284,7 @@ test('in Arabic, a served config whose blocklist holds the panel: the phone read
     await usePhone(remote);
     const code = await apiCode(page, front);
     await phoneSends(front.origin, code, { v: 1, source: { type: 'm3u', url: m3uLink() }, name: 'محظور' });
+    await addFromPhone(remote, '127.0.0.1');
     await failsWith(page, front, code, 'blocklisted', 'blocked');
     await expect(page.getByTestId('pair-error')).toHaveText(BLOCKLISTED.ar);
     expect(stripIsolates((await page.getByTestId('pair-title').textContent()) ?? '')).toBe('تعذّرت إضافة محظور');
@@ -354,6 +361,7 @@ test('onboarding by phone with an M3U file through the real API; a changed file 
     });
     try {
       await phoneSendsFile(front.origin, first, whole, { name: 'Phone file' });
+      await addFromPhone(remote, 'Phone file');
       await expect(page.getByTestId('pair')).toHaveAttribute('data-view', 'loading', { timeout: 10_000 });
       await expect.poll(() => phoneSees(front.origin, first)).toEqual({ state: 'received' });
       const uploaded = blobPath(blobRequests(front, 'PUT')[0]!.path);
@@ -393,6 +401,7 @@ test('onboarding by phone with an M3U file through the real API; a changed file 
     await remote.go('OK', 'pair/actions/0');
     const second = await apiCode(page, front);
     await phoneSendsFile(front.origin, second, changed, { name: 'Phone file' });
+    await addFromPhone(remote, 'Phone file');
     await expect(page.getByTestId('pair')).toHaveAttribute('data-view', 'done', { timeout: 30_000 });
     await expect(page.getByTestId('pair-live')).toHaveAttribute('data-n', '3');
     await expect.poll(() => phoneSees(front.origin, second)).toEqual({ state: 'done', status: 'ok' });

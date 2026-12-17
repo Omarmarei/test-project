@@ -6,6 +6,7 @@ import { stripIsolates } from '../packages/core/src/bidi';
 import { trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow } from './settings-rows';
+import { answerShare } from './tv-answers';
 
 /**
  * Two TVs in one test (RELAY step 73c): the spec's own page is TV A, `secondTv` opens TV B in a
@@ -50,8 +51,8 @@ export function checkNow(page: Page): Promise<LabloLicenceView | null> {
 export const focus = (page: Page): Promise<string> => page.evaluate(() => window.__LABLO_TEST__?.focusPath() ?? '');
 export const text = async (page: Page, id: string): Promise<string> => stripIsolates((await page.getByTestId(id).textContent()) ?? '');
 
-/** Settings › Licence › "Make a Lablo code" (no seat, no code, no PIN): the code as the code screen shows it; "Done" back on the page. */
-export async function makeCode(tv: Tv): Promise<string> {
+/** Settings › Licence › "Make a Lablo code" (no seat, no code, no PIN): the code as the code screen shows it; "Done", the question answered (`share`), back on the page. */
+export async function makeCode(tv: Tv, share = false): Promise<string> {
   const { page, remote, next } = tv;
   await openSettings(remote, next);
   await toSettingsRow(remote, 'licence');
@@ -62,7 +63,9 @@ export async function makeCode(tv: Tv): Promise<string> {
   await expect(page.getByTestId('licence-code-screen')).toBeVisible({ timeout: 60_000 });
   const code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
   expect(code).toMatch(/^[0-9A-Z]{26}$/);
-  await remote.go('OK', 'licence/actions/1');
+  await remote.press('OK');
+  await answerShare(remote, share, next);
+  await remote.expectFocus('licence/actions/1');
   return code;
 }
 

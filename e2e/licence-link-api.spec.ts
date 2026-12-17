@@ -20,6 +20,7 @@ import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow } from './settings-rows';
+import { answerShare } from './tv-answers';
 
 /**
  * RELAY step 73b2a: the link by pairing (`link`) against the real API (`next start` and
@@ -153,7 +154,9 @@ for (const { locale, tag } of [
         code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
         key = await deriveHouseholdKey(code);
         // Back where "Make a Lablo code" was: "Your TVs" now ("Show the Lablo code" first, "Check now" after them: step 96k2).
-        await remote.go('OK', 'licence/actions/1');
+        await remote.press('OK');
+        await answerShare(remote, false, next);
+        await remote.expectFocus('licence/actions/1');
         expect(await text(page, 'licence-tvs')).toBe(words['licence.tvs']);
         await remote.go('OK', 'licence-tvs/rows/0');
         await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-count', '1', { timeout: 60_000 });
@@ -185,7 +188,8 @@ for (const { locale, tag } of [
 
       await test.step('the phone sends the Lablo code sealed: the TV joins on the real `seat` route and reports `joined`', async () => {
         await phoneLinks(front.origin, short, code);
-        await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
+        await answerShare(remote, false, next);
+        await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
         expect(await text(page, 'licence-household-line')).toBe(words['licence.joined']);
         await expect.poll(() => pairRow(short), { timeout: 15_000 }).toMatchObject({ purpose: 'link', status: 'joined', payload: null, delivered: true });
         const keys = householdKeys(key);

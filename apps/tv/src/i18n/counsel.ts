@@ -30,6 +30,11 @@ export const COUNSEL_PENDING: readonly string[] = [
   'licence.allowTitle',
   'licence.allowBody',
   'licence.allowId',
+  'licence.shareTitle',
+  'licence.shareBody',
+  'licence.shareLater',
+  'licence.shareYes',
+  'licence.shareNo',
   'lock.noTrial',
   'lock.noTrialChange',
 ];

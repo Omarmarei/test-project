@@ -11,6 +11,7 @@ import { doc, startConfigServer } from './config-server';
 import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled } from './onboard';
 import { checkNow, focus, licence, linkFromCard, makeCode, openTvs, removeRow, secondContext, sendTo, shownLinkCode, text, tvOn, tvRows } from './two-tvs';
+import { answerShare } from './tv-answers';
 
 /**
  * RELAY step 73c: two TVs, each in a browser context of its own (its own IndexedDB, so its own TV
@@ -139,8 +140,11 @@ for (const [localeA, localeB] of [
         const second = await shownLinkCode(b);
         expect(second).not.toBe(first);
         await sendTo(a, second);
-        // B: joined, licensed by the household; the link screen and the card close.
-        await expect.poll(() => focus(b.page), { timeout: 60_000 }).toMatch(/^live\//);
+        // B: joined, licensed by the household; the link screen closes, the question shows over the card, which goes after it.
+        await b.remote.expectFocus('licence-share/actions/0', 60_000);
+        await shot(b, 'share');
+        await answerShare(b.remote, false, b.next);
+        await expect.poll(() => focus(b.page)).toMatch(/^live\//);
         await expect(b.page.getByTestId('channels')).toBeVisible();
         expect(await licence(b.page)).toMatchObject({ state: 'licensed', seats: 5, household: true });
         // A: "TV added"; the licence ran.

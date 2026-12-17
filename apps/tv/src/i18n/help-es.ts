@@ -33,7 +33,7 @@ export function spanishHelp(n: HelpNames): HelpTopicTexts {
       title: 'Agregar una lista o credenciales',
       hint: 'Enlace o credenciales de su proveedor, desde su teléfono',
       blocks: [
-        p(`Abra Configuración y luego “${n.sources}”. Elija “${n.addPhone}”, abra en su teléfono la página que aparece y escriba allí el enlace de su lista de reproducción o las credenciales de su proveedor.`),
+        p(`Abra Configuración y luego “${n.sources}”. Elija “${n.addPhone}”, abra en su teléfono la página que aparece y escriba allí el enlace de su lista de reproducción o las credenciales de su proveedor. Después elija “${n.add}” en el televisor.`),
         p('Su proveedor le da un enlace de lista de reproducción (M3U) o una dirección de servidor con un nombre de usuario y una contraseña (Xtream). Lablo no tiene canales propios.'),
         p(`Para cambiar las credenciales más adelante, abra “${n.sources}” y elija la fuente.`),
       ],
@@ -61,7 +61,7 @@ export function spanishHelp(n: HelpNames): HelpTopicTexts {
         key(n.channels, 'Cambiar el nombre o el número de los canales, u ocultarlos.'),
         key(n.appearance, 'Temas, texto más grande, lista compacta y cuadrícula de canales.'),
         key(n.player, 'Idiomas de audio y subtítulos, la imagen y un temporizador de apagado.'),
-        key(n.backup, 'Recupera sus favoritos y su configuración después de reinstalar.'),
+        key(n.backup, 'Si la activó, recupera sus favoritos y su configuración después de reinstalar.'),
         p('Arriba de la lista de canales, y en la guía de programación:'),
         key(n.home, 'Lo que estaba viendo y lo que viene. Desde Películas, Series o Buscar abiertos allí, Atrás vuelve a Inicio.'),
         key(n.search, 'Canales, películas y series juntos, en letras árabes o latinas.'),

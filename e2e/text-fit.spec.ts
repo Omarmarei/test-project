@@ -13,7 +13,7 @@ import { ES } from '../apps/tv/src/i18n/es';
 import { FR } from '../apps/tv/src/i18n/fr';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { LICENCE_CHECK_PATH, lockingLicence, webEveryTv } from '../tools/engines/src/licence-stand-in';
-import { phoneLinks } from '../tools/engines/src/pair-phone';
+import { phoneLinks, phoneSends } from '../tools/engines/src/pair-phone';
 import { REMINDER, expectAnswer, expectShown, pushAlert, shownAlert } from './alerts';
 import { setHidden } from './tv-clock';
 import type { ConfigServer } from './config-server';
@@ -27,7 +27,7 @@ import { chooseAll } from './search-steps';
 import { SETTINGS_FIRST, SETTINGS_ROWS, fromSettingsRow, openSettings, settingsRow, toSettingsRow, goSettingsRow } from './settings-rows';
 import type { Misfit } from './text-fit';
 import { misfits } from './text-fit';
-import { answerOnTv } from './tv-answers';
+import { answerOnTv, answerShare } from './tv-answers';
 
 /**
  * RELAY step 58a: every screen's text inside its box, in English and Arabic (and French and Spanish since step 84f), at both text sizes
@@ -855,7 +855,7 @@ for (const { locale, tag } of [
           // "Send a report to support" sends one: nothing to see past its row.
           if (item === 'report') continue;
           if (item === 'licence') await licensed();
-          else await fresh(item === 'connection' ? `&api=${encodeURIComponent(config.origin)}` : '');
+          else await fresh(item === 'connection' || item === 'sources' ? `&api=${encodeURIComponent(config.origin)}` : '');
           if (item === 'connection') await expect.poll(() => page.evaluate(() => window.__LABLO_TEST__?.config()?.status ?? null)).toBe('fresh');
           // "Reminders" (step 68b2): one made in the guide first (the first channel's next programme), so the page has a row.
           if (item === 'reminders') {
@@ -887,6 +887,16 @@ for (const { locale, tag } of [
           // (licence.js loaded, its page on "Check now".)
           if (item === 'licence') await expect.poll(() => focus(page), { timeout: 10_000 }).toBe('licence/actions/0');
           await look(`settings-${item}`);
+          // Its logins left out: the row's other line.
+          if (item === 'backup') {
+            const logins = page.getByTestId('backup');
+            await expect(logins).toHaveAttribute('data-logins', 'true');
+            await remote.go('DOWN', 'backup/switch/1');
+            await remote.press('OK');
+            await expect(logins).toHaveAttribute('data-logins', 'false', { timeout: 20_000 });
+            await expect(logins).toHaveAttribute('data-busy', '', { timeout: 30_000 });
+            await look('settings-backup-logins-out');
+          }
           // Its dialog, then "Remove reminder": the page empty (and no reminder left for a later clock jump).
           if (item === 'reminders') {
             await remote.go('OK', 'reminder-menu/actions/0');
@@ -1146,7 +1156,11 @@ for (const { locale, tag } of [
             await look('settings-licence-make-failed');
             config.licence.household = { state: 'trial', trialEnds: Date.now() + 42 * 86_400_000 };
             await remote.press('OK');
-            await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-code/actions/0');
+            // The failed make kept its code, so the question before the sync comes first, then the code.
+            await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-share/actions/0');
+            await look('licence-share');
+            await answerShare(remote, false, next);
+            await remote.expectFocus('licence-code/actions/0');
             await look('licence-code');
             // Your TVs (step 73b1): this TV and four with the longest labels a TV makes (40 characters), sealed under its code.
             const made = householdKeys(await deriveHouseholdKey((await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? ''));
@@ -1499,6 +1513,15 @@ for (const { locale, tag } of [
             await remote.go(next, 'sources/header/1');
             await remote.go('OK', 'source-add/fields/0');
             await look('settings-sources-add');
+            // A phone's source waits for "Add": a long server and a long name, the question's most words.
+            await remote.go('BACK', 'sources/header/1');
+            await remote.go(back, 'sources/header/0');
+            await remote.go('OK', 'pair/actions/0');
+            const pair = page.getByTestId('pair');
+            await expect(pair).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+            await phoneSends(config.origin, (await pair.getAttribute('data-code')) ?? '', { v: 1, source: { type: 'm3u', url: 'http://playlists-for-the-living-room.eu-west-3.example.com/a.m3u' }, name: LONG_LABEL[tag] });
+            await expect(pair).toHaveAttribute('data-view', 'confirm', { timeout: 15_000 });
+            await look('settings-sources-pair-confirm');
           }
         }
       });

@@ -331,6 +331,7 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'pair.poll-unknown-state', schema: 'pairPollResponse', input: { state: 'gone' }, issues: ['invalid_union@state'] },
   { name: 'pair.status', schema: 'pairStatusRequest', input: { status: 'auth_failed' }, issues: [] },
   { name: 'pair.status-unknown', schema: 'pairStatusRequest', input: { status: 'failed' }, issues: ['invalid_value@status'] },
+  { name: 'pair.status-declined', schema: 'pairStatusRequest', input: { status: 'declined' }, issues: [] },
   { name: 'pair.status-match', schema: 'pairStatusRequest', input: { status: 'match' }, issues: [] },
   { name: 'pair.status-no-match', schema: 'pairStatusRequest', input: { status: 'no_match' }, issues: [] },
   { name: 'pair.status-tizen', schema: 'pairStatusRequest', input: { status: 'ok', platform: 'tizen' }, issues: [] },

@@ -92,6 +92,11 @@ export const EN_LICENCE = {
   'licence.tvCovered': 'Covered',
   'licence.tvsHint': 'Press OK on a TV to remove it.',
   // Your TVs' sync row (RELAY step 80f3): the switch, what it does (96m2: on, off), then its line while on.
+  'licence.shareTitle': 'Share with the TVs on your Lablo code?',
+  'licence.shareBody': 'Your sources with their logins, favourites, settings and what was watched: they go to your other TVs, and theirs come to this one. They are encrypted on the way.',
+  'licence.shareLater': 'You can change this later in Settings › Licence › Your TVs.',
+  'licence.shareYes': 'Share',
+  'licence.shareNo': 'Not now',
   'licence.sync': 'Keep this TV in sync',
   'licence.syncWhat': 'Sources, favourites and settings match your other TVs.',
   'licence.syncOff': 'This TV keeps its own sources, favourites and settings.',

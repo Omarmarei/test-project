@@ -64,7 +64,7 @@ import {
 import { phoneSends } from './pair-phone';
 import type { PairServer } from './pair-server';
 import type { PairState } from './pairing';
-import { PAIR_EXPRESSION, PHONE_NAMES, pairingUrl, phonePayload, restartedUrl } from './pairing';
+import { PAIR_EXPRESSION, PHONE_NAMES, addPhoneSource, pairingUrl, phonePayload, restartedUrl } from './pairing';
 import type { RunOptions } from './scenario';
 import { delay, pressKey, readProbe, waitForProbe, watchErrors } from './scenario';
 
@@ -488,6 +488,8 @@ async function codeOnce(
           phoneError = error instanceof Error ? error.message : String(error);
           return false;
         }
+        phoneError = await addPhoneSource(client, options.bootTimeoutMs);
+        if (phoneError !== null) return false;
       }
       for (const key of step.keys ?? []) await pressKey(client, key);
       if (step.type !== undefined) await typeText(client, step.type);

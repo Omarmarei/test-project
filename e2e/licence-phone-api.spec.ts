@@ -22,6 +22,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import { checkNow, makeCode, tvOn } from './two-tvs';
+import { answerShare } from './tv-answers';
 
 /**
  * RELAY step 78w4b2b: "Buy on your phone" against the real API (`next start` and `lablo_e2e`,
@@ -231,6 +232,7 @@ for (const { locale, tag, product, goodsid } of [
 
         await test.step('"Done": the page thanks; the TV licensed with no end, as the real server\'s token says', async () => {
           await remote.press('OK');
+          await answerShare(remote, false, next);
           await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
           expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
           expect(await text(page, 'licence-heading')).toBe(words[product === 'one' ? 'licence.one' : 'licence.home']);

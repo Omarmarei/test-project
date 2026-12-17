@@ -17,6 +17,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { pinFields, restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow } from './settings-rows';
+import { answerShare } from './tv-answers';
 
 /**
  * RELAY step 73b1: "Type a Lablo code" and Your TVs, in English and Arabic, against the e2e config
@@ -169,7 +170,8 @@ for (const { locale, tag } of [
       await typeCode(remote, join, KNOWN.toLowerCase().replace(/(.{4})(?=.)/g, '$1 '));
       await expect(page.locator('#licence-join-code')).toHaveValue(KNOWN.replace(/(.{4})(?=.)/g, '$1 '));
       await remote.press('OK');
-      await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
+      await answerShare(remote, false, next);
+      await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
       expect(await text(page, 'licence-household-line')).toBe(words['licence.joined']);
       expect(await licence(page)).toMatchObject({ seats: 3, household: true });
       expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
@@ -273,6 +275,7 @@ for (const { locale, tag } of [
       await remote.go(tag === 'ar' ? 'RIGHT' : 'LEFT', 'licence/actions/1');
       expect(await text(page, 'licence-add')).toBe(words['licence.add']);
       await remote.press('OK');
+      await answerShare(remote, false, next);
       await expect(page.getByTestId('licence-code-screen')).toBeVisible({ timeout: 60_000 });
       expect(await page.getByTestId('licence-code-value').getAttribute('data-code')).toBe(KNOWN);
       await remote.go('OK', 'licence/actions/1');
@@ -339,7 +342,8 @@ test('a full code: "See the TVs" lists the typed code’s five, at once with a p
   await remote.expectFocus('licence-join/actions/1');
   await remote.go('LEFT', 'licence-join/actions/0');
   await remote.press('OK');
-  await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
+  await answerShare(remote, false);
+  await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
   expect(await licence(page)).toMatchObject({ seats: 5, household: true });
   expect(errors).toEqual([]);
 });

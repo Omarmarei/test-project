@@ -23,6 +23,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import { checkNow, makeCode, tvOn } from './two-tvs';
+import { answerShare } from './tv-answers';
 
 /**
  * RELAY step 75a2b: the LG's purchase against the real API (`next start` and `lablo_e2e`, through
@@ -261,6 +262,7 @@ for (const { locale, tag } of [
 
       await test.step('"Done": the page says licensed with no end, and thanks; its Buy button offers the upgrade (step 90c2)', async () => {
         await remote.press('OK');
+        await answerShare(remote, false, next);
         await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
         expect(await text(page, 'licence-heading')).toBe(words['licence.one']);
         expect(await text(page, 'licence-line')).toBe(words['licence.oneLine']);

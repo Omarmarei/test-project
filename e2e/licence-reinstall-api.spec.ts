@@ -20,6 +20,7 @@ import { doc } from './config-server';
 import { addXtreamAndWatch, lookForBackup, settled, trackErrors, welcomeBack } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
+import { answerShare } from './tv-answers';
 
 /**
  * RELAY step 74b: after a purchase, a reinstall, then a refund, against the real API (`next start`
@@ -216,6 +217,7 @@ for (const { locale, tag } of [
         // The TV that bought it is the one the One covers.
         expect((await licences(householdId)).map((l) => [l.kind, l.until, l.store, l.refundedAt, l.coveredTvIdHash])).toEqual([['one', null, 'fake', null, tokenHash(tv.tvId)]]);
         await remote.press('OK');
+        await answerShare(remote, false, next);
         await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
         expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
         // Step 96k2: the focus follows its button. "Buy a licence" went while the TV was exempt (made, not paid yet), so

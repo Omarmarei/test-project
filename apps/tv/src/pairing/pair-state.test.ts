@@ -185,11 +185,20 @@ function setup(options: { refusal?: Refusal | null; failSession?: boolean; fileN
     await session().gives(text);
     return session();
   };
-  /** A code on show, then the phone's payload. */
-  const received = async (payload: PairPayload = M3U_PAYLOAD): Promise<FakeSession> => {
+  /** A code on show, then the phone's payload: its question is up. */
+  const asked = async (payload: PairPayload = M3U_PAYLOAD): Promise<FakeSession> => {
     const s = await opened();
     await tick();
     await s.polled({ state: 'ready', payload });
+    return s;
+  };
+  /** The payload came, and "Add" was pressed where the screen asked. */
+  const received = async (payload: PairPayload = M3U_PAYLOAD): Promise<FakeSession> => {
+    const s = await asked(payload);
+    if (kind() === 'confirm') {
+      nav.handle('OK');
+      await flush();
+    }
     return s;
   };
   return {
@@ -207,6 +216,7 @@ function setup(options: { refusal?: Refusal | null; failSession?: boolean; fileN
     kind,
     session,
     opened,
+    asked,
     received,
     lifecycle: (event: LifecycleEvent) => lifecycle?.(event),
     hasLifecycle: () => lifecycle !== null,
@@ -230,6 +240,7 @@ describe('pairActions', () => {
     expect(pairActions('failed')).toEqual(['new-code', 'retry-load']);
     expect(pairActions('refused')).toEqual(['new-code', 'retry-load']);
     expect(pairActions('done')).toEqual(['close']);
+    expect(pairActions('confirm')).toEqual(['add', 'cancel']);
   });
 
   it("gives a file's failure and refusal no Try again (step 31d2b1): its status took the file", () => {
@@ -593,6 +604,9 @@ describe('the add path', () => {
     await s.gives('NEWC0DE0');
     await t.tick();
     await s.polled({ state: 'ready', payload: XTREAM_PAYLOAD });
+    // Another source: asked about too.
+    expect([t.kind(), t.loads.length]).toEqual(['confirm', 1]);
+    t.nav.handle('OK');
     expect(t.loads).toHaveLength(2);
     t.loads[1]!.done.reject(new LoadError('expired'));
     await flush();
@@ -1122,5 +1136,115 @@ describe('closing', () => {
     expect(t.pairing.draft.value).toBeNull();
     expect(t.pairing.sent.value).toBeNull();
     expect(t.pairing.view.value).toEqual({ kind: 'opening', note: null });
+  });
+});
+
+describe("the question before a phone's source", () => {
+  it('names the server of a link, with the name sent, and opens nothing before "Add"', async () => {
+    const t = setup();
+    const s = await t.asked();
+    expect(t.pairing.view.value).toEqual({ kind: 'confirm', server: 'lists.test', name: 'Phone list' });
+    expect(t.at()).toBe('pair · actions 0');
+    expect([t.loads, t.busy, s.statuses, t.added]).toEqual([[], [], [], []]);
+    t.nav.handle('OK');
+    expect(t.loads.map((load) => load.draft)).toEqual([M3U_DRAFT]);
+    expect([t.kind(), t.busy]).toEqual(['loading', [true]]);
+  });
+
+  it("gives a login's server alone: no port, path, user name or password, and no name when none was sent", async () => {
+    const t = setup();
+    await t.asked(XTREAM_PAYLOAD);
+    expect(t.pairing.view.value).toEqual({ kind: 'confirm', server: 'panel.test', name: '' });
+    expect(JSON.stringify(t.pairing.view.value)).not.toMatch(/u1|p1|8080/);
+  });
+
+  it("names a file, and fetches it only after \"Add\"", async () => {
+    const t = setup();
+    const s = await t.asked(FILE_PAYLOAD);
+    expect(t.pairing.view.value).toEqual({ kind: 'confirm', server: '', name: 'Kitchen' });
+    expect([t.loads.length, s.files.length]).toEqual([0, 0]);
+    t.nav.handle('OK');
+    expect(t.loads).toHaveLength(1);
+  });
+
+  it('names a file sent without a name by the default', async () => {
+    const t = setup({ fileName: () => 'From the phone' });
+    await t.asked({ v: 1, source: { type: 'm3u-file', file: { key: 'k', fileKey: 'f', base: 'b', size: 10 } } });
+    expect(t.pairing.view.value).toEqual({ kind: 'confirm', server: '', name: 'From the phone' });
+  });
+
+  it.each([
+    ['Cancel', (t: ReturnType<typeof setup>) => [t.nav.handle('RIGHT'), t.nav.handle('OK')]],
+    ['Back', (t: ReturnType<typeof setup>) => t.nav.handle('BACK')],
+    ['the app hidden', (t: ReturnType<typeof setup>) => t.lifecycle('hidden')],
+    ["the screen's end from outside", (t: ReturnType<typeof setup>) => t.nav.pop()],
+    ['dispose', (t: ReturnType<typeof setup>) => t.pairing.dispose()],
+  ])('%s drops the source, tells the phone once, and nothing loads', async (name, leave) => {
+    const t = setup();
+    const s = await t.asked();
+    leave(t);
+    await flush();
+    expect(s.statuses.map((x) => x.status)).toEqual(['declined']);
+    expect(t.pairing.draft.value).toBeNull();
+    if (name !== 'dispose') expect(t.nav.snapshot().screen).toBe('home');
+    // The worker ends after the status went.
+    expect(s.closed).toBe(0);
+    s.statuses[0]!.answer.resolve({ ok: true });
+    await flush();
+    expect(s.closed).toBe(1);
+    expect([t.loads, t.busy, t.added, t.pending()]).toEqual([[], [], [], []]);
+  });
+
+  it('hidden with another screen over it: the source goes all the same, and the screen offers a new code', async () => {
+    const t = setup();
+    const s = await t.asked();
+    t.nav.push({ id: 'over', zones: [{ kind: 'list', id: 'x', axis: 'vertical', count: 1 }] });
+    t.lifecycle('hidden');
+    expect(t.nav.top.id).toBe('over');
+    expect([t.kind(), t.pairing.draft.value, s.statuses.map((x) => x.status)]).toEqual(['ended', null, ['declined']]);
+    t.nav.pop();
+    t.lifecycle('visible');
+    t.nav.handle('OK');
+    expect(t.loads).toEqual([]);
+    expect(s.opens).toHaveLength(2);
+  });
+
+  it('hidden while the source loads changes nothing: it was said yes to', async () => {
+    const t = setup();
+    const s = await t.received();
+    t.lifecycle('hidden');
+    expect([t.kind(), t.loads[0]!.cancelled, s.statuses]).toEqual(['loading', false, []]);
+  });
+
+  it("the config's refusal comes before the question, and once more at \"Add\"", async () => {
+    const refusal: Refusal = { id: 'k', message: null };
+    const before = setup({ refusal });
+    const first = await before.asked();
+    expect([before.kind(), first.statuses.map((x) => x.status)]).toEqual(['refused', ['blocked']]);
+
+    const t = setup();
+    const s = await t.asked();
+    t.refusal.value = refusal;
+    t.nav.handle('OK');
+    expect([t.kind(), s.statuses.map((x) => x.status), t.loads]).toEqual(['refused', ['blocked'], []]);
+  });
+
+  it('"Try again" after a failure asks nothing more', async () => {
+    const t = setup();
+    await t.received();
+    t.loads[0]!.done.reject(new LoadError('network'));
+    await flush();
+    t.nav.top.focus('actions', 1);
+    t.nav.handle('OK');
+    expect([t.kind(), t.loads.length]).toEqual(['loading', 2]);
+  });
+
+  it("the PIN's check asks no such question: it adds nothing", async () => {
+    const t = setup();
+    t.pairing.check(() => false, () => undefined);
+    await t.session().gives('ABCD2345');
+    await t.tick();
+    await t.session().polled({ state: 'ready', payload: XTREAM_PAYLOAD });
+    expect(t.kind()).toBe('mismatch');
   });
 });

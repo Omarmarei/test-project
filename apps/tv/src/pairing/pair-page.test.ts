@@ -88,6 +88,7 @@ describe('the page', () => {
       [{ kind: 'failed', code: 'http', httpStatus: 503 }, "Couldn't add Phone list", ['Show a new code', 'Try again'], 1],
       [{ kind: 'refused', refusal: { id: 'k', message: null } }, "Couldn't add Phone list", ['Show a new code', 'Try again'], 0],
       [{ kind: 'done', result: { live: 1, movies: 0, series: 2 } }, "You're all set", ['Done'], 0],
+      [{ kind: 'confirm', server: 'lists.test', name: 'Phone list' }, 'Add this source?', ['Add', 'Cancel'], 0],
     ];
     for (const [view, title, labels, primary] of cases) {
       const page = draw(view);
@@ -120,6 +121,22 @@ describe('the page', () => {
     // The other views are as for a link.
     expect(buttons(draw({ kind: 'loading', progress: null }, { file: true })).map((b) => b.label)).toEqual(['Cancel']);
     expect(buttons(draw({ kind: 'done', result: { live: 1, movies: 0, series: 0 } }, { file: true })).map((b) => b.label)).toEqual(['Done']);
+  });
+
+  it("asks about a phone's source by its server, its name under it; a file by its name", () => {
+    const drawn = (i18n: typeof en, view: PairView): unknown => expand(byType(draw(view, { i18n }), Message)[0]!);
+    const named = drawn(en, { kind: 'confirm', server: 'lists.test', name: 'Phone list' });
+    expect(textOf(named)).toBe("Your phone sent a source from this server:lists.testIts name: Phone listLablo doesn't open it until you choose Add.");
+    expect(props(byTestId(named, 'pair-confirm')[0]!)).toMatchObject({ class: 'pair__address', dir: 'ltr', translate: false });
+    const unnamed = drawn(en, { kind: 'confirm', server: 'lists.test', name: '' });
+    expect(byTestId(unnamed, 'pair-confirm-name')).toHaveLength(0);
+    const file = drawn(en, { kind: 'confirm', server: '', name: 'Kitchen' });
+    expect(textOf(file)).toBe("Your phone sent this playlist file:KitchenLablo doesn't open it until you choose Add.");
+    expect(props(byTestId(file, 'pair-confirm')[0]!)['dir']).toBe('auto');
+    // In Arabic the host stays left to right, and the button's word is the one its line names.
+    const arabic = drawn(ar, { kind: 'confirm', server: 'lists.test', name: '' });
+    expect(props(byTestId(arabic, 'pair-confirm')[0]!)['dir']).toBe('ltr');
+    expect(textOf(byTestId(arabic, 'pair-confirm-note'))).toContain(ar.t('pair.add'));
   });
 
   it('binds each button to its place in the actions zone', () => {

@@ -16,6 +16,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import { misfits } from './text-fit';
+import { answerShare } from './tv-answers';
 
 /**
  * RELAY step 78w4b2b: "Buy on your phone" with the switch on, against the e2e config server. Its
@@ -174,6 +175,7 @@ for (const { locale, tag } of [
 
     await test.step('"Done": the page says licensed with no end, and thanks', async () => {
       await remote.press('OK');
+      await answerShare(remote, false, next);
       await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
       expect(await text(page, 'licence-heading')).toBe(words['licence.home']);
       expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);

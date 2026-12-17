@@ -8,6 +8,7 @@ import type { Navigator, Screen, ZoneSpec } from '@lablo/ui';
 import type { PairSession } from '../data/engine';
 import type { Refusal } from '../gate/gate-state';
 import type { SourceDraft } from '../onboarding/form';
+import { isNamed, linkHost } from '../onboarding/form';
 import { failedLead } from '../onboarding/load-text';
 import type { LoadErrorCode, LoadHandle, LoadProgress, LoadResult, SourceLoader } from '../onboarding/loader';
 import { LoadError } from '../onboarding/loader';
@@ -28,8 +29,12 @@ import { fileError, pairDraft, statusFor } from './pair-draft';
  *   the poll says it ended; after `PAIR_CODES` codes ended unused, the screen waits for "Show a
  *   new code". A payload that can't be read, or that the form would refuse, gives a new code with
  *   a note and sends no status (only a payload not from the phone page can be one).
- * - **The add path:** the config's `block-new-sources` first (refused: `blocked`), then the
- *   source loader (the data engine's blocklist, the provider's answer). `ok` goes once the
+ * - **The question:** a phone's source is never opened before a person at the TV says so. The
+ *   `confirm` view names its server (the host alone, no login) or its file, with "Add" and "Cancel".
+ *   "Add" goes on; "Cancel", Back, or the app hidden drops the source, sends `declined` and closes
+ *   the screen. "Try again" after a failure asks nothing more: the same source was said yes to.
+ * - **The add path:** the config's `block-new-sources` first (refused: `blocked`, before the
+ *   question too), then the source loader (the data engine's blocklist, the provider's answer). `ok` goes once the
  *   catalog is saved (the loader's `guide` phase, or its end); a failure's category as
  *   `statusFor` says; a load cancelled on the TV sends nothing. One status per payload ("Try
  *   again" sends no second one), tried up to `STATUS_TRIES` times.
@@ -69,6 +74,8 @@ export type PairView =
   | { readonly kind: 'unavailable'; readonly failure: PairFailure }
   /** `PAIR_CODES` codes ended unused. "Show a new code". */
   | { readonly kind: 'ended' }
+  /** The phone's source waits for "Add": its server's host (`''`: the phone's file), and its name (`''`: none was sent, and a file's always is there). */
+  | { readonly kind: 'confirm'; readonly server: string; readonly name: string }
   /** The phone's source loads. */
   | { readonly kind: 'loading'; readonly progress: LoadProgress | null }
   | { readonly kind: 'failed'; readonly code: LoadErrorCode; readonly httpStatus: number | null }
@@ -84,7 +91,7 @@ export type PairMatch = (source: SourceDraft) => boolean | Promise<boolean>;
 export type PairViewKind = PairView['kind'];
 
 /** The buttons of each view, in screen order (`set-pin`: the done view's prompt, step 38c3). */
-export type PairAction = 'cancel' | 'retry-code' | 'new-code' | 'retry-load' | 'close' | 'set-pin';
+export type PairAction = 'cancel' | 'retry-code' | 'new-code' | 'retry-load' | 'close' | 'set-pin' | 'add';
 
 /**
  * The buttons of a view; `file`: the source is the phone's file, which can't be fetched again;
@@ -96,16 +103,17 @@ export function pairActions(kind: PairViewKind, file = false, pin = false): read
   if (kind === 'ended' || kind === 'mismatch') return ['new-code'];
   if (kind === 'failed' || kind === 'refused') return file ? ['new-code'] : ['new-code', 'retry-load'];
   if (kind === 'done') return pin ? ['close', 'set-pin'] : ['close'];
+  if (kind === 'confirm') return ['add', 'cancel'];
   return ['cancel'];
 }
 
 /**
- * The index of the view's primary button, which the view focuses: the last, but "Done" before the
- * done view's "Set a PIN now" (step 96g1), and on a failed view "Try again" only when a second try
+ * The index of the view's primary button, which the view focuses: the last, but "Add" before the
+ * question's "Cancel", "Done" before the done view's "Set a PIN now" (step 96g1), and on a failed view "Try again" only when a second try
  * may work, else "Show a new code" (S8, step 96g2, `failedLead`; a phone file has no "Try again").
  */
 export function pairLead(view: PairView, file = false, pin = false): number {
-  if (view.kind === 'done') return 0;
+  if (view.kind === 'done' || view.kind === 'confirm') return 0;
   if (view.kind === 'failed' || view.kind === 'refused') return file ? 0 : failedLead(view.kind === 'refused' ? 'refused' : view.code);
   return pairActions(view.kind, file, pin).length - 1;
 }
@@ -349,15 +357,32 @@ export function createPairing(options: PairingOptions): Pairing {
     );
   };
 
+  /** The config refuses new sources: said, and told to the phone. */
+  const refused = (): boolean => {
+    const refusal = options.refusal === undefined ? null : options.refusal.peek();
+    if (refusal === null) return false;
+    report(statusFor('refused'));
+    show({ kind: 'refused', refusal });
+    return true;
+  };
+
   /** The source, unless the config refuses new sources. */
   const begin = (source: SourceDraft): void => {
-    const refusal = options.refusal === undefined ? null : options.refusal.peek();
-    if (refusal !== null) {
-      report(statusFor('refused'));
-      show({ kind: 'refused', refusal });
-      return;
-    }
-    startLoad(source);
+    if (!refused()) startLoad(source);
+  };
+
+  /** The phone's source, named on the screen: nothing of it is opened before "Add". */
+  const ask = (source: SourceDraft): void => {
+    const server = source.type === 'm3u-file' ? '' : linkHost(source.type === 'xtream' ? source.account.base : source.url);
+    show({ kind: 'confirm', server, name: source.type === 'm3u-file' || isNamed(source) ? source.name : '' });
+  };
+
+  /** Nobody said yes: the source is dropped, and the phone told. `true` when there was one to drop. */
+  const decline = (): boolean => {
+    if (view.peek().kind !== 'confirm') return false;
+    draft.value = null;
+    report('declined');
+    return true;
   };
 
   /** The PIN's check of the phone's source (step 38c4): never loaded; its one status, then on or the mismatch. */
@@ -427,8 +452,9 @@ export function createPairing(options: PairingOptions): Pairing {
         return;
       }
       draft.value = source;
+      sent.value = null;
       statusDone = false;
-      begin(source);
+      if (!refused()) ask(source);
     }
   };
 
@@ -455,6 +481,7 @@ export function createPairing(options: PairingOptions): Pairing {
 
   /** Everything stops: the poll, the load (no status), the worker (after a status being sent). */
   const close = (): void => {
+    decline();
     seq += 1;
     clearPoll();
     if (statusTimer !== null) timers.clear(statusTimer);
@@ -472,6 +499,7 @@ export function createPairing(options: PairingOptions): Pairing {
     const shown = view.peek();
     const action = pairActions(shown.kind, isFile(), asksPin(shown, setPin !== undefined))[index];
     if (action === 'cancel' || action === 'close') {
+      decline();
       cancelLoad();
       nav.pop();
     } else if (action === 'set-pin') {
@@ -485,7 +513,7 @@ export function createPairing(options: PairingOptions): Pairing {
     } else if (action === 'new-code') {
       codes = 0;
       openCode(null);
-    } else if (action === 'retry-load' && draft.peek() !== null) {
+    } else if ((action === 'add' || action === 'retry-load') && draft.peek() !== null) {
       begin(draft.peek()!);
     }
   };
@@ -503,8 +531,11 @@ export function createPairing(options: PairingOptions): Pairing {
       id: PAIR_SCREEN,
       zones: [actionsZone('opening')],
       onIntent: (intent) => {
-        // Back closes the screen: a load running is cancelled first (no status goes).
-        if (intent === 'BACK') cancelLoad();
+        // Back closes the screen: a source not said yes to is declined, a load running is cancelled (no status goes).
+        if (intent === 'BACK') {
+          decline();
+          cancelLoad();
+        }
         return false;
       },
       onSelect: (focus) => select(focus.index),
@@ -519,6 +550,11 @@ export function createPairing(options: PairingOptions): Pairing {
         if (event === 'hidden') {
           hidden = true;
           clearPoll();
+          // A question nobody answered doesn't wait for whoever opens the app next.
+          if (decline()) {
+            if (nav.top === pushed) nav.pop();
+            else show({ kind: 'ended' });
+          }
         } else if (event === 'visible') {
           hidden = false;
           if (view.peek().kind === 'code' && !polling && pollTimer === null) poll();

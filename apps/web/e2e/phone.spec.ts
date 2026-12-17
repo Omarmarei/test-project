@@ -125,7 +125,7 @@ test.describe('in Arabic', () => {
   });
 
   test('the TV statuses in Arabic', async ({ page, tv }) => {
-    for (const status of ['ok', 'blocked'] as const) {
+    for (const status of ['ok', 'blocked', 'declined'] as const) {
       const set = await tv();
       await openQr(page, set);
       await page.locator('input[name="source-type"][value="m3u"]').check();
@@ -211,7 +211,7 @@ test('every TV status of an add, in English', async ({ page, tv }) => {
     await set.report(status, 'tizen');
     await expect(page.getByTestId('result')).toHaveAttribute('data-status', status);
     await expect(page.getByTestId('result')).toHaveText(EN[`done.${status}`]);
-    await expect(page.locator('h1')).toHaveText(status === 'ok' ? EN['done.okTitle'] : EN['done.failedTitle']);
+    await expect(page.locator('h1')).toHaveText(status === 'ok' ? EN['done.okTitle'] : status === 'declined' ? EN['done.declinedTitle'] : EN['done.failedTitle']);
     // Share and rate (step 83b) only when it worked, though the TV named its store each time.
     await expect(page.getByTestId('growth')).toHaveCount(status === 'ok' ? 1 : 0);
     await expect(page.getByTestId('rate')).toHaveCount(status === 'ok' ? 1 : 0);

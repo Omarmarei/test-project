@@ -16,6 +16,7 @@ import { doc, startConfigServer } from './config-server';
 import { addXtreamAndWatch, lookForBackup, settled, trackErrors, welcomeBack } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
+import { answerShare } from './tv-answers';
 
 /**
  * RELAY step 74b: after a purchase, a reinstall, then a refund, in English and Arabic, against the
@@ -164,6 +165,7 @@ for (const { locale, tag } of [
       expect([body.householdId, body.product, body.store]).toEqual([householdKeys(await deriveHouseholdKey(code)).householdId, 'one', 'fake']);
       tvId = String(body.tvId);
       await remote.press('OK');
+      await answerShare(remote, false, next);
       await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
       expect(await text(page, 'licence-heading')).toBe(words['licence.one']);
       expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true, kind: 'one' });

@@ -147,6 +147,8 @@ export interface Seats {
   readonly tvs: TvsScreen;
   /** "Add a TV" (step 73b2b2; `null` without a host that links). */
   readonly add: AddTvScreen | null;
+  /** Keeps this TV's answer to the sync, as the sync row's switch does: the row follows it (nothing without a host that syncs). */
+  turnSync(on: boolean): void;
 }
 
 /** The join's buttons for `notice`. */
@@ -244,12 +246,12 @@ export function createSeats(options: SeatsOptions): Seats {
   const syncRow = computed<SyncRow | null>(() =>
     sync === null || !syncs.value ? null : { line: syncLine(sync.last.value, wanted.value), minutes: syncMinutes(sync.at.value, clock.value) },
   );
-  const turnSync = (): void => {
-    const on = syncLine(sync!.last.peek(), wanted.peek()) === 'off';
+  const turnSync = (on: boolean): void => {
+    if (sync === null) return;
     // `keep` runs at once when no run is in progress, else right after it: that one answers first.
-    skip = sync!.idle() ? 0 : 1;
+    skip = sync.idle() ? 0 : 1;
     wanted.value = on;
-    sync!.keep(on);
+    sync.keep(on);
   };
   /** Draws the row's minutes again while `shown` is open (one list at a time: a closed one's tick ends). */
   const tick = (shown: Screen): void => {
@@ -391,7 +393,7 @@ export function createSeats(options: SeatsOptions): Seats {
           return;
         }
         if (focus.zone === 'sync') {
-          turnSync();
+          turnSync(syncLine(sync!.last.peek(), wanted.peek()) === 'off');
           return;
         }
         const action = tvsActions(state.peek(), adds.peek())[focus.index];
@@ -452,12 +454,13 @@ export function createSeats(options: SeatsOptions): Seats {
   const answered = (result: LicenceResult | null): void => {
     const found = joinNotice(result, (licence.view.peek()?.seats ?? 0) > 0);
     if (found === null) {
-      options.joined();
       batch(() => {
         text.value = '';
         phase.value = 'typing';
       });
       if (form !== null && nav.top === form) nav.pop();
+      // (After the screen left: what joins next may ask over what was under it.)
+      options.joined();
       return;
     }
     batch(() => {
@@ -538,5 +541,5 @@ export function createSeats(options: SeatsOptions): Seats {
     },
   };
 
-  return { join, tvs, add };
+  return { join, tvs, add, turnSync };
 }

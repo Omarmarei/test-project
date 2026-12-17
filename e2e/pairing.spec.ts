@@ -14,6 +14,7 @@ import { addXtreamAndWatch, toSourceTypes, toStartButton, trackErrors } from './
 import { PAIR_LOAD, loadSeen, recordLoad } from './load-looks';
 import { SHOTS, closeDone, openSources, shoot, shownCode, storedProfile, usePhone } from './pairing-steps';
 import { RemoteDriver } from './remote-driver';
+import { addFromPhone } from './tv-answers';
 
 /**
  * The TV's pairing screen (RELAY step 31c2a) against a stand-in pairing API on the test's config
@@ -111,6 +112,7 @@ test('onboarding by phone: an M3U link and its guides are added, ok reaches the 
     });
     const payload: PairPayload = { v: 1, source: { type: 'm3u', url: m3uLink() }, name: 'Phone list', epg: [guideLink(), guideLink().replace('http://', 'HTTP://')] };
     await phoneSends(server.origin, code, payload);
+    await addFromPhone(remote, '127.0.0.1');
     await expect(page.getByTestId('pair')).toHaveAttribute('data-view', 'loading', { timeout: 10_000 });
     await expect(page.getByTestId('pair-load')).toHaveAttribute('data-phase', 'guide', { timeout: 20_000 });
     expect(stripIsolates((await page.getByTestId('pair-title').textContent()) ?? '')).toBe('Adding Phone list');
@@ -165,6 +167,7 @@ test('from Settings in Arabic: a wrong password sends auth_failed and keeps noth
     await shoot(page, 'pair-code-ar');
 
     await phoneSends(server.origin, first, { v: 1, source: { type: 'xtream', server: `http://${host}`, username: U, password: 'wrong-password' }, name: 'Wrong' });
+    await addFromPhone(remote, '127.0.0.1');
     const pair = page.getByTestId('pair');
     await expect(pair).toHaveAttribute('data-view', 'failed', { timeout: 20_000 });
     await expect(page.getByTestId('pair-error')).toHaveAttribute('data-code', 'auth');
@@ -182,6 +185,7 @@ test('from Settings in Arabic: a wrong password sends auth_failed and keeps noth
     expect(second).not.toBe(first);
     await recordLoad(page, PAIR_LOAD);
     await phoneSends(server.origin, second, { v: 1, source: { type: 'm3u', url: m3uLink() }, name: 'قائمة الهاتف' });
+    await addFromPhone(remote, '127.0.0.1');
     await expect(pair).toHaveAttribute('data-view', 'done', { timeout: 20_000 });
     // S9 (step 96g3): the guide's bar moves while its length is unknown, never sits empty, and
     // "Big lists can take a minute." shows in both long phases.
@@ -205,6 +209,89 @@ test('from Settings in Arabic: a wrong password sends auth_failed and keeps noth
     expect(errors).toEqual([]);
   });
 });
+
+/** The page hidden or shown, as a TV hides the app (the browser platform reads `document.hidden`). */
+async function hidden(page: Page, value: boolean): Promise<void> {
+  await page.evaluate((value) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, value);
+}
+
+for (const { locale, lang, title, line, note, cancel } of [
+  { locale: 'en-US', lang: 'en', title: 'Add this source?', line: 'Your phone sent a source from this server:', note: "Lablo doesn't open it until you choose Add.", cancel: 'Cancel' },
+  { locale: 'ar-SA', lang: 'ar', title: 'هل تريد إضافة هذا المصدر؟', line: 'أرسل هاتفك مصدرًا من هذا الخادم:', note: 'لن يفتحه لابلو قبل أن تختار «إضافة».', cancel: 'إلغاء' },
+] as const) {
+  test(`a phone's source waits for "Add": its server on the screen, the provider not asked before it; Cancel, Back and a hidden app refuse it (${locale})`, async ({ page }) => {
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const next = lang === 'ar' ? 'LEFT' : 'RIGHT';
+    // Everything the page or its workers ask of the provider.
+    const asked: string[] = [];
+    page.context().on('request', (request) => {
+      if (request.url().startsWith(`http://${host}/`)) asked.push(new URL(request.url()).pathname);
+    });
+    await withServer(devSignedAnswer(doc()), async (server) => {
+      const onboarding = await toSourceTypes(remote, `locale=${locale}&api=${encodeURIComponent(server.origin)}`);
+      const payload: PairPayload = { v: 1, source: { type: 'xtream', server: `http://${host}`, username: U, password: P }, name: 'Phone panel' };
+      const pair = page.getByTestId('pair');
+      /** The pairing screen, its code, and the phone's source on it. */
+      const send = async (): Promise<string> => {
+        await remote.go('OK', 'pair/actions/0');
+        const code = await codeOnShow(page, server);
+        await phoneSends(server.origin, code, payload);
+        await expect(pair).toHaveAttribute('data-view', 'confirm', { timeout: 10_000 });
+        await remote.expectFocus('pair/actions/0');
+        return code;
+      };
+      const refused = async (code: string): Promise<void> => {
+        await remote.expectFocus('source/types/0');
+        await expect.poll(() => phoneSees(server.origin, code)).toEqual({ state: 'done', status: 'declined' });
+        expect(await storedProfile(page)).toEqual({ sources: [], guides: [] });
+      };
+
+      const first = await send();
+      await expect(page.getByTestId('pair-title')).toHaveText(title);
+      await expect(page.locator('.pair__text').first()).toHaveText(line);
+      const named = page.getByTestId('pair-confirm');
+      await expect(named).toHaveText('127.0.0.1');
+      await expect(named).toHaveAttribute('dir', 'ltr');
+      expect(stripIsolates((await page.getByTestId('pair-confirm-name').textContent()) ?? '')).toContain('Phone panel');
+      await expect(page.getByTestId('pair-confirm-note')).toHaveText(note);
+      // The host alone: no login, no port.
+      const shown = (await pair.textContent()) ?? '';
+      for (const secret of [U, P, host]) expect(shown).not.toContain(secret);
+      await shoot(page, `pair-confirm-${lang}`);
+      // The phone knows the TV has it, and nothing was asked of the provider.
+      await expect.poll(() => phoneSees(server.origin, first)).toEqual({ state: 'received' });
+      await page.waitForTimeout(1_500);
+      expect(asked).toEqual([]);
+
+      await remote.go(next, 'pair/actions/1');
+      await expect(page.getByTestId('pair-action-1')).toHaveText(cancel);
+      await remote.press('OK');
+      await refused(first);
+
+      const second = await send();
+      await remote.press('BACK');
+      await refused(second);
+
+      const third = await send();
+      await hidden(page, true);
+      await refused(third);
+      await hidden(page, false);
+      expect(asked).toEqual([]);
+
+      // "Add": the provider is asked now, and the source is in.
+      const fourth = await send();
+      await remote.press('OK');
+      await expect(onboarding).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });
+      expect(asked.length).toBeGreaterThan(0);
+      await expect.poll(() => phoneSees(server.origin, fourth)).toEqual({ state: 'done', status: 'ok' });
+      expect(errors).toEqual([]);
+    });
+  });
+}
 
 test('a code that ends is renewed; the config refusing new sources sends blocked, and nothing is kept', async ({ page }) => {
   const errors = trackErrors(page);
@@ -290,6 +377,7 @@ test('onboarding by phone with an M3U file: a broken one keeps nothing; three fr
 
     // One bit of the last frame flipped: the first two frames reach the ingest worker before it fails.
     await phoneSendsFile(server.origin, first, plain, { name: 'Phone file', broken: true });
+    await addFromPhone(remote, 'Phone file');
     await brokenFile(page, server, first, "The file from your phone couldn't be read. Send it again.", 'Show a new code');
     expect(stripIsolates((await page.getByTestId('pair-title').textContent()) ?? '')).toBe("Couldn't add Phone file");
     await remote.expectFocus('pair/actions/0');
@@ -306,6 +394,7 @@ test('onboarding by phone with an M3U file: a broken one keeps nothing; three fr
     });
     try {
       await phoneSendsFile(server.origin, second, plain, { name: 'Phone file' });
+      await addFromPhone(remote, 'Phone file');
       await expect(page.getByTestId('pair')).toHaveAttribute('data-view', 'loading', { timeout: 10_000 });
       await expect(page.getByTestId('pair-load')).toHaveAttribute('data-phase', 'guide', { timeout: 20_000 });
       expect(stripIsolates((await page.getByTestId('pair-title').textContent()) ?? '')).toBe('Adding Phone file');
@@ -358,6 +447,7 @@ test('from Settings in Arabic: a broken file with no name, then the file whole u
 
     // No name sent: the file takes the default one, in the language on screen.
     await phoneSendsFile(server.origin, first, plain, { broken: true });
+    await addFromPhone(remote, 'قائمة من هاتفك');
     await brokenFile(page, server, first, 'تعذّرت قراءة الملف المُرسَل من هاتفك. أرسله مرة أخرى.', 'اعرض رمزًا جديدًا');
     // (No name sent: "your source", S8, step 96g2.)
     expect(stripIsolates((await page.getByTestId('pair-title').textContent()) ?? '')).toBe('تعذّرت إضافة مصدرك');
@@ -372,6 +462,7 @@ test('from Settings in Arabic: a broken file with no name, then the file whole u
     });
     try {
       await phoneSendsFile(server.origin, second, plain);
+      await addFromPhone(remote, 'قائمة من هاتفك');
       await expect(page.getByTestId('pair-load')).toHaveAttribute('data-phase', 'guide', { timeout: 20_000 });
       // (No name sent: "your source"; the source is still stored under the default name, below.)
       expect(stripIsolates((await page.getByTestId('pair-title').textContent()) ?? '')).toBe('جارٍ إضافة مصدرك');
