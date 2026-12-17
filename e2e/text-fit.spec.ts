@@ -887,6 +887,16 @@ for (const { locale, tag } of [
           // (licence.js loaded, its page on "Check now".)
           if (item === 'licence') await expect.poll(() => focus(page), { timeout: 10_000 }).toBe('licence/actions/0');
           await look(`settings-${item}`);
+          // Its logins left out: the row's other line.
+          if (item === 'backup') {
+            const logins = page.getByTestId('backup');
+            await expect(logins).toHaveAttribute('data-logins', 'true');
+            await remote.go('DOWN', 'backup/switch/1');
+            await remote.press('OK');
+            await expect(logins).toHaveAttribute('data-logins', 'false', { timeout: 20_000 });
+            await expect(logins).toHaveAttribute('data-busy', '', { timeout: 30_000 });
+            await look('settings-backup-logins-out');
+          }
           // Its dialog, then "Remove reminder": the page empty (and no reminder left for a later clock jump).
           if (item === 'reminders') {
             await remote.go('OK', 'reminder-menu/actions/0');
@@ -1146,18 +1156,18 @@ for (const { locale, tag } of [
             await look('settings-licence-make-failed');
             config.licence.household = { state: 'trial', trialEnds: Date.now() + 42 * 86_400_000 };
             await remote.press('OK');
-            await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-code/actions/0');
+            // The failed make kept its code, so the question before the sync comes first, then the code.
+            await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-share/actions/0');
+            await look('licence-share');
+            await answerShare(remote, false, next);
+            await remote.expectFocus('licence-code/actions/0');
             await look('licence-code');
             // Your TVs (step 73b1): this TV and four with the longest labels a TV makes (40 characters), sealed under its code.
             const made = householdKeys(await deriveHouseholdKey((await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? ''));
             for (let i = 0; i < 4; i += 1) config.licence.seat(made.householdId, made.auth, sealSeatLabel(LONG_LABEL[tag], made.labelKey));
             // A Home on the code (step 96m2, T8): every row "Covered", this TV's beside "This TV"; taken away after the sync's looks.
             config.licence.licensed(made.householdId, { kind: 'home' });
-            // The question before the sync, then "Not now".
-            await remote.go('OK', 'licence-share/actions/0');
-            await look('licence-share');
-            await answerShare(remote, false, next);
-            await remote.expectFocus('licence/actions/1');
+            await remote.go('OK', 'licence/actions/1');
             await expect(page.getByTestId('licence-show')).toBeVisible();
             await remote.go(next, 'licence/actions/2');
             await remote.go('OK', 'licence-tvs/rows/0');

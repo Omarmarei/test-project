@@ -769,13 +769,13 @@ describe('the backup page’s words', () => {
   });
 
   it('says under the logins row what runs, else where the logins and links are (step 32d4b)', () => {
-    expect(loginsLine(en.t, true, null)).toBe('Your logins and playlist links are in the backup and in what your TVs share, encrypted.');
-    expect(loginsLine(en.t, false, null)).toBe("Logins and links stay on this TV: your other TVs don't get them, and after a restore you type them again.");
+    expect(loginsLine(en.t, true, null)).toBe('In the backup and in what your TVs share, encrypted.');
+    expect(loginsLine(en.t, false, null)).toBe('They stay on this TV only. After a restore, type them again.');
     expect(loginsLine(en.t, true, 'logins')).toBe('Sending the backup…');
     expect(loginsLine(en.t, false, 'logins')).toBe('Sending the backup…');
     // Another action's line is the switch's: this one says where they are.
-    expect(loginsLine(en.t, false, 'off')).toBe("Logins and links stay on this TV: your other TVs don't get them, and after a restore you type them again.");
-    expect(loginsLine(ar.t, true, null)).toBe('بيانات الدخول وروابط قوائم التشغيل موجودة في النسخة الاحتياطية وفيما تتشاركه أجهزة التلفاز لديك، مشفّرة.');
+    expect(loginsLine(en.t, false, 'off')).toBe('They stay on this TV only. After a restore, type them again.');
+    expect(loginsLine(ar.t, true, null)).toBe('في النسخة الاحتياطية وفيما تتشاركه أجهزة التلفاز لديك، مشفّرة.');
   });
 
   it('says what an action that didn’t work means', () => {
@@ -929,7 +929,7 @@ describe('the backup page as drawn', () => {
     expect(row.props as Props).toMatchObject({ role: 'switch', 'aria-checked': 'true', 'data-state': 'focused', class: 'settings__row backup__switch is-focused' });
     expect(textOf(walk(row).filter((v) => (v.props as Props).class === 'settings__name')[0])).toBe('Include logins and links');
     expect(textOf(byTestId(root, 'backup-logins-value')[0])).toBe('On');
-    expect(textOf(byTestId(root, 'backup-logins-line')[0])).toBe('Your logins and playlist links are in the backup and in what your TVs share, encrypted.');
+    expect(textOf(byTestId(root, 'backup-logins-line')[0])).toBe('In the backup and in what your TVs share, encrypted.');
     // Right after the backup's row, before the code's box.
     const body = walk(root).filter((v) => (v.props as Props).class === 'backup__body')[0]!;
     const rows = (body.props as { children: unknown[] }).children;
@@ -949,7 +949,7 @@ describe('the backup page as drawn', () => {
     expect(root.props as Props).toMatchObject({ 'data-logins': 'false', 'data-busy': '' });
     expect(byTestId(root, 'backup-logins')[0]!.props as Props).toMatchObject({ 'aria-checked': 'false' });
     expect(textOf(byTestId(root, 'backup-logins-value')[0])).toBe('Off');
-    expect(textOf(byTestId(root, 'backup-logins-line')[0])).toBe("Logins and links stay on this TV: your other TVs don't get them, and after a restore you type them again.");
+    expect(textOf(byTestId(root, 'backup-logins-line')[0])).toBe('They stay on this TV only. After a restore, type them again.');
   });
 
   it('draws no logins row while off, loading or failed', async () => {

@@ -154,7 +154,9 @@ for (const { locale, tag } of [
         code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
         key = await deriveHouseholdKey(code);
         // Back where "Make a Lablo code" was: "Your TVs" now ("Show the Lablo code" first, "Check now" after them: step 96k2).
-        await remote.go('OK', 'licence/actions/1');
+        await remote.press('OK');
+        await answerShare(remote, false, next);
+        await remote.expectFocus('licence/actions/1');
         expect(await text(page, 'licence-tvs')).toBe(words['licence.tvs']);
         await remote.go('OK', 'licence-tvs/rows/0');
         await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-count', '1', { timeout: 60_000 });

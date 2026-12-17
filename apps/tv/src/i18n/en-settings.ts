@@ -96,8 +96,8 @@ export const EN_SETTINGS = {
   'backup.onFailed': "Couldn't turn the backup on. Try again.",
   // The page's second row (RELAY step 32d4b): whether the backup takes the logins and links.
   'backup.logins': 'Include logins and links',
-  'backup.loginsIn': 'Your logins and playlist links are in the backup and in what your TVs share, encrypted.',
-  'backup.loginsOut': "Logins and links stay on this TV: your other TVs don't get them, and after a restore you type them again.",
+  'backup.loginsIn': 'In the backup and in what your TVs share, encrypted.',
+  'backup.loginsOut': 'They stay on this TV only. After a restore, type them again.',
   'backup.loginsSending': 'Sending the backup…',
   'backup.loginsFailed': "Couldn't change it. Try again.",
   'backup.replaceFailed': "Couldn't send it. Check your internet connection and try again.",
