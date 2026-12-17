@@ -6,6 +6,7 @@ import { t } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
 import { fits, siteChrome } from './link-pages';
 import { expect, orderPingback, sql, test } from './support';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 
 /**
  * "Lost your code?" against `next start` (decision 16, RELAY step 87e2's "Done when"): a real
@@ -53,7 +54,7 @@ const CASES = [
 for (const { lang, product, goodsid } of CASES) {
   test(`${lang}: the buy page’s "Lost your code?" asks for the address, the mail’s link makes a new code (a ${product === 'one' ? 'One' : 'Home'}) on the press only, once`, async ({ page, request, address, requests }) => {
     const email = `e2e-lost-${lang}-${hex(6)}@example.com`;
-    const made = await request.post('/v1/licence/order', { headers: { 'x-forwarded-for': address }, data: { product, lang, email } });
+    const made = await request.post('/v1/licence/order', { headers: { 'x-forwarded-for': address }, data: { product, lang, terms: TERMS_VERSION, email } });
     expect(made.status()).toBe(201);
     const { order, code } = (await made.json()) as { order: string; code: string };
     let fresh = '';
