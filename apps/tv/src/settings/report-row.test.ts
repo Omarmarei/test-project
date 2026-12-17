@@ -40,7 +40,7 @@ const ar = appI18n('ar-SA');
 const focused: ItemBinding = { state: 'focused', onHover: () => undefined, onPress: () => undefined };
 const idle: ItemBinding = { state: 'idle', onHover: () => undefined, onPress: () => undefined };
 
-const HINT = "Your TV's model, the app's state and recent errors, never your links or logins";
+const HINT = "TV model and settings, app state, recent plays and errors, never links or logins";
 const SENT = 'Your support code: give it to support with your question';
 const FAILED = "Couldn't send it. Check your internet connection and try again.";
 
@@ -152,7 +152,7 @@ function fakeRow(state: ReportState): ReportRow {
 describe('the report row’s words and drawing (RELAY step 33d2)', () => {
   it('names the row, with what the report holds as its line, in English and Arabic', () => {
     expect(itemText(en.t, 'report')).toEqual({ name: 'Send a report to support', hint: HINT });
-    expect(itemText(ar.t, 'report')).toEqual({ name: 'إرسال تقرير إلى الدعم', hint: 'طراز التلفزيون وحالة التطبيق والأعطال الأخيرة، دون روابطك أو بيانات دخولك أبدًا' });
+    expect(itemText(ar.t, 'report')).toEqual({ name: 'إرسال تقرير إلى الدعم', hint: 'طراز التلفزيون وإعداداته وحالة التطبيق وآخر مرات التشغيل والأعطال، دون روابطك أو بيانات دخولك أبدًا' });
     expect(reportText(en.t, { state: 'idle' })).toEqual({ hint: HINT, code: null, warn: false });
     expect(reportText(en.t, { state: 'sending' })).toEqual({ hint: 'Sending…', code: null, warn: false });
     expect(reportText(en.t, { state: 'sent', code: 'K7M2Q9' })).toEqual({ hint: SENT, code: 'K7M2Q9', warn: false });

@@ -74,7 +74,7 @@ export function spanishHelp(n: HelpNames): HelpTopicTexts {
       blocks: [
         p(`Abra “${n.remote}” en Configuración, o presione Amarillo en la lista de canales. Escanee el código de la pantalla con la cámara de su teléfono.`),
         p('Su teléfono funciona entonces como control remoto, y como teclado cuando el televisor pide texto.'),
-        p('Un teléfono también puede pedir quedarse como ayudante, desde la misma página. Si lo permite en el televisor, puede cambiar favoritos, grupos, canales y algunos ajustes desde cualquier lugar mientras Lablo esté abierto, pero nunca el control parental.'),
+        p('Un teléfono también puede pedir quedarse como ayudante, desde la misma página. Si lo permite en el televisor, puede agregar una fuente y cambiar favoritos, grupos, canales y algunos ajustes desde cualquier lugar mientras Lablo esté abierto, pero nunca el control parental.'),
         p(`“${n.phones}”, en Configuración, muestra los ayudantes. Presione OK en uno para quitarlo.`),
       ],
     },
@@ -101,10 +101,10 @@ export function spanishHelp(n: HelpNames): HelpTopicTexts {
       title: 'Su licencia',
       hint: 'La prueba gratuita, One o Home, y sus otros televisores',
       blocks: [
-        p('La prueba gratuita incluye todo Lablo, y los días que quedan aparecen en la pantalla. Cuando termina, Lablo se bloquea hasta que compre una licencia. Sus fuentes, favoritos y configuración quedan en el televisor.'),
+        p('La prueba gratuita incluye todo Lablo, y los días que quedan aparecen en la pantalla. Cuando termina, Lablo se bloquea hasta que el televisor tenga una licencia. Sus fuentes, favoritos y configuración quedan en el televisor.'),
         p('Una Licencia One cubre un televisor. Una Licencia Home cubre todos sus televisores, hasta 5. Se paga una sola vez, y ninguna tiene fecha de vencimiento.'),
         p(`Para agregar un televisor a una Licencia Home, elija “Ya tengo una licencia” en el televisor nuevo. Luego, en un televisor que tenga la licencia, abra “${n.licence}” en Configuración, elija “Agregar un televisor” y escriba el código de vinculación que muestra el televisor nuevo.`),
-        p('Para pasar una licencia a otro televisor, quite primero el anterior en “Sus televisores”, en la misma página.'),
+        p('Para pasar una licencia a otro televisor, quite primero el anterior en “Sus televisores”, en la misma página. Una Licencia One pasa entonces al televisor sin licencia que lleva más tiempo en su código Lablo.'),
         p('Para un reembolso, escriba a soporte: “Contactar a soporte”, en la Ayuda, tiene la dirección.'),
       ],
     },
@@ -133,7 +133,7 @@ export function spanishHelp(n: HelpNames): HelpTopicTexts {
       blocks: [
         p('Cuéntenos qué pasa, en qué canal y qué dice la pantalla.'),
         { kind: 'mail', text: 'Escríbanos a' },
-        p(`Primero elija “${n.report}”. Envía el modelo de su televisor, el estado de la aplicación y los errores recientes, nunca sus enlaces ni credenciales, y muestra un código de soporte. Compártanos ese código junto con su pregunta.`),
+        p(`Primero elija “${n.report}”. Envía el modelo y los ajustes de su televisor, el estado de la aplicación, las reproducciones y los errores recientes, nunca sus enlaces ni credenciales, y muestra un código de soporte. Compártanos ese código junto con su pregunta.`),
         { kind: 'code', text: 'Su código de soporte', none: 'Aún no hay código.' },
       ],
     },

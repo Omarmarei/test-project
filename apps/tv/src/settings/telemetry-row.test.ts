@@ -127,7 +127,7 @@ describe('the usage reports’ row as drawn (RELAY step 33b3)', () => {
     expect(textOf(walk(root).filter((v) => v.type === 'h1')[0])).toBe('Settings');
     const rows = walk(root).filter((v) => (v.props as Props)['role'] === 'menuitem');
     expect(rows.map((v) => (v.props as Props)['data-testid'])).toEqual(['settings-guides', 'settings-sources', 'settings-backup']);
-    expect(textOf(rows[2])).toBe('BackupAn encrypted copy of your sources and settings, and its code');
+    expect(textOf(rows[2])).toBe('BackupAn encrypted copy of your data in Lablo, and its code');
     const row = walk(root).filter((v) => v.type === TelemetryRow);
     expect(row).toHaveLength(1);
     expect(row[0]!.props as Props).toMatchObject({ i18n: en, item: focused, telemetry });

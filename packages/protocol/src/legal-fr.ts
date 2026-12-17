@@ -44,22 +44,22 @@ function terms(k: LegalFacts): LegalDoc {
         heading: 'Vos sources',
         paragraphs: [
           'Pour regarder quoi que ce soit, vous ajoutez une liste de lecture (M3U) ou des identifiants (Xtream) d’un fournisseur. Lablo n’en fournit jamais et n’en suggère jamais.',
-          'Vous êtes responsable de ce que vous ajoutez, et d’avoir le droit de le regarder là où vous vivez.',
+          'Vous êtes responsable de ce que vous ajoutez, de ce qu’ajoute un téléphone que vous autorisez à vous aider, et d’avoir le droit de le regarder là où vous vivez.',
         ],
       },
       {
         heading: 'L’essai gratuit',
         paragraphs: [
-          `Chaque télé profite gratuitement de toute l’application pendant ${k.licence.trialDays}${NB}jours dès son premier démarrage, avec un compte à rebours dès le premier jour. Ensuite, regarder exige une licence; les Paramètres, les diagnostics, le soutien et la sauvegarde restent accessibles.`,
-          `Là où les paiements ne sont pas encore activés pour la boutique et le pays de votre télé, il n’y a ni compte à rebours ni verrouillage. S’ils le sont plus tard, chaque télé y obtient ${k.licence.trialDays}${NB}jours à partir de ce jour. Une télé qui a refusé l’usage de son ID d’appareil n’a pas d’essai gratuit tant que vous ne l’autorisez pas sur la télé.`,
+          `Chaque télé a toute l’application gratuitement, une seule fois, pendant ${k.licence.trialDays}${NB}jours dès son premier contact avec notre serveur, avec un compte à rebours. Ensuite, regarder exige une licence; les Paramètres, les diagnostics, le soutien et la sauvegarde restent accessibles.`,
+          `Là où les paiements ne sont pas encore activés pour la boutique et le pays de votre télé, aucun compte à rebours, mais Lablo se verrouille après ${k.licence.trialDays}${NB}jours sans joindre notre serveur. S’ils le sont plus tard, chaque télé y a ${k.licence.trialDays}${NB}jours dès ce jour. Une télé qui a refusé l’usage de son ID d’appareil n’a pas d’essai tant que vous ne l’autorisez pas.`,
         ],
       },
       {
         heading: 'Acheter une licence',
         paragraphs: [
-          `Une licence est un achat unique${NB}: One, pour une télé, ou Home, pour toutes les télés de votre code Lablo. Là où c’est offert, une One peut passer à Home. La boutique affiche son prix pour votre pays avant que vous payiez. Rien ne se renouvelle automatiquement.`,
-          'Vous l’achetez dans la boutique de votre télé (Samsung Checkout sur Samsung, Paymentwall sur LG) ou, là où c’est offert, sur notre site Web par Paymentwall. Un bon que nous remettons aux bêta-testeurs débloque une licence Home.',
-          `Sur notre site Web, un courriel facultatif reçoit votre code, et ${LOST} peut le lui renvoyer.`,
+          `Une licence est un achat unique${NB}: One, pour une télé, ou Home, pour toutes celles de votre code Lablo. Si c’est offert, One peut passer à Home. La boutique affiche d’abord le prix dans votre pays. Rien ne se renouvelle automatiquement.`,
+          `Elle s’achète dans la boutique de votre télé (Samsung Checkout sur Samsung, où un compte achète One une seule fois; Paymentwall sur LG) ou, si c’est offert, sur notre site Web (Paymentwall). Un bon donne ce qu’il indique${NB}: One, Home ou l’application pour un temps; certains ont une date limite.`,
+          `Sur notre site Web, un courriel facultatif reçoit votre code; ${LOST} le renvoie.`,
         ],
       },
       {
@@ -71,9 +71,9 @@ function terms(k: LegalFacts): LegalDoc {
       {
         heading: 'Vos télés et le transfert d’une licence',
         paragraphs: [
-          `Une licence appartient à un code Lablo, qui compte jusqu’à ${k.licence.tvs}${NB}télés. Home les couvre toutes. One couvre la télé qui l’a achetée ou qui a tapé son code; si cette télé quitte le code, la première télé ajoutée qu’aucune licence ne couvre la reprend. Les autres télés gardent leur propre essai gratuit.`,
-          `Toute télé du code peut en retirer une autre. Pour transférer une licence à une nouvelle télé, retirez-en une et ajoutez la nouvelle avec le code. Au plus ${k.licence.removals}${NB}télés peuvent être retirées sur toute période de ${k.licence.removalDays}${NB}jours.`,
-          `Quiconque a votre code Lablo peut utiliser votre licence et retirer vos télés${NB}: gardez-le pour vous.`,
+          `Une licence appartient à un code Lablo, qui compte jusqu’à ${k.licence.tvs}${NB}télés. Home les couvre toutes. One couvre la télé qui l’a achetée ou qui a tapé son code; si elle quitte le code, la plus ancienne télé du code sans licence la reprend. Les autres gardent leur essai gratuit.`,
+          `Toute télé du code peut en retirer une autre. Pour couvrir une nouvelle télé, retirez-en une autre et ajoutez-la avec le code; One passe comme indiqué ci-dessus. Au plus ${k.licence.removals}${NB}retraits sur toute période de ${k.licence.removalDays}${NB}jours.`,
+          `Qui a votre code Lablo peut utiliser votre licence, voir les sources et identifiants partagés et retirer vos télés${NB}: gardez-le pour vous.`,
         ],
       },
       {
@@ -94,21 +94,20 @@ function terms(k: LegalFacts): LegalDoc {
         heading: 'Nos serveurs',
         paragraphs: [
           'La sauvegarde, la synchronisation entre vos télés, le jumelage d’un téléphone, la télécommande par téléphone, les rapports d’utilisation et le rapport au soutien sont des services facultatifs. Nous pouvons les modifier, les limiter ou y mettre fin.',
-          'Pour respecter une ordonnance d’un tribunal ou un avis valide, nous pouvons désactiver à distance une fonction de Lablo ou bloquer l’adresse d’une source, pour tous ou pour un seul pays.',
+          'Pour respecter une ordonnance d’un tribunal ou un avis valide, ou pour protéger Lablo, nous pouvons à distance désactiver une fonction, arrêter la lecture ou fermer l’application, pour tous ou pour certains pays, ou bloquer l’adresse d’une source pour tous.',
         ],
       },
       {
         heading: 'Avis de violation',
         paragraphs: [
           `Si vous croyez qu’une utilisation de Lablo porte atteinte à vos droits, écrivez à ${k.contact} en précisant ce qui est violé, où, et comment vous joindre.`,
-          'Le nom de notre mandataire désigné pour ces avis sera ajouté ici avant le lancement.',
         ],
       },
       {
         heading: 'Aucune garantie, limites, contact',
         paragraphs: [
           'Lablo est fourni tel quel et selon sa disponibilité, sans promesse qu’il fonctionne avec votre fournisseur ni qu’il soit sans panne. Dans la mesure permise par la loi, nous ne sommes pas responsables des pertes liées à son utilisation ou à ce que vous regardez.',
-          `Ces conditions peuvent changer; la date figure sur la page Web. La loi applicable et le tribunal compétent seront précisés dans le texte final. Questions${NB}: ${k.contact}.`,
+          `Ces conditions peuvent changer; la date figure sur la page Web. Questions${NB}: ${k.contact}.`,
           GEONAMES,
         ],
       },
@@ -123,22 +122,22 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'En bref',
         paragraphs: [
-          'Vos listes de lecture, identifiants, favoris et ce que vous regardez restent sur votre télé. Nous n’avons aucun compte à votre nom, aucune publicité et aucun suivi de ce que vous regardez.',
-          `Quelques éléments facultatifs quittent votre télé${NB}: une sauvegarde chiffrée, la synchronisation entre vos télés, le jumelage ou la télécommande d’un téléphone, et des rapports d’utilisation anonymes. Un essai ou une licence a aussi un dossier sur notre serveur de licences, sans nom ni carte, et un courriel seulement si vous en donnez un. Cette page indique ce que chacun envoie et combien de temps il est conservé.`,
+          'Vos listes, identifiants, favoris et ce que vous regardez sont conservés sur votre télé. Il n’y a aucun compte à créer ni aucune publicité, et nous ne savons jamais quelles chaînes ou quels films vous regardez.',
+          `Quelques éléments facultatifs quittent votre télé${NB}: une sauvegarde chiffrée, la synchronisation entre vos télés, le jumelage ou la télécommande d’un téléphone, et des rapports d’utilisation. Chaque télé demande aussi à notre serveur sa licence et les réglages de Lablo, et y a un dossier sans nom ni carte, et un courriel seulement si vous en donnez un. Voici ce que chacun envoie et sa durée de conservation.`,
         ],
       },
       {
         heading: 'Vos sources',
         paragraphs: [
           'Les liens et identifiants que vous ajoutez sont conservés sur votre télé. Lablo communique avec votre fournisseur depuis la télé elle-même; nos serveurs ne contactent jamais votre fournisseur et ne voient jamais vos flux.',
-          'Un lien ou des identifiants ne quittent la télé que dans une sauvegarde, une synchronisation entre vos télés ou un jumelage de téléphone, et seulement chiffrés (voir ci-dessous).',
+          `Votre télé envoie des identifiants à leur fournisseur comme l’exige son adresse${NB}: sans chiffrement si elle commence par http. À nous, un lien ou des identifiants n’arrivent que dans une sauvegarde, une synchronisation entre vos télés ou un jumelage de téléphone, et seulement chiffrés (voir ci-dessous).`,
         ],
       },
       {
         heading: 'L’ID de la télé et votre sauvegarde',
         paragraphs: [
-          'Avec votre consentement, Lablo utilise l’ID d’appareil de cette télé pour trouver et chiffrer une sauvegarde de vos sources et de vos favoris, pour les retrouver après une mise à jour ou une réinitialisation, et pour créer l’ID de licence de la télé. L’ID lui-même ne quitte jamais votre télé.',
-          `La sauvegarde est chiffrée sur la télé avant l’envoi; nous ne pouvons donc pas la lire. Elle est conservée sous un ID qui ne peut pas être relié à vous, et supprimée après ${k.retention.backup}${NB}jours sans mise à jour. Vous pouvez la désactiver, ou en exclure vos identifiants, dans les Paramètres.`,
+          'Avec votre consentement, Lablo utilise l’ID d’appareil de cette télé pour trouver et chiffrer sa sauvegarde, la ramener après une mise à jour ou une réinitialisation, et créer l’ID de licence de la télé. L’ID lui-même ne quitte jamais votre télé.',
+          `La sauvegarde contient vos sources, favoris, historique, paramètres (dont la ville des heures de prière), code Lablo et clés des téléphones de confiance. Chiffrée sur la télé, elle nous est illisible. Elle est gardée sous un numéro que nous ne pouvons pas relier à vous, jusqu’à ${k.retention.backup}${NB}jours sans mise à jour. Désactivez-la ou excluez-en vos identifiants dans les Paramètres.`,
         ],
       },
       {
@@ -151,15 +150,15 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Le jumelage de votre téléphone',
         paragraphs: [
-          `Quand vous ajoutez une source depuis votre téléphone, la télé affiche un code court et un lien. Ce que vous tapez sur le téléphone est chiffré pour votre télé seulement${NB}: le serveur transmet un message qu’il ne peut pas lire.`,
-          `Un jumelage est supprimé après une heure, et un fichier envoyé depuis le téléphone, après 24${NB}heures.`,
+          `Quand vous ajoutez une source depuis votre téléphone, la télé affiche un code court et un lien. Ce que vous tapez sur le téléphone est chiffré pour votre télé seulement${NB}: le serveur transmet un message qu’il ne peut pas lire. Si vous tapez le code au lieu de le balayer, notre serveur transmet aussi la clé de la télé. Un téléphone de confiance ajoute une source sans code.`,
+          `Un jumelage est supprimé après une heure, et un fichier envoyé depuis le téléphone, après 24${NB}heures; l’un ou l’autre peut prendre jusqu’à un jour de plus.`,
         ],
       },
       {
         heading: 'La télécommande par téléphone',
         paragraphs: [
-          `Ce qui passe entre votre téléphone et votre télé est chiffré de bout en bout. Notre relais le transmet et ne conserve rien${NB}: une session n’existe qu’en mémoire et prend fin après ${k.room.hours}${NB}heures, ou après ${k.room.idleMinutes}${NB}minutes sans personne de connecté.`,
-          'Votre téléphone conserve la clé de votre télé dans son propre navigateur.',
+          `Ce qui passe entre votre téléphone et votre télé est chiffré de bout en bout. Notre relais le transmet et n’en conserve rien. Il note la fin d’une session (après ${k.room.hours}${NB}heures, ou ${k.room.idleMinutes}${NB}minutes sans personne de connecté), des hachages de ses clés et l’usage du jour par adresse Internet, sous un hachage à clé.`,
+          'Votre téléphone conserve la clé de votre télé dans son propre navigateur. Un téléphone que vous autorisez à vous aider peut ajouter une source et modifier favoris, groupes, chaînes et certains paramètres de n’importe où pendant que Lablo est ouvert.',
         ],
       },
       {
@@ -179,23 +178,23 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Le rapport au soutien',
         paragraphs: [
-          `Seulement si vous choisissez «${NB}Envoyer un rapport au soutien${NB}», Lablo envoie le modèle de votre télé, l’état de l’application et les erreurs récentes, sans ID, sans liens et sans identifiants. Vous obtenez un code de soutien à donner quand vous nous écrivez.`,
-          `Le rapport est conservé ${k.retention.report}${NB}jours. Votre adresse Internet sert à limiter les abus et n’est pas enregistrée.`,
+          `Seulement si vous choisissez «${NB}Envoyer un rapport au soutien${NB}», Lablo envoie le modèle, la langue et le fuseau horaire de votre télé, l’état de l’application, le nombre et la taille de vos sources, les lectures et erreurs récentes, sans ID, sans liens et sans identifiants. Vous obtenez un code de soutien à donner quand vous nous écrivez.`,
+          `Le rapport est conservé ${k.retention.report}${NB}jours. Pour limiter les abus, nous gardons un hachage à clé de votre adresse Internet un jour au plus, jamais l’adresse.`,
         ],
       },
       {
         heading: 'Votre dossier de licence',
         paragraphs: [
           'Pour chaque télé, notre serveur de licences conserve un hachage de son ID de licence et d’un secret, qui ne peuvent pas être reliés à sa sauvegarde ni à son ID d’appareil, avec le type de télé, le jour où elle a été vue pour la première fois, ainsi que le jour où son essai a commencé et son pays.',
-          `Pour chaque code Lablo${NB}: un ID haché, la marque et le modèle de chaque télé, scellés pour que seules les télés du code puissent les lire, et le moment où des télés ont été retirées.`,
+          `Pour chaque code Lablo${NB}: un ID haché, la marque et le modèle de chaque télé, scellés pour que seules les télés du code puissent les lire, quand des télés ont été ajoutées, vues et retirées, les ajouts refusés, un gel et le dernier paiement commencé.`,
         ],
       },
       {
         heading: 'Ce que note chaque vérification de licence',
         paragraphs: [
-          `L’ID de télé affiché dans les Paramètres est le début du hachage de votre dossier de licence${NB}: citez-le au soutien.`,
-          'Chaque vérification note sa date, la version de l’application, le pays de la télé selon son adresse Internet et selon sa boutique, et si cette adresse est sur une liste de réseaux VPN et de centres de données. Seule la dernière valeur est gardée, jamais l’adresse.',
-          `Chaque pays d’où la télé a vérifié est gardé ${k.retention.country}${NB}jours après la dernière vérification de là, pour repérer une licence utilisée dans plusieurs pays. Des blocages, gels et codes essayés en vain, nous ne gardons que dates et comptes.`,
+          `Le numéro de télé affiché dans les Paramètres est le début du hachage de votre dossier de licence${NB}: citez-le au soutien.`,
+          'Chaque vérification note sa date, la version de Lablo, le pays de la télé selon son adresse Internet et sa boutique, et si cette adresse est sur une liste de réseaux VPN et centres de données. Seul le dernier état est gardé, jamais l’adresse.',
+          `Chaque pays est gardé ${k.retention.country}${NB}jours après la dernière vérification de là, pour repérer une licence dans plusieurs pays. Un blocage ou un gel est gardé avec son motif, un paiement arrêté avec un hachage du reçu, et les codes essayés en vain en dates et comptes.`,
         ],
       },
       {
@@ -208,13 +207,13 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Le prix de vos achats',
         paragraphs: [
-          `Quand la boutique nous l’indique, nous conservons aussi ce que chaque achat a coûté${NB}: le montant et sa devise, sa valeur en dollars américains et le pays d’où il a été fait, déduit de l’adresse internet (jamais l’adresse elle-même). Ils ne servent qu’à notre comptabilité et à nos déclarations fiscales, et sont conservés avec le dossier de licence ci-dessus.`,
+          `Nous conservons aussi ce que chaque achat a coûté${NB}: le montant et sa devise, sa valeur en dollars américains et le pays, selon l’adresse Internet (jamais l’adresse elle-même) ou, sur Samsung, selon la boutique. Ils servent à notre comptabilité et à nos déclarations fiscales, à vérifier qu’un paiement est complet, aux totaux quotidiens et à une alerte pour nous, et sont conservés avec le dossier de licence ci-dessus.`,
         ],
       },
       {
         heading: 'Totaux quotidiens',
         paragraphs: [
-          `Chaque jour, notre serveur compte aussi des totaux à partir des rapports et des dossiers de licence${NB}: combien de télés de chaque type, version et pays ont commencé un essai, envoyé des rapports ou échoué à lire, et combien d’achats et de remboursements il y a eu par produit, boutique, pays et devise. Un total ne contient aucun numéro d’installation, télé, code, courriel ni adresse${NB}: il est donc conservé après la suppression des rapports et l’effacement d’un dossier.`,
+          `Chaque jour, notre serveur compte aussi des totaux à partir des rapports et des dossiers de licence${NB}: nouvelles télés, télés ayant envoyé des rapports, lectures échouées, plantages, fonctions de la télé, correspondances du guide et étapes de configuration, par type de télé, version ou pays, et achats, cadeaux et remboursements par produit, boutique, pays et devise. Un total ne contient aucun numéro d’installation, télé, code, courriel ni adresse${NB}: il est donc conservé après la suppression des rapports et l’effacement d’un dossier.`,
         ],
       },
       {
@@ -228,22 +227,21 @@ function privacy(k: LegalFacts): LegalDoc {
         heading: 'Durée de conservation d’un courriel',
         paragraphs: [
           `Jusqu’à ce que le code soit utilisé et son courriel envoyé (nous essayons pendant ${k.buyerMail.codeRetryDays}${NB}jours). Avec un code qu’aucune télé n’a utilisé, au plus ${k.buyerMail.unusedKeptDays}${NB}jours après le paiement.`,
-          'Un remboursement supprime aussitôt l’adresse de sa commande, et le lien d’arrêt de chaque courriel la supprime aussitôt partout où nous la conservons.',
+          'Un remboursement supprime aussitôt l’adresse de sa commande, et le lien d’arrêt d’un courriel sur un achat la supprime de tous vos achats. Les nouvelles par courriel sont une liste à part, avec leur propre lien d’arrêt.',
           `Un lien ${LOST} fonctionne une seule fois, pendant ${k.buyerMail.lostLinkHours}${NB}heures.`,
         ],
       },
       {
         heading: 'Nouvelles par courriel',
         paragraphs: [
-          `Seulement si vous vous y abonnez sur notre site Web, nous conservons l’adresse courriel que vous donnez et rien d’autre à votre sujet${NB}: elle n’est liée à aucune télé, sauvegarde, jumelage ni achat. Rien n’est envoyé avant que vous la confirmiez à partir du courriel que nous vous envoyons, et une adresse non confirmée est supprimée après ${k.confirmHours}${NB}heures.`,
+          `Seulement si vous vous y abonnez sur notre site Web, nous conservons l’adresse courriel que vous donnez, sa langue et les dates de votre abonnement et de votre confirmation${NB}: elle n’est liée à aucune télé, sauvegarde, jumelage ni achat. Rien n’est envoyé avant que vous la confirmiez à partir du courriel que nous vous envoyons, et une adresse non confirmée est supprimée après ${k.confirmHours}${NB}heures.`,
           'Chaque courriel contient un lien pour vous désabonner. L’utiliser supprime aussitôt votre adresse.',
         ],
       },
       {
         heading: 'Vos droits, contact',
         paragraphs: [
-          `Vous pouvez supprimer votre sauvegarde dans les Paramètres, désactiver les rapports en tout temps et supprimer une adresse courriel avec le lien d’arrêt de nos courriels. Nous n’avons aucun compte à votre nom, donc la plupart des demandes ne nécessitent rien de notre part. Pour toute question sur vos données, écrivez à ${k.contact}.`,
-          'Le conseiller juridique ajoutera avant le lancement les fondements juridiques et les droits prévus par les lois des pays où Lablo est offert.',
+          `Vous pouvez supprimer votre sauvegarde dans les Paramètres, désactiver les rapports en tout temps et supprimer une adresse courriel avec le lien d’arrêt de nos courriels. Pour toute question sur vos données ou sur le dossier de votre télé, écrivez à ${k.contact} en citant le numéro de télé affiché dans les Paramètres.`,
         ],
       },
     ],

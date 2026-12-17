@@ -51,7 +51,7 @@ export type AddTvNotice = 'unknown' | 'new-code' | 'rate' | 'failed' | 'full' | 
 export type AddTvAction = 'send' | 'close' | 'done';
 /**
  * What covers the TV just added (step 96m3, T7): the code's Home, one of its Ones, or none while
- * the code holds a One (`upgrade`: "Upgrade to Home to watch on the new TV too").
+ * the code holds a One (`upgrade`: "Upgrade to Home to cover the new TV too").
  */
 export type AddTvCover = 'home' | 'one' | 'upgrade';
 

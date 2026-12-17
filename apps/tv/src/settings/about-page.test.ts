@@ -180,7 +180,7 @@ describe('the about views', () => {
   it('draws the TV ID left to right under the version once the TV has one (step 94c4)', () => {
     expect(byTestId(AboutInfoView({ i18n: en, version: '1.2.3', button: () => idle }), 'about-tv-id')).toHaveLength(0);
     const view = AboutInfoView({ i18n: en, version: '1.2.3', tvId: '7KQ-2MD-X9F', button: () => idle });
-    expect(textOf(byTestId(view, 'about-tv-id')[0])).toBe('TV ID 7KQ-2MD-X9F');
+    expect(textOf(byTestId(view, 'about-tv-id')[0])).toBe('TV number 7KQ-2MD-X9F');
     const id = walk(byTestId(view, 'about-tv-id')[0]).find((n) => propsOf(n)['dir'] === 'ltr');
     expect(textOf(id)).toBe('7KQ-2MD-X9F');
     expect(propsOf(id)['translate']).toBe(false);
@@ -188,7 +188,7 @@ describe('the about views', () => {
       .map((one) => propsOf(one)['data-testid'])
       .filter((one) => one === 'about-version' || one === 'about-tv-id');
     expect(order).toEqual(['about-version', 'about-tv-id']);
-    expect(textOf(byTestId(AboutInfoView({ i18n: ar, version: '1.2.3', tvId: '7KQ-2MD-X9F', button: () => idle }), 'about-tv-id')[0])).toBe('معرّف التلفاز 7KQ-2MD-X9F');
+    expect(textOf(byTestId(AboutInfoView({ i18n: ar, version: '1.2.3', tvId: '7KQ-2MD-X9F', button: () => idle }), 'about-tv-id')[0])).toBe('رقم التلفاز 7KQ-2MD-X9F');
   });
 
   it('reads the TV ID from main’s licence view at each paint (step 94c4)', () => {

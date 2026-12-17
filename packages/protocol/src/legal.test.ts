@@ -173,7 +173,7 @@ describe('the legal text (RELAY step 40d)', () => {
     }
   });
 
-  it("says what a licence check notes (the TV ID, its countries for 365 days, the VPN check with no address) and that a TV can be blocked or its code frozen (step 94c6)", () => {
+  it("says what a licence check notes (the TV number, its countries for 365 days, the VPN check with no address) and that a TV can be blocked or its code frozen (step 94c6)", () => {
     const check = (lang: LegalLang): string => legalDoc(lang, 'privacy').sections[10]!.paragraphs.join(' ');
     const mustNot = (lang: LegalLang): string => legalDoc(lang, 'terms').sections[7]!.paragraphs.join(' ');
     for (const lang of LANGS) {
@@ -181,10 +181,10 @@ describe('the legal text (RELAY step 40d)', () => {
       expect(check(lang), lang).toContain('VPN');
     }
     const claims: Readonly<Record<LegalLang, { readonly privacy: readonly string[]; readonly terms: readonly string[] }>> = {
-      en: { privacy: ['The TV ID shown in Settings', 'by its internet address and by its store', 'never the address', 'Blocks, freezes and codes tried in vain'], terms: ['block a TV, or freeze a Lablo code', 'A blocked TV locks'] },
-      fr: { privacy: ['L’ID de télé affiché dans les Paramètres', 'jamais l’adresse', 'plusieurs pays'], terms: ['bloquer une télé, ou geler un code Lablo', 'Une télé bloquée se verrouille'] },
-      es: { privacy: ['El ID del televisor que muestra Configuración', 'nunca la dirección', 'varios países'], terms: ['bloquear un televisor, o congelar un código Lablo', 'Un televisor bloqueado queda cerrado'] },
-      ar: { privacy: ['معرّف التلفاز الظاهر في الإعدادات', 'ولا يُحفظ العنوان أبدًا', 'عدة بلدان'], terms: ['حظر تلفاز، أو تجميد رمز لابلو', 'يُقفَل التلفاز المحظور'] },
+      en: { privacy: ['The TV number shown in Settings', 'by its internet address and by its store', 'never the address', 'A block or a freeze is kept with our reason', 'codes tried in vain as dates and counts'], terms: ['block a TV, or freeze a Lablo code', 'A blocked TV locks'] },
+      fr: { privacy: ['Le numéro de télé affiché dans les Paramètres', 'jamais l’adresse', 'plusieurs pays'], terms: ['bloquer une télé, ou geler un code Lablo', 'Une télé bloquée se verrouille'] },
+      es: { privacy: ['El número del televisor que muestra Configuración', 'nunca la dirección', 'varios países'], terms: ['bloquear un televisor, o congelar un código Lablo', 'Un televisor bloqueado queda cerrado'] },
+      ar: { privacy: ['رقم التلفاز الظاهر في الإعدادات', 'ولا يُحفظ العنوان أبدًا', 'عدة بلدان'], terms: ['حظر تلفاز، أو تجميد رمز لابلو', 'يُقفَل التلفاز المحظور'] },
     };
     for (const lang of LANGS) {
       for (const phrase of claims[lang].privacy) expect(check(lang), `${lang} ${phrase}`).toContain(phrase);
@@ -244,9 +244,9 @@ describe('the legal text (RELAY step 40d)', () => {
 
   it('says what a paid app must: one-time purchases with no renewal, the TVs on a Lablo code, the refund, and a licence record with no name or card (step 85a1; an email only if given since step 87h)', () => {
     const terms = allText('en', 'terms');
-    for (const phrase of ['one-time purchase', 'Nothing renews by itself', 'One, for one TV, or Home, for all the TVs on your Lablo code', 'unlocks a Home licence', 'One covers the TV that bought it or typed its code', 'the earliest-added TV that no licence covers takes it', 'The other TVs keep their own free trial', 'refunding that One ends the upgrade too', 'A licence belongs to a Lablo code', 'remove one and add the new TV with the code', 'so keep it private', 'ask the store you bought from', 'its licence no longer counts', 'has no free trial', 'Settings, diagnostics, support and backup stay open']) expect(terms, phrase).toContain(phrase);
+    for (const phrase of ['one-time purchase', 'Nothing renews by itself', 'One, for one TV, or Home, for all the TVs on your Lablo code', 'A voucher from us gives what it says: One, Home, or the app for a time', 'One covers the TV that bought it or typed its code', 'the earliest-added TV that no licence covers takes it', 'The other TVs keep their own free trial', 'refunding that One ends the upgrade too', 'A licence belongs to a Lablo code', 'remove one and add the new TV with the code', 'keep it private', 'ask the store you bought from', 'its licence no longer counts', 'has no free trial', 'Settings, diagnostics, support and backup stay open']) expect(terms, phrase).toContain(phrase);
     const privacy = allText('en', 'privacy');
-    for (const phrase of ['with no name or card, and an email only if you give one', 'cannot be linked to its backup or its device ID', 'we keep no name, card or postal address, and an email only if you give one', 'kept while Lablo runs the licence service', 'encrypted end to end', 'stores nothing', 'so we cannot read them', 'never sync', "to make the TV's licence ID"]) expect(privacy, phrase).toContain(phrase);
+    for (const phrase of ['with no name or card, and an email only if you give one', 'cannot be linked to its backup or its device ID', 'we keep no name, card or postal address, and an email only if you give one', 'kept while Lablo runs the licence service', 'encrypted end to end', 'Our relay passes it on and keeps none of it', 'so we cannot read them', 'never sync', "to make the TV's licence ID"]) expect(privacy, phrase).toContain(phrase);
     // The app is no longer free of charge, in any language (the free trial aside).
     const warranty = (lang: LegalLang): string => legalDoc(lang, 'terms').sections[9]!.paragraphs[0]!;
     expect(warranty('en')).not.toContain('free');
@@ -255,11 +255,11 @@ describe('the legal text (RELAY step 40d)', () => {
     expect(warranty('es')).not.toContain('sin costo');
     // The same claims in French and Spanish.
     for (const phrase of ['achat unique', 'Rien ne se renouvelle automatiquement', 'Une licence appartient à un code Lablo', 'gardez-le pour vous', 'sa licence ne compte plus']) expect(allText('fr', 'terms'), phrase).toContain(phrase);
-    for (const phrase of ['sans nom ni carte, et un courriel seulement si vous en donnez un', 'chiffré de bout en bout', 'ne conserve rien', 'nous ne conservons aucun nom, carte ni adresse postale']) expect(allText('fr', 'privacy'), phrase).toContain(phrase);
+    for (const phrase of ['sans nom ni carte, et un courriel seulement si vous en donnez un', 'chiffré de bout en bout', 'n’en conserve rien', 'nous ne conservons aucun nom, carte ni adresse postale']) expect(allText('fr', 'privacy'), phrase).toContain(phrase);
     for (const phrase of ['compra única', 'Nada se renueva solo', 'Una licencia pertenece a un código Lablo', 'así que no lo comparta', 'su licencia deja de contar']) expect(allText('es', 'terms'), phrase).toContain(phrase);
     for (const phrase of ['sin nombre ni tarjeta, y un correo solo si nos da uno', 'se cifra de extremo a extremo', 'no guarda nada', 'no guardamos ningún nombre, tarjeta ni dirección postal']) expect(allText('es', 'privacy'), phrase).toContain(phrase);
     for (const phrase of ['شراء لمرة واحدة', 'لا شيء يتجدد تلقائيًا', 'ينتمي الترخيص إلى رمز لابلو', 'فاحتفظ به لنفسك']) expect(allText('ar', 'terms'), phrase).toContain(phrase);
-    for (const phrase of ['دون اسم أو بطاقة، ولا بريد إلكتروني إلا إن أعطيته', 'مشفّر من طرف إلى طرف', 'ولا يحفظ شيئًا']) expect(allText('ar', 'privacy'), phrase).toContain(phrase);
+    for (const phrase of ['دون اسم أو بطاقة، ولا بريد إلكتروني إلا إن أعطيته', 'مشفّر من طرف إلى طرف', 'ولا يحفظ منه شيئًا']) expect(allText('ar', 'privacy'), phrase).toContain(phrase);
   });
 
   it('sells One and Home and no longer the 1-year pass or a lifetime licence, in any language (decision 20, step 90b5)', () => {
@@ -274,8 +274,8 @@ describe('the legal text (RELAY step 40d)', () => {
       en: ['One', 'Home'],
       // The website's and the TV's Arabic names: a licence for one TV, a licence for all the TVs.
       ar: ['ترخيص لتلفاز واحد', 'ترخيص لكل أجهزة التلفاز'],
-      fr: ['licence One', 'licence Home'],
-      es: ['licencia One', 'licencia Home'],
+      fr: ['One, pour une télé, ou Home,'],
+      es: ['One, para un televisor, o Home,'],
     };
     for (const lang of LANGS) {
       const text = allText(lang, 'terms') + ' ' + allText(lang, 'privacy');
@@ -341,7 +341,8 @@ describe('the legal text (RELAY step 40d)', () => {
     for (const lang of LANGS) expect(legalDoc(lang, 'privacy').sections[14]!.paragraphs.join(' '), lang).toContain(KEPT_SEALED[lang]);
     expect(en[14]!.paragraphs.join(' ')).not.toContain('only until its mail has gone');
     expect(en[15]!.paragraphs.join(' ')).toContain('A refund deletes the address of its order at once');
-    expect(en[15]!.paragraphs.join(' ')).toContain('the stop link in every mail deletes the address everywhere we keep it');
+    expect(en[15]!.paragraphs.join(' ')).toContain('the stop link in a mail about a purchase deletes it from all your purchases');
+    expect(en[15]!.paragraphs.join(' ')).toContain('Email updates are a list of their own, with their own stop link');
     expect(en[17]!.paragraphs[0]).toContain('delete an email address with the stop link in our mails');
     expect(en[17]!.paragraphs[0]).not.toContain('no readable data');
     expect(legalDoc('fr', 'privacy').sections[17]!.paragraphs[0]).not.toContain('aucune donnée lisible');
@@ -371,44 +372,62 @@ describe('the legal text (RELAY step 40d)', () => {
     }
   });
 
-  it('says what the email updates keep: the address alone, gone 48 hours unconfirmed, deleted by the link in every mail (step 83c)', () => {
+  it('says what the email updates keep: the address, its language and two dates, gone 48 hours unconfirmed, deleted by the link in every mail (step 83c)', () => {
     expect(EMAIL_CONFIRM_HOURS).toBe(48);
     for (const lang of LANGS) expect(allText(lang, 'privacy'), lang).toContain(`${EMAIL_CONFIRM_HOURS}`);
     const en = allText('en', 'privacy');
-    expect(en).toContain('we keep the email address you give and nothing else about you');
+    expect(en).toContain('we keep the email address you give, its language and the dates you signed up and confirmed');
     expect(en).toContain('not linked to any TV, backup, pairing or purchase');
     expect(en).toContain('Nothing is sent until you confirm it');
     expect(en).toContain('Every mail has a link to stop. Using it deletes your address at once.');
+    expect(allText('ar', 'privacy')).toContain('ولغته وتاريخي اشتراكك وتأكيدك');
     expect(allText('ar', 'privacy')).toContain('في كل رسالة رابط للإيقاف');
-    expect(allText('fr', 'privacy')).toContain('rien d’autre à votre sujet');
+    expect(allText('fr', 'privacy')).toContain('sa langue et les dates de votre abonnement et de votre confirmation');
     expect(allText('fr', 'privacy')).toContain('L’utiliser supprime aussitôt votre adresse.');
-    expect(allText('es', 'privacy')).toContain('y nada más sobre usted');
+    expect(allText('es', 'privacy')).toContain('su idioma y las fechas en que se suscribió y confirmó');
     expect(allText('es', 'privacy')).toContain('Usarlo elimina su dirección de inmediato.');
   });
 
   it('says what the privacy policy must: the sources stay on the TV, the backup is encrypted, the reports are anonymous', () => {
     const en = allText('en', 'privacy');
-    expect(en).toContain('stay on your TV');
+    expect(en).toContain('are kept on your TV');
     expect(en).toContain('encrypted');
     expect(en).toContain('anonymous');
     expect(en).toContain('never see your streams');
     // "Three optional things" until step 85a1 added sync, the phone remote and the licence record.
     expect(en).toContain('A few optional things leave your TV');
-    expect(en).toContain('is used to limit abuse and is not stored');
-    expect(en).toContain('We have no account for you, no advertising and no tracking');
+    expect(en).toContain('To limit abuse we keep a keyed hash of your internet address for up to a day, never the address');
+    expect(en).toContain('There is no account to make and no advertising, and we never learn which channels or films you watch');
     const terms = allText('en', 'terms');
     expect(terms).toContain('provides no channels');
     expect(terms).toContain('Do not use Lablo to watch, copy or share content you have no right to use');
     expect(terms).toContain('court order');
     // Step 84e3: the same claims in French and Spanish.
     const fr = allText('fr', 'privacy');
-    for (const phrase of ['restent sur votre télé', 'chiffrée', 'anonymes', 'ne voient jamais vos flux', `Quelques éléments facultatifs quittent votre télé${NB}:`, 'n’est pas enregistrée', 'aucune publicité et aucun suivi']) expect(fr).toContain(phrase);
+    for (const phrase of ['sont conservés sur votre télé', 'chiffrée', 'anonymes', 'ne voient jamais vos flux', `Quelques éléments facultatifs quittent votre télé${NB}:`, 'un hachage à clé de votre adresse Internet un jour au plus, jamais l’adresse', 'aucun compte à créer ni aucune publicité']) expect(fr).toContain(phrase);
     expect(allText('fr', 'terms')).toContain('Il ne fournit aucune chaîne');
     expect(allText('fr', 'terms')).toContain('ordonnance d’un tribunal');
     const es = allText('es', 'privacy');
-    for (const phrase of ['se quedan en su televisor', 'cifrada', 'anónimos', 'nunca ven sus transmisiones', 'Algunas cosas opcionales salen de su televisor:', 'no se guarda', 'ni publicidad, ni seguimiento']) expect(es).toContain(phrase);
+    for (const phrase of ['se guardan en su televisor', 'cifrada', 'anónimos', 'nunca ven sus transmisiones', 'Algunas cosas opcionales salen de su televisor:', 'un hash con clave de su dirección de internet durante un día como máximo, nunca la dirección', 'No hay que crear una cuenta ni hay publicidad']) expect(es).toContain(phrase);
     expect(allText('es', 'terms')).toContain('No ofrece canales');
     expect(allText('es', 'terms')).toContain('orden judicial');
+  });
+
+  it('promises no text to come, names no "one country", and keeps "anonymous" out of "In short"', () => {
+    const GONE: Readonly<Record<LegalLang, readonly string[]>> = {
+      en: ['for one country', 'before launch', 'will be named', 'will be added', 'Counsel'],
+      ar: ['لبلد واحد', 'قبل الإطلاق', 'النص النهائي', 'المستشار القانوني'],
+      fr: ['pour un seul pays', 'avant le lancement', 'texte final', 'conseiller juridique'],
+      es: ['para un solo país', 'antes del lanzamiento', 'texto final', 'asesor legal'],
+    };
+    const ANONYMOUS: Readonly<Record<LegalLang, RegExp>> = { en: /anonym/i, ar: /مجهول/, fr: /anonym/i, es: /anónim/i };
+    for (const lang of LANGS) {
+      const text = DOCS.map((id) => allText(lang, id)).join('\n').toLowerCase();
+      for (const phrase of GONE[lang]) expect(text, `${lang}: ${phrase}`).not.toContain(phrase.toLowerCase());
+      // The word each language's reports section still uses, so the pattern is the right one.
+      expect(legalDoc(lang, 'privacy').sections[6]!.paragraphs.join(' '), lang).toMatch(ANONYMOUS[lang]);
+      expect(legalDoc(lang, 'privacy').sections[0]!.paragraphs.join(' '), lang).not.toMatch(ANONYMOUS[lang]);
+    }
   });
 
   it('has the page counter in every language', () => {

@@ -15,7 +15,7 @@ The submission pack of PLAN.md §7, drafted from what the app does today. Store 
 | `beta.md` | Step 46's closed beta: how testers get a build on LG and Samsung (from the stores' own pages), the invitation (en/ar), the feedback questions, what Lablo collects meanwhile, Omar's checklist | Draft (step 52). The route per store is Omar's choice; the Arabic needs the native read (step 46) |
 
 ## Listing lines that depend on other steps
-- **Accessibility paragraph** (Voice Guide, captions, larger text): true only after step 43 ships it. Cut or edit the paragraph in every language if 43 slips.
+- **Accessibility paragraph** (larger text, captions, the pointer): the same for both stores. The Voice Guide goes into Samsung's form only (`listing-en.md`, "Phase 2's features and the length").
 - **Countries and listing languages:** `lg-submission.md` (US, Canada, the GCC; which listing goes with which country) and `samsung-submission.md` (the US first; Canada and the GCC after the Partner contract).
 - **Privacy/terms links:** need the domain (step 34) and counsel's text (`LEGAL_DRAFT` false). `pnpm build:tv --release` refuses until then.
 - **The paid paragraph** (trial, licence, 5 TVs, refund): only for a store and country where the signed config locks Lablo; no price in any listing (`listing-en.md`, "The paid paragraph").

@@ -30,7 +30,7 @@ export function lockLine(i18n: AppI18n, reason: LicenceLockReason | null): strin
   return reason === 'unchecked' ? i18n.t('licence.unchecked') : i18n.t('lock.over');
 }
 
-/** "This TV's ID: …" (step 94c4; the runtime isolates the ID), or null before the TV has its keys. */
+/** "This TV's number: …" (step 94c4; the runtime isolates the ID), or null before the TV has its keys. */
 export function tvIdLine(i18n: AppI18n, tvId: string | undefined): string | null {
   return tvId === undefined ? null : i18n.t('licence.tvIdLine', { id: tvId });
 }

@@ -703,8 +703,8 @@ for (const [locale, language] of [
 
 /** The report row's words in each language (step 33d2). */
 const REPORT_SAYS = {
-  en: { name: 'Send a report to support', hint: "Your TV's model, the app's state and recent errors, never your links or logins", sent: 'Your support code: give it to support with your question', failed: "Couldn't send it. Check your internet connection and try again." },
-  ar: { name: 'إرسال تقرير إلى الدعم', hint: 'طراز التلفزيون وحالة التطبيق والأعطال الأخيرة، دون روابطك أو بيانات دخولك أبدًا', sent: 'رمز الدعم الخاص بك: أعطه لفريق الدعم مع سؤالك', failed: 'تعذّر إرساله. تحقّق من اتصالك بالإنترنت وحاول مرة أخرى.' },
+  en: { name: 'Send a report to support', hint: "TV model and settings, app state, recent plays and errors, never links or logins", sent: 'Your support code: give it to support with your question', failed: "Couldn't send it. Check your internet connection and try again." },
+  ar: { name: 'إرسال تقرير إلى الدعم', hint: 'طراز التلفزيون وإعداداته وحالة التطبيق وآخر مرات التشغيل والأعطال، دون روابطك أو بيانات دخولك أبدًا', sent: 'رمز الدعم الخاص بك: أعطه لفريق الدعم مع سؤالك', failed: 'تعذّر إرساله. تحقّق من اتصالك بالإنترنت وحاول مرة أخرى.' },
 } as const;
 
 for (const [locale, language] of [

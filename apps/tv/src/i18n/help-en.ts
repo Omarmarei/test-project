@@ -70,7 +70,7 @@ export function englishHelp(n: HelpNames): HelpTopicTexts {
       blocks: [
         p(`Open “${n.remote}” in Settings, or press Yellow on the channel list. Scan the code on the screen with your phone’s camera.`),
         p('Your phone then works as a remote, and as a keyboard where the TV asks for text.'),
-        p('A phone can also ask to stay as a helper, from the same page. If you allow it on the TV, it can change favourites, groups, channels and some settings from anywhere while Lablo is open, never parental control.'),
+        p('A phone can also ask to stay as a helper, from the same page. If you allow it on the TV, it can add a source and change favourites, groups, channels and some settings from anywhere while Lablo is open, never parental control.'),
         p(`“${n.phones}” in Settings lists the helpers. Press OK on one to remove it.`),
       ],
     },
@@ -97,10 +97,10 @@ export function englishHelp(n: HelpNames): HelpTopicTexts {
       title: 'Your licence',
       hint: 'The free trial, One or Home, and your other TVs',
       blocks: [
-        p('The free trial has everything in Lablo, and the days left show on the screen. When it ends, Lablo locks until you buy a licence. Your sources, favourites and settings stay on the TV.'),
+        p('The free trial has everything in Lablo, and the days left show on the screen. When it ends, Lablo locks until the TV has a licence. Your sources, favourites and settings stay on the TV.'),
         p('A One licence covers one TV. A Home licence covers all your TVs, up to 5. You pay once, and neither has an end date.'),
         p(`To add a TV to a Home licence, choose “I already have a licence” on the new TV. Then, on a TV that has the licence, open “${n.licence}” in Settings, choose “Add a TV” and type the link code the new TV shows.`),
-        p('To move a licence to another TV, remove the old TV in “Your TVs” first, on the same page.'),
+        p('To move a licence to another TV, remove the old TV in “Your TVs” first, on the same page. A One then goes to the TV that has been on your Lablo code longest without a licence.'),
         p('For a refund, write to support: “Contact support” in Help has the address.'),
       ],
     },
@@ -129,7 +129,7 @@ export function englishHelp(n: HelpNames): HelpTopicTexts {
       blocks: [
         p('Tell us what happens, on which channel, and what the screen says.'),
         { kind: 'mail', text: 'Write to' },
-        p(`Choose “${n.report}” first. It sends your TV’s model, the app’s state and recent errors, never your links or logins, and shows a support code. Give us that code with your question.`),
+        p(`Choose “${n.report}” first. It sends your TV’s model and settings, the app’s state, recent plays and errors, never your links or logins, and shows a support code. Give us that code with your question.`),
         { kind: 'code', text: 'Your support code', none: 'No code yet.' },
       ],
     },

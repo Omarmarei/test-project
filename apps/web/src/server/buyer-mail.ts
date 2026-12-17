@@ -85,7 +85,7 @@ export const CODE_MAIL_WORDS: Readonly<Record<Lang, CodeMailWords>> = {
     replaced: 'Here is your new code: the old one no longer works.',
     keep: 'Keep this mail until a TV has used the code.',
     notYou: 'If you didn’t buy this, delete this mail.',
-    stop: 'To get no more mail from Lablo at this address, open this link:',
+    stop: 'To get no more mail about your purchases at this address, open this link:',
     sign: 'Lablo',
   },
   ar: {
@@ -95,7 +95,7 @@ export const CODE_MAIL_WORDS: Readonly<Record<Lang, CodeMailWords>> = {
     replaced: 'هذا رمزك الجديد: لم يعد الرمز القديم يعمل.',
     keep: 'احتفظ بهذه الرسالة حتى يستخدم تلفاز الرمز.',
     notYou: 'إن لم تشترِ هذا، فاحذف هذه الرسالة.',
-    stop: 'لإيقاف رسائل لابلو إلى هذا العنوان، افتح هذا الرابط:',
+    stop: 'لإيقاف الرسائل عن مشترياتك إلى هذا العنوان، افتح هذا الرابط:',
     sign: 'لابلو',
   },
   // French and Spanish: drafts for the native reviewer, with the site's catalogs (84h).
@@ -106,7 +106,7 @@ export const CODE_MAIL_WORDS: Readonly<Record<Lang, CodeMailWords>> = {
     replaced: `Voici votre nouveau code${NB}: l’ancien ne fonctionne plus.`,
     keep: 'Conservez ce courriel jusqu’à ce qu’une télé ait utilisé le code.',
     notYou: 'Si vous n’avez rien acheté, supprimez ce courriel.',
-    stop: `Pour ne plus recevoir de courriel de Lablo à cette adresse, ouvrez ce lien${NB}:`,
+    stop: `Pour ne plus recevoir de courriel au sujet de vos achats à cette adresse, ouvrez ce lien${NB}:`,
     sign: 'Lablo',
   },
   es: {
@@ -116,7 +116,7 @@ export const CODE_MAIL_WORDS: Readonly<Record<Lang, CodeMailWords>> = {
     replaced: 'Este es su nuevo código: el anterior ya no funciona.',
     keep: 'Guarde este correo electrónico hasta que un televisor haya usado el código.',
     notYou: 'Si usted no hizo esta compra, elimine este correo electrónico.',
-    stop: 'Para no recibir más correos electrónicos de Lablo en esta dirección, abra este enlace:',
+    stop: 'Para no recibir más correos electrónicos sobre sus compras en esta dirección, abra este enlace:',
     sign: 'Lablo',
   },
 };

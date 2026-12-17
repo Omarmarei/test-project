@@ -141,7 +141,7 @@ describe('the code view', () => {
     expect(text).toContain("Scan the QR code with your phone's camera.");
     expect(text).toContain("Or open this address in your phone's browser:");
     expect(text).toContain('Then type this code:');
-    expect(text).toContain('Your details are encrypted on your phone. Only this TV can read them.');
+    expect(text).toContain('Your details are encrypted on your phone, for this TV only.');
     expect(textOf(byTestId(view, 'pair-state'))).toBe('Waiting for your phone…');
     expect(props(byTestId(view, 'pair-state')[0]!)).toMatchObject({ role: 'status', class: 'pair__state' });
     expect(byTestId(view, 'pair-note')).toEqual([]);

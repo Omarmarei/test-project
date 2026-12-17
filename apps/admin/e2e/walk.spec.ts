@@ -1015,7 +1015,10 @@ test('sales and trials with a period picked, and the licences page filtered (ste
   const words = WORDS.sales;
   // A Samsung sale this morning, refunded since (read live), in country AQ, which no other step uses: the rate is red.
   const tv = `walk-sales${'s'.repeat(33)}`;
-  const at = new Date(Date.now() - 60_000).toISOString();
+  // (A minute ago, but never before Cairo's midnight: a run in the day's first minute would sell yesterday.)
+  const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':').map(Number);
+  const sinceMidnight = ((clock[0] ?? 0) * 3600 + (clock[1] ?? 0) * 60 + (clock[2] ?? 0)) * 1000;
+  const at = new Date(Date.now() - Math.min(60_000, sinceMidnight)).toISOString();
   await mainRows(`INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform", "firstSeen", "country") VALUES ('${tv}', 'secret', 'webos', '${at}', 'AQ') RETURNING "tvIdHash"`);
   await mainRows(
     `INSERT INTO "Licence" ("tvIdHash", "kind", "store", "receiptHash", "createdAt", "refundedAt", "amount", "currency", "usd", "country") VALUES ('${tv}', 'one', 'samsung', 'walk-sale${'r'.repeat(34)}', '${at}', '${at}', '12.99', 'USD', 12.99, 'AQ') RETURNING "id"`,

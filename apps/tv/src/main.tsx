@@ -1452,7 +1452,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     mark: (id) => void dataEngine().editProfile({ kind: 'tip', id }),
   });
   if (introShown) tips.claim('who-intro');
-  // The usage report counts each card shown and its answer (step 96i6): the id and the answer only.
+  // The usage report counts each card shown and its answer (step 96i6), the id and the answer only; never the prayer
+  // offer's, which `tipEvent` gives nothing for.
   const recordTip = (id: string, answer: string): void => {
     const event = tipEvent(Date.now(), id, answer);
     if (event !== null) telemetry.record(event);
@@ -1599,7 +1600,6 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
         tips.note('prayer-offer');
         const { card } = offered;
         void alerts.show({ id: 'tip-prayer-offer', priority: ALERT_PRIORITY.low, actions: card.actions ?? TIP_ACTIONS, text: card.text }).answer.then((answer) => {
-          recordTip('prayer-offer', answer);
           prayerAnswered(file, offered.choice, answer);
         });
       },

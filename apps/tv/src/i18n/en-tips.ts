@@ -25,7 +25,7 @@ export const EN_TIPS = {
   'tips.sleep.body': 'Dozing off while you watch? The sleep timer in Player stops playback after half an hour to two hours.',
   // The first phone taken (`helper-after-remote`): "Family helpers" (`settings.helpers`); a phone asks to help from its page (`helpers.none`).
   'tips.helper.title': 'Let your phone help',
-  'tips.helper.body': 'Allow your phone as a helper and it can change favourites, groups and channels from anywhere while Lablo is open. It asks from its page.',
+  'tips.helper.body': 'Allow your phone as a helper and it can add a source and change favourites, groups and channels from anywhere while Lablo is open. It asks from its page.',
   // The key strip over a live channel's timeline (`catchup-keys`, step 96o2b, ux-pass W1): "◀ Rewind · OK Pause", the
   // keys drawn, each with what it does there; the keys' names are for a screen reader.
   'tips.liveRewind.left': 'Rewind',

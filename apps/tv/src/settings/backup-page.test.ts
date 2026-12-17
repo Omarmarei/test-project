@@ -745,7 +745,7 @@ const idle: ItemBinding = { state: 'idle', onHover: () => undefined, onPress: ()
 
 describe('the backup page’s words', () => {
   it('names the settings row', () => {
-    expect(itemText(en.t, 'backup')).toEqual({ name: 'Backup', hint: 'An encrypted copy of your sources and settings, and its code' });
+    expect(itemText(en.t, 'backup')).toEqual({ name: 'Backup', hint: 'An encrypted copy of your data in Lablo, and its code' });
     expect(itemText(ar.t, 'backup').name).toBe('النسخ الاحتياطي');
     // Step 72b's row.
     expect(itemText(en.t, 'licence')).toEqual({ name: 'Licence', hint: 'Your trial or licence, your TVs, and keeping them in sync' });
@@ -831,7 +831,7 @@ describe('the backup page as drawn', () => {
     expect(walk(root).filter((v) => v.type === Spinner)).toHaveLength(1);
     expect(byTestId(root, 'backup-switch')).toHaveLength(0);
     expect(textOf(walk(root).filter((v) => v.type === 'h1')[0])).toBe('Backup');
-    expect(textOf(walk(root).filter((v) => v.type === 'p')[0])).toBe('An encrypted copy of your sources, favourites and settings, to bring back after a reset.');
+    expect(textOf(walk(root).filter((v) => v.type === 'p')[0])).toBe('An encrypted copy of your sources, favourites, history, settings and Lablo code, for after a reset.');
     engine.heldStatus[0]!.reject(new Error('no worker'));
     await flush();
     root = t.draw();

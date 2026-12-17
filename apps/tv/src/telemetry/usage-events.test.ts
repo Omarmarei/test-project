@@ -2,7 +2,7 @@ import type { EpgOutcome, EpgRefreshResult, IngestResult } from '@lablo/data';
 import type { Container, PlayMode, PlaybackError, PlaybackErrorKind, PlayerEngine } from '@lablo/player';
 import { PLAYBACK_ERROR_KINDS } from '@lablo/player';
 import type { TelemetryEvent } from '@lablo/protocol';
-import { readTelemetryEvents } from '@lablo/protocol';
+import { readTelemetryEvents, TIP_ANSWERS } from '@lablo/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RefreshDone } from '../data/engine';
 import type { Funnel, MatchEngine, PlayReport } from './usage-events';
@@ -193,11 +193,6 @@ describe('tipEvent (RELAY step 96i6)', () => {
       tipEvent(AT, 'helper-after-remote', 'closed'),
       tipEvent(AT, 'sleep-after-still', 'timeout'),
       tipEvent(AT, 'keyboard-phone', 'replaced'),
-      // The prayer offer (step 96j3): its city button answers `show`, "Another city" `other`.
-      tipEvent(AT, 'prayer-offer', 'show'),
-      tipEvent(AT, 'prayer-offer', 'other'),
-      // Its Ramadan card (step 96j4): "Choose your city" answers `other` too.
-      tipEvent(AT, 'prayer-ramadan', 'other'),
       // The welcome tour (step 96j5): one event, "Skip" `later`, the last card's "Done" `ok`; "Next" is no answer.
       tipEvent(AT, 'welcome', 'later'),
       tipEvent(AT, 'welcome', 'ok'),
@@ -211,14 +206,15 @@ describe('tipEvent (RELAY step 96i6)', () => {
       { kind: 'tip', at: AT, id: 'helper-after-remote', answer: 'closed' },
       { kind: 'tip', at: AT, id: 'sleep-after-still', answer: 'closed' },
       { kind: 'tip', at: AT, id: 'keyboard-phone', answer: 'closed' },
-      { kind: 'tip', at: AT, id: 'prayer-offer', answer: 'show' },
-      { kind: 'tip', at: AT, id: 'prayer-offer', answer: 'other' },
-      { kind: 'tip', at: AT, id: 'prayer-ramadan', answer: 'other' },
       { kind: 'tip', at: AT, id: 'welcome', answer: 'later' },
       { kind: 'tip', at: AT, id: 'welcome', answer: 'ok' },
       { kind: 'tip', at: AT, id: 'welcome', answer: 'closed' },
     ]);
     for (const event of events) expect(serverReads(event)).toBe(true);
+  });
+
+  it("gives nothing for the prayer offer's cards: their answers stay on the TV", () => {
+    for (const id of ['prayer-offer', 'prayer-ramadan']) for (const answer of TIP_ANSWERS) expect(tipEvent(AT, id, answer), `${id} ${answer}`).toBeNull();
   });
 
   it('gives nothing for an id the list lacks: a mark, a name, a near miss', () => {
