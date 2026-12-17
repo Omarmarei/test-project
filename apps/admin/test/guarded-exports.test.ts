@@ -59,6 +59,8 @@ const POLICIES: Readonly<Record<string, 'public' | 'session' | 'write'>> = {
   freezeAction: 'write',
   unfreezePreviewAction: 'session',
   unfreezeAction: 'write',
+  licenceMovePreviewAction: 'session',
+  licenceMoveAction: 'write',
   // Voucher batches (step 94d2): make and close as the desk's writes; showing a code is a reveal.
   batchMakePreviewAction: 'session',
   batchMakeAction: 'write',

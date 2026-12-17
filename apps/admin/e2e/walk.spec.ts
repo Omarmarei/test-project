@@ -1699,3 +1699,49 @@ test('the settings page: the panel’s names set or not, the website’s as its 
     await asOwner('DELETE FROM "AdminSetting"');
   }
 });
+
+test('a lost TV’s licence moved to the buyer’s new Lablo code, which never leaves the browser; the old household then says where its licences went', async ({ page, context }, info) => {
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const posted: string[] = [];
+  page.on('request', (request) => posted.push(request.postData() ?? ''));
+  await page.goto('/login');
+  await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+  const step = nextCode(key.secret, key.used);
+  app = { ...key, used: step.step };
+  await page.getByTestId('login-code').fill(step.code);
+  await page.getByTestId('login-code').press('Enter');
+  await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('totp'));
+
+  await page.goto(`/tv/${DESK_TV_LONE}`);
+  await expect(page.getByTestId('move').locator('li')).toHaveText(WORDS.move.steps);
+  await page.getByTestId('move-code').fill('not a code');
+  await page.getByTestId('move-read').click();
+  await expect(page.getByTestId('move-note')).toHaveText(WORDS.move.notACode);
+  await page.getByTestId('move-code').fill(DESK_LABLO_CODE_TYPED);
+  await page.getByTestId('move-read').click();
+  const to = page.getByTestId('move-to');
+  await expect(to).toBeVisible({ timeout: 20_000 });
+  const household = (await to.textContent()) ?? '';
+  const form = page.getByTestId('move-write');
+  await form.getByRole('button', { name: WORDS.move.move }).click();
+  await expect(page.getByTestId('move-write-counts')).toHaveText(WORDS.deskWrite.counts({ licences: 1, seats: 0 }, false, 'move'));
+  await form.getByRole('textbox').fill('The buyer’s TV broke; the invoice was shown');
+  await shot(page, info, '38-licence-move');
+  await form.getByRole('button', { name: WORDS.deskWrite.confirm }).click();
+  // Its licence is gone from the TV's page, and the form with it.
+  await expect(page.getByTestId('move')).toHaveCount(0);
+  expect(await mainRows(`SELECT "householdId" AS "household" FROM "Licence" WHERE "store" = 'samsung' AND "kind" = 'home' AND "householdId" = '${household}'`)).toStrictEqual([{ household }]);
+  expect(posted.some((body) => body.includes(household))).toBe(true);
+  for (const body of posted) expect(body.toUpperCase().replace(/-/g, '')).not.toContain(DESK_LABLO_CODE);
+
+  // A household whose code was replaced leads to the one that has its licences now.
+  await mainRows(`UPDATE "Household" SET "movedTo" = '${household}' WHERE "id" = '${WATCH_HOUSEHOLD}' RETURNING "id"`);
+  await page.goto(`/household/${WATCH_HOUSEHOLD}`);
+  await expect(page.getByTestId('household-moved').getByRole('link')).toHaveText(household);
+  await shot(page, info, '39-household-moved');
+  expect(problems).toEqual([]);
+});

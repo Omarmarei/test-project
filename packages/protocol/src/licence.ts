@@ -240,6 +240,13 @@ export type SamsungListResponse = z.infer<typeof samsungListResponseSchema>;
 export const paymentStartRequestSchema = z.object({ ...tvFields, ...householdFields, product: z.optional(z.enum(LICENCE_PRODUCTS)) });
 export type PaymentStartRequest = z.infer<typeof paymentStartRequestSchema>;
 
+/**
+ * `POST /v1/licence/refund-request`: the TV's buyer changed their mind and asks for the money back.
+ * A person pays it back; the answer is the TV's token, whose `refund` then says `asked`.
+ */
+export const licenceRefundRequestSchema = z.object({ ...tvFields, ...appFields });
+export type LicenceRefundRequest = z.infer<typeof licenceRefundRequestSchema>;
+
 /** The token: the doc's exact text and its signature (check, redeem, household, seat and purchase answer it). */
 export const licenceTokenResponseSchema = z.object({
   doc: z.string().check(z.minLength(2), z.maxLength(LICENCE_TOKEN_MAX_CHARS)),
@@ -271,6 +278,18 @@ export const codeLicenceSchema = z.discriminatedUnion('kind', [
 ]);
 export type CodeLicence = z.infer<typeof codeLicenceSchema>;
 
+/**
+ * Whether this TV may ask the money back for a licence it bought (`REFUND_RULES`, by the country of
+ * the purchase): `open` until `until`, or `asked` already. With `usedFrom`, only a licence that
+ * wasn't used is paid back: playing something from then on uses it, and only the TV knows that.
+ * Absent: nothing to ask for.
+ */
+export const tokenRefundSchema = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('open'), until: epochMs, usedFrom: z.optional(epochMs) }),
+  z.object({ state: z.literal('asked') }),
+]);
+export type TokenRefund = z.infer<typeof tokenRefundSchema>;
+
 const tokenFields = {
   v: z.literal(1),
   /** b64url(SHA-256(tvId)): the TV checks the token is its own. */
@@ -297,7 +316,7 @@ const MAX_TOKEN_MS = LICENCE_TOKEN_MAX_DAYS * 86400000;
 export const licenceTokenDocSchema = z
   .discriminatedUnion('state', [
     z.object({ ...tokenFields, state: z.literal('trial'), trialEnds: epochMs }),
-    z.object({ ...tokenFields, state: z.literal('licensed'), licence: licenceSchema }),
+    z.object({ ...tokenFields, state: z.literal('licensed'), licence: licenceSchema, refund: z.optional(tokenRefundSchema) }),
     z.object({ ...tokenFields, state: z.literal('locked'), blocked: z.optional(z.literal(true)) }),
     z.object({ ...tokenFields, state: z.literal('exempt') }),
   ])

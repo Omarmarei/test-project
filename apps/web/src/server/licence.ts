@@ -61,13 +61,14 @@
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { sha256, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
-import type { CodeLicence, Licence, LicencePolicy, LicenceProduct, LicenceTokenDoc, LicenceTokenResponse, OfferedCountries, RuleInput, Seat, SeatRemoveRefusal } from '@lablo/protocol';
+import type { CodeLicence, Licence, LicencePolicy, LicenceProduct, LicenceTokenDoc, LicenceTokenResponse, OfferedCountries, RuleInput, Seat, SeatRemoveRefusal, TokenRefund } from '@lablo/protocol';
 import {
   bytes32,
   householdSeatRequestSchema,
   LICENCE_SEATS_MAX,
   licenceCheckRequestSchema,
   licenceRedeemRequestSchema,
+  licenceRefundRequestSchema,
   licenceRuleFor,
   offeredIn,
   paymentStartRequestSchema,
@@ -80,6 +81,7 @@ import {
   seatRemoveRequestSchema,
 } from '@lablo/protocol';
 import { RETENTION_DAYS } from '@lablo/protocol/legal-common';
+import { refundRule } from '@lablo/protocol/refunds';
 import type { PrismaClient } from '../generated/prisma/client';
 import { codeMailLater } from './buyer-mail';
 import { requestCountry } from './config';
@@ -172,7 +174,7 @@ export const LICENCE_BODY_MAX_BYTES = 2048;
  * one limit, and its seat list has its own. A purchase reads Samsung's list, so it has its own too;
  * so do Samsung's CheckValues (a shelf asks one, a restore one per page of its purchase list).
  */
-export const LICENCE_LIMITS: Readonly<Record<'check' | 'register' | 'redeem' | 'household' | 'code' | 'seats' | 'purchase' | 'store', { readonly scope: string; readonly rule: RateRule }>> = {
+export const LICENCE_LIMITS: Readonly<Record<'check' | 'register' | 'redeem' | 'household' | 'code' | 'seats' | 'purchase' | 'store' | 'refund', { readonly scope: string; readonly rule: RateRule }>> = {
   check: { scope: 'licence-check', rule: { limit: 120, windowMs: 600_000 } },
   register: { scope: 'licence-register', rule: { limit: 100, windowMs: 86_400_000 } },
   redeem: { scope: 'licence-redeem', rule: { limit: 10, windowMs: 3_600_000 } },
@@ -181,6 +183,7 @@ export const LICENCE_LIMITS: Readonly<Record<'check' | 'register' | 'redeem' | '
   seats: { scope: 'licence-seats', rule: { limit: 60, windowMs: 600_000 } },
   purchase: { scope: 'licence-purchase', rule: { limit: 20, windowMs: 600_000 } },
   store: { scope: 'licence-store', rule: { limit: 60, windowMs: 600_000 } },
+  refund: { scope: 'licence-refund', rule: { limit: 10, windowMs: 3_600_000 } },
 };
 
 export interface LicenceDeps {
@@ -419,6 +422,9 @@ interface KnownTv {
   readonly noTrial: boolean;
 }
 
+/** What `KnownTv` reads of a TV's row. */
+const KNOWN_TV_FIELDS = { tvIdHash: true, firstSeen: true, lockFrom: true, lockCountry: true, noTrial: true } as const;
+
 /**
  * Whether the admin panel refuses this request (RELAY step 94c3a, docs/design/admin-panel.md
  * "### 3. TVs, countries, blocking and abuse"): the TV is blocked (`Trial.blockedAt`), the
@@ -591,7 +597,8 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
   const base = { v: 1 as const, tvIdHash: tv.tvIdHash, seats, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, ...(codeLicence === null ? {} : { codeLicence }) };
   let doc: LicenceTokenDoc;
   if (step.state === 'licensed') {
-    doc = { ...base, state: 'licensed', licence: step.licence };
+    const refund = await refundOf(deps, tv, householdId, input, now);
+    doc = { ...base, state: 'licensed', licence: step.licence, ...(refund === null ? {} : { refund }) };
   } else if (step.state === 'exempt') {
     doc = { ...base, state: 'exempt' };
   } else {
@@ -600,6 +607,124 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
     doc = trial.state === 'trial' ? { ...base, state: 'trial', trialEnds: trial.trialEnds } : { ...base, state: 'locked' };
   }
   return signLicenceToken(JSON.stringify(doc), deps.signer.secretKey);
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Until when a purchase made at `at` in `country` can be taken back for a change of mind
+ * (`refundRule`), or null where there is no rule or no country. The day of the purchase isn't
+ * counted, so the last day is a whole one.
+ */
+export function refundUntil(country: string | null, at: number): { readonly until: number; readonly used: boolean } | null {
+  const rule = refundRule(country, at);
+  return rule === null || rule === 'unknown' ? null : { until: at + (rule.days + 1) * DAY_MS, used: rule.used };
+}
+
+/** A paid licence a TV may ask the money back for, as `paidLicencesOf` reads it. */
+interface PaidLicence {
+  /** The store and the reference's hash its payment is known by (a website code's: its order's). */
+  readonly store: string;
+  readonly refHash: string;
+  readonly householdId: string | null;
+  readonly at: Date;
+  readonly country: string | null;
+  readonly amount: string | null;
+  readonly currency: string | null;
+  /** It came by a code typed on a TV (a website order's). */
+  readonly typed: boolean;
+  /** The money was asked for already. */
+  readonly asked: boolean;
+}
+
+/**
+ * The paid licences, not refunded, that this TV may ask the money back for: its own or its
+ * household's (`householdId`), bought by this TV or by no TV the server knows. One that another TV
+ * of the household bought is that TV's to ask for. A voucher counts when a website order paid for it.
+ */
+function paidLicencesOf(client: PrismaClient, tvIdHash: string, householdId: string | null): Promise<PaidLicence[]> {
+  return client.$queryRaw<PaidLicence[]>`
+    SELECT p.*, EXISTS (SELECT 1 FROM "PaymentIssue" AS i WHERE i."kind" = 'refund_asked' AND i."store" = p."store" AND i."refHash" = p."refHash") AS "asked"
+    FROM (
+      SELECT CASE WHEN l."store" = 'voucher' THEN 'paymentwall' ELSE l."store" END AS "store",
+        CASE WHEN l."store" = 'voucher' THEN o."refHash" ELSE l."receiptHash" END AS "refHash",
+        l."householdId" AS "householdId",
+        CASE WHEN l."store" = 'voucher' THEN o."paidAt" ELSE l."createdAt" END AS "at",
+        CASE WHEN l."store" = 'voucher' THEN o."country" ELSE l."country" END AS "country",
+        CASE WHEN l."store" = 'voucher' THEN o."amount" ELSE l."amount" END AS "amount",
+        CASE WHEN l."store" = 'voucher' THEN o."currency" ELSE l."currency" END AS "currency",
+        l."store" = 'voucher' AS "typed"
+      FROM "Licence" AS l LEFT JOIN "WebOrder" AS o ON o."codeHash" = l."voucherHash"
+      WHERE l."refundedAt" IS NULL
+        AND (l."tvIdHash" = ${tvIdHash} OR l."householdId" = ${householdId}::text)
+        AND (l."coveredTvIdHash" IS NULL OR l."coveredTvIdHash" = ${tvIdHash})
+        AND (l."store" <> 'voucher' OR o."paidAt" IS NOT NULL)
+    ) AS p
+    ORDER BY p."at", p."refHash"`;
+}
+
+/** `row`'s refund at `now`: null where its country gives none, or where it doesn't once the code was typed. */
+function refundWindow(row: PaidLicence): { readonly until: number; readonly used: boolean } | null {
+  const window = refundUntil(row.country, row.at.getTime());
+  return window === null || (row.typed && !window.used) ? null : window;
+}
+
+/**
+ * The token's `refund` (docs/runbooks/licence.md, "When a buyer wants the money back"): null when this
+ * TV has nothing to ask for now; `asked` once it asked; else until when it may. `usedFrom` is there
+ * where a licence that was used isn't paid back: from then on (the trial's end, or the purchase if
+ * that is later) playing something uses it, which only the TV knows.
+ */
+async function refundOf(deps: LicenceDeps, tv: KnownTv, householdId: string | null, input: RuleInput, now: number): Promise<TokenRefund | null> {
+  const client = deps.db();
+  const rows = (await paidLicencesOf(client, tv.tvIdHash, householdId)).flatMap((row) => {
+    const window = refundWindow(row);
+    return window === null || window.until <= now ? [] : [{ row, window }];
+  });
+  if (rows.length === 0) return null;
+  const open = rows.filter(({ row }) => !row.asked);
+  if (open.length === 0) return { state: 'asked' };
+  // The one that stays open longest: a TV rarely has two.
+  const last = open.reduce((a, b) => (b.window.until > a.window.until ? b : a));
+  if (last.window.used) return { state: 'open', until: last.window.until };
+  const rule = tvRuleOf(deps.policy, tv, input);
+  // With no rule that locks the TV there was no trial to end: it counts from the purchase.
+  const trialEnds = rule === null || !rule.lock ? 0 : lockFromAt(tv, rule.from) + (tv.noTrial ? 0 : (deps.policy?.trialDays ?? 0)) * RULE_DAY_MS;
+  return { state: 'open', until: last.window.until, usedFrom: Math.max(trialEnds, last.row.at.getTime()) };
+}
+
+/**
+ * `POST /v1/licence/refund-request`: the TV's buyer changed their mind. Keeps one `refund_asked` issue for
+ * each paid licence this TV may ask for whose days aren't over (the panel lists them; a person pays
+ * the money back, which ends the licence), then answers the TV's token, whose `refund` says `asked`.
+ * Asking again adds nothing. 409 `conflict` with no paid licence of this TV's, `none_here` where the
+ * country of the purchase gives no refund for a change of mind, `too_late` once its days are over. A
+ * blocked TV may ask too: what it paid is still its buyer's.
+ */
+export async function askRefund(deps: LicenceDeps, request: Request): Promise<Response> {
+  const refused = await limited(deps, request, 'refund');
+  if (refused !== null) return refused;
+  const body = await readAppBody(deps, request, licenceRefundRequestSchema);
+  if (!body.ok) return body.response;
+  const tvIdHash = await knownTv(deps, body.value);
+  if (tvIdHash instanceof Response) return tvIdHash;
+  const now = deps.now();
+  const client = deps.db();
+  const seat = await client.seat.findUnique({ where: { tvIdHash }, select: { householdId: true } });
+  const paid = await paidLicencesOf(client, tvIdHash, seat?.householdId ?? null);
+  if (paid.length === 0) return apiError(409, 'conflict', TV_CORS);
+  const ruled = paid.flatMap((row) => {
+    const window = refundWindow(row);
+    return window === null ? [] : [{ row, window }];
+  });
+  if (ruled.length === 0) return apiError(409, 'none_here', TV_CORS);
+  const open = ruled.filter(({ window }) => window.until > now);
+  if (open.length === 0) return apiError(409, 'too_late', TV_CORS);
+  for (const { row } of open) {
+    await paymentIssue(deps, 'refund_asked', row.store, row.refHash, { householdId: row.householdId, tvIdHash, price: paidPrice(row.amount, row.currency) }, now);
+  }
+  const tv = await client.trial.findUniqueOrThrow({ where: { tvIdHash }, select: KNOWN_TV_FIELDS });
+  return json(await tokenFor(deps, tv, ruleInput(request, body.value), now), 200, TV_CORS);
 }
 
 /**
@@ -820,22 +945,24 @@ function newSeatId(): string {
   return toBase64Url(new Uint8Array(randomBytes(16)));
 }
 
-type Locked = { readonly householdId: string } | 'unknown' | 'unauthorized' | 'blocked';
+type Locked = { readonly householdId: string } | 'unknown' | 'unauthorized' | 'blocked' | 'replaced';
 
 /**
  * The household's row, locked until the transaction ends; refused when unknown, for another auth,
- * or frozen (step 94c3a: read again under the lock, so a freeze can't race a join or a removal).
+ * or frozen (step 94c3a: read again under the lock, so a freeze can't race a join or a removal), or
+ * once its licences moved to another household (`movedTo`: its code was replaced).
  */
 async function lockHousehold(tx: Pick<PrismaClient, '$queryRaw'>, householdId: string, authHash: string): Promise<Locked> {
-  const rows = await tx.$queryRaw<{ authHash: string; frozen: boolean }[]>`SELECT "authHash", "frozenAt" IS NOT NULL AS "frozen" FROM "Household" WHERE "id" = ${householdId} FOR UPDATE`;
+  const rows = await tx.$queryRaw<{ authHash: string; frozen: boolean; replaced: boolean }[]>`SELECT "authHash", "frozenAt" IS NOT NULL AS "frozen", "movedTo" IS NOT NULL AS "replaced" FROM "Household" WHERE "id" = ${householdId} FOR UPDATE`;
   if (rows.length === 0) return 'unknown';
   if (!sameHash(rows[0]!.authHash, authHash)) return 'unauthorized';
-  return rows[0]!.frozen ? 'blocked' : { householdId };
+  return rows[0]!.frozen ? 'blocked' : rows[0]!.replaced ? 'replaced' : { householdId };
 }
 
 /** The answer to a household refusal. */
-function refusedBy(outcome: 'unknown' | 'unauthorized' | 'blocked' | 'elsewhere' | 'full' | 'missing'): Response {
+function refusedBy(outcome: 'unknown' | 'unauthorized' | 'blocked' | 'replaced' | 'elsewhere' | 'full' | 'missing'): Response {
   if (outcome === 'blocked') return blockedAnswer();
+  if (outcome === 'replaced') return apiError(410, 'replaced', TV_CORS);
   if (outcome === 'unauthorized') return apiError(401, 'unauthorized', TV_CORS);
   if (outcome === 'unknown' || outcome === 'missing') return apiError(404, 'not_found', TV_CORS);
   return apiError(409, 'conflict', TV_CORS);
@@ -1038,9 +1165,11 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
   const tv = await claimTv(deps, request, body.value, now, { householdId });
   if (tv instanceof Response) return tv;
   const client = deps.db();
-  const home = await client.household.findUnique({ where: { id: householdId }, select: { authHash: true } });
+  const home = await client.household.findUnique({ where: { id: householdId }, select: { authHash: true, movedTo: true } });
   if (home === null) return refusedBy('unknown');
   if (!sameHash(home.authHash, tokenHash(auth)!)) return refusedBy('unauthorized');
+  // Paid on a code that was replaced meanwhile: the licence goes where the household's others went.
+  const ownerId = home.movedTo ?? householdId;
 
   let unapplied = false;
   // Step 94e4 (review line 8): Samsung's price for the invoice (before promotions), when it reads.
@@ -1056,8 +1185,9 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
   const receiptHash = storeRefHash(receipt);
   // Step 94c3a: paid, then refused. The invoice is real (verified), so it is kept as an issue for
   // the admin panel, not applied, and no licence is written.
-  if (tv === 'blocked') {
-    await paymentIssue(deps, 'blocked', store, receiptHash, householdId, tokenHash(body.value.tvId)!, now);
+  // `claimTv` asked about the household the TV named; the one the licence would go to counts too.
+  if (tv === 'blocked' || (ownerId !== householdId && (await refusalOf(client, null, ownerId)))) {
+    await paymentIssue(deps, 'blocked', store, receiptHash, { householdId: ownerId, tvIdHash: tokenHash(body.value.tvId)!, price }, now);
     return blockedAnswer();
   }
   // ON CONFLICT DO NOTHING: a retry, or two at once, keep the one row; it tells whose it is. The
@@ -1066,9 +1196,9 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
   // price is that country's, and the daily re-read asks for the same list. Else the request's geo
   // country (step 94e4).
   const paid = { ...(price ?? NO_PRICE), country: samsung === null ? requestCountry(request.headers) : country };
-  const made = await client.licence.createMany({ data: [{ householdId, kind: product, until: null, store, receiptHash, coveredTvIdHash: tv.tvIdHash, createdAt: new Date(now), ...paid }], skipDuplicates: true });
+  const made = await client.licence.createMany({ data: [{ householdId: ownerId, kind: product, until: null, store, receiptHash, coveredTvIdHash: tv.tvIdHash, createdAt: new Date(now), ...paid }], skipDuplicates: true });
   const kept = await client.licence.findUnique({ where: { store_receiptHash: { store, receiptHash } }, select: { householdId: true } });
-  if (kept?.householdId !== householdId) return apiError(409, 'conflict', TV_CORS);
+  if (kept?.householdId !== ownerId) return apiError(409, 'conflict', TV_CORS);
   if (samsung !== null && unapplied) await samsung.apply(householdId, country, receipt);
   // Step 94f6a: a Samsung sale's push, once (a retry or a restore wrote nothing).
   if (samsung !== null && made.count > 0) alertLater(deps, () => Promise.resolve({ kind: 'sale', product, channel: 'samsung', country: paid.country, amount: paid.amount, currency: paid.currency, usd: null }));
@@ -1127,10 +1257,11 @@ export async function startPayment(deps: LicenceDeps, request: Request): Promise
   if (tvIdHash instanceof Response) return tvIdHash;
   const { householdId, auth } = body.value;
   const client = deps.db();
-  const home = await client.household.findUnique({ where: { id: householdId }, select: { authHash: true } });
+  const home = await client.household.findUnique({ where: { id: householdId }, select: { authHash: true, movedTo: true } });
   if (home === null) return refusedBy('unknown');
   if (!sameHash(home.authHash, tokenHash(auth)!)) return refusedBy('unauthorized');
   if (await refusalOf(client, tvIdHash, householdId)) return blockedAnswer();
+  if (home.movedTo !== null) return refusedBy('replaced');
   const seat = await client.seat.findUnique({ where: { tvIdHash }, select: { householdId: true } });
   if (seat?.householdId !== householdId) return refusedBy('elsewhere');
   // Step 90c1: the upgrade starts only for a code holding a One and no Home; nothing written.
@@ -1182,15 +1313,30 @@ export async function householdCountry(client: PrismaClient, householdId: string
 }
 
 /**
- * A payment taken with no licence written, which the admin panel lists (`PaymentIssue`) for
- * support to refund or apply: kind `blocked` for a blocked TV or a frozen household (RELAY step
- * 94c3a), `under_floor` for a Paymentwall purchase under its product's floor (step 94e2, review
- * line 3; Paymentwall resends it), `paid_twice` for a second payment of a paid website order (step
- * 94f3, the panel's red list). Its reference's hash only; a repeat (a restore, a resent
- * pingback) adds nothing.
+ * The payments that wait for a person, which the admin panel lists (`PaymentIssue`, CHECK
+ * `PaymentIssue_kind`):
+ * - no licence was written: `blocked` for a blocked TV or a frozen household (RELAY step 94c3a),
+ *   `under_floor` for a Paymentwall purchase under its product's floor (step 94e2, review line 3;
+ *   Paymentwall resends it), `paid_twice` for a second payment of a paid website order (step 94f3),
+ *   `unknown_order` for one of a household, an order or a product the server doesn't have;
+ * - `paid_late`: a website order paid after its code could still be mailed (`ORDER_LATE_MS`), so its
+ *   buyer may never have seen the code;
+ * - `refund_asked`: the buyer asked for the money back on a TV (`askRefund`);
+ * - `samsung_cancelled`: Samsung took the payment back (the daily re-read, samsung-recheck.ts).
  */
-async function paymentIssue(deps: LicenceDeps, kind: 'blocked' | 'under_floor' | 'paid_twice', store: string, refHash: string, householdId: string | null, tvIdHash: string | null, now: number): Promise<void> {
-  const made = await deps.db().paymentIssue.createMany({ data: [{ kind, store, refHash, householdId, tvIdHash, at: new Date(now) }], skipDuplicates: true });
+export const PAYMENT_ISSUES = ['blocked', 'under_floor', 'paid_twice', 'unknown_order', 'paid_late', 'refund_asked', 'samsung_cancelled'] as const;
+export type PaymentIssueKind = (typeof PAYMENT_ISSUES)[number];
+
+/** Whose payment an issue is, and what was paid, as far as the store said. */
+interface IssueOf {
+  readonly householdId: string | null;
+  readonly tvIdHash: string | null;
+  readonly price: PaidPrice | null;
+}
+
+/** Keeps a payment's issue: its reference's hash only; a repeat (a restore, a resent pingback) adds nothing. */
+async function paymentIssue(deps: LicenceDeps, kind: PaymentIssueKind, store: string, refHash: string, { householdId, tvIdHash, price }: IssueOf, now: number): Promise<void> {
+  const made = await deps.db().paymentIssue.createMany({ data: [{ kind, store, refHash, householdId, tvIdHash, at: new Date(now), ...(price ?? NO_PRICE) }], skipDuplicates: true });
   if (made.count > 0) alertLater(deps, () => Promise.resolve({ kind: 'issue', issue: kind, store }));
 }
 
@@ -1234,7 +1380,7 @@ async function floorRefusal(deps: LicenceDeps, params: ReadonlyMap<string, strin
     return pingbackRefused(503, 'unavailable', `floor: ${error.name}`);
   }
   if (paidAtLeast(params.get('REVENUE_PAYMENT'), floor)) return null;
-  if (params.get('is_test') !== '1') await paymentIssue(deps, 'under_floor', 'paymentwall', storeRefHash(params.get('ref')!), householdId, null, deps.now());
+  if (params.get('is_test') !== '1') await paymentIssue(deps, 'under_floor', 'paymentwall', storeRefHash(params.get('ref')!), { householdId, tvIdHash: null, price: pingbackPrice(params) }, deps.now());
   return pingbackRefused(400, 'bad_request', 'price');
 }
 
@@ -1244,6 +1390,43 @@ async function floorRefusal(deps: LicenceDeps, params: ReadonlyMap<string, strin
  */
 function pingbackPaidPrice(params: ReadonlyMap<string, string>): PaidPrice | null {
   return paidPrice(params.get(PAYMENTWALL_PAID_PARAMS.amount), params.get(PAYMENTWALL_PAID_PARAMS.currency));
+}
+
+/** What a pingback says was paid, for an issue: in the buyer's currency, else its US dollars. */
+function pingbackPrice(params: ReadonlyMap<string, string>): PaidPrice | null {
+  return pingbackPaidPrice(params) ?? paidPrice(paidUsd(params.get('REVENUE_PAYMENT')), 'USD');
+}
+
+/**
+ * A pingback for something the server doesn't have (`why`: the household, the order or the
+ * product): 404 when live (Paymentwall resends, and its dashboard shows it), and a payment (type 0)
+ * is kept as an `unknown_order` issue, since nobody got a licence for it. `OK` with nothing written
+ * for a test pingback.
+ */
+async function pingbackUnknown(deps: LicenceDeps, params: ReadonlyMap<string, string>, type: '0' | '2', why: string): Promise<Response> {
+  if (params.get('is_test') === '1') {
+    console.info(`licence: paymentwall test pingback changed nothing (${why})`);
+    return pingbackOk();
+  }
+  if (type === '0') await paymentIssue(deps, 'unknown_order', 'paymentwall', storeRefHash(params.get('ref')!), { householdId: null, tvIdHash: null, price: pingbackPrice(params) }, deps.now());
+  return pingbackRefused(404, 'not_found', why);
+}
+
+/**
+ * Tells the phone when a refund left a paid upgrade with no One beside it: it counts for nothing
+ * now, so its price goes back too (the panel's red list names it, with its amount).
+ */
+function upgradeAloneLater(deps: LicenceDeps, licence: { readonly voucherHash: string } | { readonly receiptHash: string }): void {
+  alertLater(deps, async () => {
+    const client = deps.db();
+    const owners = await client.licence.findMany({ where: { ...licence, kind: 'one', householdId: { not: null } }, select: { householdId: true } });
+    for (const { householdId } of owners) {
+      const kinds = (await client.licence.findMany({ where: { householdId, refundedAt: null, kind: { in: ['one', 'upgrade'] } }, select: { kind: true, store: true } }));
+      const upgrade = kinds.find((row) => row.kind === 'upgrade');
+      if (upgrade !== undefined && !kinds.some((row) => row.kind === 'one')) return { kind: 'issue', issue: 'upgrade_alone', store: upgrade.store };
+    }
+    return null;
+  });
 }
 
 /** The pingback's answer: `OK`, as plain text. Paymentwall resends anything else every 30 minutes. */
@@ -1276,8 +1459,9 @@ function pingbackRefused(status: number, error: ApiError, why: string): Response
  * - **Type 2** marks it refunded in one statement, writing it refunded if its purchase never came,
  *   so the purchase arriving later adds nothing; a second refund keeps the first date.
  * - **Any other type** answers `OK` and changes nothing.
- * - **An unknown household or product:** 404 when live (Paymentwall resends, and its dashboard
- *   shows it); `OK` with nothing written for a test pingback (`is_test=1`).
+ *   It goes by `ref` alone where its licence is here, whatever household holds it now.
+ * - **An unknown household or product:** `pingbackUnknown`. A household whose code was replaced
+ *   (`movedTo`) stands for the one its licences moved to.
  * - **A test purchase in production** (`is_test=1`, type 0; step 98c1) counts only while
  *   `PAYMENTWALL_TEST_UNTIL` says so (`testPaymentsOpen`); else `OK` with nothing written or read.
  *
@@ -1302,17 +1486,19 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
   const product = productOfStoreId(field('goodsid'));
   const orderId = pingbackOrderId(field('uid'));
   if (orderId !== null) return orderPingback(deps, query.params, type, product, orderId, new URL(request.url).origin);
-  const householdId = pingbackHouseholdId(field('uid'));
-  // A uid that can't be a household id is unknown without a database read.
-  const unknown = product === null ? 'product' : !bytes32.safeParse(householdId).success || (await deps.db().household.count({ where: { id: householdId } })) === 0 ? 'household' : null;
-  if (unknown !== null) {
-    if (query.params.get('is_test') !== '1') return pingbackRefused(404, 'not_found', unknown);
-    console.info(`licence: paymentwall test pingback changed nothing (${unknown})`);
-    return pingbackOk();
-  }
   const now = deps.now();
   const at = new Date(now);
   const receiptHash = storeRefHash(field('ref'));
+  if (type === '2') {
+    // By the payment first: its licence may have moved to another household since.
+    const known = await refundKept(deps, receiptHash, at, field('is_test') === '1');
+    if (known) return pingbackOk();
+  }
+  const uid = pingbackHouseholdId(field('uid'));
+  if (product === null) return pingbackUnknown(deps, query.params, type, 'product');
+  // A uid that can't be a household id is unknown without reading for one.
+  const householdId = bytes32.safeParse(uid).success ? await heldBy(deps.db(), uid) : null;
+  if (householdId === null) return pingbackUnknown(deps, query.params, type, 'household');
   const client = deps.db();
   // No product sold ends (decision 20): the rows have no `until`.
   if (type === '0') {
@@ -1320,13 +1506,13 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
     const start = await paymentStartAt(client, householdId, now);
     // Where it was bought, as `householdCountry` says it, from this read of the start.
     const country = start?.country ?? (await seatsCountry(client, householdId));
-    const refusal = await floorRefusal(deps, query.params, product!, country, householdId);
+    const refusal = await floorRefusal(deps, query.params, product, country, householdId);
     if (refusal !== null) return refusal;
     const coveredTvIdHash = start?.tvIdHash ?? null;
     // Step 94c3a: paid for a frozen household or from a blocked TV: answered as ever (no resends),
     // no licence, an issue for the admin panel. A refund (type 2) is still recorded below.
     if (await refusalOf(client, coveredTvIdHash, householdId)) {
-      await paymentIssue(deps, 'blocked', 'paymentwall', receiptHash, householdId, coveredTvIdHash, now);
+      await paymentIssue(deps, 'blocked', 'paymentwall', receiptHash, { householdId, tvIdHash: coveredTvIdHash, price: pingbackPaidPrice(query.params) ?? start?.price ?? pingbackPrice(query.params) }, now);
       console.warn('licence: paymentwall payment refused (blocked): no licence, kept as a payment issue');
       return pingbackOk();
     }
@@ -1353,25 +1539,55 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
       RETURNING ("xmax" = 0) AS inserted`;
     // The sale's push, for a new row only: not a resend, nor a purchase its refund came before.
     if (written[0]?.inserted === true) {
-      const sale: PaymentEvent = { kind: 'sale', product: product!, channel, country, amount: price?.amount ?? null, currency: price?.currency ?? null, usd, test: field('is_test') === '1' };
+      const sale: PaymentEvent = { kind: 'sale', product, channel, country, amount: price?.amount ?? null, currency: price?.currency ?? null, usd, test: field('is_test') === '1' };
       alertLater(deps, () => Promise.resolve(sale));
     }
   } else {
-    // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
-    // `fresh`: this refund set the date (a second refund keeps the first), for its push (step 94f6a).
-    const refunded = await client.$queryRaw<{ fresh: boolean; kind: string; amount: string | null; currency: string | null; usd: string | null; country: string | null; channel: string | null }[]>`
-      INSERT INTO "Licence" ("householdId", "kind", "until", "store", "receiptHash", "refundedAt", "createdAt")
-      VALUES (${householdId}, ${product}, NULL, 'paymentwall', ${receiptHash}, ${at}::timestamp(3), ${at}::timestamp(3))
-      ON CONFLICT ("store", "receiptHash") DO UPDATE SET "refundedAt" = COALESCE("Licence"."refundedAt", EXCLUDED."refundedAt")
-      RETURNING ("refundedAt" = ${at}::timestamp(3)) AS fresh, "kind", "amount", "currency", "usd"::text AS usd, "country", "channel"`;
-    const row = refunded[0];
-    if (row?.fresh === true) {
-      const refund: PaymentEvent = { kind: 'refund', product: row.kind, channel: row.channel, country: row.country, amount: row.amount, currency: row.currency, usd: row.usd, test: field('is_test') === '1' };
-      alertLater(deps, () => Promise.resolve(refund));
-    }
+    // Its purchase never came (`refundKept` found no licence): written refunded, so the purchase
+    // arriving later adds nothing. One that arrived since, or another refund, wrote the row first:
+    // then it is marked as any other.
+    const test = field('is_test') === '1';
+    const made = await client.licence.createMany({ data: [{ householdId, kind: product, until: null, store: 'paymentwall', receiptHash, refundedAt: at, createdAt: at }], skipDuplicates: true });
+    if (made.count === 0) await refundKept(deps, receiptHash, at, test);
+    else alertLater(deps, () => Promise.resolve({ kind: 'refund', product, channel: null, country: null, amount: null, currency: null, usd: null, test }));
   }
   return pingbackOk();
 }
+
+/** The household `id`'s licences are in now: itself, or the one they moved to when its code was replaced; null for one the server doesn't have. */
+async function heldBy(client: PrismaClient, id: string): Promise<string | null> {
+  const row = await client.household.findUnique({ where: { id }, select: { movedTo: true } });
+  if (row === null) return null;
+  if (row.movedTo === null) return id;
+  return (await client.household.count({ where: { id: row.movedTo } })) === 0 ? null : row.movedTo;
+}
+
+/**
+ * Marks the licence of a Paymentwall payment refunded at `at`, found by the payment alone; a second
+ * refund keeps the first date. False when the server has no licence for it.
+ */
+async function refundKept(deps: LicenceDeps, receiptHash: string, at: Date, test: boolean): Promise<boolean> {
+  // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
+  // `fresh`: this refund set the date (a second refund keeps the first), for its push (step 94f6a).
+  const refunded = await deps.db().$queryRaw<{ fresh: boolean; kind: string; amount: string | null; currency: string | null; usd: string | null; country: string | null; channel: string | null }[]>`
+    UPDATE "Licence" SET "refundedAt" = COALESCE("refundedAt", ${at}::timestamp(3))
+    WHERE "store" = 'paymentwall' AND "receiptHash" = ${receiptHash}
+    RETURNING ("refundedAt" = ${at}::timestamp(3)) AS fresh, "kind", "amount", "currency", "usd"::text AS usd, "country", "channel"`;
+  const row = refunded[0];
+  if (row === undefined) return false;
+  if (row.fresh) {
+    alertLater(deps, () => Promise.resolve({ kind: 'refund', product: row.kind, channel: row.channel, country: row.country, amount: row.amount, currency: row.currency, usd: row.usd, test }));
+    upgradeAloneLater(deps, { receiptHash });
+  }
+  return true;
+}
+
+/**
+ * How long after its making a website order's payment is late: past this its code can't be taken for
+ * shown or mailed any more (its browser and its mail keep it as long), so a payment is kept as `paid_late`
+ * unless the code is still there to mail.
+ */
+export const ORDER_LATE_MS = 7 * DAY_MS;
 
 /**
  * The pingback for a website order's `uid` (step 78w2; `sale.ts` makes the orders), after the
@@ -1384,7 +1600,8 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
  *   writes nothing and is logged: support refunds it in Paymentwall's dashboard. Then, after the
  *   answer (`deps.later`), the code mail to the address given with the order, if any (step 87b1,
  *   `deliverCodeMail`): a resent `ref` tries it again, and it goes at most once. The answer is
- *   `OK` whatever the mail does.
+ *   `OK` whatever the mail does. A payment `ORDER_LATE_MS` after the order, with no code left to
+ *   mail, is kept as a `paid_late` issue: support gives the buyer the code.
  * - **Type 2**, in one transaction of four statements: the order takes its refund time (and the
  *   `ref`'s hash if its payment never came) where its `ref` is none or this one; its voucher is
  *   closed; then every licence the voucher gave is refunded; then the buyer's row (its address and
@@ -1395,13 +1612,9 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
  */
 async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, string>, type: '0' | '2', product: LicenceProduct | null, orderId: string, origin: string): Promise<Response> {
   const client = deps.db();
-  const order = product === null ? null : await client.webOrder.findUnique({ where: { id: orderId }, select: { kind: true, country: true } });
+  const order = product === null ? null : await client.webOrder.findUnique({ where: { id: orderId }, select: { kind: true, country: true, createdAt: true, amount: true, currency: true } });
   const unknown = product === null ? 'product' : order === null ? 'order' : order.kind !== product ? 'product' : null;
-  if (unknown !== null) {
-    if (params.get('is_test') !== '1') return pingbackRefused(404, 'not_found', unknown);
-    console.info(`licence: paymentwall test pingback changed nothing (${unknown})`);
-    return pingbackOk();
-  }
+  if (unknown !== null) return pingbackUnknown(deps, params, type, unknown);
   if (type === '0') {
     const refusal = await floorRefusal(deps, params, product!, order!.country, null);
     if (refusal !== null) return refusal;
@@ -1427,12 +1640,14 @@ async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, stri
       if (kept !== null && kept.refHash !== refHash) {
         console.warn('licence: paymentwall order paid twice (refund the second payment in Paymentwall)');
         // The panel's red list (step 94f3, review line 12): one row per second payment.
-        await paymentIssue(deps, 'paid_twice', 'paymentwall', refHash, null, null, at.getTime());
+        await paymentIssue(deps, 'paid_twice', 'paymentwall', refHash, { householdId: null, tvIdHash: null, price: pingbackPrice(params) }, at.getTime());
         return pingbackOk();
       }
       // Step 94e4 (review line 8): an order its refund came before still takes its dollars.
       if (kept !== null) await client.$executeRaw`UPDATE "WebOrder" SET "usd" = COALESCE("usd", ${usd}::numeric) WHERE "id" = ${orderId} AND "refHash" = ${refHash}`;
     } else {
+      const late = at.getTime() - order!.createdAt.getTime() > ORDER_LATE_MS && (await client.buyerMail.count({ where: { orderId, sealedCode: { not: null } } })) === 0;
+      if (late) await paymentIssue(deps, 'paid_late', 'paymentwall', refHash, { householdId: null, tvIdHash: null, price: paidPrice(order!.amount, order!.currency) }, at.getTime());
       // Step 94f6a: the sale's push, once (this payment made the voucher).
       alertLater(deps, () => orderEvent(deps, 'sale', orderId));
     }
@@ -1448,15 +1663,18 @@ async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, stri
       RETURNING "codeHash", ("refundedAt" = ${at}::timestamp(3)) AS fresh`;
     if (closed.length === 0) {
       console.info('licence: paymentwall order refund of another payment changed nothing');
-      return false;
+      return null;
     }
     const codeHash = closed[0]!.codeHash;
     await tx.$executeRaw`UPDATE "Voucher" SET "uses" = "maxUses" WHERE "codeHash" = ${codeHash}`;
     await tx.$executeRaw`UPDATE "Licence" SET "refundedAt" = ${at}::timestamp(3) WHERE "voucherHash" = ${codeHash} AND "refundedAt" IS NULL`;
     await tx.buyerMail.deleteMany({ where: { orderId } });
-    return closed[0]!.fresh;
+    return closed[0]!.fresh ? codeHash : null;
   });
-  if (fresh) alertLater(deps, () => orderEvent(deps, 'refund', orderId));
+  if (fresh !== null) {
+    alertLater(deps, () => orderEvent(deps, 'refund', orderId));
+    upgradeAloneLater(deps, { voucherHash: fresh });
+  }
   return pingbackOk();
 }
 

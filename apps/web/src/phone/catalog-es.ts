@@ -417,6 +417,7 @@ export const ES: Readonly<Record<MessageKey, Message>> = {
   'buy.storageTitle': 'No se puede guardar su código',
   'buy.storage': 'Este navegador no guardará su código mientras paga, así que el pago no se inició. Permita que este sitio almacene datos o use otro navegador.',
   'buy.limited': 'Demasiados intentos. Espere unos minutos e inténtelo de nuevo.',
+  'buy.dayLimit': 'Se pueden pedir como máximo 10 códigos al día desde un mismo lugar, y ya se han pedido. No se ha pagado nada. Inténtelo de nuevo mañana o escríbanos.',
   'buy.failed': 'No se pudo iniciar el pago. Inténtelo de nuevo más tarde.',
   'buy.tryAgain': 'Reintentar',
   'buy.confirming': 'Confirmando su pago…',

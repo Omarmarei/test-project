@@ -275,7 +275,7 @@ export interface DeskTvChecks {
 const TV_CHECK_FIELDS = { blockedAt: true, lastCheckAt: true, lastAppVersion: true, country: true, storeCountry: true, vpnSeenAt: true } as const;
 const NO_CHECKS: DeskTvChecks = { blockedAt: null, lastCheckAt: null, lastAppVersion: null, country: null, storeCountry: null, vpnSeenAt: null };
 
-/** A payment refused (step 94c3a: paid at its store, no licence written), or cancelled at Samsung (step 98c3). */
+/** A payment that needed a person (`licence.ts`'s PAYMENT_ISSUES): no licence written, the money asked back, or cancelled at Samsung. */
 export interface DeskPaymentIssue {
   readonly id: bigint;
   readonly kind: string;
@@ -283,9 +283,12 @@ export interface DeskPaymentIssue {
   readonly householdId: string | null;
   readonly tvIdHash: string | null;
   readonly at: Date;
+  /** What was paid, both or neither. */
+  readonly amount: string | null;
+  readonly currency: string | null;
 }
 
-const PAYMENT_ISSUE_FIELDS = { id: true, kind: true, store: true, householdId: true, tvIdHash: true, at: true } as const;
+const PAYMENT_ISSUE_FIELDS = { id: true, kind: true, store: true, householdId: true, tvIdHash: true, at: true, amount: true, currency: true } as const;
 
 /** A trial row's check fields, and nothing else of it. */
 const checksOf = (trial: DeskTvChecks): DeskTvChecks => ({
@@ -324,6 +327,8 @@ export interface DeskHousehold {
   readonly createdAt: Date;
   /** Frozen (step 94c3a): every TV seated in it answers blocked. */
   readonly frozenAt: Date | null;
+  /** The household its licences moved to: its code was replaced (moving.ts); null while it wasn't. */
+  readonly movedTo: string | null;
   readonly tvs: readonly DeskTv[];
   /** Its payments' issues and its TVs' own, oldest first (`paymentIssuesOf`). */
   readonly paymentIssues: readonly DeskPaymentIssue[];
@@ -357,7 +362,7 @@ function licenceLabel(row: LicenceRow): string {
 
 /** The household page's data at `now` (step 94b1); null when no row has the id. */
 export async function householdDesk(client: PrismaClient, householdId: string, now: number): Promise<DeskHousehold | null> {
-  const household = await client.household.findUnique({ where: { id: householdId }, select: { id: true, createdAt: true, seatRemovals: true, syncFloor: true, frozenAt: true } });
+  const household = await client.household.findUnique({ where: { id: householdId }, select: { id: true, createdAt: true, seatRemovals: true, syncFloor: true, frozenAt: true, movedTo: true } });
   if (household === null) return null;
   const seats = await client.$queryRaw<{ id: string; tvIdHash: string; addedAt: Date; seenAt: Date }[]>`
     SELECT "id", "tvIdHash", "addedAt", "seenAt" FROM "Seat" WHERE "householdId" = ${householdId} ORDER BY "addedAt", "id" COLLATE "C"`;
@@ -428,6 +433,7 @@ export async function householdDesk(client: PrismaClient, householdId: string, n
     id: household.id,
     createdAt: household.createdAt,
     frozenAt: household.frozenAt,
+    movedTo: household.movedTo,
     tvs,
     paymentIssues,
     licences: deskLicences,

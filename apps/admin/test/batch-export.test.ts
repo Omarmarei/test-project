@@ -33,4 +33,17 @@ describe('the cards', () => {
     expect(page).toContain('Some codes can’t be shown');
     expect(batchCardsHtml({ ...exported, codes: [] }, 'ar', 'n')).toContain('لم يعد أي رمز في هذه الدفعة صالحًا للاستخدام.');
   });
+
+  it('a card with a last day is a free test card that says so; one without a day, which may be sold, says neither', () => {
+    const cards = (redeemBy: Date | null, language: 'en' | 'ar'): string => batchCardsHtml({ batchId: 'b'.repeat(22), kind: 'home', codes: [{ ...CODE, redeemBy }] }, language, 'n');
+    for (const [language, free, until] of [['en', 'A free test card, not for sale.', 'Use it by'], ['ar', 'بطاقة تجربة مجانية، ليست للبيع.', 'استخدمه حتى']] as const) {
+      const dated = cards(new Date(Date.UTC(2027, 2, 2, 12)), language);
+      expect(dated).toContain(`data-testid="card-free">${free}</p>`);
+      expect(dated).toContain(`${until} <span dir="ltr">2027-03-01</span>.`);
+      const sold = cards(null, language);
+      expect(sold).not.toContain(free);
+      expect(sold).not.toContain(until);
+      expect(sold).toContain('ABCD-EFGH-JKMN');
+    }
+  });
 });

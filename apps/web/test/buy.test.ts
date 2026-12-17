@@ -393,7 +393,8 @@ describe('starting an order', () => {
   });
 
   it.each([
-    ['too many tries', { ok: false, error: 'limited', retryAfterS: 60 } as const, 'limited'],
+    ['too many tries', { ok: false, error: 'limited', retryAfterS: 3600 } as const, 'limited'],
+    ['the day’s codes all ordered', { ok: false, error: 'limited', retryAfterS: 3601 } as const, 'dayLimit'],
     ['no sale of it here', { ok: false, error: 'gone' } as const, 'failed'],
     ['a conflict', { ok: false, error: 'conflict' } as const, 'failed'],
     ['no answer', { ok: false, error: 'network' } as const, 'failed'],

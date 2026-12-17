@@ -26,7 +26,7 @@
  *   phone's address: the licence is the household's, so its TVs' country is where it is bought.
  * - **Same origin only:** our own page calls these routes, so they send no CORS header.
  * - **Rate limits** per caller address (through `rateKey`, never the address): orders (each makes a
- *   row) and state reads (the page polls).
+ *   row), orders of a code in a day (`codes`), and state reads (the page polls).
  * - Unpaid orders are swept after `ORDER_UNPAID_KEPT_MS` by the next order and the daily job
  *   (`sweepUnpaidOrders`).
  * - **The buyer's address, optional** (decision 16, step 87b1): an order given with `email` (and
@@ -97,9 +97,14 @@ export const ORDER_BODY_MAX_BYTES = 512;
 const ORDER_CREATE_ATTEMPTS = 3;
 
 /** Each route's rate limit per caller: its scope and rule. */
-export const SALE_LIMITS: Readonly<Record<'order' | 'state' | 'qr', { readonly scope: string; readonly rule: RateRule }>> = {
+export const SALE_LIMITS: Readonly<Record<'order' | 'codes' | 'state' | 'qr', { readonly scope: string; readonly rule: RateRule }>> = {
   /** New orders: each makes a row, kept up to 30 days. */
   order: { scope: 'sale-order', rule: { limit: 30, windowMs: 3_600_000 } },
+  /**
+   * New orders of a code in a day, paid or not (the server can't tell who paid): codes are for the
+   * buyer and a few presents, not for selling on. An order is always one code. A TV's QR isn't counted.
+   */
+  codes: { scope: 'sale-codes', rule: { limit: 10, windowMs: 86_400_000 } },
   /** An order's state: the buy page polls it while the buyer pays. */
   state: { scope: 'sale-state', rule: { limit: 120, windowMs: 600_000, counted: 'here' } },
   /** The household read of a buy page opened by a TV's QR (step 98d1). */
@@ -538,6 +543,8 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
     });
     return json({ amount: offer.amount, currency: offer.currency, widget }, 201);
   }
+  const tooMany = await limited(deps, request, 'codes');
+  if (tooMany !== null) return tooMany;
   await sweepUnpaidOrders(client, now);
   // Step 90e: the code redeems only on a TV in the buyer's country.
   const lockedTo = codeLock(prices, country);

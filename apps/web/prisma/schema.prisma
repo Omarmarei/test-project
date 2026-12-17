@@ -202,10 +202,17 @@ model Household {
   /// flag: a code shared too widely).
   refusedJoins Int    @default(0)
   lastRefusedJoinAt DateTime?
+  /// The household its licences moved to (the panel's move: a code others know, or a lost one): this
+  /// one's code joins no more (410 `replaced`), and a payment told for it later goes there. Always the
+  /// latest one: a second move points every earlier household to it. No foreign key: an erase of the
+  /// other leaves it.
+  movedTo   String?
   seats     Seat[]
   licences  Licence[]
   syncSlots SyncSlot[]
   buyerMails BuyerMail[]
+
+  @@index([movedTo])
 }
 
 /// A TV's seat in a household: at most 5 (the route's check, step 71b), and one household per TV.
@@ -314,11 +321,13 @@ model PaymentStart {
   country     String?
 }
 
-/// A payment the server wrote no licence for (RELAY step 94c3a; 94e adds kinds): `blocked`, paid
-/// from a blocked TV or for a frozen household (a Samsung purchase, a Paymentwall pingback). The
-/// admin panel lists them for support to refund. The reference's hash only, like `Licence`'s
-/// `receiptHash`; one row a payment. No foreign keys: the erase (94b4) clears `householdId` and
-/// `tvIdHash` and keeps the row.
+/// A payment that needs a person (RELAY step 94c3a; the kinds are CHECK `PaymentIssue_kind`,
+/// `licence.ts`'s PAYMENT_ISSUES): no licence could be written (`blocked`, paid from a blocked TV or
+/// for a frozen household; `under_floor`; `paid_twice`; `unknown_order`), the code may never have
+/// reached its buyer (`paid_late`), the buyer asked for the money back (`refund_asked`), or Samsung
+/// took it back (`samsung_cancelled`). The admin panel lists them. The reference's hash only, like
+/// `Licence`'s `receiptHash`; one row a payment and kind. No foreign keys: the erase (94b4) clears
+/// `householdId` and `tvIdHash` and keeps the row.
 model PaymentIssue {
   id          BigInt   @id @default(autoincrement())
   kind        String
@@ -329,8 +338,11 @@ model PaymentIssue {
   householdId String?
   tvIdHash    String?
   at          DateTime @default(now())
+  /// What was paid, when the store said it: both or neither (CHECK `PaymentIssue_price`).
+  amount      String?
+  currency    String?
 
-  @@unique([store, refHash])
+  @@unique([store, refHash, kind])
 }
 
 /// A voucher (a website code, a beta tester's Home, a reviewer's): only the hash of its code.

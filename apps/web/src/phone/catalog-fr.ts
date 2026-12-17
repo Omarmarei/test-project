@@ -417,6 +417,7 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
   'buy.storageTitle': 'Votre code ne peut pas être conservé',
   'buy.storage': 'Ce navigateur ne conservera pas votre code pendant que vous payez, alors le paiement n’a pas commencé. Autorisez ce site à stocker des données ou utilisez un autre navigateur.',
   'buy.limited': 'Trop de tentatives. Attendez quelques minutes, puis réessayez.',
+  'buy.dayLimit': 'On peut commander au plus 10 codes par jour depuis un même endroit, et ce nombre est atteint. Rien n’a été payé. Réessayez demain, ou écrivez-nous.',
   'buy.failed': 'Le paiement n’a pas pu commencer. Réessayez plus tard.',
   'buy.tryAgain': 'Réessayer',
   'buy.confirming': 'Confirmation de votre paiement…',

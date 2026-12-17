@@ -65,6 +65,10 @@ const DESK_GRANTS = [
   // ended (`endsAt` alone); nothing deletes one.
   ...['id', 'en', 'ar', 'fr', 'es', 'startsAt', 'endsAt', 'createdAt'].map((column) => `SiteNotice.${column} INSERT`),
   'SiteNotice.endsAt UPDATE',
+  // `20261222100000_after_payment`: licences moved to another household.
+  'Licence.householdId UPDATE',
+  'Licence.tvIdHash UPDATE',
+  'Household.movedTo UPDATE',
 ].sort();
 /** The tables `lablo_admin` may delete rows from. */
 const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'PaymentStart', 'Seat', 'Subscriber', 'SyncSlot'];
@@ -193,7 +197,7 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
     ['deleting sync slots', 'DELETE FROM "SyncSlot" WHERE false', 'UPDATE "SyncSlot" SET "rev" = "rev" WHERE false'],
     ['deleting reminders', 'DELETE FROM "BuyerReminder" WHERE false', 'UPDATE "BuyerReminder" SET "stage" = "stage" WHERE false'],
     ['deleting payment starts', 'DELETE FROM "PaymentStart" WHERE false', 'UPDATE "PaymentStart" SET "createdAt" = "createdAt" WHERE false'],
-    ['deleting licences', 'DELETE FROM "Licence" WHERE false', 'UPDATE "Licence" SET "householdId" = "householdId" WHERE false'],
+    ['deleting licences', 'DELETE FROM "Licence" WHERE false', 'UPDATE "Licence" SET "voucherHash" = "voucherHash" WHERE false'],
     ['deleting households', 'DELETE FROM "Household" WHERE false', 'UPDATE "Household" SET "syncFloor" = "syncFloor" WHERE false'],
     ['deleting subscribers', 'DELETE FROM "Subscriber" WHERE false', 'UPDATE "Subscriber" SET "confirmedAt" = "confirmedAt" WHERE false'],
   ])('94b4 grants %s, and nothing beside it', async (_what, granted, beside) => {
@@ -313,6 +317,15 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
     ['a notice ended, and no delete', 'UPDATE "SiteNotice" SET "endsAt" = now() WHERE false', 'DELETE FROM "SiteNotice" WHERE false'],
     ['the advisory lock its writes take, and no start moved', 'SELECT pg_advisory_xact_lock(94803::bigint)', 'UPDATE "SiteNotice" SET "startsAt" = now() WHERE false'],
   ])('94h3 grants %s, and nothing beside it', async (_what, granted, beside) => {
+    expect(await asAdmin(granted)).toBeNull();
+    expect(await asAdmin(beside)).toBe('42501');
+  });
+
+  it.each([
+    ['a licence’s new owner', 'UPDATE "Licence" SET "householdId" = "householdId", "tvIdHash" = NULL WHERE false', 'UPDATE "Licence" SET "coveredTvIdHash" = NULL WHERE false'],
+    ['where a household’s licences went', 'UPDATE "Household" SET "movedTo" = NULL WHERE false', 'UPDATE "Household" SET "id" = "id" WHERE false'],
+    ['reading an issue’s price, and no change to it', 'SELECT "amount", "currency" FROM "PaymentIssue" WHERE false', 'UPDATE "PaymentIssue" SET "amount" = NULL, "currency" = NULL WHERE false'],
+  ])('the move grants %s, and nothing beside it', async (_what, granted, beside) => {
     expect(await asAdmin(granted)).toBeNull();
     expect(await asAdmin(beside)).toBe('42501');
   });

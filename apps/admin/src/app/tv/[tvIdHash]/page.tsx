@@ -5,6 +5,7 @@ import { requirePageSession } from '../../../server/guarded';
 import { DeskTable, LicenceTable, Mono, PaymentIssueTable, licenceText, yesNo } from '../../../ui/DeskParts';
 import { DeskWrite } from '../../../ui/DeskWrite';
 import { when } from '../../../ui/format';
+import { LicenceMove } from '../../../ui/LicenceMove';
 import { WORDS } from '../../../ui/words';
 
 /**
@@ -75,6 +76,12 @@ export default async function TvPage({ params }: { readonly params: Promise<{ re
 
       <h2>{WORDS.household.licencesHeading}</h2>
       <LicenceTable licences={desk.licences} />
+      {desk.licences.some((row) => row.refundedAt === null) ? (
+        <>
+          <h2>{WORDS.move.heading}</h2>
+          <LicenceMove from={{ tvIdHash: desk.tvIdHash }} />
+        </>
+      ) : null}
     </main>
   );
 }

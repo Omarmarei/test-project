@@ -85,7 +85,7 @@ const H_REFUNDED_ONE = key('hR', 'R');
 const TVS = [TV_Y, TV_T, TV_B, TV_ALONE, TV_WITH];
 const HOUSEHOLDS = [H_ALONE, H_WITH, H_REFUNDED_ONE];
 const ORDERS = ['hm-fail', 'hm-sent', 'hm-new', 'hm-paid'];
-const REFS = ['hr-twice', 'hr-blocked', 'hr-floor', 'hr-cancelled'].map((tag) => key(tag, 'r'));
+const REFS = ['hr-twice', 'hr-applied', 'hr-floor', 'hr-cancelled', 'hr-blocked', 'hr-order', 'hr-late', 'hr-asked'].map((tag) => key(tag, 'r'));
 const INSTALL = 'home-test-install';
 const VOUCHER = key('hv', 'v');
 
@@ -139,17 +139,25 @@ async function seed(): Promise<void> {
   await owner.webOrder.createMany({
     data: [
       ...ORDERS.slice(0, 3).map((id) => ({ id, kind: 'one', codeHash: key(id, 'c'), createdAt: BEFORE })),
-      { id: 'hm-paid', kind: 'one', codeHash: key('hm-paid', 'c'), createdAt: BEFORE, refHash: key('hm-paid', 'r'), paidAt: utc(14, 8, 0) },
+      { id: 'hm-paid', kind: 'one', codeHash: key('hm-paid', 'c'), createdAt: BEFORE, refHash: REFS[6]!, paidAt: utc(14, 8, 0) },
     ],
   });
   const mail = (orderId: string, extra: object) => ({ id: key(orderId, 'm'), email: 'buyer@example.com', lang: 'en', orderId, createdAt: BEFORE, ...extra });
   await owner.buyerMail.createMany({ data: [mail('hm-fail', { mailTries: 2 }), mail('hm-sent', { mailTries: 1, mailedAt: BEFORE }), mail('hm-new', {})] });
-  const issue = async (kind: string, store: string, refHash: string, owners: { readonly householdId?: string; readonly tvIdHash?: string } = {}): Promise<string> =>
+  const issue = async (kind: string, store: string, refHash: string, owners: { readonly householdId?: string; readonly tvIdHash?: string; readonly amount?: string; readonly currency?: string } = {}): Promise<string> =>
     (await owner.paymentIssue.create({ data: { kind, store, refHash, at: YESTERDAY_EARLY, ...owners }, select: { id: true } })).id.toString();
   ids.twice = await issue('paid_twice', 'paymentwall', REFS[0]!);
-  ids.blocked = await issue('blocked', 'samsung', REFS[1]!, { householdId: H_WITH });
+  ids.blocked = await issue('blocked', 'samsung', REFS[4]!, { householdId: H_WITH });
   ids.floor = await issue('under_floor', 'paymentwall', REFS[2]!, { tvIdHash: TV_Y });
   ids.cancelled = await issue('samsung_cancelled', 'samsung', REFS[3]!, { tvIdHash: TV_T });
+  // Off the list by themselves: refused first, then applied and refunded on the desk; refused and asked back, then cancelled at Samsung.
+  await issue('blocked', 'samsung', REFS[1]!, { tvIdHash: TV_T });
+  await issue('refund_asked', 'samsung', REFS[3]!, { tvIdHash: TV_T });
+  await issue('blocked', 'samsung', REFS[3]!, { tvIdHash: TV_T });
+  const price = { amount: '93.50', currency: 'SAR' };
+  ids.order = await issue('unknown_order', 'paymentwall', REFS[5]!, price);
+  ids.late = await issue('paid_late', 'paymentwall', REFS[6]!, price);
+  ids.asked = await issue('refund_asked', 'samsung', REFS[7]!, { householdId: H_WITH, tvIdHash: TV_WITH, ...price });
   // Crashes: one at 00:01 today, one at 23:59 yesterday, one the day before; a stall is no crash.
   const event = (kind: string, receivedAt: Date) => ({ installId: INSTALL, kind, platform: 'tizen', appVersion: '1.1.0', data: {}, at: receivedAt, receivedAt });
   await owner.telemetryEvent.createMany({ data: [event('crash', TODAY_EARLY), event('crash', YESTERDAY_LATE), event('crash', BEFORE), event('stall', TODAY_EARLY)] });
@@ -192,8 +200,8 @@ beforeEach(async () => {
 /** The subjects this file seeded for `kind`: issues and licences are numbered apart, so each kind checks its own. */
 function seeded(kind: RedKind): readonly string[] {
   if (kind === 'red-code-mail') return ORDERS.map((order) => key(order, 'm'));
-  const issues = [ids.twice, ids.blocked, ids.floor, ids.cancelled];
-  const licences = Object.entries(ids).flatMap(([name, id]) => (['twice', 'blocked', 'floor', 'cancelled'].includes(name) ? [] : [id]));
+  const issues = [ids.twice, ids.blocked, ids.floor, ids.cancelled, ids.order, ids.late, ids.asked];
+  const licences = Object.entries(ids).flatMap(([name, id]) => (['twice', 'blocked', 'floor', 'cancelled', 'order', 'late', 'asked'].includes(name) ? [] : [id]));
   return kind === 'red-samsung-refund' || kind === 'red-upgrade-alone' ? licences : (issues as string[]);
 }
 /** This file's red items (the shared database holds the other files' too). */
@@ -257,10 +265,13 @@ describe('the red list', () => {
     expect(red(facts, 'red-code-mail')).toStrictEqual([{ kind: 'red-code-mail', subject: key('hm-fail', 'm'), at: BEFORE.getTime(), link: '/order/hm-fail', note: '2 tries, code expired' }]);
     const issueAt = YESTERDAY_EARLY.getTime();
     expect(red(facts, 'red-paid-twice')).toStrictEqual([{ kind: 'red-paid-twice', subject: ids.twice, at: issueAt, link: null, note: `paymentwall ${REFS[0]!.slice(0, 8)}` }]);
-    expect(red(facts, 'red-blocked')).toStrictEqual([{ kind: 'red-blocked', subject: ids.blocked, at: issueAt, link: `/household/${H_WITH}`, note: `samsung ${REFS[1]!.slice(0, 8)}` }]);
+    expect(red(facts, 'red-blocked')).toStrictEqual([{ kind: 'red-blocked', subject: ids.blocked, at: issueAt, link: `/household/${H_WITH}`, note: `samsung ${REFS[4]!.slice(0, 8)}` }]);
+    expect(red(facts, 'red-unknown-order')).toStrictEqual([{ kind: 'red-unknown-order', subject: ids.order, at: issueAt, link: null, note: `paymentwall ${REFS[5]!.slice(0, 8)}, 93.50 SAR` }]);
+    expect(red(facts, 'red-paid-late')).toStrictEqual([{ kind: 'red-paid-late', subject: ids.late, at: issueAt, link: '/order/hm-paid', note: `paymentwall ${REFS[6]!.slice(0, 8)}, 93.50 SAR` }]);
+    expect(red(facts, 'red-refund-asked')).toStrictEqual([{ kind: 'red-refund-asked', subject: ids.asked, at: issueAt, link: `/household/${H_WITH}`, note: `samsung ${REFS[7]!.slice(0, 8)}, 93.50 SAR` }]);
     expect(red(facts, 'red-under-floor')).toStrictEqual([{ kind: 'red-under-floor', subject: ids.floor, at: issueAt, link: `/tv/${TV_Y}`, note: `paymentwall ${REFS[2]!.slice(0, 8)}` }]);
     // A sale Samsung cancelled ended by itself (step 98c3): neither its issue nor its licence is listed.
-    expect(Object.keys(facts.red)).toStrictEqual(['red-code-mail', 'red-paid-twice', 'red-samsung-refund', 'red-upgrade-alone', 'red-blocked', 'red-under-floor']);
+    expect(Object.keys(facts.red)).toStrictEqual(['red-refund-asked', 'red-code-mail', 'red-paid-twice', 'red-unknown-order', 'red-paid-late', 'red-samsung-refund', 'red-upgrade-alone', 'red-blocked', 'red-under-floor']);
     expect(red(facts, 'red-samsung-refund')).toStrictEqual([{ kind: 'red-samsung-refund', subject: ids.samsung, at: utc(14, 8, 0).getTime(), link: `/tv/${TV_T}`, note: 'one' }, { kind: 'red-samsung-refund', subject: ids.samsungBefore, at: BEFORE.getTime(), link: `/tv/${TV_B}`, note: 'home' }]);
     // Newest first: the TV's own, then the household beside a refunded One, then the household's.
     expect(red(facts, 'red-upgrade-alone').map((item) => [item.subject, item.link])).toStrictEqual([
