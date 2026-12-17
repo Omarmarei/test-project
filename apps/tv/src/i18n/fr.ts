@@ -738,7 +738,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'settings.telemetry': "Rapports d'utilisation et de plantage",
   'settings.telemetryOn': 'Activés',
   'settings.telemetryOff': 'Désactivés',
-  'settings.notOffered': "Lablo n'est pas encore offert dans le pays de cette télé : rien n'est envoyé.",
+  'settings.notOffered': "Lablo n'est pas encore offert dans ce pays : rien n'est envoyé.",
   'settings.telemetryOnHint': 'Sous un numéro aléatoire, jamais vos liens, identifiants ou noms de chaînes',
   'settings.telemetryOffHint': "Rien n'est envoyé tant qu'ils sont désactivés",
   'settings.telemetryFailed': 'Impossible de le modifier. Réessayez.',

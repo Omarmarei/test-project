@@ -777,7 +777,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'settings.telemetry': 'Informes de uso y de fallos',
   'settings.telemetryOn': 'Activados',
   'settings.telemetryOff': 'Desactivados',
-  'settings.notOffered': 'Lablo aún no se ofrece en el país de este televisor, así que no se envía nada.',
+  'settings.notOffered': 'Lablo aún no se ofrece en este país: no se envía nada.',
   'settings.telemetryOnHint': 'Con un número aleatorio, nunca sus enlaces, credenciales ni nombres de canales',
   'settings.telemetryOffHint': 'No se envía nada mientras están desactivados',
   'settings.telemetryFailed': 'No se pudo cambiar. Inténtelo de nuevo.',

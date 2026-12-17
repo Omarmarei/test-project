@@ -933,10 +933,19 @@ describe('where Lablo isn’t offered in this TV’s country (`closed`)', () => 
     s.press('DOWN', 'DOWN', 'DOWN', 'OK');
     await s.flush();
     expect(s.ob.nav.top.id).toBe('done');
+    // (No key of its own either: Back there would open the exit dialog.)
+    const seen: string[] = [];
+    s.ob.nav.subscribe(() => seen.push(s.ob.nav.top.id));
     closed.value = true;
-    expect(s.ob.nav.top.id).toBe('done');
+    expect([s.ob.nav.top.id, seen]).toEqual(['done', []]);
     const asked = setup({ closed, ask: ['choices'] });
     expect(asked.ob.nav.top.id).toBe('choices');
+    const later = signal(false);
+    const second = setup({ closed: later, ask: ['trialId', 'choices'], trial: { weeks: signal(3), unknown: 3 } });
+    second.press('OK');
+    expect(second.ob.nav.top.id).toBe('choices');
+    later.value = true;
+    expect(second.ob.nav.top.id).toBe('choices');
     const gone = signal(false);
     const left = setup({ closed: gone });
     left.press('OK');

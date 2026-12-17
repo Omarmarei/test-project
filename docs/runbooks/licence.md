@@ -289,14 +289,19 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
     with no Home (another TV bought Home, or the One was refunded). Nothing was charged; the TV
     checked again and shows what the code holds now. Look it up with `lookup --code`.
 11. **"My code says it works only in the country it was bought in"** (step 90e): the redeem
-    answered 403 `other_country`. The code was bought on our website at a country's own price
-    (an entry with `lock: true`), and the TV's country differs: its trial's country once its
+    answered 403 `other_country`. Every code bought on our website works only on TVs in the
+    country it was bought in, and the TV's country differs: its trial's country once its
     trial began under a rule that locks, else the country the request came from. `lookup --store
     paymentwall --ref <ref>` prints `its code works only on TVs in <CC>`.
     By design: there is no command to unlock a code, and a hand edit of `WebOrder.lockedTo`
     would sell the country's price everywhere. A buyer who moved country, or bought for a TV
-    abroad, gets a refund in Paymentwall's dashboard (its pingback closes the code) and buys at
-    the default price.
+    abroad, gets a refund in Paymentwall's dashboard (its pingback closes the code) and buys in
+    the TV's country.
+    **"It says Lablo isn't offered in my country"** (403 `not_offered`): the TV's store, or the
+    address the request came from, is in a country off the signed config's `offer` list (runbook
+    config.md, "Where Lablo is offered"). Nothing was paid. A licence bought before goes on.
+    **"Lablo's server didn't answer"** on the Buy screen: the payment start got no yes from our
+    server, so Paymentwall's form or the QR didn't open. Nothing was paid; try again later.
 12. **"Somebody else has my Lablo code"** (step 98c1): a code can't be changed, and a TV that kept it
     can join again after it is removed. Find the household in the admin panel and go through its TVs
     with the owner (label, when added, last check).

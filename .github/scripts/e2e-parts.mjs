@@ -175,6 +175,7 @@ export const PARTS = {
       'e2e/live-rewind.spec.ts',
       'e2e/movies.spec.ts',
       'e2e/nothing-sent.spec.ts',
+      'e2e/not-offered.spec.ts',
       'e2e/mute.spec.ts',
       'e2e/pairing.spec.ts',
       'e2e/parental-first-pin.spec.ts',

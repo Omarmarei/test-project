@@ -6,10 +6,12 @@ import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
+import { ES } from '../apps/tv/src/i18n/es';
+import { FR } from '../apps/tv/src/i18n/fr';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { PAYMENTWALL_SDK_URL } from '../packages/platform-webos/src/paymentwall';
 import { devSignedAnswer } from '../tools/engines/src/config';
-import { LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_PURCHASE_PATH, lockingLicence } from '../tools/engines/src/licence-stand-in';
+import { LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_PAYMENT_PATH, LICENCE_PURCHASE_PATH, lockingLicence } from '../tools/engines/src/licence-stand-in';
 import { DEV_PAYMENTWALL_KEY } from '../tv-defines.config';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
@@ -17,7 +19,7 @@ import { PAYMENTWALL_ORIGIN, paymentwallRecord, paymentwallStyles, servePaymentw
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
-import { misfits } from './text-fit';
+import { misfits, misfitsSaying } from './text-fit';
 import { answerShare } from './tv-answers';
 
 /**
@@ -37,6 +39,9 @@ import { answerShare } from './tv-answers';
  * - **The viewer leaving, then a One whose licence comes late** (en): Back in its form, quietly
  *   back on the offer; a One paid for, 12 checks with no licence, "Check again" after the
  *   pingback: the thanks.
+ * - **The payment start refused** (en and ar): a country where Lablo isn't offered, then a server
+ *   that can't answer: its form never opens, the line says nothing was paid and why; the server's
+ *   yes opens it.
  * - **The lines fit** at both text sizes (`misfits`), in en and ar.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
@@ -64,6 +69,7 @@ test.afterEach(() => {
   config.licence.household = null;
   config.licence.purchase = null;
   config.licence.redeem = null;
+  config.licence.payment = null;
   config.licence.households.clear();
   config.licence.vouchers.clear();
   config.licence.tvLicences.clear();
@@ -91,9 +97,9 @@ async function offers(page: Page): Promise<[string, string][]> {
   return out;
 }
 
-/** The app on Paymentwall's store, on the live list, its trial known. */
-async function onPaymentwall(page: Page, remote: RemoteDriver, locale: string): Promise<void> {
-  const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(config.origin)}&store=paymentwall`);
+/** The app on Paymentwall's store, on the live list, its trial known; `more` ends the address. */
+async function onPaymentwall(page: Page, remote: RemoteDriver, locale: string, more = ''): Promise<void> {
+  const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(config.origin)}&store=paymentwall${more}`);
   await settled(live);
   await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.seats, v.household])), { timeout: 20_000 }).toEqual(['trial', 0, false]);
 }
@@ -143,6 +149,8 @@ for (const { locale, tag } of [
       ]);
       if (tag === 'ar') expect(await text(page, 'licence-buy-english')).toBe(AR['licence.paymentEnglish']);
       else await expect(page.getByTestId('licence-buy-english')).toHaveCount(0);
+      // (No store country known here.)
+      expect(await text(page, 'licence-buy-refund')).toBe(words['licence.refundUnknown']);
       expect(await paymentwallRecord(page)).toMatchObject({ inits: [{ key: DEV_PAYMENTWALL_KEY, brand: 'lgtv', lang: 'en', containerId: 'lablo-paymentwall', ga: false }] });
       // Its stylesheet came with it: off until its form opens.
       expect(await paymentwallStyles(page)).toEqual({ disabled: [true], shown: false });
@@ -204,6 +212,60 @@ for (const { locale, tag } of [
     // (Chromium fetches a stylesheet again when it is turned back on.)
     expect([...new Set(traffic.paymentwall)]).toEqual([PAYMENTWALL_SDK_URL, `${PAYMENTWALL_ORIGIN}/js/pwsmart/ver/1.4/pwsmart.css`]);
     expect(errors).toEqual([]);
+  });
+
+  test(`the payment start refused: no form, nothing paid, and why; the server's yes opens the form (${locale})`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors = trackErrors(page);
+    await servePaymentwall(page);
+    const remote = new RemoteDriver(page);
+    await onPaymentwall(page, remote, locale, '&store-country=EG');
+    await openBuy(page, remote, next);
+    // (Paymentwall's shelf names no country: the refund is the one of the TV's own store.)
+    expect(await text(page, 'licence-buy-refund')).toBe(words['licence.refundEgypt']);
+    const buy = page.getByTestId('licence-buy');
+    const starts = (): number[] => config.licence.requests.filter((r) => r.path === LICENCE_PAYMENT_PATH).map((r) => r.status);
+    config.licence.household = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
+    config.licence.next = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
+
+    for (const [answer, notice, line] of [
+      [{ status: 403, error: 'not_offered' }, 'not-offered', words['licence.buyNotOffered']],
+      [{ status: 503, error: 'down' }, 'no-answer', words['licence.buyNoAnswer']],
+    ] as const) {
+      await test.step(`${answer.status}: ${notice}`, async () => {
+        config.licence.payment = answer;
+        const before = starts().length;
+        await remote.press('OK');
+        await expect(buy).toHaveAttribute('data-notice', notice, { timeout: 30_000 });
+        await expect(buy).toHaveAttribute('data-phase', 'ready');
+        expect(starts().slice(before)).toEqual([answer.status]);
+        expect(await text(page, 'licence-buy-notice')).toBe(line);
+        await remote.expectFocus('licence-buy/offers/1');
+        await expect(page.locator('#pw_smart_wrapper')).toHaveCount(0);
+        expect((await paymentwallRecord(page))?.forms).toEqual([]);
+        // The line in each language of this direction, then every country's refund under it.
+        const catalogs: readonly Readonly<Record<string, string>>[] = tag === 'ar' ? [AR] : [ENGLISH, FR, ES];
+        const refunds = ['Egypt', 'Qatar', 'SaudiArabia', 'None', 'Unknown'].map((name) => `licence.refund${name}`);
+        // (The setting's own attribute: these screens' lines are sized by it alone.)
+        for (const large of [false, true]) {
+          await page.evaluate((on) => document.documentElement.setAttribute('data-large-text', on ? 'on' : 'off'), large);
+          expect(await misfitsSaying(page, 'licence-buy-notice', catalogs.map((c) => c[notice === 'not-offered' ? 'licence.buyNotOffered' : 'licence.buyNoAnswer']!))).toEqual([]);
+          expect(await misfitsSaying(page, 'licence-buy-refund', catalogs.flatMap((c) => refunds.map((key) => c[key]!)))).toEqual([]);
+        }
+        await page.evaluate(() => document.documentElement.removeAttribute('data-large-text'));
+        await page.screenshot({ path: path.join(SHOTS, `licence-paymentwall-${tag}-${notice}.png`) });
+      });
+    }
+
+    await test.step('the next start gets its yes: the form opens, the line gone', async () => {
+      config.licence.payment = null;
+      await toForm(page, remote);
+      await expect(buy).toHaveAttribute('data-notice', '');
+      expect((await paymentwallRecord(page))?.forms.map((f) => f.productId)).toEqual(['LABLO_ONE']);
+    });
+    expect(config.licence.requests.filter((r) => r.path === LICENCE_PURCHASE_PATH)).toEqual([]);
+    // (The two refusals, as the browser logs them.)
+    expect(errors.filter((e) => !/status of (403|503)/.test(e))).toEqual([]);
   });
 
   test(`the wait's lines fit with Larger text (${locale})`, async ({ page }) => {

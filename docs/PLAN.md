@@ -49,7 +49,7 @@ The research covered about 20 competing apps, user reviews from Trustpilot, foru
 **Market gaps that nearly all TV players share:**
 1. **Onboarding:** you copy a MAC address off the TV, go to a website on another device, paste the URL, then restart the app. The TV's MAC also differs between Wi-Fi and Ethernet. No incumbent has a verified QR or phone-pairing flow.
 2. **Trust and privacy:** playlist credentials sit on the developer's server, fake portals exist, and about 24 clone "skins" of one app confuse buyers. Trust is the scarce resource here.
-3. **Licensing anger:** "lifetime" means one device, with no transfers and no refunds. This is why Trustpilot scores sit at 1.6–2.2. (Lablo being free sidesteps all of it.) *Replaced by [PLAN-2](PLAN-2.md) §2, decision 2: Lablo answers it with its own licence instead, for 5 TVs, transferable and refundable within 14 days.*
+3. **Licensing anger:** "lifetime" means one device, with no transfers and no refunds. This is why Trustpilot scores sit at 1.6–2.2. (Lablo being free sidesteps all of it.) *Replaced by [PLAN-2](PLAN-2.md) §2, decision 2: Lablo answers it with its own licence instead, for 5 TVs, transferable, with a refund by the buyer's country (14 days for everybody until 2026-12-17).*
 4. **EPG:** usually a list or now/next only. No TV-native app has a 7–14-day grid EPG that matches TiviMate.
 5. **Power features missing on TV:** multiview, PiP, timeshift, recording and saved layouts are essentially absent.
 6. **Large playlists:** apps reportedly lag above about 20,000 channels.

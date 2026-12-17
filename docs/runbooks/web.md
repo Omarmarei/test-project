@@ -353,7 +353,7 @@ they answer 503).
 | `LABLO_RELAY_ORIGIN` | **the build** (step 77d2) | The relay's https origin (no path, no trailing slash), from step 34's Cloudflare route. The build fails on Vercel without it: the remote page `/r` connects to it, and its `connect-src` names it. Changing it needs a new deploy. |
 | `PAYMENTWALL_PROJECT_KEY`, `PAYMENTWALL_SECRET_KEY` | the runtime (Paymentwall's pingback; the website's widget URL, step 78w2) | Both or none. Unset or malformed: the pingback and the website's orders answer 503 (Paymentwall resends a pingback every 30 minutes) and the log names the variables; every other route goes on. |
 | `PAYMENTWALL_TEST_UNTIL` | the runtime (Paymentwall's pingback, step 98c1) | Optional, and unset but for a test sale on the live site: the last day, `YYYY-MM-DD` in UTC, a **test** purchase (`is_test=1`) gives anything on Vercel; at most 14 days ahead. Unset, past, further ahead or not a day: a test purchase answers `OK`, writes nothing and logs `test purchases are closed`. Live purchases and refunds, and a test refund, don't read it. A change needs a new deploy. |
-| `LABLO_WEB_PRICES` | the runtime (the website sale, step 78w2) | **The fallback for one release (step 94e):** read only while the admin panel's price book has no website (`web`) row; from its first one the env is ignored, never merged (admin.md "Prices"; the panel's "Copy from LABLO_WEB_PRICES" moves its prices in). Remove it after the release that follows 94e. **Unset or empty, with no website price in the book: the website sale is off** (`POST /v1/licence/order` answers 404). Set: JSON prices by country, for example `{"*": {"currency": "USD", "one": "12.99", "home": "24.99"}, "SA": {"currency": "SAR", "one": "49.00", "home": "94.00"}}` ("The website sale"). The prices are Omar's (decision 20: One US$12.99, Home US$24.99; local prices his too). Malformed: the order route answers 503 and the log names the variable, never the value. Read once per process: a change needs a new deploy. |
+| `LABLO_WEB_PRICES` | the runtime (the website sale, step 78w2) | **The fallback for one release (step 94e):** read only while the admin panel's price book has no website (`web`) row; from its first one the env is ignored, never merged (admin.md "Prices"; the panel's "Copy from LABLO_WEB_PRICES" moves its prices in). Remove it after the release that follows 94e. **Unset or empty, with no website price in the book: the website sale is off** (`POST /v1/licence/order` answers 404). Set: JSON prices by country, for example `{"US": {"currency": "USD", "one": "12.99", "home": "24.99"}, "SA": {"currency": "SAR", "one": "49.00", "home": "94.00"}}` ("The website sale"). There is no default price: a `*` key is refused, and a country without an entry is sold nothing. The prices are Omar's (decision 20: One US$12.99, Home US$24.99; local prices his too). Malformed: the order route answers 503 and the log names the variable, never the value. Read once per process: a change needs a new deploy. |
 | `LABLO_STORE_TIZEN`, `LABLO_STORE_WEBOS` | the runtime (the landing page `/`, step 83a; the phone page's "Rate Lablo", step 83b) | Each store's https page for Lablo, set once that store lists the app (no store ID exists before). Unset, empty or anything but an `https:` URL with a host: that TV shows "Coming soon" with no link, never an error (`src/server/store-pages.ts`). Read per request. |
 | `LABLO_MAIL_SECRET` | the runtime (every mail: steps 83c1 and 87) | At least 32 characters. **Never rotate it:** it signs every stop link and confirm link already mailed, and seals the codes still waiting for their code mail; a new value breaks those links and makes those codes unreadable ([ADR-019](../adr/ADR-019-buyer-email.md), Consequences). Until this and `RESEND_API_KEY`, `LABLO_MAIL_FROM` and `LABLO_SITE_ORIGIN` are set, `mailSetup()` throws on Vercel and the log names the missing ones: the subscribe routes, every buyer-mail route and `/v1/licence/mail-link` answer 503, the buy page hides its email box and the TV's "Get reminders by email" says they aren't available. |
 | `LABLO_SITE_ORIGIN` | the runtime (every mail's links) | `https://<domain>`: no path, no trailing slash; https on Vercel. Mail links never use the request's Host. |
@@ -1417,17 +1417,19 @@ wrapper.
   - **Type 0** gives the household the licence (no end; a One's row names the TV of the
     household's payment start, `POST /v1/licence/payment`, while under 7 days old; that start
     may name its `product`, and answers 409 for `upgrade` on a household holding no One or a
-    Home already, step 90c1, writing nothing); a resent
+    Home already, step 90c1, writing nothing, and **403 `not_offered`** where Lablo isn't
+    offered, by the request's country or the one the TV's store last said, writing nothing;
+    the TV opens the form or the QR only after this route's yes); a resent
     `ref` writes nothing. **It must say what was paid** (step 75a1): `REVENUE_PAYMENT` at or above
     the product's floor (step 94e2: the admin panel's `PriceFloor` row, read with the price book
     and kept a minute; while the table has no row for the product, `PAYMENTWALL_FLOOR_USD`: One
     US$3, Home US$5, upgrade US$2), because the Smart TV SDK sends the price from the TV unsigned.
     **And two-thirds of the product's price in its country** (step 98c2, `paymentFloorUsd`; the
     higher of the two counts): the price is the price book's, in US dollars, the lower of the
-    website's and LG's there (`leastUsd`: the country's own rows, else the default's; a price that
-    ended, and the default's beside a country's new one, count 14 days more, since LG's prices are
+    website's and LG's there (`leastUsd`: the country's own rows, else the least that channel
+    charges anywhere; a price that ended counts 14 days more, since LG's prices are
     set by hand). The country is the household's (its payment start's, else the one of its TV that
-    checked last) or the website order's; not known: the default's price. With no `web` or `lg`
+    checked last) or the website order's; not known: the least anywhere. With no `web` or `lg`
     row for the product, only the product's floor holds: **put LG's and the website's prices in the
     panel's book before the sale opens.**
     Missing, malformed or under it: 400, no licence, the log says `price`, and (not for an
@@ -1528,23 +1530,29 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
 
 - **The order** makes the order id (`o` and 32 hex characters: Paymentwall's `uid`), a voucher
   code (12 characters, answered once; the `WebOrder` row keeps its hash) and the widget URL,
-  signed with `PAYMENTWALL_SECRET_KEY` for the price of the geo header's country (`*` when it has
-  no entry). The server never calls Paymentwall: the buyer's browser opens the URL. It sends
+  signed with `PAYMENTWALL_SECRET_KEY` for the price of the geo header's country. The server
+  never calls Paymentwall: the buyer's browser opens the URL. It sends
   nothing about the buyer but the optional `email` a buyer typed (step 87: "A buyer's email"
   below), so Paymentwall mails its own receipt there too.
 - **The code is no voucher until the payment:** the type 0 pingback for the order writes its
   `Voucher` row (one use), and a TV then redeems it on the Licence page as any voucher. A type 2
   (refund, chargeback) closes the code and refunds the licence it gave; the TV locks at its next
   check.
+- **Where it sells:** only in a country with a price of its own, and only where Lablo is offered
+  (the signed config's `offer`: runbook config.md, "Where Lablo is offered"). There is no default
+  price: without one, or for a buyer whose country isn't known, `/buy` has no offers and the
+  order answers 404; for a country off the list the order answers 403 `not_offered`. **A payment
+  already made is never refused for either** (the pingbacks and the redeem don't read the list).
+  An old `*` row of the price book stays in it and sells nothing.
 - **`LABLO_WEB_PRICES`** (the fallback for one release: read only while the admin panel's price
-  book has no website row; admin.md "Prices"): a JSON object whose keys are `*` (the default) or a country's two
-  capital letters; each value has `currency` (three capital letters), `one` and/or `home`, and
+  book has no website row; admin.md "Prices"): a JSON object whose keys are a country's two
+  capital letters (`*` is refused); each value has `currency` (three capital letters), `one` and/or `home`, and
   optionally `upgrade` (each price text, 1 to 6 digits and two decimals, above zero) and a
   country's `lock` (below). `upgrade`
   (a One's upgrade to Home, step 90b4) sells only on a TV's QR (`/buy?h=`) whose household holds
   a One and no Home, not refunded (`upgradable`, step 90c1; a TV's own One doesn't count); a
   website code is never an upgrade (`WEB_PRODUCTS`). A product left out of a country's entry
-  isn't sold there, even if the default has it. `/buy` shows Home first, then One (the TV's order,
+  isn't sold there. `/buy` shows Home first, then One (the TV's order,
   decision 20's Q4).
 - **The QR's upgrade** (step 90c1): for such a household, when its country's entry prices
   `upgrade`, `/buy?h=` shows the upgrade's card ("Upgrade to Home", Home's accent) in Home's place,
@@ -1557,17 +1565,18 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   household (<kind>)`.
   **The QR's price is the one of the country its TVs are in** (step 98c2, `householdCountry`: the
   payment start's, else the one of the TV that checked last), on the page and in the order,
-  whatever the phone's address. Not known: the default's price. Only when the page can't read the
+  whatever the phone's address. Not known: no price, and the page says to scan a new QR code
+  (the TV's next payment start brings its country). Only when the page can't read the
   household (a database failure, or past the caller's limit) does it show the phone's country's
   prices; the order reads it again, and charges the TVs' country's.
   **Keep each price above the pingback's floor** (`REVENUE_PAYMENT` in US dollars: the panel's
   `PriceFloor`, else One $3, Home $5, upgrade $2; and two-thirds of the country's price), or its
   payments are refused with 400 (`price`) and kept as `under_floor` payment issues.
-- **Codes locked to their country** (step 90e; `codeLock` in `sale.ts`): a country's entry may
-  add `"lock": true` (only `true` or `false`; refused on `*`, which has no country to lock to).
-  A code bought on `/buy` at that entry's price then redeems only on a TV in that country: the
-  order keeps the country as `WebOrder.lockedTo` when it is made, so a later price change never
-  locks or frees a code already sold, and a reissue keeps it. `/buy` says so under the promise
+- **Every code is locked to its country** (step 90e; `codeLock` in `sale.ts`): a code bought on
+  `/buy` redeems only on a TV in the country whose price was paid, with or without the entry's
+  `lock`: the order keeps the country as `WebOrder.lockedTo` when it is made, so a later price change never
+  locks or frees a code already sold (one sold at the old default
+  price has none, and works anywhere), and a reissue keeps it. `/buy` says so under the promise
   ("Codes bought here work only on TVs in <country>") and under the gift tick. A TV's country is
   the one its licence rules are matched with: its trial's country once its trial began under a
   rule that locks, else the request's geo header (a VPN can pass today; step 94c adds VPN signs).
@@ -1575,16 +1584,16 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   any write (the TV says "This code works only on a TV in the country where it was bought"); the
   TV that already holds the code's licence still gets its token. The QR route (`/buy?h=`) sells
   to a household, not a code, and never locks.
-- **Egypt sells a code only locked to Egypt** (decision 20's Q7, steps 90b4 and 90e;
-  `HOUSEHOLD_ONLY_COUNTRIES` in `sale.ts`): an `EG` entry with `"lock": true` prices `/buy?h=`
-  and codes that redeem only in Egypt. Without the lock it prices `/buy?h=` (and its order with
+- **Egypt sells codes only with `"lock": true`** (decision 20's Q7, steps 90b4 and 90e;
+  `HOUSEHOLD_ONLY_COUNTRIES` in `sale.ts`; only `true` or `false`): an `EG` entry with it prices
+  `/buy?h=` and codes. Without it the entry prices `/buy?h=` (and its order with
   `household`) and nothing else: `/buy` without `h=` from Egypt says "not sold in your country",
-  and an order of a code answers 404. The default (`*`) never stands in for an `EG` entry on the
-  code route. Without an `EG` entry, Egypt gets the default on both routes.
-  For example: `{"*": {"currency": "USD", "one": "12.99", "home": "24.99", "upgrade": "12.00"},
+  and an order of a code answers 404. Without an `EG` entry, Egypt is sold nothing.
+  For example: `{"US": {"currency": "USD", "one": "12.99", "home": "24.99", "upgrade": "12.00"},
   "EG": {"currency": "EGP", "one": "299.00", "home": "499.00", "upgrade": "200.00", "lock": true}}`.
 - **Its refusals:** 404 while the sale is off or the product has no price in the buyer's
-  country, or (with `household`) a household the server doesn't know; 409 an upgrade to a
+  country, or (with `household`) a household the server doesn't know; 403 `not_offered` where
+  Lablo isn't offered; 409 an upgrade to a
   household that may not have one; 400 a body other than exactly `product` and `lang`, or those
   and a well-formed `household` (only with `household` may `product` be `upgrade`); 413 over 256 bytes; 429 past 30
   orders an hour, or 120 state reads in 10 minutes, per address; 503 when the prices, the
@@ -1604,7 +1613,7 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   on the e2e server).
 - **By hand** (after `pnpm web:dev` with made-up `PAYMENTWALL_*` values and `LABLO_WEB_PRICES` in
   `apps/web/.env`): `curl -X POST http://localhost:3100/v1/licence/order -H "content-type:
-  application/json" -d "{\"product\":\"home\",\"lang\":\"en\"}"` answers 201; sign a type 0
+  application/json" -H "x-vercel-ip-country: US" -d "{\"product\":\"home\",\"lang\":\"en\"}"` answers 201; sign a type 0
   pingback with that `order` as `uid` (the Node line above, `goodsid` `LABLO_HOME`); then
   `curl http://localhost:3100/v1/licence/order/<order>` says `paid`. Don't open the widget URL
   with made-up keys.
@@ -1615,8 +1624,10 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
 - **While the sale is off** (`LABLO_WEB_PRICES` unset or empty) `/buy` is a 404, as the order
   route. With malformed prices it shows "try later" and logs `sale: the buy page's prices refused
   (<error>)`, naming the variable only.
-- **What the buyer sees:** the offers for the geo header's country (none: "not sold in your
-  country"), in English or Arabic (`?lang=`, else the browser's language). Buying keeps the code in
+- **What the buyer sees:** the offers for the geo header's country (none, or Lablo isn't offered
+  there: "not sold in your country"), with the refund of that country under them (`refundLine`,
+  `packages/protocol/src/refunds.ts`: the one table the TV's Buy screen, the code mail and the
+  terms read too), in English or Arabic (`?lang=`, else the browser's language). Buying keeps the code in
   the browser's `localStorage` (`lablo.buy.<order>`: `{code, product, expires}`, 30 days from the
   order), then opens Paymentwall's widget in the same tab. A browser that won't keep it gets "This
   browser won't keep your code while you pay" and no payment starts. Paymentwall sends the buyer

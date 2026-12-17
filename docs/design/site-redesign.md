@@ -57,7 +57,7 @@ A dark room where the TV is the light. The page is near-black; a soft teal and v
 | What Lablo is | the heading and the sentence, large | the terms' first section, as today (`home-what`) |
 | What it does | 2 large tiles (the guide, set up with your phone) and 6 small ones | the listing's paragraphs and bullets, sentence for sentence |
 | How it works | the 3 steps | `home.step1..3`, as today |
-| Licence | "Six weeks to try it all.", the two licences, 5 TVs, the refund, a link to `/buy` | the listing's paid paragraph; numbers from `LICENCE_TERMS` |
+| Licence | "Six weeks to try it all.", the two licences, 5 TVs, the refund, a link to `/buy` | the listing's paid paragraph; numbers from `LICENCE_TERMS`, the refund from `REFUND_RULES` (by country) |
 | Your privacy | the sentence and the link | the policy's first paragraph, as today |
 | Questions | 6 questions, each a `<details>` | answers made of listing and terms sentences |
 | Email updates | the form | `sub.*`, as today |
