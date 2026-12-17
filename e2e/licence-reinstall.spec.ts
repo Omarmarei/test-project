@@ -136,9 +136,9 @@ for (const { locale, tag } of [
       await toSettingsRow(remote, 'licence');
       await remote.go('OK', 'licence/actions/0');
     };
-    /** From the page's button `at` to "Close" (the fourth), then out of Settings to the live list. */
+    /** From the page's button `at` to "Close" (the fifth), then out of Settings to the live list. */
     const leave = async (at: number): Promise<void> => {
-      for (let i = at + 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
+      for (let i = at + 1; i <= 4; i++) await remote.go(next, `licence/actions/${i}`);
       expect(await text(page, 'licence-close')).toBe(words['action.close']);
       await goSettingsRow(remote, 'OK', 'licence');
       await remote.press('BACK');
@@ -203,7 +203,7 @@ for (const { locale, tag } of [
       await openPage();
       await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
       expect(await text(page, 'licence-heading')).toBe(words['licence.one']);
-      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-renew', 'licence-check', 'licence-close']);
       // On "Show the Lablo code", the first button (step 96k2).
       await remote.expectFocus('licence/actions/0');
       await remote.press('OK');

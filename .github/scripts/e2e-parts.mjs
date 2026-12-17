@@ -95,6 +95,7 @@ export const PARTS = {
       'e2e/hijri.spec.ts',
       'e2e/keyboard.spec.ts',
       'e2e/licence-add-tv.spec.ts',
+      'e2e/licence-after-payment.spec.ts',
       'e2e/licence-phone.spec.ts',
       'e2e/licence-reinstall.spec.ts',
       'e2e/licence-seats.spec.ts',

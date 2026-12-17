@@ -200,13 +200,13 @@ for (const { locale, tag, given, country } of [
       await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
       expect(await text(page, 'licence-heading')).toBe(words['licence.home']);
       expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
-      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-renew', 'licence-check', 'licence-close']);
       expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
       await expect(buy).toHaveCount(0);
       await page.screenshot({ path: path.join(SHOTS, `licence-samsung-${tag}-thanks.png`) });
       // The focus where "Buy a licence" was, the first button; "Close" last (step 96k2).
       await remote.expectFocus('licence/actions/0');
-      for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
+      for (let i = 1; i <= 4; i++) await remote.go(next, `licence/actions/${i}`);
       await goSettingsRow(remote, 'OK', 'licence');
     });
 
@@ -453,16 +453,16 @@ test("a One code on Samsung (step 90c2): an uncovered TV sees the upgrade in Hom
 
   await test.step('covered by the One (a check says so): "Upgrade to Home", then the upgrade alone', async () => {
     config.licence.next = { state: 'licensed', licence: one, seats: 2, codeLicence: one };
-    for (let i = 1; i <= 3; i++) await remote.go('RIGHT', `licence/actions/${i}`);
+    for (let i = 1; i <= 4; i++) await remote.go('RIGHT', `licence/actions/${i}`);
     expect(await text(page, 'licence-check')).toBe(ENGLISH['licence.check']);
     await remote.press('OK');
     await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.ends])), { timeout: 30_000 }).toEqual(['licensed', null]);
     await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
-    expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+    expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-renew', 'licence-check', 'licence-close']);
     expect(await text(page, 'licence-buy')).toBe(ENGLISH['licence.upgrade']);
     // The focus stays on "Check now" (step 96k2); "Upgrade to Home" first.
-    await remote.expectFocus('licence/actions/3');
-    for (let i = 2; i >= 0; i--) await remote.go('LEFT', `licence/actions/${i}`);
+    await remote.expectFocus('licence/actions/4');
+    for (let i = 3; i >= 0; i--) await remote.go('LEFT', `licence/actions/${i}`);
     await remote.press('OK');
     await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-buy/offers/0');
     await expect(buy).toHaveAttribute('data-count', '1');
@@ -492,7 +492,7 @@ test("a One code on Samsung (step 90c2): an uncovered TV sees the upgrade in Hom
     expect(config.licence.households.get(home)?.licence).toEqual({ kind: 'home' });
     expect(await text(page, 'licence-heading')).toBe(ENGLISH['licence.home']);
     expect(await text(page, 'licence-bought-line')).toBe(ENGLISH['licence.thanks']);
-    expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+    expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-renew', 'licence-check', 'licence-close']);
     expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, household: true, code: { kind: 'home' } });
   });
 

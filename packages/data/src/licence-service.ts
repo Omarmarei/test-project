@@ -62,7 +62,7 @@
  *   it is sent, as a create's. A removal past the household's cap is `conflict` with `until`, and
  *   leaves everything as it was. The licences stay on the old code until support moves them.
  * - **A replaced code:** once they moved, the old code answers 410 to a create or a join:
- *   `replaced`. The kept code is then forgotten (it can never join again); a typed one never was kept.
+ *   `replaced`. The kept code is then forgotten (it can never join again), and stays when another was typed.
  * - **The seats** (step 73b1): `seats()` lists the household's TVs (`POST <base>/v1/licence/seats`)
  *   and `remove()` frees one (`POST <base>/v1/licence/seat/remove`), each label opened with the
  *   household's label key. Both name the TV by its kept key and the household by the kept code,
@@ -672,8 +672,8 @@ export class LicenceService {
             // its 403 a website code locked to another country (step 90e).
             const named = joining !== null || buying !== null || voucher !== null;
             if (!blocked && !late) failure = made !== null && answer.status === 410 ? 'replaced' : named && answer.status === 404 ? 'unknown' : voucher !== null && answer.status === 409 ? 'used' : voucher !== null && answer.status === 403 ? 'country' : voucher !== null && answer.status === 410 ? 'expired' : answer.failure;
-            // The kept code joins no more: this TV may make or type another.
-            if (failure === 'replaced' && joining === null && (await this.forgetHousehold(db, made!.code))) household = false;
+            // The kept code, if it is this one, joins no more: this TV may make or type another.
+            if (failure === 'replaced' && (await this.forgetHousehold(db, made!.code))) household = false;
           } else {
             const value = parseJson(answer.text);
             const doc = readToken(value, policy.tokenKeys, keys.keys);

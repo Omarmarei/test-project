@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { devices, expect, test } from '@playwright/test';
-import { deriveBackupMaster, licenceKeys, tokenHash } from '@lablo/crypto';
+import { deriveBackupMaster, deriveHouseholdKey, householdKeys, licenceKeys, tokenHash } from '@lablo/crypto';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
@@ -17,9 +17,11 @@ import { appIdFor } from '../tv-defines.config';
 import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
 import { doc } from './config-server';
-import { addXtreamAndWatch, settled, trackErrors } from './onboard';
-import { RemoteDriver } from './remote-driver';
+import { addXtreamAndWatch, settled } from './onboard';
+import type { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
+import { answerShare } from './tv-answers';
+import { toButton, tvOn } from './two-tvs';
 
 /**
  * RELAY step 78w5: the website's code path whole, against the real API (`next start` and
@@ -35,9 +37,9 @@ import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
  * - **The TV** (locked by the config the front serves; the checks can't reach the server, so it
  *   counts its own trial): Settings › Licence › "Buy a licence" › "I have a voucher", the page's
  *   code typed as shown (groups of 4 with spaces); the real redeem route answers the order's
- *   product, the page says licensed with no end and thanks. The server's licence is the TV's own
- *   (`store` voucher, no end), from the order's code, and names the TV that typed it as the one
- *   it covers.
+ *   product, a Lablo code is made for it and shown, and the page says licensed with no end and
+ *   thanks. The server's licence is that code's (`store` voucher, no end), from the order's code,
+ *   and names the TV that typed it as the one it covers.
  * - **The refund** (type 2 for the order): the order and the TV's licence refunded, the phone's
  *   page says the code no longer works, and the TV's next check against the real server is no
  *   longer licensed (`exempt`: the real server's bundled config locks no TV).
@@ -48,7 +50,9 @@ import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
  * TV's requests reach the server from Saudi Arabia (the front's `setCountry`: the TV's licence
  * calls come from a worker, which the page's headers don't reach): the redeem answers 403
  * `other_country`, and the voucher screen says the code works only in the country it was bought
- * in, the focus on the field. From Egypt, the same code licenses the TV.
+ * in, the focus on the field. From Egypt, the same code licenses the TV. Egypt's buyers have 14
+ * days to ask for the money back: the real server's token says so, the Licence page's button asks,
+ * and the server keeps the request for a person. Then "Make a new code" on the real routes.
  */
 
 /** The real API (`next start`), as playwright.web.config.ts starts it. */
@@ -113,9 +117,14 @@ function order(id: string): Promise<OrderRow | undefined> {
   return withClient(async (client) => (await client.query<OrderRow>('SELECT "kind", "codeHash", "paidAt", "refundedAt" FROM "WebOrder" WHERE "id" = $1', [id])).rows[0]);
 }
 
-/** The TV `tvIdHash`'s own licences, oldest first. */
-function licences(tvIdHash: string): Promise<LicenceRow[]> {
-  return withClient(async (client) => (await client.query<LicenceRow>('SELECT "householdId", "kind", "until", "store", "voucherHash", "refundedAt", "coveredTvIdHash" FROM "Licence" WHERE "tvIdHash" = $1 ORDER BY "id"', [tvIdHash])).rows);
+/** What the TV `tvIdHash` asked for that a person settles. */
+function asked(tvIdHash: string): Promise<Record<string, unknown>[]> {
+  return withClient(async (client) => (await client.query<Record<string, unknown>>('SELECT "kind", "store", "tvIdHash" FROM "PaymentIssue" WHERE "tvIdHash" = $1 ORDER BY "id"', [tvIdHash])).rows);
+}
+
+/** The licences of `owner`, a household's id or a TV's hash, oldest first. */
+function licences(owner: string): Promise<LicenceRow[]> {
+  return withClient(async (client) => (await client.query<LicenceRow>('SELECT "householdId", "kind", "until", "store", "voucherHash", "refundedAt", "coveredTvIdHash" FROM "Licence" WHERE "tvIdHash" = $1 OR "householdId" = $1 ORDER BY "id"', [owner])).rows);
 }
 
 let app: MockServer;
@@ -174,8 +183,8 @@ for (const { locale, tag, product, goodsid, country, amount, currency, revenue }
 
   test(`a code bought on the website, typed on a TV as the page shows it, then refunded (${locale}, ${product})`, async ({ page, browser }) => {
     test.setTimeout(300_000);
-    const errors = trackErrors(page);
-    const remote = new RemoteDriver(page);
+    const tv = tvOn('TV', page, locale);
+    const { errors, remote } = tv;
     const device = `e2e-api-78w5-${tag}-${Date.now()}`;
     // (The phone's country, as the host's geo header gives it: the page's prices.)
     const phone = await browser.newContext({ ...devices['Pixel 7'], extraHTTPHeaders: { 'x-vercel-ip-country': country } });
@@ -222,6 +231,7 @@ for (const { locale, tag, product, goodsid, country, amount, currency, revenue }
 
         const ref = `w${tag}${String(Date.now()).slice(-9)}`;
         let shown = '';
+        let householdId = '';
         await test.step("Paymentwall's pingback for the order; back from the widget, the page shows the code", async () => {
           expect(await pingback({ uid: id, goodsid, slength: '', speriod: '', type: '0', ref, sign_version: '3', REVENUE_PAYMENT: revenue })).toEqual({ status: 200, body: 'OK' });
           expect((await order(id))?.paidAt).not.toBeNull();
@@ -246,16 +256,27 @@ for (const { locale, tag, product, goodsid, country, amount, currency, revenue }
           await remote.go('OK', 'licence-voucher/field/0');
           await typeVoucher(remote, page.getByTestId('licence-voucher-screen'), shown);
           await remote.press('OK');
-          await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
-          expect(posts('/v1/licence/redeem').map((f) => f.status)).toEqual([200]);
+          // Paid for, on a TV with no Lablo code: one is made for it and shown, as after a store's purchase.
+          await remote.expectFocus('licence-code/actions/0', 60_000);
+          const code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
+          householdId = householdKeys(await deriveHouseholdKey(code)).householdId;
+          expect([posts('/v1/licence/redeem'), posts('/v1/licence/household')].map((all) => all.map((f) => f.status))).toEqual([[200], [200]]);
+          await remote.press('OK');
+          await answerShare(remote, false, next);
+          await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
           await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
           // (A One and a Home have no end: each its own heading, step 90b3.)
           expect(await text(page, 'licence-heading')).toBe(words[product === 'one' ? 'licence.one' : 'licence.home']);
           expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
-          expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 0, household: false, kind: product });
-          // The TV's own licence (no household), from the order's code, with no end; the TV that typed the code is the one it covers.
-          const kept = await licences(tvIdHash);
-          expect(kept.map((l) => [l.householdId, l.kind, l.until, l.store, l.voucherHash, l.refundedAt, l.coveredTvIdHash])).toEqual([[null, product, null, 'voucher', (await order(id))?.codeHash, null, tvIdHash]]);
+          expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true, kind: product });
+          // The code's licence, from the order's code, with no end; the TV that typed the order's code is the one it covers.
+          const kept = await licences(householdId);
+          expect(kept.map((l) => [l.householdId, l.kind, l.until, l.store, l.voucherHash, l.refundedAt, l.coveredTvIdHash])).toEqual([[householdId, product, null, 'voucher', (await order(id))?.codeHash, null, tvIdHash]]);
+        });
+
+        await test.step('no button for the money back: neither country gives it for a change of mind today', async () => {
+          await expect(page.getByTestId('licence-refund')).toHaveCount(0);
+          expect((await licence(page))?.refund).toBeUndefined();
           await goSettingsRow(remote, 'BACK', 'licence');
           await remote.press('BACK');
           await expect.poll(() => focus(page)).toMatch(/^live\//);
@@ -264,12 +285,12 @@ for (const { locale, tag, product, goodsid, country, amount, currency, revenue }
         await test.step("the order refunded: the TV's licence with it, the page says the code no longer works, and the TV's next check isn't licensed", async () => {
           expect(await pingback({ uid: id, goodsid, slength: '', speriod: '', type: '2', ref, sign_version: '3', reason: '1' })).toEqual({ status: 200, body: 'OK' });
           expect((await order(id))?.refundedAt).not.toBeNull();
-          expect((await licences(tvIdHash)).map((l) => l.refundedAt !== null)).toEqual([true]);
+          expect((await licences(householdId)).map((l) => l.refundedAt !== null)).toEqual([true]);
           await tab.reload();
           await expect(tab.getByTestId('buy')).toHaveAttribute('data-view', 'refunded', { timeout: 10_000 });
           await expect(tab.getByTestId('buy-title')).toHaveText(phoneSay(tag, 'buy.refundedTitle'));
           await page.unroute(CHECK);
-          expect(await checkNow(page)).toMatchObject({ state: 'exempt', seats: 0, household: false });
+          expect(await checkNow(page)).toMatchObject({ state: 'exempt', seats: 1, household: true });
           expect(posts('/v1/licence/check').map((f) => f.status)).toEqual([200]);
         });
 
@@ -285,8 +306,8 @@ for (const { locale, tag, product, goodsid, country, amount, currency, revenue }
 
 test('a code bought on the website from Egypt, locked to Egypt: a TV in Saudi Arabia is refused it under the field, the same TV from Egypt is licensed (step 90e)', async ({ page, browser }) => {
   test.setTimeout(300_000);
-  const errors = trackErrors(page);
-  const remote = new RemoteDriver(page);
+  const tv = tvOn('TV', page, 'en-US');
+  const { errors, remote } = tv;
   const device = `e2e-api-90e-${Date.now()}`;
   const phone = await browser.newContext({ ...devices['Pixel 7'], extraHTTPHeaders: { 'x-vercel-ip-country': 'EG' } });
   try {
@@ -350,11 +371,53 @@ test('a code bought on the website from Egypt, locked to Egypt: a TV in Saudi Ar
         front.setCountry('EG');
         await typeVoucher(remote, screen, shown);
         await remote.press('OK');
-        await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
+        await remote.expectFocus('licence-code/actions/0', 60_000);
+        const householdId = householdKeys(await deriveHouseholdKey((await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '')).householdId;
         expect(redeems()).toEqual([403, 200]);
+        await remote.press('OK');
+        await answerShare(remote, false);
+        await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
         await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
         expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, kind: 'one' });
-        expect((await licences(tvIdHash)).map((l) => [l.kind, l.store, l.refundedAt, l.coveredTvIdHash])).toEqual([['one', 'voucher', null, tvIdHash]]);
+        expect((await licences(householdId)).map((l) => [l.kind, l.store, l.refundedAt, l.coveredTvIdHash])).toEqual([['one', 'voucher', null, tvIdHash]]);
+      });
+
+      await test.step('"Ask for your money back" within the 14 days: asked once, the button gone, the request kept for a person', async () => {
+        const refund = (await licence(page))?.refund;
+        expect(refund).toMatchObject({ state: 'open' });
+        // (14 whole days after the day of the purchase; used or not, so no `usedFrom`.)
+        expect(Object.keys(refund!).sort()).toEqual(['state', 'until']);
+        const days = ((refund as { until: number }).until - Date.now()) / DAY;
+        expect([days > 14.9, days <= 15]).toEqual([true, true]);
+        await toButton(tv, 'licence-refund');
+        await remote.go('OK', 'licence-sure/actions/0');
+        await remote.press('OK');
+        await expect.poll(() => focus(page), { timeout: 30_000 }).toMatch(/^licence\/actions\//);
+        expect(front.forwarded.filter((f) => f.path === '/v1/licence/refund-request' && f.method === 'POST').map((f) => f.status)).toEqual([200]);
+        expect(await text(page, 'licence-refund-line')).toBe(ENGLISH['licence.refundAsked']);
+        await expect(page.getByTestId('licence-refund')).toHaveCount(0);
+        expect(await licence(page)).toMatchObject({ state: 'licensed', refund: { state: 'asked' } });
+        expect(await asked(tvIdHash)).toEqual([{ kind: 'refund_asked', store: 'paymentwall', tvIdHash }]);
+      });
+
+      await test.step('"Make a new code" on the real routes: the TV leaves its code, whose licence stays, and is the one TV on the new code', async () => {
+        const seats = () => withClient(async (client) => (await client.query<{ householdId: string }>('SELECT "householdId" FROM "Seat" WHERE "tvIdHash" = $1', [tvIdHash])).rows.map((row) => row.householdId));
+        const [old] = await seats();
+        await toButton(tv, 'licence-renew');
+        await remote.go('OK', 'licence-sure/actions/0');
+        await remote.press('OK');
+        await remote.expectFocus('licence-code/actions/0', 60_000);
+        const fresh = householdKeys(await deriveHouseholdKey((await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '')).householdId;
+        expect(fresh).not.toBe(old);
+        expect(await seats()).toEqual([fresh]);
+        expect((await licences(old!)).map((l) => [l.householdId, l.kind])).toEqual([[old, 'one']]);
+        expect(await licences(fresh)).toEqual([]);
+        await remote.press('OK');
+        await answerShare(remote, false);
+        await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
+        expect(await text(page, 'licence-household-line')).toBe(ENGLISH['licence.renewed']);
+        expect(await licence(page)).toMatchObject({ seats: 1, household: true });
+        expect((await licence(page))?.state).not.toBe('licensed');
       });
     });
   } finally {

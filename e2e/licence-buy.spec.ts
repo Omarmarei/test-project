@@ -32,8 +32,8 @@ import { answerShare } from './tv-answers';
  *   shows; "Done": the page says licensed with no end, and thanks. The purchase's exact fields, the
  *   household the code names, and nothing of the code in the clear.
  * - **A voucher on the lock card:** Buy, "I have a voucher": a voucher too short, one no one has,
- *   one used, then a good one (a Home) typed in lower case with dashes: the card goes, the live
- *   list is back, the TV licensed with no end.
+ *   one used, then a good one (a Home) typed in lower case with dashes: a Lablo code is made for
+ *   it and shown, then the card is gone, the live list is back, the TV licensed with no end.
  * - **The store's answers** (English): the viewer cancelling (quietly back on the offer), the
  *   store failing (a line), and a store that can't sell here (no offers, the voucher first).
  */
@@ -217,12 +217,12 @@ for (const { locale, tag } of [
       await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
       expect(await text(page, 'licence-heading')).toBe(words['licence.home']);
       expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
-      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-renew', 'licence-check', 'licence-close']);
       expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
       await page.screenshot({ path: path.join(SHOTS, `licence-buy-${tag}-thanks.png`) });
       // The focus where "Buy a licence" was: the first button, "Show the Lablo code" now; "Close" last.
       await remote.expectFocus('licence/actions/0');
-      for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
+      for (let i = 1; i <= 4; i++) await remote.go(next, `licence/actions/${i}`);
       await goSettingsRow(remote, 'OK', 'licence');
     });
 
@@ -290,12 +290,20 @@ for (const { locale, tag } of [
       expect(config.licence.requests.filter((r) => r.path === LICENCE_REDEEM_PATH).map((r) => r.status)).toEqual([404, 409]);
     });
 
-    await test.step('the good one (a Home), typed in lower case with dashes: the card goes, the live list is back, licensed with no end', async () => {
+    await test.step('the good one (a Home), typed in lower case with dashes: a Lablo code made for it shows, then the live list is back, licensed with no end', async () => {
+      config.licence.household = { state: 'locked' };
       await typeVoucher(remote, screen, VOUCHER.toLowerCase().replace(/(.{4})(?=.)/g, '$1-'));
       await expect(page.locator('#licence-voucher-code')).toHaveValue(VOUCHER.replace(/(.{4})(?=.)/g, '$1 '));
       await remote.press('OK');
+      await remote.expectFocus('licence-code/actions/0', 60_000);
+      const code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
+      expect(code).toMatch(CODE);
+      const creates = config.licence.requests.filter((r) => r.path === LICENCE_HOUSEHOLD_PATH);
+      expect(creates.map((r) => [(r.body as Record<string, unknown>).householdId, r.status])).toEqual([[householdKeys(await deriveHouseholdKey(code)).householdId, 200]]);
+      await remote.press('OK');
+      await answerShare(remote, false, next);
       await expect.poll(() => focus(page), { timeout: 30_000 }).toMatch(/^live\//);
-      expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, reason: null });
+      expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, reason: null, seats: 1, household: true });
       const redeems = config.licence.requests.filter((r) => r.path === LICENCE_REDEEM_PATH);
       expect(redeems.map((r) => r.status)).toEqual([404, 409, 200]);
       const body = redeems[2]!.body as Record<string, unknown>;
