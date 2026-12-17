@@ -65,7 +65,6 @@ export {
   loadProfile,
   migrateProfile,
   noPlayerMemory,
-  putProfileIfNone,
   readEpgOffsets,
   readEpgOverrides,
   readFavouriteKeys,

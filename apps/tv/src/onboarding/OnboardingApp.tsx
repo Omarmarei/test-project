@@ -14,10 +14,12 @@ import { PinPadScreen } from '../parental/PinPad';
 import type { FieldId, FieldProblem } from './form';
 import { FIRST_START_FIELDS, SERVER_EXAMPLE, isNamed } from './form';
 import { errorText, failedLead, loadFraction, phaseText, refusalText, slowPhase, sourceText } from './load-text';
+import type { LookBack, LookNotice } from './look-back';
+import { LOOKING_SCREEN, USED_BEFORE, USED_NEW, USED_SCREEN } from './look-back';
 import type { LoadState, Onboarding, SourceRow } from './onboarding-state';
-import { DONE_SET_PIN, DONE_START, SETUP_STEPS, fieldDomId, setupStep, sourceRows, titleLanguages } from './onboarding-state';
+import { CHOICES_SCREEN, CHOICE_BACKUP, CHOICE_REPORTS, CHOICE_ROWS, DONE_SET_PIN, DONE_START, SETUP_STEPS, TRIAL_SCREEN, TRIAL_START, fieldDomId, setupStep, sourceRows, titleLanguages } from './onboarding-state';
 import { RESTORE_CODE_SCREEN } from './restore-code';
-import { RestoreCodePage } from './RestoreCodePage';
+import { RestoreCodePage, restoreNoticeText } from './RestoreCodePage';
 import './onboarding.css';
 
 /**
@@ -76,7 +78,7 @@ interface ScreenProps {
 }
 
 /**
- * How far along setup is (step 96g4, S7): five dots, the current step's filled. Decoration only
+ * How far along setup is (step 96g4, S7): a dot a step, the current step's filled. Decoration only
  * (`aria-hidden`); the dots are in flow, so their order mirrors in Arabic (the first on the right).
  */
 export function StepDots({ step }: { step: number }) {
@@ -160,35 +162,133 @@ function DisclaimerScreen({ ob, i18n }: ScreenProps) {
   );
 }
 
+/** Why the look-up brought nothing back. */
+export function lookNoticeText(t: Translate, notice: LookNotice): string {
+  if (notice === 'none') return t('used.none', { new: t('used.new') });
+  if (notice === 'no-id') return t('used.noId', { new: t('used.new') });
+  return restoreNoticeText(t, notice);
+}
+
 /**
- * The consent to the TV's ID as drawn (step 96y, S5), hook-free. `trial`: the weeks of the free
- * trial "Not now" costs (0: under one), where a lock may come; `null`: none is at stake, so the
- * words speak of the backup only and the button is the plain "Not now" (never a trial promised
- * where there is no countdown).
+ * "Is Lablo new on this TV?" as drawn, hook-free: the two rows, each with what it does (the second
+ * says what is made of the TV's ID, and that pressing it is for this look-up), and under them why a
+ * look-up brought nothing back.
  */
-export function ConsentView({ i18n, trial, item }: { i18n: AppI18n; trial: number | null; item: (index: number) => ItemBinding }) {
+export function UsedView({ i18n, notice, item }: { i18n: AppI18n; notice: LookNotice | null; item: (index: number) => ItemBinding }) {
   const { t } = i18n;
   return (
-    <Panel title={t('onboarding.consentTitle')}>
-      <p class="onboarding__text" data-testid="consent-use">
-        {trial === null ? t('onboarding.consentBackup') : t('onboarding.consentTrial', { weeks: trial })}
-      </p>
-      <p class="onboarding__text">{t('onboarding.consentId')}</p>
-      <div class="onboarding__actions">
-        <Button label={t('onboarding.allow')} variant="primary" {...item(0)} testId="action-0" />
-        <Button label={trial === null ? t('onboarding.notNow') : t('onboarding.notNowNoTrial')} {...item(1)} testId="action-1" />
+    <Panel title={t('used.title')}>
+      <div class="onboarding__types">
+        <TypeRow label={t('used.new')} hint={t('used.newHint')} badge={null} {...item(USED_NEW)} testId="used-new" />
+        <TypeRow label={t('used.before')} hint={t('used.beforeHint')} badge={null} {...item(USED_BEFORE)} testId="used-before" />
       </div>
-      {/* Where the privacy policy is (step 96y), under the buttons: they answer the TV ID only. */}
-      <p class="onboarding__note onboarding__note--after" data-testid="consent-policy">
+      {notice !== null && (
+        <p class="onboarding__text" role="alert" data-testid="used-notice" data-notice={notice}>
+          {lookNoticeText(t, notice)}
+        </p>
+      )}
+    </Panel>
+  );
+}
+
+function UsedScreen({ look, ob, i18n }: ScreenProps & { look: LookBack }) {
+  const zone = useZone(ob.binding, ob.binding.nav.top, 'rows');
+  return <UsedView i18n={i18n} notice={look.notice.value} item={(i) => zone.item(i)} />;
+}
+
+function LookingScreen({ look, ob, i18n }: ScreenProps & { look: LookBack }) {
+  const { t } = i18n;
+  const zone = useZone(ob.binding, ob.binding.nav.top, 'actions');
+  const progress = look.progress.value;
+  const title = t('backup.lookingTitle');
+  return (
+    <Panel title={title}>
+      <p class="onboarding__text">{t('backup.lookingBody')}</p>
+      <div class="onboarding__progress">
+        <Spinner size="m" label={title} />
+      </div>
+      <ProgressBar value={progress ?? 0} label={title} class="onboarding__bar" testId="look-progress" />
+      <div class="onboarding__actions">
+        <Button label={t('backup.skip')} {...zone.item(0)} testId="action-0" />
+      </div>
+    </Panel>
+  );
+}
+
+/**
+ * The free trial's question as drawn, hook-free: about the trial alone, with why it needs the TV's
+ * ID and what a "no" costs. `weeks`: the trial's (0: under one, so no number). `before`: this TV had
+ * Lablo before (its profile came back), so it may have had its trial, or hold a licence, already.
+ */
+export function TrialView({ i18n, weeks, before, item }: { i18n: AppI18n; weeks: number; before: boolean; item: (index: number) => ItemBinding }) {
+  const { t } = i18n;
+  return (
+    <Panel title={before ? t('trial.beforeTitle') : t('trial.title', { weeks })}>
+      <p class="onboarding__text" data-testid="trial-why">
+        {before ? t('trial.beforeWhy') : t('trial.why')}
+      </p>
+      <p class="onboarding__text" data-testid="trial-without">
+        {before ? t('trial.beforeWithout') : t('trial.without', { licence: t('settings.licence'), settings: t('settings.title') })}
+      </p>
+      <div class="onboarding__actions">
+        <Button label={before ? t('trial.beforeYes') : t('trial.yes')} variant="primary" {...item(TRIAL_START)} testId="action-0" />
+        <Button label={t('trial.no')} {...item(1)} testId="action-1" />
+      </div>
+    </Panel>
+  );
+}
+
+function TrialScreen({ ob, i18n }: ScreenProps) {
+  const zone = useZone(ob.binding, ob.binding.nav.top, 'actions');
+  return <TrialView i18n={i18n} weeks={ob.trialWeeks.value} before={ob.asking} item={(i) => zone.item(i)} />;
+}
+
+/** A choice: its name with "On" or "Off", and under it what it does. */
+function ChoiceRow({ label, hint, on, state, i18n, onHover, onPress, testId }: FocusableProps & { label: string; hint: string; on: boolean; i18n: AppI18n; testId: string }) {
+  const value = on ? i18n.t('choices.on') : i18n.t('choices.off');
+  return (
+    <div class={focusClass('onboarding__type', state)} role="switch" aria-checked={on} data-testid={testId} data-on={String(on)} data-state={state ?? 'idle'} onMouseMove={onHover} onClick={onPress}>
+      <span class="onboarding__type-name">
+        <span class="onboarding__type-label">{label}</span>
+        <span class={on ? 'onboarding__choice is-on' : 'onboarding__choice'} data-testid={`${testId}-value`}>
+          {value}
+        </span>
+      </span>
+      <span class="onboarding__type-hint">{hint}</span>
+    </div>
+  );
+}
+
+/**
+ * "Your choices" as drawn, hook-free: the backup and the usage reports, each a switch with what it
+ * sends, then "Continue" and where the privacy policy is. `before`: this TV may have a backup
+ * already, which leaving the switch off deletes, so the screen says so.
+ */
+export function ChoicesView({ i18n, backup, reports, before, row, action }: { i18n: AppI18n; backup: boolean; reports: boolean; before: boolean; row: (index: number) => ItemBinding; action: ItemBinding }) {
+  const { t } = i18n;
+  return (
+    <Panel title={t('choices.title')}>
+      <p class="onboarding__text">{t('choices.body', { settings: t('settings.title') })}</p>
+      <div class="onboarding__types">
+        <ChoiceRow i18n={i18n} label={t('choices.backup')} hint={before ? t('choices.backupBefore') : t('choices.backupHint')} on={backup} {...row(CHOICE_BACKUP)} testId="choice-backup" />
+        <ChoiceRow i18n={i18n} label={t('choices.reports')} hint={t('choices.reportsHint')} on={reports} {...row(CHOICE_REPORTS)} testId="choice-reports" />
+      </div>
+      <div class="onboarding__actions">
+        <Button label={t('backup.continue')} variant="primary" {...action} testId="action-0" />
+      </div>
+      {/* Where the privacy policy is (step 96y), under the button. */}
+      <p class="onboarding__note onboarding__note--after" data-testid="choices-policy">
         {t('onboarding.policyNote')}
       </p>
     </Panel>
   );
 }
 
-function ConsentScreen({ ob, i18n }: ScreenProps) {
-  const zone = useZone(ob.binding, ob.binding.nav.top, 'actions');
-  return <ConsentView i18n={i18n} trial={ob.trial.value} item={(i) => zone.item(i)} />;
+function ChoicesScreen({ ob, i18n }: ScreenProps) {
+  const screen = ob.binding.nav.top;
+  const rows = useZone(ob.binding, screen, CHOICE_ROWS);
+  const actions = useZone(ob.binding, screen, 'actions');
+  return <ChoicesView i18n={i18n} backup={ob.choices.backup.value} reports={ob.choices.reports.value} before={ob.asking} row={(i) => rows.item(i)} action={actions.item(0)} />;
 }
 
 function rowLabel(t: Translate, row: SourceRow): string {
@@ -422,8 +522,8 @@ function OnboardingScreen({ ob, i18n, tv, PairPage }: ScreenProps & { tv: Langua
   const editing = ob.editor.editing.value;
   // The done screen's "Set a PIN" (step 38c3): the pad over everything, as on the live screen.
   if (focus.screen === PIN_SCREEN && ob.parental !== null) return <PinPadScreen parental={ob.parental} i18n={i18n} binding={ob.binding} focus={focus} />;
-  // The exit dialog covers the root: the language screen, or the done screen once the source is in.
-  const under = focus.screen === 'exit' ? (ob.load.value.status === 'done' ? 'done' : 'language') : focus.screen;
+  // The exit dialog covers the root: the first screen, or the done screen once the source is in.
+  const under = focus.screen === 'exit' ? ob.root.value.id : focus.screen;
   return (
     <main
       class="onboarding"
@@ -437,10 +537,13 @@ function OnboardingScreen({ ob, i18n, tv, PairPage }: ScreenProps & { tv: Langua
       data-pointer={String(focus.pointer)}
       data-dir={focus.dir}
     >
-      <StepDots step={setupStep(under)} />
+      {!ob.asking && <StepDots step={setupStep(under)} />}
       {under === 'language' && <LanguageScreen ob={ob} tv={tv} />}
       {under === 'disclaimer' && <DisclaimerScreen ob={ob} i18n={i18n} />}
-      {under === 'consent' && <ConsentScreen ob={ob} i18n={i18n} />}
+      {under === USED_SCREEN && ob.lookBack !== null && <UsedScreen look={ob.lookBack} ob={ob} i18n={i18n} />}
+      {under === LOOKING_SCREEN && ob.lookBack !== null && <LookingScreen look={ob.lookBack} ob={ob} i18n={i18n} />}
+      {under === TRIAL_SCREEN && <TrialScreen ob={ob} i18n={i18n} />}
+      {under === CHOICES_SCREEN && <ChoicesScreen ob={ob} i18n={i18n} />}
       {under === 'source' && <SourceScreen ob={ob} i18n={i18n} />}
       {under === 'form' && <FormScreen ob={ob} i18n={i18n} />}
       {under === 'loading' && <LoadingScreen ob={ob} i18n={i18n} />}

@@ -9,14 +9,14 @@
  * config.xml's (`tizenAppId`).
  *
  * **Each walk** (English, then Arabic), from a fresh database:
- * 1. onboarding by phone as the wipe walk's ("Allow": the backup is on only after it, and goes under
+ * 1. onboarding by phone as the wipe walk's (the backup turned on in "Your choices": it goes under
  *    a code where the TV gives no ID); "Start watching", there and on the one viewer's intro; an
  *    upload now (the test hook's `uploadBackup()`): `GET 404`, `PUT 200`, under the new code's lookup ID;
  * 2. the code read from the app's database (`kv` `backup.code`) by an ES5 read through CDP: the app
  *    has no hook that shows the code, and must not grow one. Its lookup ID is derived here
  *    (`codeLookupId`), and a mistyped code's (`mistyped`: its last character changed, still a code);
- * 3. the wipe (the database deleted from the blank page), the same address: onboarding at once (no
- *    device ID, nothing to look for); the language, the disclaimer, "Allow", ArrowDown three
+ * 3. the wipe (the database deleted from the blank page), the same address: onboarding again;
+ *    the language, "New here", the disclaimer, the trial, the backup on, ArrowDown three
  *    times to "Use a backup code", OK; the field's edit, the mistyped code typed as `char` key
  *    events (Chromium 53 has no `Input.insertText`), Enter, OK on "Restore": "No backup was
  *    found" (`GET 404`), the focus back on the field; the edit again, Backspace until the field is
@@ -25,7 +25,8 @@
  * 4. "Opening your backup…" seen or skipped (scrypt took about a second on 53, 0.1 s on 68), the app starts
  *    again (`?restored=1`): "Welcome back" in the walk's language with one source (a screenshot),
  *    then the live screen by itself, its rows filled, as the fixture says (a screenshot);
- * 5. the profile read back holds the phone's source and the walk's language, this TV's answer is "Allow";
+ * 5. the profile read back holds the phone's source and the walk's language, this TV's answers are those setup gave
+ *    (the restore asks nothing again);
  *    `kv`'s code is the one read before the wipe; the stand-in answered `GET 404, PUT 200, GET 404,
  *    GET 200`, each under the code's lookup ID but the third, under the mistyped code's.
  * The database is deleted after the walks, and the stand-in forgets the backups.
@@ -35,7 +36,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { backupKeys, deriveBackupMaster, readBackupCode } from '@lablo/crypto';
-import type { StartState } from './backup-walk';
+import type { BackupStepId, StartState } from './backup-walk';
 import { START_EXPRESSION, UPLOAD_EXPRESSION, UPLOAD_RESULT, backupSteps, forgetBackup, restoredFailures, restoredLanded, startShown, welcomeFailures } from './backup-walk';
 import type { CdpClient } from './cdp';
 import type { Engine } from './engines';
@@ -43,6 +44,7 @@ import { chromeMajor } from './engines';
 import type { DataCheck } from './fixture';
 import type { Expectation, Key, StoredProfile, WalkCheck, WalkLanguage, WalkState } from './onboarding';
 import {
+  ANSWERED,
   APP_DATABASE,
   KEY,
   PROFILE_EXPRESSION,
@@ -61,8 +63,8 @@ import {
 } from './onboarding';
 import { phoneSends } from './pair-phone';
 import type { PairServer } from './pair-server';
-import type { PairStepId, PairState } from './pairing';
-import { PAIR_EXPRESSION, PHONE_NAMES, pairingUrl, phonePayload } from './pairing';
+import type { PairState } from './pairing';
+import { PAIR_EXPRESSION, PHONE_NAMES, pairingUrl, phonePayload, restartedUrl } from './pairing';
 import type { RunOptions } from './scenario';
 import { delay, pressKey, readProbe, waitForProbe, watchErrors } from './scenario';
 
@@ -88,12 +90,6 @@ export const CODE_TEXT: Readonly<Record<WalkLanguage, { readonly title: string; 
 /** The plain Tizen build of `variant`, its API on the forwarded port. */
 export function codeWalkUrl(variant: string): string {
   return pairingUrl(variant, CODE_PLATFORM);
-}
-
-/** Where the app starts again after a restore (apps/tv `restartUrl`; a root test pins the two equal). */
-export function restartedUrl(url: string): string {
-  const q = url.indexOf('?');
-  return q === -1 ? `${url}?restored=1` : `${url.slice(0, q)}?restored=1&${url.slice(q + 1)}`;
 }
 
 /** The staged Tizen build's app id (its config.xml's `<tizen:application id>`: the salt's `__APP_ID__`). */
@@ -200,9 +196,7 @@ export interface KeptCode {
 }
 
 export type CodeStepId =
-  | PairStepId
-  | 'who-intro'
-  | 'watch'
+  | BackupStepId
   | 'restart'
   | 'to-code'
   | 'code'
@@ -234,7 +228,7 @@ export interface CodeStep {
   readonly wait: 'boot' | 'key' | 'load';
 }
 
-/** Before the wipe: the wipe walk's steps (onboarding by phone, "Allow", "Start watching" twice). */
+/** Before the wipe: the wipe walk's steps (onboarding by phone, the backup on, "Start watching" twice). */
 export function codeFirstSteps(language: WalkLanguage): CodeStep[] {
   return backupSteps(language);
 }
@@ -342,7 +336,7 @@ export interface CodeStepRecord {
 export interface CodeWalk {
   readonly language: WalkLanguage;
   readonly reset: string;
-  /** Before the wipe: onboarding by phone with "Allow", "Start watching" twice. */
+  /** Before the wipe: onboarding by phone with the backup on, "Start watching" twice. */
   readonly steps: readonly CodeStepRecord[];
   readonly phoneError: string | null;
   /** The upload's state (`sent` …), or what went wrong starting it; null when the walk stopped before it. */
@@ -672,8 +666,8 @@ export function evaluateCodeWalk(walk: CodeWalk, categories: WalkCheck['categori
   else {
     const got = profile.sources === null ? 'no profile' : profile.sources.map((s) => s.join(',')).join('; ') || 'none';
     if (got !== sources) failures.push(`the restored profile has the sources ${got}, expected ${sources}`);
-    if (profile.language !== walk.language || profile.consent !== true) {
-      failures.push(`the restored answers are language ${profile.language ?? '-'}, consent ${String(profile.consent)}, expected ${walk.language} and true`);
+    if (profile.language !== walk.language || profile.answers !== ANSWERED) {
+      failures.push(`the restored answers are language ${profile.language ?? '-'}, ${profile.answers}, expected ${walk.language}, ${ANSWERED}`);
     }
   }
   if (walk.keptAfter?.code !== kept.code) failures.push(`after the restore the app keeps the code ${show(walk.keptAfter?.code ?? null)}, expected the one typed ("${kept.code}")`);

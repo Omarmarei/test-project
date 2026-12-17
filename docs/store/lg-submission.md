@@ -10,7 +10,7 @@ LG Seller Lounge needs a **UX scenario** and the **current self-checklist** with
 ## 1. UX scenario (to upload)
 A numbered walk a tester can follow with the Magic Remote. Use the **test server** (`test-server.md`) credentials from the tester notes.
 
-1. Launch Lablo from the home bar. First launch shows language choice (English, Arabic, French, Spanish), then the notice "Lablo provides no content", then the empty state.
+1. Launch Lablo from the home bar. First launch shows language choice (English, Arabic, French, Spanish), then "New here", then the notice "Lablo provides no content". Where the signed config locks Lablo, "Start your 6-week free trial?" comes next: press "Start the trial" (a no locks the TV from the start). "Your choices" shows two switches, both off: press Continue. Then the empty state.
 2. Choose "Add a source". Either scan the QR code with a phone and enter the playlist on the phone, or choose "Type it on the TV" and enter: Xtream server, user, password from the tester notes.
 3. The library loads; progress is shown; the app opens on Live TV.
 4. Move with the 4-way keys across categories and channels; point with the Magic Remote at a channel (it takes focus on hover); press OK to play.

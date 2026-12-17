@@ -106,13 +106,13 @@ describe('where setup is (RELAY step 96g4, S7)', () => {
     expect(props(inside.find((v) => v.type === 'circle')!)).toMatchObject({ ...MARK.dot, class: 'onboarding__mark-dot' });
   });
 
-  it('counts every setup screen as one of five steps: the form, loading, the phone and the backup code as "source"', () => {
-    expect(SETUP_STEPS).toBe(5);
-    const steps = ['language', 'disclaimer', 'consent', 'source', 'form', 'loading', 'pair', 'restore-code', 'done'].map(setupStep);
-    expect(steps).toEqual([1, 2, 3, 4, 4, 4, 4, 4, 5]);
+  it('counts every setup screen as one of six steps: the form, loading, the phone and the backup code as "source"', () => {
+    expect(SETUP_STEPS).toBe(6);
+    const steps = ['language', 'used', 'looking', 'disclaimer', 'trial', 'choices', 'source', 'form', 'loading', 'pair', 'restore-code', 'done'].map(setupStep);
+    expect(steps).toEqual([1, 2, 2, 3, 4, 4, 5, 5, 5, 5, 5, 6]);
   });
 
-  it('draws five dots, hidden from a screen reader, with the current step filled and the ones before it done', () => {
+  it('draws six dots, hidden from a screen reader, with the current step filled and the ones before it done', () => {
     for (let step = 1; step <= SETUP_STEPS; step++) {
       const root = StepDots({ step });
       expect(props(root)).toMatchObject({ 'data-testid': 'step-dots', 'data-step': step, 'aria-hidden': 'true' });

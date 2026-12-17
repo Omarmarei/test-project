@@ -136,7 +136,7 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'L’ID de la télé et votre sauvegarde',
         paragraphs: [
-          'Avec votre consentement, Lablo utilise l’ID d’appareil de cette télé pour trouver et chiffrer sa sauvegarde, la ramener après une mise à jour ou une réinitialisation, et créer l’ID de licence de la télé. L’ID lui-même ne quitte jamais votre télé.',
+          `Lablo demande votre accord avant chaque usage de l’ID d’appareil de cette télé${NB}: chercher sa sauvegarde, démarrer son essai gratuit et créer son ID de licence, conserver sa sauvegarde. Seuls des numéros tirés de l’ID sont envoyés, jamais l’ID.`,
           `La sauvegarde contient vos sources, favoris, historique, paramètres (dont la ville des heures de prière), code Lablo et clés des téléphones de confiance. Chiffrée sur la télé, elle nous est illisible. Elle est gardée sous un numéro que nous ne pouvons pas relier à vous, jusqu’à ${k.retention.backup}${NB}jours sans mise à jour. Désactivez-la ou excluez-en vos identifiants dans les Paramètres.`,
         ],
       },
@@ -165,7 +165,7 @@ function privacy(k: LegalFacts): LegalDoc {
         heading: 'Rapports d’utilisation et de plantage',
         paragraphs: [
           `Lablo peut envoyer des rapports anonymes${NB}: la version de l’application et le type de télé, la fréquence à laquelle la lecture démarre, s’interrompt ou échoue (en nombres approximatifs) et le type d’erreur. Ils ne contiennent jamais vos liens, vos identifiants ni les noms des chaînes, et utilisent un numéro d’installation aléatoire qui change après un effacement.`,
-          `Ils restent désactivés tant que vous ne les activez pas dans les Paramètres, et vous pouvez les y désactiver en tout temps. Les rapports déjà envoyés sont conservés ${k.retention.telemetry}${NB}jours.`,
+          `Ils restent désactivés tant que vous ne les activez pas, à la configuration ou dans les Paramètres, et vous pouvez les désactiver dans les Paramètres en tout temps. Les rapports déjà envoyés sont conservés ${k.retention.telemetry}${NB}jours.`,
         ],
       },
       {

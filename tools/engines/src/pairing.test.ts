@@ -5,6 +5,7 @@ import { parse } from 'acorn';
 import { describe, expect, it } from 'vitest';
 import { FIXTURE_ORIGIN } from './fixture';
 import type { WalkState } from './onboarding';
+import { ANSWERED } from './onboarding';
 import type { StandInSession } from './pair-stand-in';
 import { PairStandIn } from './pair-stand-in';
 import type { Box, PairState, PairStepRecord, PairWalk, PairingRun } from './pairing';
@@ -94,7 +95,7 @@ function walk(over: Partial<PairWalk> = {}): PairWalk {
     addMs: 2300,
     progress: { state: 'done', status: 'ok' },
     blobs: 0,
-    profile: { sources: [['s1', sent === 'file' ? 'm3u-file' : 'm3u', PHONE_NAMES[language]]], language, consent: true },
+    profile: { sources: [['s1', sent === 'file' ? 'm3u-file' : 'm3u', PHONE_NAMES[language]]], language, answers: ANSWERED },
     screenshots: [],
     screenshotError: null,
     ...over,
@@ -126,9 +127,9 @@ describe('the pairing walk', () => {
 
   it('opens the pair screen from the source screen\'s first row (step 96f1), then waits for the done screen', () => {
     const steps = pairSteps('en');
-    expect(steps.map((s) => s.id)).toEqual(['start', 'language', 'disclaimer', 'consent', 'phone', 'added']);
+    expect(steps.map((s) => s.id)).toEqual(['start', 'language', 'new-here', 'disclaimer', 'trial', 'backup-on', 'choices', 'phone', 'added']);
     expect(steps[0]).toMatchObject({ navigate: true, wait: 'boot' });
-    expect(steps.find((s) => s.id === 'consent')).toMatchObject({ expect: { screen: 'source', zone: 'types', index: 0 } });
+    expect(steps.find((s) => s.id === 'choices')).toMatchObject({ expect: { screen: 'source', zone: 'types', index: 0 } });
     expect(steps.find((s) => s.id === 'phone')).toMatchObject({ keys: [{ key: 'Enter' }], expect: { screen: 'pair', zone: 'actions', index: 0 } });
     expect(steps.find((s) => s.id === 'added')).toMatchObject({ expect: { screen: 'done', zone: 'actions', index: 0 }, wait: 'load' });
     expect(steps.find((s) => s.id === 'added')!.keys).toBeUndefined();
@@ -251,7 +252,8 @@ describe('evaluatePairWalk', () => {
   });
 
   it('stops at the first step that did not land, or a database it could not reset', () => {
-    const steps = walk().steps.slice(0, 4).concat([{ ...walk().steps[4]!, met: false, state: null }]);
+    const at = walk().steps.findIndex((s) => s.id === 'phone');
+    const steps = walk().steps.slice(0, at).concat([{ ...walk().steps[at]!, met: false, state: null }]);
     expect(evaluatePairWalk(walk({ steps }))).toEqual(['"OK on "Use your phone"" did not land: expected pair · actions 0, at nothing']);
     expect(evaluatePairWalk(walk({ reset: 'blocked' }))).toEqual(["the app's database could not be deleted before the walk (blocked)"]);
   });
@@ -281,23 +283,23 @@ describe('evaluatePairWalk', () => {
     expect(evaluatePairWalk(walk({ steps: sent, phoneError: "The TV's key for ABCD2345: HTTP 404" }))).toEqual(["the phone: The TV's key for ABCD2345: HTTP 404"]);
     expect(evaluatePairWalk(walk({ progress: { state: 'done', status: 'unreachable' } }))).toEqual(['the phone reads {"state":"done","status":"unreachable"}, expected done with ok']);
     expect(evaluatePairWalk(walk({ progress: { state: 'received' } }))).toEqual(['the phone reads {"state":"received"}, expected done with ok']);
-    expect(evaluatePairWalk(walk({ profile: { sources: [['s1', 'm3u', '127.0.0.1']], language: 'en', consent: true } }))).toEqual([
+    expect(evaluatePairWalk(walk({ profile: { sources: [['s1', 'm3u', '127.0.0.1']], language: 'en', answers: ANSWERED } }))).toEqual([
       'the stored profile has the sources s1,m3u,127.0.0.1, expected s1,m3u,Phone list',
     ]);
-    expect(evaluatePairWalk(walk({ profile: { sources: null, language: null, consent: null, error: 'VersionError' } }))).toEqual(['the stored profile could not be read: VersionError']);
-    expect(evaluatePairWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'ar', consent: true } }))).toEqual([
-      'the stored answers are language ar, consent true, expected en and true',
+    expect(evaluatePairWalk(walk({ profile: { sources: null, language: null, answers: 'none', error: 'VersionError' } }))).toEqual(['the stored profile could not be read: VersionError']);
+    expect(evaluatePairWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'ar', answers: ANSWERED } }))).toEqual([
+      `the stored answers are language ar, ${ANSWERED}, expected en, ${ANSWERED}`,
     ]);
   });
 
   it('wants a file sent by phone stored as an M3U file, and the stand-in to hold no file after the status (step 31d2b2a)', () => {
     const arabic = drawn({ boxes: [['pair-code', [1300, 400, 500, 90]], ['pair-qr', [400, 200, SIDE, SIDE]]] }, { box: [400, 200, SIDE, SIDE] });
     expect(evaluatePairWalk(walk({ language: 'ar', pair: arabic }))).toEqual([]);
-    expect(evaluatePairWalk(walk({ language: 'ar', pair: arabic, profile: { sources: [['s1', 'm3u', PHONE_NAMES.ar]], language: 'ar', consent: true } }))).toEqual([
+    expect(evaluatePairWalk(walk({ language: 'ar', pair: arabic, profile: { sources: [['s1', 'm3u', PHONE_NAMES.ar]], language: 'ar', answers: ANSWERED } }))).toEqual([
       `the stored profile has the sources s1,m3u,${PHONE_NAMES.ar}, expected s1,m3u-file,${PHONE_NAMES.ar}`,
     ]);
     // A link sent stored as a file is as wrong.
-    expect(evaluatePairWalk(walk({ profile: { sources: [['s1', 'm3u-file', 'Phone list']], language: 'en', consent: true } }))).toEqual([
+    expect(evaluatePairWalk(walk({ profile: { sources: [['s1', 'm3u-file', 'Phone list']], language: 'en', answers: ANSWERED } }))).toEqual([
       'the stored profile has the sources s1,m3u-file,Phone list, expected s1,m3u,Phone list',
     ]);
     expect(evaluatePairWalk(walk({ language: 'ar', pair: arabic, blobs: 1 }))).toEqual(["the stand-in still holds 1 file after the TV's status"]);

@@ -4,7 +4,7 @@
  * and (from step 32) in the encrypted cloud backup.
  *
  * The backup (step 32c1) sends the stored document whole (`storedProfileDoc`), and a restore puts
- * one back only where there is none (`putProfileIfNone`).
+ * one back only where no source is (`putProfileFromCode`).
  *
  * Its shape is versioned separately from the database. Older documents are upgraded on load by
  * `PROFILE_MIGRATIONS`, pure functions that never drop data; the document from before the
@@ -1247,26 +1247,8 @@ export function storedProfileDoc(db: IDBDatabase): Promise<unknown> {
 }
 
 /**
- * Puts `doc` as the current profile in a running transaction over the profile and kv stores, only
- * when there is none (a restore, step 32c1); `then` says whether it was put. A profile there
- * already is left as it is. Each restore here is stamped into the sync state as one
- * (`stampProfileWrite`'s `restore`, step 80d3b2).
- */
-export function putProfileIfNone(store: IDBObjectStore, doc: AnyProfile, now: number, then: (put: boolean) => void): void {
-  onSuccess(store.get(CURRENT), (value) => {
-    if (value !== undefined) {
-      then(false);
-      return;
-    }
-    stampProfileWrite(store.transaction, undefined, doc, now, RESTORE);
-    store.put({ id: CURRENT, savedAt: now, doc } satisfies ProfileRecord);
-    then(true);
-  });
-}
-
-/**
- * Whether a typed backup code's restore may write over `stored`, the stored current document as it
- * is (step 32d3b): none (`undefined`), or one from this app version or an older one with no source
+ * Whether a restore during setup (a typed backup code's, step 32d3b, or the one found by the TV's ID)
+ * may write over `stored`, the stored current document as it is: none (`undefined`), or one from this app version or an older one with no source
  * yet (onboarding's answers). A document that can't be read, or one from a newer app, is never
  * written over.
  */
@@ -1279,7 +1261,7 @@ export function codeRestoreMayWrite(stored: unknown): boolean {
 
 /**
  * Puts `doc` as the current profile in a running transaction over the profile and kv stores where
- * `codeRestoreMayWrite` allows it (a typed backup code's restore, step 32d3b), with no snapshot:
+ * `codeRestoreMayWrite` allows it (a restore during setup), with no snapshot:
  * onboarding's answers, all a sourceless profile holds, come back with the backup. (What this TV
  * allows is not among them: `tv.answers`, tv-answers.ts.) `then` says whether it was put.
  */

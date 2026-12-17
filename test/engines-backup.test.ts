@@ -19,7 +19,8 @@ import { DEVICE_ID_URI, readLgudid } from '../packages/platform-webos/src/luna';
 import { readAudioGuidance } from '../packages/platform-webos/src/speech';
 import { TV_PLATFORMS } from '../tools/build/src/platform-files';
 import { DEVICE_ID_URI as HARNESS_DEVICE_ID_URI, SIM_LGUDID, SIM_PLATFORM, WEBOS_SIM_BRIDGE, WELCOME_TITLES } from '../tools/engines/src/backup-walk';
-import { CODE_ALPHABET, CODE_INPUT, CODE_KV, CODE_PLATFORM, CODE_ROW, CODE_TEXT, codeRestoreSteps, codeWalkUrl, restartedUrl, tizenAppId } from '../tools/engines/src/code-walk';
+import { CODE_ALPHABET, CODE_INPUT, CODE_KV, CODE_PLATFORM, CODE_ROW, CODE_TEXT, codeRestoreSteps, codeWalkUrl, tizenAppId } from '../tools/engines/src/code-walk';
+import { restartedUrl } from '../tools/engines/src/pairing';
 import type { ServiceBridge } from '../packages/platform-webos/src/luna';
 import { appIdFor } from '../tv-defines.config';
 

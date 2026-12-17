@@ -16,7 +16,6 @@ import { doc, startConfigServer } from './config-server';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_ROWS, SETTINGS_FIRST, fromSettingsRow, goSettingsRow, toSettingsRow } from './settings-rows';
-import { agreeToReports } from './tv-answers';
 
 /**
  * RELAY step 72c: the licence's lock, in English and Arabic, against the e2e config server (a
@@ -99,8 +98,7 @@ for (const { locale, tag } of [
     const posts = config.telemetry.posts.length;
     const query = `locale=${locale}&api=${encodeURIComponent(config.origin)}`;
     // (The funnel's step below is in the usage reports: this TV said yes to them.)
-    await agreeToReports(remote, query);
-    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, query);
+    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, query, 20_000, 'all');
     await settled(live);
     await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
 
@@ -429,7 +427,7 @@ test('the keyboard\'s "Phone" key (step 96x): on Search, but not on the voucher\
   expect(errors).toEqual([]);
 });
 
-test('per store and country: a rule for another country or platform leaves the TV exempt; one for its country from a later day counts the trial from that day', async ({ page }) => {
+test('per store and country: a rule for another country or platform leaves the TV exempt; one for its country from a later day asks about the trial at the next start, then counts it from that day', async ({ page }) => {
   test.setTimeout(180_000);
   const errors = trackErrors(page);
   const remote = new RemoteDriver(page);
@@ -448,9 +446,19 @@ test('per store and country: a rule for another country or platform leaves the T
 
   // This TV's country, the lock on from two days on: the 12 days count from then (14 left).
   config.serve(devSignedAnswer(doc({ licence: block({ countries: ['AE'] }, Date.now() + 2 * DAY) })));
+  // It was never asked about a trial (no rule locked it at setup), so it stays open until its next start, which asks first.
   await page.evaluate(() => window.__LABLO_TEST__?.refreshConfig());
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('lablo.trial.ask')), { timeout: 15_000 }).toBe('1');
+  expect((await checkNow(page))?.state).toBe('exempt');
+  await page.reload();
+  await remote.expectFocus('trial/actions/0');
+  await expect(page.getByTestId('live')).toHaveCount(0);
+  await remote.press('OK');
+  await expect(live).toHaveAttribute('data-status', 'ready', { timeout: 20_000 });
+  await remote.expectFocus('live/channels/0');
   await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 15_000 }).toBe('trial');
   await expect(page.getByTestId('live-licence')).toHaveAttribute('data-days', '14');
+  expect(await page.evaluate(() => localStorage.getItem('lablo.trial.ask'))).toBeNull();
   await expect(page.getByTestId('licence-lock')).toHaveCount(0);
   expect(errors).toEqual([]);
 });

@@ -38,7 +38,7 @@ const ar = appI18n('ar-SA');
 const focused: ItemBinding = { state: 'focused', onHover: () => undefined, onPress: () => undefined };
 const idle: ItemBinding = { state: 'idle', onHover: () => undefined, onPress: () => undefined };
 
-const ON_HINT = 'Anonymous: never your links, logins or channel names';
+const ON_HINT = 'Under a random number, never your links, logins or channel names';
 const OFF_HINT = 'Nothing is sent while they are off';
 const FAILED = "Couldn't change it. Try again.";
 
@@ -68,7 +68,7 @@ describe('the usage reports’ row’s words (RELAY step 33b3)', () => {
     expect(telemetryText(en.t, false, true)).toEqual({ value: 'Off', hint: FAILED });
     expect(telemetryText(en.t, null, true)).toEqual({ value: '', hint: FAILED });
     // In Arabic, the value agrees with the reports (feminine).
-    expect(telemetryText(ar.t, true, false)).toEqual({ value: 'مفعّلة', hint: 'مجهولة الهوية: لا تتضمن أبدًا روابطك أو بيانات دخولك أو أسماء قنواتك' });
+    expect(telemetryText(ar.t, true, false)).toEqual({ value: 'مفعّلة', hint: 'برقم عشوائي، ولا تتضمن أبدًا روابطك أو بيانات دخولك أو أسماء قنواتك' });
     expect(telemetryText(ar.t, false, false)).toEqual({ value: 'متوقفة', hint: 'لا يُرسل شيء ما دامت متوقفة' });
     expect(telemetryText(ar.t, false, true).hint).toBe('تعذّر تغييره. حاول مرة أخرى.');
   });

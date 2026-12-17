@@ -193,7 +193,7 @@ export const EN_SETTINGS = {
   'settings.telemetry': 'Usage and crash reports',
   'settings.telemetryOn': 'On',
   'settings.telemetryOff': 'Off',
-  'settings.telemetryOnHint': 'Anonymous: never your links, logins or channel names',
+  'settings.telemetryOnHint': 'Under a random number, never your links, logins or channel names',
   'settings.telemetryOffHint': 'Nothing is sent while they are off',
   'settings.telemetryFailed': "Couldn't change it. Try again.",
   // The diagnostics report (step 33d2): OK sends it; the line under it, then the support code beside its name.

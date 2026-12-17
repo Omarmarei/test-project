@@ -15,7 +15,7 @@ import type { FieldId, SourceDraft } from './form';
 import type { FakeLoaderOptions, LoadResult, SourceLoader } from './loader';
 import { LoadError, createFakeLoader } from './loader';
 import type { OnboardingAnswer, OnboardingOptions } from './onboarding-state';
-import { DONE_SET_PIN, DONE_START, LANGUAGES, SOURCE_TYPES, createOnboarding, fieldDomId, offeredLanguage, titleLanguages } from './onboarding-state';
+import { DONE_SET_PIN, DONE_START, LANGUAGES, SOURCE_TYPES, TRIAL_WAIT_MS, createOnboarding, fieldDomId, offeredLanguage, titleLanguages } from './onboarding-state';
 
 const TEXT_KEYS: Record<number, TextKey> = { 13: 'done', 27: 'close', 38: 'up', 40: 'down' };
 
@@ -40,10 +40,13 @@ function setup(
     pad?: OnboardingOptions['pad'];
     offered?: OnboardingOptions['offered'];
     catalogs?: OnboardingOptions['catalogs'];
+    trial?: OnboardingOptions['trial'];
+    ask?: OnboardingOptions['ask'];
   } = {},
 ) {
   const exitApp = vi.fn();
   const timers: Array<() => void> = [];
+  const waits: { run: () => void; ms: number; stopped: boolean }[] = [];
   let clock = 0;
   const inputs = new Map<string, FakeInput>();
   const fake = createFakeLoader({ ...options.loader, setTimeout: (run) => timers.push(run) });
@@ -75,6 +78,15 @@ function setup(
     pad: options.pad,
     offered: options.offered,
     catalogs: options.catalogs,
+    trial: options.trial,
+    ask: options.ask,
+    later: (run, ms) => {
+      const wait = { run, ms, stopped: false };
+      waits.push(wait);
+      return () => {
+        wait.stopped = true;
+      };
+    },
   });
   const at = (): string => {
     const f = ob.nav.snapshot();
@@ -100,10 +112,10 @@ function setup(
     ob.editor.field(fieldDomId(id)).onEditKey(event);
     expect(event.preventDefault).toHaveBeenCalled();
   };
-  return { ob, exitApp, at, press, flush, later, type, inputs, starts: () => starts };
+  return { ob, exitApp, at, press, flush, later, type, inputs, waits, starts: () => starts };
 }
 
-/** Language → disclaimer → consent → source → the form, by keys. */
+/** Language → disclaimer → your choices → source → the form, by keys. */
 function toForm(s: ReturnType<typeof setup>, type: 'xtream' | 'm3u' = 'xtream'): void {
   s.press('OK', 'OK', 'OK');
   if (type === 'm3u') s.press('DOWN');
@@ -121,9 +133,8 @@ describe('onboarding by remote (RELAY step 13a)', () => {
     expect(s.ob.language.value).toBe('ar');
     expect(s.at()).toBe('disclaimer · actions 0');
     s.press('OK');
-    expect(s.at()).toBe('consent · actions 0');
-    s.press('RIGHT', 'OK');
-    expect(s.ob.consent.value).toBe(false);
+    expect(s.at()).toBe('choices · actions 0');
+    s.press('OK');
     expect(s.at()).toBe('source · types 0');
     expect(SOURCE_TYPES).toEqual(['xtream', 'm3u']);
     s.press('DOWN', 'OK');
@@ -132,20 +143,15 @@ describe('onboarding by remote (RELAY step 13a)', () => {
     expect(s.ob.nav.top.zone('fields')).toMatchObject({ count: 3 });
   });
 
-  it('Allow is the first answer on the consent screen', () => {
-    const s = setup();
-    s.press('OK', 'OK', 'OK');
-    expect(s.ob.consent.value).toBe(true);
-  });
-
   it('Back goes one screen back, keeping each screen\'s focus and the answers', () => {
     const s = setup();
-    s.press('RIGHT', 'OK', 'OK', 'RIGHT', 'OK', 'DOWN', 'OK');
+    s.press('RIGHT', 'OK', 'OK', 'UP', 'OK', 'DOWN', 'OK', 'DOWN', 'OK');
     expect(s.at()).toBe('form · fields 0');
     s.ob.nav.back();
     expect(s.at()).toBe('source · types 1');
     s.ob.nav.back();
-    expect(s.at()).toBe('consent · actions 1');
+    expect(s.at()).toBe('choices · actions 0');
+    expect(s.ob.choices.reports.value).toBe(true);
     s.ob.nav.back();
     s.ob.nav.back();
     expect(s.at()).toBe('language · languages 1');
@@ -192,7 +198,7 @@ describe('onboarding by remote (RELAY step 13a)', () => {
 });
 
 describe('the answers (RELAY step 13b)', () => {
-  it('hands out each answer as it is given: the language, when the disclaimer was accepted, the consent', () => {
+  it('hands out each answer as it is given: the language, when the disclaimer was accepted, the two choices at once', () => {
     const answers: OnboardingAnswer[] = [];
     const s = setup({ answer: (a) => answers.push(a) });
     s.press('RIGHT', 'OK');
@@ -200,14 +206,13 @@ describe('the answers (RELAY step 13b)', () => {
     s.later(1234);
     s.press('OK');
     expect(answers[1]).toEqual({ disclaimerAt: 1234 });
-    s.press('RIGHT', 'OK');
-    expect(answers[2]).toEqual({ consent: false });
+    s.press('OK');
+    expect(answers[2]).toEqual({ choices: { backup: false, reports: false } });
     expect(s.at()).toBe('source · types 0');
     // Back and a new answer: handed out again (the profile keeps the last one).
     s.ob.nav.handle('BACK');
-    s.press('LEFT', 'OK');
-    expect(answers.slice(3)).toEqual([{ consent: true }]);
-    expect(s.ob.consent.value).toBe(true);
+    s.press('UP', 'UP', 'OK', 'DOWN', 'DOWN', 'OK');
+    expect(answers.slice(3)).toEqual([{ choices: { backup: true, reports: false } }]);
   });
 
   it('starts in the language an earlier start saved, focused, and the TV language no longer moves the focus', () => {
@@ -219,6 +224,152 @@ describe('the answers (RELAY step 13b)', () => {
     const none = setup({ initial: { language: null } });
     expect(none.ob.language.value).toBeNull();
     expect(none.at()).toBe('language · languages 0');
+  });
+});
+
+describe('"Your choices"', () => {
+  it('opens with both off and "Continue" focused; OK turns a row on and off again', () => {
+    const answers: OnboardingAnswer[] = [];
+    const s = setup({ answer: (a) => answers.push(a) });
+    s.press('OK', 'OK');
+    expect(s.at()).toBe('choices · actions 0');
+    expect([s.ob.choices.backup.value, s.ob.choices.reports.value]).toEqual([false, false]);
+    s.press('UP');
+    expect(s.at()).toBe('choices · rows 1');
+    s.press('OK');
+    expect([s.ob.choices.backup.value, s.ob.choices.reports.value]).toEqual([false, true]);
+    s.press('UP', 'OK', 'OK');
+    expect([s.ob.choices.backup.value, s.ob.choices.reports.value]).toEqual([false, true]);
+    // Nothing is said until "Continue".
+    expect(answers.filter((a) => a.choices !== undefined)).toEqual([]);
+    s.press('DOWN', 'DOWN', 'OK');
+    expect(answers.filter((a) => a.choices !== undefined)).toEqual([{ choices: { backup: false, reports: true } }]);
+  });
+});
+
+describe("the free trial's question", () => {
+  type Weeks = number | null | undefined;
+  const trial = (weeks: Weeks, unknown: number | null = null) => ({ weeks: signal<Weeks>(weeks), unknown });
+
+  it('comes after the disclaimer where a trial is at stake: its weeks, yes first, then "Your choices"', () => {
+    for (const [keys, trialId] of [[['OK'], true], [['RIGHT', 'OK'], false]] as const) {
+      const answers: OnboardingAnswer[] = [];
+      const s = setup({ trial: trial(6), answer: (a) => answers.push(a) });
+      s.press('OK', 'OK');
+      expect(s.at()).toBe('trial · actions 0');
+      expect(s.ob.trialWeeks.value).toBe(6);
+      s.press(...keys);
+      expect(answers.slice(2)).toEqual([{ trialId }]);
+      expect(s.at()).toBe('choices · actions 0');
+    }
+  });
+
+  it('isn’t asked where none is at stake', () => {
+    const s = setup({ trial: trial(null) });
+    s.press('OK', 'OK');
+    expect(s.at()).toBe('choices · actions 0');
+    expect(s.waits).toEqual([]);
+  });
+
+  it('waits for a config not known yet, once, then goes by what it says', () => {
+    for (const [known, screen] of [[4, 'trial · actions 0'], [null, 'choices · actions 0']] as const) {
+      const answers: OnboardingAnswer[] = [];
+      const at = trial(undefined, 6);
+      const s = setup({ trial: at, answer: (a) => answers.push(a) });
+      s.press('OK', 'OK', 'OK');
+      expect(s.at()).toBe('disclaimer · actions 0');
+      expect(answers).toHaveLength(2);
+      expect(s.waits.map((w) => w.ms)).toEqual([TRIAL_WAIT_MS]);
+      at.weeks.value = known;
+      expect(s.at()).toBe(screen);
+      expect(s.waits[0]!.stopped).toBe(true);
+      // A later answer moves nothing.
+      at.weeks.value = 2;
+      expect(s.at()).toBe(screen);
+    }
+  });
+
+  it('goes by the build’s own trial when the config takes too long', () => {
+    const s = setup({ trial: trial(undefined, 6) });
+    s.press('OK', 'OK');
+    s.waits[0]!.run();
+    expect(s.at()).toBe('trial · actions 0');
+    expect(s.ob.trialWeeks.value).toBe(6);
+    const none = setup({ trial: trial(undefined, null) });
+    none.press('OK', 'OK');
+    none.waits[0]!.run();
+    expect(none.at()).toBe('choices · actions 0');
+  });
+
+  it('Back, or leaving, while it waits drops the wait; the next OK waits afresh', () => {
+    const at = trial(undefined);
+    const s = setup({ trial: at });
+    s.press('OK', 'OK');
+    s.ob.nav.back();
+    s.press('OK', 'OK');
+    expect(s.waits.map((w) => w.stopped)).toEqual([true, false]);
+    at.weeks.value = 6;
+    expect(s.at()).toBe('trial · actions 0');
+    const back = trial(undefined);
+    const left = setup({ trial: back });
+    left.press('OK', 'OK');
+    left.ob.nav.back();
+    back.weeks.value = 6;
+    expect(left.at()).toBe('language · languages 0');
+    const gone = trial(undefined);
+    const disposed = setup({ trial: gone });
+    disposed.press('OK', 'OK');
+    disposed.ob.dispose();
+    expect(disposed.waits[0]!.stopped).toBe(true);
+    gone.weeks.value = 6;
+    expect(disposed.at()).toBe('disclaimer · actions 0');
+  });
+});
+
+describe('only the questions a TV misses (its profile came back from a backup)', () => {
+  const weeks = { weeks: signal<number | null | undefined>(3), unknown: 3 };
+
+  it('asks them in order and ends, with no other screen', () => {
+    const answers: OnboardingAnswer[] = [];
+    const s = setup({ ask: ['trialId', 'choices'], trial: weeks, initial: { language: 'ar' }, answer: (a) => answers.push(a) });
+    expect(s.ob.asking).toBe(true);
+    expect(s.at()).toBe('trial · actions 0');
+    expect(s.ob.trialWeeks.value).toBe(3);
+    expect(s.ob.language.value).toBe('ar');
+    // The TV's language found meanwhile moves no focus.
+    s.ob.preselect('fr');
+    expect(s.at()).toBe('trial · actions 0');
+    s.press('OK');
+    expect(s.at()).toBe('choices · actions 0');
+    expect(s.ob.finished.value).toBe(false);
+    s.ob.nav.back();
+    expect(s.at()).toBe('trial · actions 0');
+    s.press('OK', 'OK');
+    expect(s.ob.finished.value).toBe(true);
+    expect(answers).toEqual([{ trialId: true }, { trialId: true }, { choices: { backup: false, reports: false } }]);
+  });
+
+  it('asks one alone', () => {
+    const choices = setup({ ask: ['choices'] });
+    expect(choices.at()).toBe('choices · actions 0');
+    choices.press('UP');
+    expect(choices.at()).toBe('choices · rows 1');
+    choices.press('DOWN', 'OK');
+    expect(choices.ob.finished.value).toBe(true);
+    const trial = setup({ ask: ['trialId'], trial: weeks });
+    trial.press('RIGHT', 'OK');
+    expect(trial.ob.finished.value).toBe(true);
+    expect(trial.at()).toBe('trial · actions 1');
+  });
+
+  it('Back on the first one asks about leaving, over that question', () => {
+    const s = setup({ ask: ['trialId', 'choices'], trial: weeks });
+    expect(s.ob.nav.back()).toBe('exit-dialog');
+    expect(s.at()).toBe('exit · actions 0');
+    expect(s.ob.root.value.id).toBe('trial');
+    s.press('OK');
+    expect(s.at()).toBe('trial · actions 0');
+    expect(s.ob.finished.value).toBe(false);
   });
 });
 

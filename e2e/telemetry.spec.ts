@@ -6,10 +6,11 @@ import { diagRequestSchema, readTelemetryEvents, telemetryBatchSchema } from '@l
 import { devSignedAnswer } from '../tools/engines/src/config';
 import type { ConfigServer } from './config-server';
 import { DIAG_STAND_IN_CODE, doc, startConfigServer } from './config-server';
-import { addM3uAndWatch, settled, startWatching, toSourceRow, trackErrors, typeInto } from './onboard';
+import type { Consent } from './onboard';
+import { addM3uAndWatch, answerQuestions, settled, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, fromSettingsRow, settingsRow, toSettingsRow } from './settings-rows';
-import { agreeToReports, answerOnTv, answersOnTv } from './tv-answers';
+import { answerOnTv, answersOnTv } from './tv-answers';
 import { HELP_TOPICS } from '../apps/tv/src/settings/help-text';
 
 /**
@@ -27,7 +28,7 @@ import { HELP_TOPICS } from '../apps/tv/src/settings/help-text';
  *
  * The reports are off until this TV says yes (`kv`'s `tv.answers`): a TV that never did sends
  * nothing, from setup or after it, and keeps no ID. The tests about what is sent say yes first
- * (`agreeToReports`); the switch tests do so by keys in Settings. A TV that said yes and sets up
+ * (`consent: 'all'`); the switch tests do so by keys in Settings. A TV that said yes and sets up
  * again sends from its first screen, so one that leaves setup is seen (step 63b).
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
@@ -71,13 +72,14 @@ async function withServer(config: Record<string, unknown>, run: (server: ConfigS
 
 /**
  * Onboarding with the stand-in's playlist (in `locale`, else the browser's), then the live screen:
- * on a TV that said yes to the reports, or (`reports` false) one that never answered.
+ * on a TV that said yes to the reports, or (`reports` false) one that left them off.
  */
 async function onboard(page: Page, server: ConfigServer, locale: string | null = null, reports = true): Promise<void> {
   const remote = new RemoteDriver(page);
   const query = `api=${server.origin}${locale === null ? '' : `&locale=${locale}`}`;
-  if (reports) await agreeToReports(remote, query);
-  await addM3uAndWatch(remote, `${server.origin.replace(/^http:\/\//, '')}${LIST_PATH}`, query);
+  // (Setup left once after its answers: the start below knows them from its first frame, so it records itself too.)
+  if (reports) await toSourceTypes(remote, query, 'all');
+  await addM3uAndWatch(remote, `${server.origin.replace(/^http:\/\//, '')}${LIST_PATH}`, query, 20_000, reports ? 'all' : 'allow');
   await toRail(page);
 }
 
@@ -198,21 +200,23 @@ function setHidden(page: Page, hidden: boolean): Promise<void> {
   }, hidden);
 }
 
-/** Onboarding's first screens by keys, from the start URL to the consent screen. */
-async function toConsent(page: Page, server: ConfigServer, locale: string): Promise<RemoteDriver> {
+/** Onboarding's first screens by keys, from the start URL to "Your choices" (no rule locks TVs here: no trial is asked about). */
+async function toChoices(page: Page, server: ConfigServer, locale: string): Promise<RemoteDriver> {
   const remote = new RemoteDriver(page);
   await page.goto(`/?api=${server.origin}&locale=${locale}`);
   await expect(page.getByTestId('onboarding')).toHaveAttribute('data-ready', 'true');
   await remote.expectFocus(locale === 'ar-SA' ? 'language/languages/1' : 'language/languages/0');
+  await remote.go('OK', 'used/rows/0');
   await remote.go('OK', 'disclaimer/actions/0');
-  await remote.go('OK', 'consent/actions/0');
+  await remote.go('OK', 'choices/actions/0');
   return remote;
 }
 
-/** From the consent screen: "Allow", the M3U form with the stand-in's playlist (its login in the link), "Add" and "Start watching". */
-async function addPlaylistFromConsent(remote: RemoteDriver, server: ConfigServer): Promise<void> {
+/** From "Your choices": `consent`'s answers, the M3U form with the stand-in's playlist (its login in the link), "Add" and "Start watching". */
+async function addPlaylistFromChoices(remote: RemoteDriver, server: ConfigServer, consent: Consent): Promise<void> {
   const onboarding = remote.page.getByTestId('onboarding');
-  await remote.go('OK', 'source/types/0');
+  await answerQuestions(remote, false, consent);
+  await remote.expectFocus('source/types/0');
   await toSourceRow(remote, 'm3u');
   await remote.go('OK', 'form/fields/0');
   await typeInto(remote, onboarding, 'playlist', `${server.origin.replace(/^http:\/\//, '')}${LIST_PATH}`);
@@ -330,14 +334,14 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
   test(`a TV that never said yes sends nothing: not from setup, not when it is left, not from the live screen (${locale})`, async ({ page }) => {
     const errors = trackErrors(page);
     await withServer({}, async (server) => {
-      const remote = await toConsent(page, server, locale);
+      const remote = await toChoices(page, server, locale);
       // Setup arms no send (the test hook's answers null), and hiding the app sends nothing.
       expect(await sendNow(page)).toBeNull();
       await setHidden(page, true);
       await setHidden(page, false);
-      // "Allow" is about the TV's ID: it says nothing about the reports.
-      await addPlaylistFromConsent(remote, server);
-      await expect.poll(() => answersOnTv(page)).toEqual({ trialId: true, backup: true });
+      // The backup turned on says nothing about the reports.
+      await addPlaylistFromChoices(remote, server, 'allow');
+      await expect.poll(() => answersOnTv(page)).toEqual({ backup: true, reports: false });
       expect(await sendNow(page)).toEqual({ state: 'off' });
       await setHidden(page, true);
       await setHidden(page, false);
@@ -355,10 +359,10 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
   test(`a TV that said yes and sets up again sends from its first screen: one that leaves setup is seen, and no post holds anything of the source (step 63b, ${locale})`, async ({ page }) => {
     const errors = trackErrors(page);
     await withServer({}, async (server) => {
-      await agreeToReports(new RemoteDriver(page), `api=${server.origin}&locale=${locale}`);
-      const remote = await toConsent(page, server, locale);
+      await toSourceTypes(new RemoteDriver(page), `api=${server.origin}&locale=${locale}`, 'all');
+      const remote = await toChoices(page, server, locale);
       expect(server.telemetry.posts).toEqual([]);
-      // Hidden on the consent screen (the TV's Home key, say): what the start recorded goes at once.
+      // Hidden on "Your choices" (the TV's Home key, say): what the start recorded goes at once.
       await setHidden(page, true);
       await expect.poll(() => server.telemetry.posts.length).toBe(1);
       const dropout = serverRead(server.telemetry.posts[0]!);
@@ -369,7 +373,7 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
       await setHidden(page, false);
 
       // Back and on: the playlist (its login in the link), then the live screen.
-      await addPlaylistFromConsent(remote, server);
+      await addPlaylistFromChoices(remote, server, 'all');
       expect(await sendNow(page)).toEqual({ state: 'sent', sent: 2, queued: 0 });
       const added = serverRead(server.telemetry.posts[1]!);
       expect(added.installId).toBe(dropout.installId);
@@ -381,10 +385,29 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
   });
 }
 
+test('a yes in setup starts the reports there: this TV and its first source, and nothing of the time before the yes', async ({ page }) => {
+  const errors = trackErrors(page);
+  await withServer({}, async (server) => {
+    const remote = await toChoices(page, server, 'en-US');
+    await page.waitForTimeout(50);
+    const asked = await page.evaluate(() => Date.now());
+    await addPlaylistFromChoices(remote, server, 'all');
+    await expect.poll(() => answersOnTv(page)).toEqual({ backup: true, reports: true });
+    expect(await sendNow(page)).toEqual({ state: 'sent', sent: 4, queued: 0 });
+    const batch = serverRead(server.telemetry.posts[0]!);
+    // (No `app_start`: this start began before the yes. The next one sends its own.)
+    expect(batch.events.map((e) => e.kind).sort()).toEqual(['capability', 'funnel', 'funnel', 'ingest_done']);
+    expect(stepsOf(batch)).toEqual(['install', 'first_source']);
+    for (const event of batch.events) expect(event['at'], event.kind).toBeGreaterThanOrEqual(asked);
+    expectNothingOfTheSource(server);
+  });
+  expect(pageErrors(errors)).toEqual([]);
+});
+
 test("holds onboarding's sends under the gate's disable-app, as the live screen's (step 63b)", async ({ page }) => {
   const errors = trackErrors(page);
   await withServer({}, async (server) => {
-    await agreeToReports(new RemoteDriver(page), `api=${server.origin}&locale=en-US`);
+    await toSourceTypes(new RemoteDriver(page), `api=${server.origin}&locale=en-US`, 'all');
     // (This TV does send from setup: the hold below is the gate's.)
     await page.reload();
     await expect(page.getByTestId('onboarding')).toHaveAttribute('data-ready', 'true');
@@ -535,8 +558,8 @@ test("records the page's uncaught errors and unhandled rejections as crashes, on
 
 /** The Settings row's words in each language (step 33b3). */
 const SAYS = {
-  en: { on: 'On', off: 'Off', onHint: 'Anonymous: never your links, logins or channel names', offHint: 'Nothing is sent while they are off' },
-  ar: { on: 'مفعّلة', off: 'متوقفة', onHint: 'مجهولة الهوية: لا تتضمن أبدًا روابطك أو بيانات دخولك أو أسماء قنواتك', offHint: 'لا يُرسل شيء ما دامت متوقفة' },
+  en: { on: 'On', off: 'Off', onHint: 'Under a random number, never your links, logins or channel names', offHint: 'Nothing is sent while they are off' },
+  ar: { on: 'مفعّلة', off: 'متوقفة', onHint: 'برقم عشوائي، ولا تتضمن أبدًا روابطك أو بيانات دخولك أو أسماء قنواتك', offHint: 'لا يُرسل شيء ما دامت متوقفة' },
 } as const;
 
 async function shoot(page: Page, name: string): Promise<void> {
@@ -579,7 +602,7 @@ for (const [locale, language] of [
       await expect(value).toHaveText(says.off);
       await expect(hint).toHaveText(says.offHint);
       expect(await fits(page, 'settings-telemetry-hint')).toBe(true);
-      expect((await answersOnTv(page)).reports).toBeUndefined();
+      expect((await answersOnTv(page)).reports).toBe(false);
       expect(await sendNow(page)).toEqual({ state: 'off' });
       expect(await telemetryKv(page)).toEqual({});
       await settled(root);

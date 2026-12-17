@@ -29,11 +29,12 @@
  *   and tried at each later upload.
  * - `backup.sent.sentAt` says when the copy on the server was last written (a send, or a restore).
  *
- * `restore({…, base})` looks for a backup at a start with no profile (Omar's decision, RELAY
- * step 32): the device ID's master is derived in memory, and **nothing is written until a backup
- * is restored**, so a look-up that finds nothing, or is ended by the app's time limit, keeps
+ * `restore({…, base})` looks for this TV's backup when its user says, in setup, that Lablo was on
+ * this TV before: the device ID's master is derived in memory, and **nothing is written until a
+ * backup is restored**, so a look-up that finds nothing, or is ended by the app's time limit, keeps
  * nothing derived. A restored profile (older versions upgraded) is written with the master record
- * and `backup.sent` in one transaction, and only where there is still no profile.
+ * and `backup.sent` in one transaction that clears every catalog and guide, and only where there is
+ * no profile, or one with no source yet (the language picked just before; `codeRestoreMayWrite`).
  *
  * Settings' backup page (step 32d2a):
  * - `status` says whether the backup is on, where its master comes from, the backup code (only
@@ -109,7 +110,7 @@ import { HELPERS_FIELD, HELPERS_KEY, readHelpers } from './helper-record';
 import { HOUSEHOLD_FIELD, LICENCE_HOUSEHOLD_KEY, isHouseholdCode, readHousehold } from './household-record';
 import { getValue, onSuccess, transact } from './idb';
 import type { AnyProfile } from './profile';
-import { codeRestoreMayWrite, migrateProfile, putProfileFromCode, putProfileIfNone, putProfileOver, storedProfileDoc } from './profile';
+import { codeRestoreMayWrite, migrateProfile, putProfileFromCode, putProfileOver, storedProfileDoc } from './profile';
 import type { RpcContext } from './rpc';
 import { STORE } from './schema';
 import type { Clock } from './throttle';
@@ -405,7 +406,7 @@ export class BackupService {
     }
   }
 
-  /** Looks for this TV's backup and restores it where there is no profile; see the module's comment. */
+  /** Looks for this TV's backup and restores it where the profile has no source yet; see the module's comment. */
   async restore(request: BackupCallRequest, onProgress?: (fraction: number) => void): Promise<BackupRestoreResult> {
     checkCall(request);
     const secret = request.secret;
@@ -413,7 +414,7 @@ export class BackupService {
     const api = this.api();
     const db = await this.options.openDb();
     try {
-      if ((await storedProfileDoc(db)) !== undefined) return { state: 'kept' };
+      if (!codeRestoreMayWrite(await storedProfileDoc(db))) return { state: 'kept' };
       // In memory only: nothing derived is kept unless a backup is restored.
       const master = await this.derive(secret, request.platform, request.appId, onProgress);
       const keys = backupKeys(master);
@@ -423,15 +424,17 @@ export class BackupService {
       const now = this.clock.now();
       // The document the server holds (an older version's is sent again, upgraded, at the next upload).
       const sent: SentRecord = { lookupId: keys.lookupId, token: keys.writeToken, hash: found.hash, old: [], sentAt: now };
-      const written = await transact<boolean>(db, [STORE.profile, STORE.kv], 'readwrite', (tx, done) => {
+      const written = await transact<boolean>(db, [STORE.profile, STORE.kv, ...RESTORE_CLEARS], 'readwrite', (tx, done) => {
         done(false);
-        putProfileIfNone(tx.objectStore(STORE.profile), found.doc, now, (put) => {
+        putProfileFromCode(tx.objectStore(STORE.profile), found.doc, now, (put) => {
           if (!put) return;
           const kv = tx.objectStore(STORE.kv);
           kv.put(record, BACKUP_MASTER_KEY);
           kv.put(sent, BACKUP_SENT_KEY);
           keepRestoredCode(kv, found.code);
           keepRestoredHelpers(kv, found.helpers);
+          // A catalog onboarding's loader committed under an id the profile never got goes too.
+          for (let i = 0; i < RESTORE_CLEARS.length; i++) tx.objectStore(RESTORE_CLEARS[i]!).clear();
           done(true);
         });
       });

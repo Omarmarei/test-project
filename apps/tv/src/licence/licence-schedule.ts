@@ -298,8 +298,8 @@ export function licencePolicyOf(last: ConfigResult | null, neverOnline: boolean)
 }
 
 /**
- * The weeks of the free trial that a "Not now" to the TV's ID costs (step 96y, S5), for the consent
- * screen: the policy's trial where a rule locks this TV, the never-online default before any config
+ * The weeks of the free trial that a "Not now" to the TV's ID costs (step 96y, S5), for the trial's
+ * question (./trial-question.ts): the policy's trial where a rule locks this TV, the never-online default before any config
  * is read, 0 for a trial of less than a week (said without a number); `null`: no lock, no trial.
  */
 export function trialWeeksAtStake(policy: PolicyLicence | null | undefined): number | null {
@@ -308,7 +308,7 @@ export function trialWeeksAtStake(policy: PolicyLicence | null | undefined): num
 }
 
 /** `localStorage`, or none where reading it throws. */
-function localStore(): Storage | null {
+export function localStore(): Storage | null {
   try {
     return window.localStorage;
   } catch {

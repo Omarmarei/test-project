@@ -57,8 +57,8 @@ describe('answerEdit', () => {
   it('turns an answer into a profile edit with only the fields given', () => {
     expect(answerEdit({ language: 'ar' })).toEqual({ kind: 'answers', answers: { language: 'ar' } });
     expect(answerEdit({ disclaimerAt: 5 })).toEqual({ kind: 'answers', answers: { disclaimerAt: 5 } });
-    // (The consent is this TV's own answer, not the profile's.)
-    expect(answerEdit({ consent: false })).toEqual({ kind: 'answers', answers: {} });
+    // (What this TV allows is its own answer, not the profile's.)
+    expect(answerEdit({ trialId: false, choices: { backup: true, reports: false } })).toEqual({ kind: 'answers', answers: {} });
     expect(answerEdit({})).toEqual({ kind: 'answers', answers: {} });
   });
 });

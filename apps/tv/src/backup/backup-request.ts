@@ -30,7 +30,7 @@ export function backupRequest(platform: Pick<Platform, 'deviceSecret'>, said: bo
 
 /**
  * The platform's device ID, or `null` when it gives none, a blank one, or the read fails. Called
- * only by `backupRequest` (after a "yes") and `lookupRequest` (the start with no profile, step 32c2):
+ * only by `backupRequest` (after a "yes") and `lookupRequest` (setup's "I used Lablo on this TV before"):
  * lookup-request.test.ts scans the app for any other caller.
  */
 export function readDeviceSecret(platform: Pick<Platform, 'deviceSecret'>): Promise<string | null> {

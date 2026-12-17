@@ -17,18 +17,36 @@ export const EN_ONBOARDING = {
   'onboarding.disclaimerBody': 'Lablo provides no channels, films or other content, and it is not linked to any provider.',
   'onboarding.disclaimerAdd': 'To watch, add a playlist or a login from a provider you have the right to use. You are responsible for what you add.',
   'onboarding.understand': 'I understand',
-  // The consent in plain words (step 96y, S5): counsel's drafts (`COUNSEL_PENDING` in ./counsel.ts, Lablo-docs/omar-checklist.md §3).
-  // The trial's weeks (=0: under one) where a lock may come, the backup alone elsewhere, as the button's "no free trial".
-  'onboarding.consentTitle': "Allow Lablo to use this TV's ID?",
-  'onboarding.consentTrial':
-    '{weeks, plural, =0 {It starts your free trial} one {It starts your #-week free trial} other {It starts your #-week free trial}} and keeps an encrypted backup of your channels and favourites.',
-  'onboarding.consentBackup': 'It keeps an encrypted backup of your channels and favourites.',
-  'onboarding.consentId': "Lablo makes a number from the TV's ID and sends that number, not the ID.",
-  // Under the consent's buttons, which answer the TV ID only: the policy's place (step 96y).
+  // "Is Lablo new on this TV?", the free trial's question and "Your choices": each asks about one thing, and says what is
+  // made of the TV's ID. Counsel's drafts (`COUNSEL_PENDING` in ./counsel.ts, Lablo-docs/omar-checklist.md §3). The `before`
+  // words are for a TV whose profile came back from a backup.
+  'used.title': 'Is Lablo new on this TV?',
+  'used.new': 'New here',
+  'used.newHint': 'Set up Lablo from the start',
+  'used.before': 'I used Lablo on this TV before',
+  'used.beforeHint': "Looks for this TV's backup. For this search only, Lablo makes a number from the TV's ID and sends that number, not the ID.",
+  'used.none': 'No backup was found for this TV. Choose "{new}" to set it up.',
+  'used.noId': 'This TV didn\'t give Lablo an ID, so there is no backup to look for. Choose "{new}" to set it up.',
+  'trial.title': '{weeks, plural, =0 {Start your free trial?} one {Start your #-week free trial?} other {Start your #-week free trial?}}',
+  'trial.why': "It is once for each TV, so Lablo needs a number made from this TV's ID. Lablo sends that number, not the ID.",
+  'trial.without': 'Without it there is no free trial. You can say yes later, on the {licence} page in {settings}, or buy without a trial.',
+  'trial.yes': 'Start the trial',
+  'trial.no': 'Not now (no free trial)',
+  'trial.beforeTitle': 'Let Lablo recognise this TV?',
+  'trial.beforeWhy': "It may have had its free trial, or be on a licence. To recognise it, Lablo needs a number made from this TV's ID. Lablo sends that number, not the ID.",
+  'trial.beforeWithout': 'Without it Lablo counts this TV as a new one, with no free trial.',
+  'trial.beforeYes': 'Yes, use the number',
+  'choices.title': 'Your choices',
+  'choices.body': 'Each is off until you turn it on. You can change both later in {settings}.',
+  'choices.backup': 'Keep an encrypted backup',
+  'choices.backupHint': "Your sources, favourites, history and settings, for after a reset. A number made from this TV's ID finds it again.",
+  'choices.backupBefore': "Left off, the backup Lablo has of this TV is deleted. Turned on, it stays, and a number made from this TV's ID finds it again.",
+  'choices.reports': 'Send usage and crash reports',
+  'choices.reportsHint': 'How Lablo runs and which parts are used, under a random number. Never your links, logins or channel names.',
+  'choices.on': 'On',
+  'choices.off': 'Off',
+  // Under "Your choices": the policy's place (step 96y).
   'onboarding.policyNote': 'The privacy policy is in Settings, under "About Lablo".',
-  'onboarding.allow': 'Allow',
-  'onboarding.notNow': 'Not now',
-  'onboarding.notNowNoTrial': 'Not now (no free trial)',
   'onboarding.sourceTitle': 'Add your source',
   // Step 96f1 (S2): what the provider's details look like, and where to find them.
   'onboarding.sourceBody':
@@ -43,6 +61,11 @@ export const EN_ONBOARDING = {
   'onboarding.easiest': 'Easiest',
   'onboarding.restore': 'Use a backup code',
   'onboarding.restoreHint': 'If Lablo backed up your sources before, type the code it showed',
+
+  // "I used Lablo on this TV before": its look-up.
+  'backup.lookingTitle': 'Looking for your backup',
+  'backup.lookingBody': 'Lablo is checking whether this TV has a backup of your sources. This takes a few seconds.',
+  'backup.skip': 'Skip',
 
   // "Restore with a backup code" at the first start (RELAY step 32d3c). The code itself is never
   // translated. (Its field's hint, `restore.fieldHint`, stays in ./en.ts: Settings reads it too.)

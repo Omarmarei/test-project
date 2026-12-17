@@ -127,7 +127,7 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'El ID del televisor y su copia de seguridad',
         paragraphs: [
-          'Con su consentimiento, Lablo usa el ID de dispositivo de este televisor para hallar y cifrar su copia de seguridad, recuperarla tras una actualización o un restablecimiento, y crear el ID de licencia del televisor. El ID en sí nunca sale de su televisor.',
+          'Lablo le pregunta antes de cada uso del ID de dispositivo de este televisor: buscar su copia de seguridad, iniciar su prueba gratuita y crear su ID de licencia, y conservar su copia. Solo se envían números creados a partir del ID, nunca el ID.',
           `La copia contiene sus fuentes, favoritos, historial, configuración (con la ciudad de los horarios de oración), código Lablo y las claves de los ayudantes. Se cifra en el televisor, así que no podemos leerla, y se guarda con un número que no podemos vincular con usted, hasta ${k.retention.backup} días sin actualizarse. Puede desactivarla o excluir sus credenciales en Configuración.`,
         ],
       },
@@ -156,7 +156,7 @@ function privacy(k: LegalFacts): LegalDoc {
         heading: 'Informes de uso y de fallos',
         paragraphs: [
           'Lablo puede enviar informes anónimos: la versión de la aplicación y el tipo de televisor, con qué frecuencia la reproducción empieza, se detiene o falla (en cifras aproximadas) y el tipo de error. Nunca contienen sus enlaces, credenciales ni nombres de canales, y usan un número de instalación aleatorio que cambia después de un borrado.',
-          `Están desactivados hasta que usted los active en Configuración, y puede desactivarlos ahí en cualquier momento. Los informes ya enviados se conservan ${k.retention.telemetry} días.`,
+          `Están desactivados hasta que usted los active, al configurar Lablo o en Configuración, y puede desactivarlos en Configuración en cualquier momento. Los informes ya enviados se conservan ${k.retention.telemetry} días.`,
         ],
       },
       {

@@ -673,16 +673,27 @@ describe('BackupService.restore', () => {
     expect(await stored(typed.factory)).toEqual(good);
   });
 
-  it('keeps a profile that is there: no key derived, no request', async () => {
+  it('keeps a profile with a source: no key derived, no request', async () => {
     const s = await wiped();
-    await save(s.factory, docWith([]));
+    const there = docWith([{ ...SOURCE, name: 'Mine' }]);
+    await save(s.factory, there);
     expect(await s.service.restore(DEVICE)).toEqual({ state: 'kept' });
     expect(s.derived).toEqual([]);
     expect(s.api.requests).toHaveLength(2);
-    expect(await stored(s.factory)).toEqual(docWith([]));
+    expect(await stored(s.factory)).toEqual(there);
   });
 
-  it('counts any stored profile as one, a broken one too', async () => {
+  it("writes over a profile with no source yet (the language setup kept), with no snapshot, and clears a cancelled load's catalog", async () => {
+    const s = await wiped();
+    await save(s.factory, docWith([], { onboarding: { language: 'en', disclaimerAt: null, consent: null } }));
+    await fillCatalogs(s.factory);
+    expect(await s.service.restore(DEVICE)).toEqual({ state: 'restored', language: 'ar', sources: 2 });
+    expect(await stored(s.factory)).toEqual(DOC);
+    expect(await listSnapshots(await db(s.factory))).toEqual([]);
+    expect(await catalogCounts(s.factory)).toEqual(EMPTY);
+  });
+
+  it('never writes over a profile that does not read', async () => {
     const s = await wiped();
     await putRaw(s.factory, 'broken');
     expect(await s.service.restore(DEVICE)).toEqual({ state: 'kept' });

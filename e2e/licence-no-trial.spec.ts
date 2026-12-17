@@ -20,7 +20,7 @@ import { goSettingsRow, toSettingsRow } from './settings-rows';
  * English and Arabic, against the e2e config server (a config whose rule locks every TV) and its
  * licence stand-in (503 until the test gives an answer).
  *
- * - **"Not now", then a locking rule:** the consent says what it costs (step 96y, S5: the trial's
+ * - **"Not now", then a locking rule:** the trial's question says what it costs (step 96y, S5: the trial's
  *   whole weeks, "Not now (no free trial)"); then the lock card from the first start (the check
  *   fails, the TV's own count has 0 days), its reason `no-trial` and its lines, on Buy, with "Allow
  *   this TV's ID" (step 96y, S6) next; every check says `"trial":false`. The server's `locked` keeps
@@ -77,15 +77,18 @@ for (const { locale, tag } of [
     const from = config.licence.requests.length;
 
     await test.step('onboarding with "Not now"; "Start watching" meets the card, on Buy, never a trial', async () => {
-      const onboarding = await fillXtream(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(config.origin)}`, 'not-now', async () => {
+      const asked: string[] = [];
+      const onboarding = await fillXtream(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(config.origin)}`, 'not-now', async (screen) => {
+        asked.push(screen);
+        if (screen !== 'trial') return;
         // 12 days are one whole week: the trial is never said longer than it is.
-        await expect(page.getByTestId('consent-use')).toHaveText(
-          tag === 'ar' ? 'يبدأ به لابلو فترتك التجريبية المجانية لمدة أسبوع واحد، ويحتفظ بنسخة احتياطية مشفّرة من قنواتك ومفضلتك.' : 'It starts your 1-week free trial and keeps an encrypted backup of your channels and favourites.',
-        );
-        await expect(page.getByTestId('action-0')).toHaveText(words['onboarding.allow']);
-        await expect(page.getByTestId('action-1')).toHaveText(words['onboarding.notNowNoTrial']);
-        await page.screenshot({ path: path.join(SHOTS, `licence-no-trial-consent-${tag}.png`) });
+        await expect(page.getByTestId('onboarding-title')).toHaveText(tag === 'ar' ? 'هل تبدأ فترتك التجريبية المجانية لمدة أسبوع واحد؟' : 'Start your 1-week free trial?');
+        await expect(page.getByTestId('trial-why')).toHaveText(words['trial.why']);
+        await expect(page.getByTestId('action-0')).toHaveText(words['trial.yes']);
+        await expect(page.getByTestId('action-1')).toHaveText(words['trial.no']);
+        await page.screenshot({ path: path.join(SHOTS, `licence-no-trial-question-${tag}.png`) });
       });
+      expect(asked).toEqual(['trial', 'choices']);
       await remote.press('OK');
       await expect(onboarding).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });
       await toStartButton(remote, onboarding);

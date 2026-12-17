@@ -75,17 +75,17 @@ for (const yes of [false, true]) {
         if (pathname === '/v1/licence/check') licenceChecks += 1;
       });
       await page.clock.install();
-      // (No `?device=`: a start with one looks for a backup under it before any question.)
-      const query = `api=${server.origin}&locale=en-US`;
+      // (With an ID to give: nothing may look under it, or send a number made from it, before a yes.)
+      const query = `device=e2e-nothing-sent&api=${server.origin}&locale=en-US`;
 
       // A first start up to the questions, so the TV has a database: its Lablo code, and what this TV answers.
-      await toSourceTypes(remote, query, yes ? 'allow' : 'not-now');
+      await toSourceTypes(remote, query, yes ? 'all' : 'not-now');
       const code = newHouseholdCode();
       await keepHousehold(page, { code, key: toBase64Url(await deriveHouseholdKey(code)) });
-      if (yes) await answerOnTv(page, ['reports', 'sync'], true);
+      if (yes) await answerOnTv(page, ['sync'], true);
 
       // The walk: the same answers again, a playlist, the live screen.
-      const onboarding = await toSourceTypes(remote, query, yes ? 'allow' : 'not-now');
+      const onboarding = await toSourceTypes(remote, query, yes ? 'all' : 'not-now');
       await toSourceRow(remote, 'm3u');
       await remote.go('OK', 'form/fields/0');
       await typeInto(remote, onboarding, 'playlist', `${server.origin.replace(/^http:\/\//, '')}/list.m3u`);
@@ -108,8 +108,8 @@ for (const yes of [false, true]) {
         expect(await answersOnTv(page)).toEqual({ trialId: true, backup: true, reports: true, sync: true });
       } else {
         expect(sent).toEqual({ backup: 0, telemetry: 0, sync: 0 });
-        // The two that setup asks were answered; the others never were, which is a no.
-        expect(await answersOnTv(page)).toEqual({ trialId: false, backup: false });
+        // The three that setup asks were answered; the sync never was, which is a no.
+        expect(await answersOnTv(page)).toEqual({ trialId: false, backup: false, reports: false });
       }
     } finally {
       await server.close();

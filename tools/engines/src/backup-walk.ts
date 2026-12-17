@@ -1,6 +1,6 @@
 /**
- * Step 32's own "Done when" on the old engines (RELAY step 32d1): a simulated webOS wipe restores
- * automatically, in Chromium 68.
+ * A simulated webOS wipe on the old engines (RELAY step 32d1): "I used Lablo on this TV before"
+ * finds the TV's backup and brings it back, in Chromium 68.
  *
  * **The simulated webOS.** The harness's TV builds read no device ID (an engine has no luna
  * bridge), so `stageWebosSim` copies a variant's webOS build to `<variant>/webos-sim` and prepends
@@ -12,20 +12,22 @@
  * **Each walk** (English, then Arabic), from a fresh database and with no backup under the TV's
  * lookup ID on the pair server's backup stand-in (`BackupStandIn`, which the container reaches as its
  * own 127.0.0.1:`PAIR_PORT`):
- * 1. the first start reads the ID with no consent asked and looks for a backup: none (`GET` 404),
- *    so onboarding opens; then onboarding by phone as the pairing walk (the language, the
- *    disclaimer, "Allow", "Use your phone", the scripted phone sends the fixture's playlist link)
- *    and "Start watching", there and on the one viewer's intro (step 96w);
+ * 1. onboarding by phone as the pairing walk ("New here", the disclaimer, the trial, the backup on,
+ *    "Use your phone", the scripted phone sends the fixture's playlist link) and "Start watching",
+ *    there and on the one viewer's intro (step 96w). When the trial's question shows, the bridge
+ *    has not been asked for the ID: nothing reads it before a question about it;
  * 2. an upload now (the test hook's `uploadBackup()`, which the schedule would run 60 s on): the
  *    first send asks `GET` (404), then `PUT` (200);
  * 3. **the wipe:** the app's database deleted from the blank page, then the same address loaded
- *    again with no key pressed: "Looking for your backup", "Welcome back" in the walk's language
- *    with one source (inside the title-safe area, no label cut; a screenshot), then the live screen
- *    by itself, its rows filled, its rail, count and rows as the fixture says (a screenshot);
- * 4. the profile read back holds the phone's source and the language, and this TV has no answer of
- *    its own to the consent (the wipe took it, and a backup brings none); the stand-in
- *    answered `GET 404, GET 404, PUT 200, GET 200`, all under the lookup ID the simulated LGUDID
- *    gives (`simLookupId`); the bridge was asked for the LGUDID on both pages.
+ *    again: the language, ArrowDown to "I used Lablo on this TV before", OK ("Looking for your
+ *    backup"). The app starts again (`?restored=1`): "Welcome back" in the walk's language with one
+ *    source (inside the title-safe area, no label cut; a screenshot), then by itself the questions
+ *    this TV has not answered (the wipe took its answers, and a backup brings none): the trial and
+ *    "Your choices" (the backup on). After them the live screen, its rows filled, its rail, count
+ *    and rows as the fixture says (a screenshot);
+ * 4. the profile read back holds the phone's source and the language, and this TV's answers are the
+ *    ones just given; the stand-in answered `GET 404, PUT 200, GET 200`, all under the lookup ID the
+ *    simulated LGUDID gives (`simLookupId`); the bridge was asked for the LGUDID on both pages.
  * The database is deleted after the walks, and the stand-in forgets the backup.
  *
  * The bridge, the steps, the probes and the evaluation are unit-tested; `runBackupWalk` drives a
@@ -43,11 +45,13 @@ import { SAFE_AREA } from './gallery';
 import { listedEntry, railFailures, rowFailures, rowsFilled, shownCount, unfilledRows } from './live';
 import type { Expectation, StoredProfile, WalkCheck, WalkLanguage, WalkState } from './onboarding';
 import {
+  ANSWERED,
   KEY,
   LAYOUT_BOXES,
   LAYOUT_LABELS,
   PROFILE_EXPRESSION,
   PROFILE_RESULT,
+  QUESTION_STEPS,
   STALE_MARK,
   WALK_EXPRESSION,
   WALK_LANGUAGES,
@@ -62,7 +66,7 @@ import {
 import { phoneSends } from './pair-phone';
 import type { PairServer } from './pair-server';
 import type { PairStep, PairStepId, PairState } from './pairing';
-import { PAIR_EXPRESSION, PAIR_ORIGIN, PHONE_NAMES, pairSteps, phonePayload } from './pairing';
+import { PAIR_EXPRESSION, PAIR_ORIGIN, PHONE_NAMES, pairSteps, phonePayload, restartedUrl } from './pairing';
 import type { RunOptions } from './scenario';
 import { delay, pressKey, readProbe, waitForProbe, watchErrors } from './scenario';
 
@@ -123,7 +127,7 @@ export function backupWalkUrl(variant: string): string {
   return `file:///app/${variant}/${WEBOS_SIM}/index.html?keyboard=native&api=${encodeURIComponent(PAIR_ORIGIN)}`;
 }
 
-export type BackupStepId = PairStepId | 'who-intro' | 'watch';
+export type BackupStepId = PairStepId | 'who-intro' | 'watch' | 'used-before' | 'look' | 'asked';
 
 export interface BackupStep extends Omit<PairStep, 'id'> {
   readonly id: BackupStepId;
@@ -131,7 +135,6 @@ export interface BackupStep extends Omit<PairStep, 'id'> {
 
 /** Onboarding by phone (the pairing walk's steps), then "Start watching" there and on the one viewer's intro (step 96w): the live screen in the walk's language. */
 export function backupSteps(language: WalkLanguage): BackupStep[] {
-  const ar = language === 'ar';
   return [
     ...pairSteps(language),
     introStep(language),
@@ -139,18 +142,40 @@ export function backupSteps(language: WalkLanguage): BackupStep[] {
       id: 'watch',
       label: 'OK on the intro\'s "Start watching"',
       keys: [KEY.enter],
-      expect: { live: true, liveIdle: true, screen: 'live', zone: 'channels', index: 0, language, dir: ar ? 'rtl' : 'ltr' },
+      expect: onLive(language),
       wait: 'boot',
     },
   ];
 }
 
-/** The start's own screens ("Looking for your backup", "Welcome back") as drawn. */
+/** The live screen in `language`, on its first channel, every data request answered. */
+const onLive = (language: WalkLanguage): Expectation => ({ live: true, liveIdle: true, screen: 'live', zone: 'channels', index: 0, language, dir: language === 'ar' ? 'rtl' : 'ltr' });
+
+/** After the wipe, at the same address: the language again, then "I used Lablo on this TV before". (Its OK, which looks for the backup, is the walk's: the app starts again after it.) */
+export function lookSteps(language: WalkLanguage): BackupStep[] {
+  const steps = pairSteps(language);
+  return [
+    ...steps.slice(0, steps.findIndex((step) => step.id === 'new-here')),
+    { id: 'used-before', label: 'ArrowDown to "I used Lablo on this TV before"', keys: [KEY.down], expect: { screen: 'used', zone: 'rows', index: 1 }, wait: 'key' },
+  ];
+}
+
+/** After "Welcome back", which ends by itself: what the TV has not answered, then the live screen. */
+export function askedSteps(language: WalkLanguage): BackupStep[] {
+  return [
+    { id: 'asked', label: 'the trial\'s question after "Welcome back"', expect: { ...QUESTION_STEPS.disclaimer.expect, language, dir: language === 'ar' ? 'rtl' : 'ltr' }, wait: 'boot' },
+    QUESTION_STEPS.trial,
+    QUESTION_STEPS.backupOn,
+    { ...QUESTION_STEPS.choices, expect: onLive(language), wait: 'boot' },
+  ];
+}
+
+/** The start's own screen ("Welcome back") as drawn, or what shows instead. */
 export interface StartState {
   readonly href: string;
   readonly stale: boolean;
   readonly bootError: string;
-  /** `looking`, `welcome`, or null when the screen isn't on show. */
+  /** `welcome`, or null when the screen isn't on show. */
   readonly screen: string | null;
   readonly zone: string | null;
   readonly index: number | null;
@@ -161,6 +186,8 @@ export interface StartState {
   readonly title: string | null;
   /** Onboarding (ready: past the boot's placeholder) or the live screen is on show instead. */
   readonly onboarding: boolean;
+  /** What the look-up's end says under "I used Lablo on this TV before" (apps/tv `LookNotice`); null while it runs. */
+  readonly notice: string | null;
   readonly live: boolean;
   readonly outside: readonly string[];
   readonly cut: readonly string[];
@@ -189,6 +216,7 @@ export const START_EXPRESSION = `(function () {
   var sources = start ? start.getAttribute('data-sources') : null;
   // (The boot's placeholder is a not-ready onboarding root: only a ready one is onboarding.)
   var ob = document.querySelector('[data-testid="onboarding"]');
+  var notice = document.querySelector('[data-testid="used-notice"]');
   return JSON.stringify({
     href: location.href,
     stale: window.__labloStale === true,
@@ -201,6 +229,7 @@ export const START_EXPRESSION = `(function () {
     sources: sources === null || sources === '' ? null : Number(sources),
     title: title ? title.textContent : null,
     onboarding: ob !== null && ob.getAttribute('data-ready') === 'true',
+    notice: notice ? notice.getAttribute('data-notice') : null,
     live: document.querySelector('[data-testid="live"]') !== null,
     outside: outside,
     cut: cut
@@ -243,15 +272,19 @@ export interface BackupWalk {
   readonly phoneError: string | null;
   /** The upload's state (`sent` …), or what went wrong starting it; null when the walk stopped before it. */
   readonly upload: string | null;
+  /** The luna calls when the trial's question showed (null: no bridge, or the walk stopped before it). */
+  readonly lunaUnasked: readonly string[] | null;
   /** The luna calls on the first page (null: no bridge, or the walk stopped before reading it). */
   readonly lunaBefore: readonly string[] | null;
   /** How deleting the database for the wipe went (null: the walk stopped before it). */
   readonly wipe: string | null;
-  /** The start's screen after the wipe, once it showed "Welcome back" (or what showed instead). */
+  /** The keys after the wipe: to the look-up, then what the TV is asked after "Welcome back". */
+  readonly after: readonly BackupStepRecord[];
+  /** The screen after the look-up, once it showed "Welcome back" (or what showed instead). */
   readonly welcome: StartState | null;
-  /** The live screen after "Welcome back", with no key pressed. */
+  /** The live screen after "Welcome back" and its questions. */
   readonly restored: WalkState | null;
-  /** From the relaunch to "Welcome back", and to the live screen with its rows filled (ms). */
+  /** From OK on "I used Lablo on this TV before" to "Welcome back", and to the live screen with its rows filled (ms). */
   readonly welcomeMs: number | null;
   readonly liveMs: number | null;
   readonly lunaAfter: readonly string[] | null;
@@ -343,7 +376,9 @@ async function backupOnce(
   let phoneError: string | null = null;
   let code: string | null = null;
   let upload: string | null = null;
+  let lunaUnasked: string[] | null = null;
   let lunaBefore: string[] | null = null;
+  const after: BackupStepRecord[] = [];
   let wipe: string | null = null;
   let welcome: StartState | null = null;
   let restored: WalkState | null = null;
@@ -359,8 +394,10 @@ async function backupOnce(
       steps,
       phoneError,
       upload,
+      lunaUnasked,
       lunaBefore,
       wipe,
+      after,
       welcome,
       restored,
       welcomeMs,
@@ -376,42 +413,49 @@ async function backupOnce(
   if (reset !== 'ok') return result();
 
   const timeouts = { boot: options.bootTimeoutMs, key: options.keyTimeoutMs, load: options.loadTimeoutMs };
-  for (const step of backupSteps(language)) {
-    const started = Date.now();
-    if (step.navigate === true) {
-      await untilConfigIdle(client);
-      await readProbe<boolean>(client, STALE_MARK);
-      await client.send('Page.navigate', { url });
-    }
-    if (step.id === 'added') {
-      try {
-        await phoneSends(server.origin, code!, phonePayload(check, language));
-      } catch (error) {
-        phoneError = error instanceof Error ? error.message : String(error);
-        return result();
+  /** Runs `list` on the page at `href` into `into` until a step doesn't land; true when all did. */
+  const walk = async (list: readonly BackupStep[], href: string, into: BackupStepRecord[]): Promise<boolean> => {
+    for (const step of list) {
+      const started = Date.now();
+      if (step.navigate === true) {
+        await untilConfigIdle(client);
+        await readProbe<boolean>(client, STALE_MARK);
+        await client.send('Page.navigate', { url: href });
+      }
+      if (step.id === 'added') {
+        try {
+          await phoneSends(server.origin, code!, phonePayload(check, language));
+        } catch (error) {
+          phoneError = error instanceof Error ? error.message : String(error);
+          return false;
+        }
+      }
+      for (const key of step.keys ?? []) await pressKey(client, key);
+      const landed = await waitForProbe<WalkState>(
+        client,
+        WALK_EXPRESSION,
+        (state) => state.href === href && !state.stale && (stepLanded(step, state) || stepStuck(step, state) || watch.erroredOut()),
+        timeouts[step.wait],
+      );
+      const met = landed.state !== null && landed.state.href === href && !landed.state.stale && stepLanded(step, landed.state);
+      into.push({ id: step.id, label: step.label, expect: step.expect, met, state: landed.state, ms: Date.now() - started });
+      if (!met) return false;
+      // The trial's question is up, unanswered.
+      if (step.id === 'disclaimer') lunaUnasked = await readProbe<string[]>(client, LUNA_RESULT);
+      if (step.id === 'phone') {
+        // The pair worker's code, as the stand-in holds it.
+        const shown = await waitForProbe<PairState | null>(client, PAIR_EXPRESSION, (s) => s !== null && (s.view === 'code' || s.view === 'unavailable'), options.bootTimeoutMs);
+        const held = server.standIn.latest();
+        if (shown.state?.view !== 'code' || held === undefined || held.code !== shown.state.code) {
+          phoneError = `the pair screen shows ${shown.state?.code ?? shown.state?.view ?? 'nothing'}, the stand-in's newest code is ${held?.code ?? 'none'}`;
+          return false;
+        }
+        code = held.code;
       }
     }
-    for (const key of step.keys ?? []) await pressKey(client, key);
-    const landed = await waitForProbe<WalkState>(
-      client,
-      WALK_EXPRESSION,
-      (state) => state.href === url && !state.stale && (stepLanded(step, state) || stepStuck(step, state) || watch.erroredOut()),
-      timeouts[step.wait],
-    );
-    const met = landed.state !== null && landed.state.href === url && !landed.state.stale && stepLanded(step, landed.state);
-    steps.push({ id: step.id, label: step.label, expect: step.expect, met, state: landed.state, ms: Date.now() - started });
-    if (!met) return result();
-    if (step.id === 'phone') {
-      // The pair worker's code, as the stand-in holds it.
-      const shown = await waitForProbe<PairState | null>(client, PAIR_EXPRESSION, (s) => s !== null && (s.view === 'code' || s.view === 'unavailable'), options.bootTimeoutMs);
-      const held = server.standIn.latest();
-      if (shown.state?.view !== 'code' || held === undefined || held.code !== shown.state.code) {
-        phoneError = `the pair screen shows ${shown.state?.code ?? shown.state?.view ?? 'nothing'}, the stand-in's newest code is ${held?.code ?? 'none'}`;
-        return result();
-      }
-      code = held.code;
-    }
-  }
+    return true;
+  };
+  if (!(await walk(backupSteps(language), url, steps))) return result();
 
   // The upload now: the first send under the lookup ID asks GET, then PUT.
   await readProbe<string>(client, UPLOAD_EXPRESSION);
@@ -419,31 +463,35 @@ async function backupOnce(
   lunaBefore = await readProbe<string[]>(client, LUNA_RESULT);
   if (upload !== 'sent') return result();
 
-  // The wipe (the walk's own delete waits for the app's workers first), then the same address, no key.
+  // The wipe (the walk's own delete waits for the app's workers first), then the same address.
   wipe = await resetDatabase(client);
   if (wipe !== 'ok') return result();
-  const relaunched = Date.now();
-  await client.send('Page.navigate', { url });
+  if (!(await walk(lookSteps(language), url, after))) return result();
+  const pressed = Date.now();
+  const restarted = restartedUrl(url);
+  await pressKey(client, KEY.enter);
   const start = await waitForProbe<StartState>(
     client,
     START_EXPRESSION,
-    (state) => state.href === url && !state.stale && (state.screen === 'welcome' || state.onboarding || state.live || state.bootError.trim() !== '' || watch.erroredOut()),
+    // (On the first page the look-up's end is its notice: no backup, no ID, no answer.)
+    (state) => state.bootError.trim() !== '' || watch.erroredOut() || (state.href === restarted ? state.screen === 'welcome' || state.onboarding || state.live : state.notice !== null),
     options.loadTimeoutMs,
   );
   welcome = start.state;
   if (!start.met || welcome === null || welcome.screen !== 'welcome') return result();
-  welcomeMs = Date.now() - relaunched;
+  welcomeMs = Date.now() - pressed;
   screenshotError ??= await shoot(client, options, language, 'welcome', screenshots);
+  if (!(await walk(askedSteps(language), restarted, after))) return result();
   const live = await waitForProbe<WalkState>(
     client,
     WALK_EXPRESSION,
     // (Until the rows match the fixture too: the guide may come a moment after the catalog.)
-    (state) => state.href === url && ((restoredLanded(state, language) && restoredFailures(state, check.categories, language).length === 0) || state.onboarding || state.bootError.trim() !== '' || watch.erroredOut()),
+    (state) => state.href === restarted && ((restoredLanded(state, language) && restoredFailures(state, check.categories, language).length === 0) || state.onboarding || state.bootError.trim() !== '' || watch.erroredOut()),
     options.loadTimeoutMs,
   );
   restored = live.state;
   if (restored === null || !restoredLanded(restored, language)) return result();
-  liveMs = Date.now() - relaunched;
+  liveMs = Date.now() - pressed;
   screenshotError ??= await shoot(client, options, language, 'restored', screenshots);
   lunaAfter = await readProbe<string[]>(client, LUNA_RESULT);
   await untilConfigIdle(client);
@@ -478,8 +526,8 @@ export async function runBackupWalk(
   }
 }
 
-/** The stand-in's requests a walk must have made: the look-up, the first send's GET and PUT, the restore. */
-export const WALK_REQUESTS: readonly string[] = ['GET 404', 'GET 404', 'PUT 200', 'GET 200'];
+/** The stand-in's requests a walk must have made: the first send's GET and PUT, the look-up after the wipe. ("New here" looks for nothing.) */
+export const WALK_REQUESTS: readonly string[] = ['GET 404', 'PUT 200', 'GET 200'];
 
 /** How many of `calls` asked for the LGUDID. */
 const idReads = (calls: readonly string[] | null): number => (calls === null ? 0 : calls.filter((uri) => uri === DEVICE_ID_URI).length);
@@ -490,7 +538,7 @@ export const WELCOME_TITLES: Readonly<Record<WalkLanguage, string>> = { en: 'Wel
 /** What the start showed instead of "Welcome back". */
 export function startShown(start: StartState): string {
   if (start.bootError.trim() !== '') return `a boot error (${start.bootError.trim()})`;
-  if (start.onboarding) return 'onboarding';
+  if (start.onboarding) return start.notice === null ? 'onboarding' : `onboarding (the look-up's answer: ${start.notice})`;
   if (start.live) return 'the live screen';
   return start.screen === null ? 'nothing' : `"${start.screen}"`;
 }
@@ -511,25 +559,31 @@ export function welcomeFailures(welcome: StartState, language: WalkLanguage): st
 /** Everything wrong with one walk, its live screen against the fixture's `categories`; empty means it passed. */
 export function evaluateBackupWalk(walk: BackupWalk, lookupId: string, categories: WalkCheck['categories']): string[] {
   if (walk.reset !== 'ok') return [`the app's database could not be deleted before the walk (${walk.reset})`];
+  const stopped = (missed: BackupStepRecord): string =>
+    `"${missed.label}" did not land: expected ${describeExpectation(missed.expect)}, at ${missed.state === null ? 'nothing' : describeState(missed.state)}`;
   const missed = walk.steps.find((s) => !s.met);
-  if (missed !== undefined) return [`"${missed.label}" did not land: expected ${describeExpectation(missed.expect)}, at ${missed.state === null ? 'nothing' : describeState(missed.state)}`];
+  if (missed !== undefined) return [stopped(missed)];
   if (walk.phoneError !== null) return [`the phone: ${walk.phoneError}`];
   if (walk.upload === null) return ['the walk stopped before the upload'];
   if (walk.upload !== 'sent') return [`the upload answered "${walk.upload}", expected "sent"`];
   if (walk.wipe !== 'ok') return [`the wipe could not delete the app's database (${walk.wipe ?? 'not tried'})`];
+  const missedAfter = walk.after.find((s) => !s.met);
   const welcome = walk.welcome;
-  if (welcome === null) return ['after the wipe, the page could not be read'];
+  if (welcome === null) return [missedAfter === undefined ? 'after the wipe, the page could not be read' : `after the wipe: ${stopped(missedAfter)}`];
   if (welcome.screen !== 'welcome') return [`after the wipe the start showed ${startShown(welcome)}, not "Welcome back"`];
   const failures = welcomeFailures(welcome, walk.language);
+  if (missedAfter !== undefined) return [...failures, `after the wipe: ${stopped(missedAfter)}`];
   const restored = walk.restored;
   if (restored === null || !restoredLanded(restored, walk.language)) {
-    failures.push(`after "Welcome back" the live screen never filled by itself: ${restored === null ? 'nothing' : `${describeState(restored)}${restored.live ? `; ${unfilledRows(restored)}` : ''}`}`);
+    failures.push(`after "Welcome back" and its questions the live screen never filled: ${restored === null ? 'nothing' : `${describeState(restored)}${restored.live ? `; ${unfilledRows(restored)}` : ''}`}`);
     return failures;
   }
   failures.push(...restoredFailures(restored, categories, walk.language).map((f) => `after the wipe: ${f}`));
   if (walk.requests.join(', ') !== WALK_REQUESTS.join(', ')) failures.push(`the backup stand-in answered ${walk.requests.join(', ') || 'nothing'}, expected ${WALK_REQUESTS.join(', ')}`);
   if (walk.lookupIds.length !== 1 || walk.lookupIds[0] !== lookupId) failures.push(`the requests went under ${walk.lookupIds.join(', ') || 'no lookup ID'}, expected only the simulated LGUDID's (${lookupId})`);
-  if (idReads(walk.lunaBefore) < 2) failures.push(`the first page read the LGUDID ${idReads(walk.lunaBefore)} times, expected at the look-up and at the upload`);
+  if (walk.lunaUnasked === null) failures.push("the bridge's calls could not be read at the trial's question");
+  else if (idReads(walk.lunaUnasked) > 0) failures.push(`the first page read the LGUDID ${idReads(walk.lunaUnasked)} times before the trial's question was answered, expected never`);
+  if (idReads(walk.lunaBefore) < 1) failures.push('the first page never read the LGUDID, expected at the upload');
   if (idReads(walk.lunaAfter) < 1) failures.push('the page after the wipe never read the LGUDID');
   const profile = walk.profile;
   const want = `s1,m3u,${PHONE_NAMES[walk.language]}`;
@@ -537,8 +591,8 @@ export function evaluateBackupWalk(walk: BackupWalk, lookupId: string, categorie
   else {
     const sources = profile.sources === null ? 'no profile' : profile.sources.map((s) => s.join(',')).join('; ') || 'none';
     if (sources !== want) failures.push(`the restored profile has the sources ${sources}, expected ${want}`);
-    if (profile.language !== walk.language || profile.consent !== null) {
-      failures.push(`the restored answers are language ${profile.language ?? '-'}, consent ${String(profile.consent)}, expected ${walk.language} and null`);
+    if (profile.language !== walk.language || profile.answers !== ANSWERED) {
+      failures.push(`the restored answers are language ${profile.language ?? '-'}, ${profile.answers}, expected ${walk.language}, ${ANSWERED}`);
     }
   }
   return failures;
@@ -564,7 +618,7 @@ export function evaluateBackupRun(run: BackupRun, engine: Pick<Engine, 'major'>,
   return failures;
 }
 
-/** `  en: "Welcome back" 2.1 s, live 7.9 s; ar: …` (from the relaunch after the wipe). */
+/** `  en: "Welcome back" 2.1 s, live 7.9 s; ar: …` (from OK on "I used Lablo on this TV before"). */
 export function backupSummary(run: BackupRun): string {
   const seconds = (ms: number | null): string => (ms === null ? '-' : `${(ms / 1000).toFixed(1)} s`);
   const parts = run.walks.map((w) => `${w.language}: "Welcome back" ${seconds(w.welcomeMs)}, live ${seconds(w.liveMs)}`);

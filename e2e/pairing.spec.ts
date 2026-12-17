@@ -285,7 +285,7 @@ test('onboarding by phone with an M3U file: a broken one keeps nothing; three fr
     await usePhone(remote);
     const first = await codeOnShow(page, server);
     // The phone's screen counts as setup's source step (S7, step 96g4), its dots above it.
-    await expect(page.getByTestId('step-dots')).toHaveAttribute('data-step', '4');
+    await expect(page.getByTestId('step-dots')).toHaveAttribute('data-step', '5');
     expect(await page.evaluate(() => document.querySelector('[data-testid=step-dots]')!.getBoundingClientRect().bottom <= document.querySelector('[data-testid=pair]')!.getBoundingClientRect().top)).toBe(true);
 
     // One bit of the last frame flipped: the first two frames reach the ingest worker before it fails.
