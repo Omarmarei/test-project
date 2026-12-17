@@ -21,7 +21,7 @@ Samsung asks for a PowerPoint. The content below is the slide outline; building 
 | 10 | Remote keys | Table: arrows, OK, Back (one step back; exit confirmation popup on the first screen), numbers, CH, colour keys, Play/Pause/FF/REW, Info, Guide. **Exit key is not registered.** |
 | 11 | Network and multitasking | Behaviour when the network drops; hide/show (position saved, resumes) |
 | 12 | Accessibility | Voice Guide / captions (FCC model groups in the US need caption and TTS support: see step 43), large text, pointer |
-| 13 | Privacy and data | What is stored on the TV, what leaves it (encrypted), retention days, the consent screen for the device ID |
+| 13 | Privacy and data | What is stored on the TV, what leaves it (encrypted), retention days, setup's separate questions: the look-up for a backup, the free trial, the backup, the usage reports (the last two off until turned on) |
 | 14 | Buying a licence (the Partner build only, step 85b) | **Samsung asks for a screenshot with the price** (PLAN-2 §4). The Buy screen with Home and One at **the DPI price, captured on the TV against Samsung's sandbox** (never the browser build's made-up prices); the days-left chip on Live TV; Settings › Licence; the lock card after the trial (what stays open: Settings, Check the connection, Help, the backup); "I have a voucher". Facts as the listing's paid paragraph (`listing-en.md`): 6 weeks per TV, One for 1 TV or Home for up to 5, each paid once, no renewal, refunds within 14 days through a Samsung ticket. Leave the slide out of a build whose countries have the lock off |
 | 15 | Start over, pause and rewind live (step 66) | On a channel with catch-up (the test server's archive channels): "Start over" on the info bar and on the guide's current programme; PLAY/PAUSE on live, "N min behind live", "Go live"; rewinding inside the provider's catch-up window. On a channel without catch-up, pause is a plain pause and resuming reopens live |
 | 16 | Preview while browsing (step 67) | Rest on a channel: it plays in the box beside the list; OK goes full screen without restarting the stream; locked, adult and radio channels never preview; Settings › Player › "Preview while browsing" turns it off |
@@ -52,7 +52,7 @@ Samsung asks for a PowerPoint. The content below is the slide outline; building 
 |---|---|
 | Return key goes back one page; exit confirmation popup on the home screen; Exit key unregistered | `rootBackPolicy()` is `exit-dialog` on Tizen (architecture.md §1.1); the app does not register Exit |
 | Network-drop and multitasking tests | Reconnect ladder; hidden app saves position (step 40h). The 2020 TV ends a hidden app: the next start resumes (step 40h) |
-| Privacy policy URL when personal data is collected | Yes: device ID with consent screen, and a buyer's optional email on our website (receipts and pass reminders, decision 16; never on the TV, never sent to Samsung); policy on the site |
+| Privacy policy URL when personal data is collected | Yes: numbers made from the device ID, each use asked for on its own at setup, and a buyer's optional email on our website (receipts and pass reminders, decision 16; never on the TV, never sent to Samsung); policy on the site |
 | Caption and TTS on FCC model groups | Step 43 |
 | No proxy or bandwidth-sharing SDK | None |
 | Test account usable by the testers | `samsung-tester-notes.md` and `test-server.md` |

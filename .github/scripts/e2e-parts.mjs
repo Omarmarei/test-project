@@ -154,6 +154,7 @@ export const PARTS = {
     files: [
       'e2e/accessibility.spec.ts',
       'e2e/backup.spec.ts',
+      'e2e/setup-questions.spec.ts',
       'e2e/buffering.spec.ts',
       'e2e/channel-edits.spec.ts',
       'e2e/channel-logos.spec.ts',

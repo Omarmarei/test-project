@@ -256,12 +256,12 @@ test('English, "Not now": the backup is off and asks nothing of the server, unti
     await expect(page.getByTestId('backup-code-box')).toHaveCount(0);
     expect((await stored(page)).code).toBeUndefined();
 
-    // On: this TV's yes to the backup alone (the trial's stays a no), and a send at once under its ID.
+    // On: this TV's yes to the backup alone (the reports stay a no), and a send at once under its ID.
     await remote.press('OK');
     await expect(backup).toHaveAttribute('data-on', 'true');
     await expect(backup).toHaveAttribute('data-busy', '');
     await expect(backup).toHaveAttribute('data-source', 'device');
-    expect(await answersOnTv(page)).toEqual({ trialId: false, backup: true });
+    expect(await answersOnTv(page)).toEqual({ backup: true, reports: false });
     expect(asked(server, before)).toEqual(['GET 404', 'PUT 200']);
     await expect(page.getByTestId('backup-line')).toContainText('Last backed up ');
   });

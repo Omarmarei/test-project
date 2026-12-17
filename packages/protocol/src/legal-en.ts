@@ -125,7 +125,7 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: "The TV's ID and your backup",
         paragraphs: [
-          "With your consent, Lablo uses this TV's device ID to find and encrypt its backup, so that it comes back after an update or a reset, and to make the TV's licence ID. The ID itself never leaves your TV.",
+          "Lablo asks before each use of this TV's device ID: to look for its backup, to start its free trial and to make the TV's licence ID, and to keep its backup. Only numbers made from the ID are sent. The ID itself never leaves your TV.",
           `The backup holds your sources, favourites, history, settings (with your city for prayer times), Lablo code and helpers' keys. It is encrypted on the TV, so we cannot read it, and kept under a number we cannot trace to you, until ${k.retention.backup} days without an update. You can turn it off, or leave out your logins, in Settings.`,
         ],
       },
@@ -154,7 +154,7 @@ function privacy(k: LegalFacts): LegalDoc {
         heading: 'Usage and crash reports',
         paragraphs: [
           'Lablo can send anonymous reports: which app version and kind of TV, how often playback starts, stalls or fails (as rough counts), and the kind of error. They never hold your links, logins or channel names, and use a random install number that changes after a wipe.',
-          `They are off until you turn them on in Settings, and you can turn them off there again at any time. Reports already sent are kept ${k.retention.telemetry} days.`,
+          `They are off until you turn them on, at setup or in Settings, and you can turn them off in Settings at any time. Reports already sent are kept ${k.retention.telemetry} days.`,
         ],
       },
       {

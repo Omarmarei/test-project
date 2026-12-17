@@ -55,9 +55,9 @@ Seller Lounge › Applications › Alpha Test.
 Not the beta, but the same accounts: Samsung wants "at least 1 test account for each model group that your application supports" ([Entering application information](https://developer.samsung.com/tv-seller-office/guides/applications/entering-application-information.html)) and warns "Do not submit an application that accesses only test servers." ([Certification FAQ](https://developer.samsung.com/tv-seller-office/faq/certification-process.html)). LG's form has "Test Account/Password / Voucher Code" ([Enter your app info](https://seller.lgappstv.com/seller/support/userGuide/RetrieveUserGuide.lge?pstgSeq=22)) and its QA takes "average 2~3 weeks" ([Seller Lounge FAQ](https://seller.lgappstv.com/seller/support/faq/RetrieveFaq.lge)). Both come from `test-server.md` and `samsung-tester-notes.md`.
 
 ## What Lablo collects during the beta
-The beta build is the app as it ships: nothing extra is collected for the beta. Three things can leave a tester's TV, each described in the privacy draft (`packages/protocol/src/legal.ts`, step 40d), and all of them need the production server (step 34, see the checklist).
+The beta build is the app as it ships: nothing extra is collected for the beta. (Installing it takes the TV's own ID from the tester, though: Samsung's DUID, or the wired address for LG's Alpha Test. That comes from the tester, not from the app, which only ever sends numbers made from the ID. Say so when asking for it, use it for the install alone, and delete it when the beta ends.) Three things can leave a tester's TV, each described in the privacy draft (`packages/protocol/src/legal.ts`, step 40d), and all of them need the production server (step 34, see the checklist).
 
-**1. Usage and crash reports** (step 33b; off until the tester turns them on in Settings › "Usage and crash reports"; kept 90 days). A batch carries a random install ID (made on the TV at first use; a wipe, or turning the reports off and on, gives a new one), the platform (`tizen` or `webos`) and the app version. The events (`packages/protocol/src/telemetry.ts`):
+**1. Usage and crash reports** (step 33b; off until the tester turns them on, at setup ("Your choices") or in Settings › "Usage and crash reports"; kept 90 days). A batch carries a random install ID (made on the TV at first use; a wipe, or turning the reports off and on, gives a new one), the platform (`tizen` or `webos`) and the app version. The events (`packages/protocol/src/telemetry.ts`):
 
 | Event | When | What it holds |
 |---|---|---|
@@ -112,7 +112,7 @@ Send it from the support address (`info@lablo.net`) or Omar's own. Fill the brac
 >
 > **Your licence:** Lablo is a paid app. Your voucher code is {voucher}. On the TV, open Settings › Licence › "Buy a licence" › "I have a voucher", type the code and choose Redeem. It works once; your other TVs get the licence through your Lablo code (Settings › Licence › Your TVs). Please don't share the code.
 >
-> **Please turn on the usage reports:** they are off until you do, in Settings › "Usage and crash reports", and they help us find what fails on your TV. They are anonymous: the app version and kind of TV, how often playback starts, stalls or fails (as rough counts), and the kind of error. Never your links, logins or channel names. You can turn them off again at any time. If something goes wrong, Settings › "Send a report to support" gives you a short code: send it to info@lablo.net with what happened.
+> **Please turn on the usage reports:** they are off until you do, on "Your choices" when you set Lablo up or in Settings › "Usage and crash reports", and they help us find what fails on your TV. They go under a random number: the app version and kind of TV, how often playback starts, stalls or fails (as rough counts), and the kind of error. Never your links, logins or channel names. You can turn them off again at any time. If something goes wrong, Settings › "Send a report to support" gives you a short code: send it to info@lablo.net with what happened.
 >
 > It's a test version, so expect some rough edges. When Lablo is in your TV's app store, install that one instead.
 >
@@ -137,7 +137,7 @@ Send it from the support address (`info@lablo.net`) or Omar's own. Fill the brac
 >
 > **ترخيصك:** لابلو تطبيق مدفوع. رمز قسيمتك هو {القسيمة}. على التلفاز، افتح الإعدادات › الترخيص › «شراء ترخيص» › «لديّ قسيمة»، واكتب الرمز ثم اختر «استخدام». يعمل الرمز مرة واحدة؛ وتحصل أجهزتك الأخرى على الترخيص عبر رمز لابلو (الإعدادات › الترخيص › «أجهزة التلفاز لديك»). من فضلك لا تشارك الرمز مع أحد.
 >
-> **من فضلك شغّل تقارير الاستخدام:** هي متوقفة حتى تشغّلها من الإعدادات › «تقارير الاستخدام والأعطال»، وتساعدنا على معرفة ما يتعطل على تلفازك. وهي مجهولة الهوية: إصدار التطبيق ونوع التلفاز، وكم مرة يبدأ التشغيل أو يتوقف أو يفشل (بأرقام تقريبية)، ونوع الخطأ. لا تتضمن أبداً روابطك أو بيانات دخولك أو أسماء قنواتك. يمكنك إيقافها مرة أخرى متى شئت. وإذا حدثت مشكلة، يعطيك «إرسال تقرير إلى الدعم» في الإعدادات رمزاً قصيراً: أرسله إلى info@lablo.net مع وصف ما حدث.
+> **من فضلك شغّل تقارير الاستخدام:** هي متوقفة حتى تشغّلها في شاشة «اختياراتك» عند إعداد لابلو أو من الإعدادات › «تقارير الاستخدام والأعطال»، وتساعدنا على معرفة ما يتعطل على تلفازك. تُرسل تحت رقم عشوائي: إصدار التطبيق ونوع التلفاز، وكم مرة يبدأ التشغيل أو يتوقف أو يفشل (بأرقام تقريبية)، ونوع الخطأ. لا تتضمن أبداً روابطك أو بيانات دخولك أو أسماء قنواتك. يمكنك إيقافها مرة أخرى متى شئت. وإذا حدثت مشكلة، يعطيك «إرسال تقرير إلى الدعم» في الإعدادات رمزاً قصيراً: أرسله إلى info@lablo.net مع وصف ما حدث.
 >
 > هذه نسخة تجريبية، فقد تواجه بعض الأخطاء. عندما يصل لابلو إلى متجر تطبيقات تلفازك، ثبّت تلك النسخة بدلاً منها.
 >

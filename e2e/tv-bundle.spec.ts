@@ -22,6 +22,7 @@ import { arabicLegal } from '../packages/protocol/src/legal-ar';
 import { englishLegal } from '../packages/protocol/src/legal-en';
 import { spanishLegal } from '../packages/protocol/src/legal-es';
 import { frenchLegal } from '../packages/protocol/src/legal-fr';
+import { fromLanguage, toSourceRow } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, goSettingsRow, toSettingsRow } from './settings-rows';
 
@@ -260,9 +261,12 @@ for (const platform of ['tizen', 'webos'] as const) {
     await expect(root).toHaveAttribute('data-ready', 'true');
     await expect(page.locator('#boot-error')).toBeHidden();
     await expect(root).toHaveAttribute('data-screen', 'language');
-    // English, I understand, Allow, M3U link: the form, by the remote's own key codes.
-    // (Step 96f1: "Use your phone" is the first row, Xtream the second, the M3U link the third.)
-    for (const key of ['Enter', 'Enter', 'Enter', 'ArrowDown', 'ArrowDown', 'Enter']) await page.keyboard.press(key);
+    // English, setup's questions (a store build with no config asks about its own trial), M3U link: the form, by the remote's own key codes.
+    const setup = new RemoteDriver(page);
+    await setup.expectFocus('language/languages/0');
+    await fromLanguage(setup, false);
+    await toSourceRow(setup, 'm3u');
+    await page.keyboard.press('Enter');
     await expect(root).toHaveAttribute('data-screen', 'form');
     // OK opens the app's own keyboard (step 40e: the TV default; nothing has DOM focus); its Done key ends the edit and moves on.
     await page.keyboard.press('Enter');
@@ -466,9 +470,9 @@ test.describe('an Arabic TV (RELAY step 61d)', () => {
       await expect(titles).toHaveText([CHOOSE.ar, CHOOSE.en, CHOOSE.fr, CHOOSE.es]);
       // Still a working screen: OK takes the TV's language, focused; its file fails again, so English.
       await page.keyboard.press('Enter');
-      await expect(root).toHaveAttribute('data-screen', 'disclaimer');
+      await expect(root).toHaveAttribute('data-screen', 'used');
       await expect(root).toHaveAttribute('data-language', 'en');
-      await expect(page.getByTestId('onboarding-title')).toHaveText(EN_ONBOARDING['onboarding.disclaimerTitle']);
+      await expect(page.getByTestId('onboarding-title')).toHaveText(EN_ONBOARDING['used.title']);
       await expect(page.locator('#boot-error')).toBeHidden();
       expect(errors).toEqual([]);
     });

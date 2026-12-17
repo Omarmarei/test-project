@@ -27,6 +27,7 @@ import { chooseAll } from './search-steps';
 import { SETTINGS_FIRST, SETTINGS_ROWS, fromSettingsRow, openSettings, settingsRow, toSettingsRow, goSettingsRow } from './settings-rows';
 import type { Misfit } from './text-fit';
 import { misfits } from './text-fit';
+import { answerOnTv } from './tv-answers';
 
 /**
  * RELAY step 58a: every screen's text inside its box, in English and Arabic (and French and Spanish since step 84f), at both text sizes
@@ -830,6 +831,8 @@ for (const { locale, tag } of [
         // (step 96h1, ux-pass T1): "Free trial: 7 days" in the accent colour, the last week's chip. The TV keeps the token,
         // and the check fails again from here ("Licence" below starts on a failed check).
         config.licence.next = { state: 'trial', trialEnds: Date.now() + 7 * 86_400_000 - 3_600_000 };
+        // (Setup had no config, so it asked about no trial; the question itself is in the walk below and in setup-questions.spec.ts.)
+        await answerOnTv(page, ['trialId'], true);
         await licensed();
         await expect(page.getByTestId('live-licence')).toHaveAttribute('data-urgent', 'true');
         await expect(page.getByTestId('live-licence')).toHaveAttribute('data-days', '7');

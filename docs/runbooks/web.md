@@ -1038,10 +1038,10 @@ is in `apps/web/src/server/telemetry.ts`; `src/app/v1/telemetry/route.ts` is a t
 
 architecture.md §3.4 "Built in step 33b1" has the design; this is how to see it work.
 
-- **When:** from onboarding's consent screen on (step 63b: its note says what telemetry sends;
-  at once when an earlier start showed it), 60 s after the first event not yet sent, at most every
-  15 minutes, and once when the app is hidden. So a TV that leaves onboarding after the note still
-  sends what its start recorded. The config's `disable-app` stops it, in onboarding too.
+- **When:** only on a TV that said yes to the reports, in setup's "Your choices" or in Settings
+  (2026-12-17): from that yes on, 60 s after the first event not yet sent, at most every 15 minutes,
+  and once when the app is hidden. So a TV that leaves onboarding after the yes still sends what it
+  recorded since. The config's `disable-app` stops it, in onboarding too.
 - **What:** `app_start` and `capability` at each start; `capability` goes once per app version,
   model, firmware and probe set. Step 33b2 adds:
   - `ingest_done` after each catalog or guide download (none for a 304 or a failure);

@@ -336,7 +336,7 @@ test('English: a TV that said "Allow" takes the sources from another TV\'s code,
     await expect(live).toHaveAttribute('data-status', 'ready', { timeout: 20_000 });
     await expect(live).toContainText('Family News');
     expect(await storedUrls(page)).toEqual([`${server.origin}/list.m3u`]);
-    expect(await answersOnTv(page)).toEqual({ trialId: true, backup: true });
+    expect(await answersOnTv(page)).toEqual({ backup: true, reports: false });
 
     // Its backup goes under its own ID, and the other TV's stays as it was.
     await appIdle(page);
@@ -389,7 +389,7 @@ test('English: a TV that said "Not now" takes the sources from another TV\'s cod
     await expect(live).toContainText('Family News');
     expect(await storedUrls(page)).toEqual([`${server.origin}/list.m3u`]);
     // The other TV's profile brought no "yes" with it: one GET, for the code, and no upload.
-    expect(await answersOnTv(page)).toEqual({ trialId: false, backup: false });
+    expect(await answersOnTv(page)).toEqual({ backup: false, reports: false });
     await appIdle(page);
     expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('off');
     expect(asked(server, before)).toEqual(['GET 200']);

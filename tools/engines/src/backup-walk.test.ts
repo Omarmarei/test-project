@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { backupKeys, deriveBackupMaster } from '@lablo/crypto';
 import { parse } from 'acorn';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { BackupRun, BackupStepRecord, BackupWalk, StartState } from './backup-walk';
+import type { BackupRun, BackupStep, BackupStepRecord, BackupWalk, StartState } from './backup-walk';
 import {
   DEVICE_ID_URI,
   LUNA_RESULT,
@@ -18,12 +18,14 @@ import {
   WEBOS_SIM,
   WEBOS_SIM_BRIDGE,
   WELCOME_TITLES,
+  askedSteps,
   backupSteps,
   backupSummary,
   backupWalkUrl,
   evaluateBackupRun,
   evaluateBackupWalk,
   forgetBackup,
+  lookSteps,
   restoredFailures,
   restoredLanded,
   simLookupId,
@@ -31,7 +33,7 @@ import {
 } from './backup-walk';
 import { LIVE_TEXT, TRIAL_DAYS } from './live';
 import type { WalkCheck, WalkLanguage, WalkState } from './onboarding';
-import { introStep } from './onboarding';
+import { ANSWERED, QUESTION_STEPS, introStep } from './onboarding';
 import { PHONE_NAMES, pairSteps } from './pairing';
 import { SAFE_AREA } from './gallery';
 
@@ -92,6 +94,7 @@ function welcomeState(over: Partial<StartState> = {}): StartState {
     sources: 1,
     title: WELCOME_TITLES.en,
     onboarding: false,
+    notice: null,
     live: false,
     outside: [],
     cut: [],
@@ -101,15 +104,17 @@ function welcomeState(over: Partial<StartState> = {}): StartState {
 
 function walk(over: Partial<BackupWalk> = {}): BackupWalk {
   const language = over.language ?? 'en';
-  const steps: BackupStepRecord[] = backupSteps(language).map((step) => ({ id: step.id, label: step.label, expect: step.expect, met: true, state: { userAgent: UA } as WalkState, ms: 100 }));
+  const landed = (list: readonly BackupStep[]): BackupStepRecord[] => list.map((step) => ({ id: step.id, label: step.label, expect: step.expect, met: true, state: { userAgent: UA } as WalkState, ms: 100 }));
   return {
     language,
     reset: 'ok',
-    steps,
+    steps: landed(backupSteps(language)),
     phoneError: null,
     upload: 'sent',
-    lunaBefore: [DEVICE_ID_URI, 'luna://com.webos.settingsservice/getSystemSettings', DEVICE_ID_URI],
+    lunaUnasked: ['luna://com.webos.settingsservice/getSystemSettings'],
+    lunaBefore: ['luna://com.webos.settingsservice/getSystemSettings', DEVICE_ID_URI],
     wipe: 'ok',
+    after: landed([...lookSteps(language), ...askedSteps(language)]),
     welcome: welcomeState({ language, dir: language === 'ar' ? 'rtl' : 'ltr', title: WELCOME_TITLES[language] }),
     restored: liveState({}, language),
     welcomeMs: 2100,
@@ -117,7 +122,7 @@ function walk(over: Partial<BackupWalk> = {}): BackupWalk {
     lunaAfter: [DEVICE_ID_URI],
     requests: [...WALK_REQUESTS],
     lookupIds: [LOOKUP],
-    profile: { sources: [['s1', 'm3u', PHONE_NAMES[language]]], language, consent: null },
+    profile: { sources: [['s1', 'm3u', PHONE_NAMES[language]]], language, answers: ANSWERED },
     screenshots: [],
     screenshotError: null,
     ...over,
@@ -254,6 +259,19 @@ describe('the walk', () => {
     }
   });
 
+  it('goes to "I used Lablo on this TV before" after the wipe, and answers what the TV is asked after "Welcome back"', () => {
+    const look = lookSteps('ar');
+    expect(look.map((s) => s.id)).toEqual(['start', 'pick-arabic', 'language', 'used-before']);
+    expect(look[look.length - 1]).toMatchObject({ keys: [{ key: 'ArrowDown' }], expect: { screen: 'used', zone: 'rows', index: 1 } });
+    const asked = askedSteps('ar');
+    expect(asked.map((s) => s.id)).toEqual(['asked', 'trial', 'backup-on', 'choices']);
+    // ("Welcome back" ends by itself: no key before the question.)
+    expect(asked[0]!.keys).toBeUndefined();
+    expect(asked[0]!.expect).toEqual({ screen: 'trial', zone: 'actions', index: 0, language: 'ar', dir: 'rtl' });
+    expect(asked[2]).toEqual(QUESTION_STEPS.backupOn);
+    expect(asked[3]).toMatchObject({ keys: [{ key: 'ArrowDown' }, { key: 'ArrowDown' }, { key: 'Enter' }], expect: { live: true, screen: 'live', language: 'ar' }, wait: 'boot' });
+  });
+
   it('forgets only its own backup on the stand-in', () => {
     const standIn = { blobs: new Map([[LOOKUP, '{}'], ['other', '{}']]), hashes: new Map([[LOOKUP, 'h'], ['other', 'h']]) };
     forgetBackup(standIn, LOOKUP);
@@ -295,8 +313,8 @@ describe('the walk', () => {
     expect(restoredFailures(liveState({ category: 9 }), CATEGORIES, 'en')).toContain('the list shows rail entry 9, which the fixture does not have');
   });
 
-  it('makes the four requests of a look-up that finds nothing, a first send and a restore', () => {
-    expect(WALK_REQUESTS).toEqual(['GET 404', 'GET 404', 'PUT 200', 'GET 200']);
+  it('makes the three requests of a first send and the look-up after the wipe: "New here" asks nothing', () => {
+    expect(WALK_REQUESTS).toEqual(['GET 404', 'PUT 200', 'GET 200']);
   });
 });
 
@@ -316,12 +334,13 @@ describe('START_EXPRESSION', () => {
   });
 
   /** `onboarding`: the onboarding root's `data-ready` (`undefined`: none on the page). */
-  function read(page: { start?: ReturnType<typeof el> | null; title?: ReturnType<typeof el>; boxes?: unknown[]; labels?: unknown[]; onboarding?: string; live?: boolean; boot?: string; dir?: string }): StartState {
+  function read(page: { start?: ReturnType<typeof el> | null; title?: ReturnType<typeof el>; boxes?: unknown[]; labels?: unknown[]; onboarding?: string; notice?: string; live?: boolean; boot?: string; dir?: string }): StartState {
     const start = page.start === undefined ? null : page.start;
     const roots: Record<string, unknown> = {
       '[data-testid="backup-start"]': start,
       '[data-testid="backup-title"]': page.title ?? null,
       '[data-testid="onboarding"]': page.onboarding === undefined ? null : el({ 'data-ready': page.onboarding }),
+      '[data-testid="used-notice"]': page.notice === undefined ? null : el({ 'data-notice': page.notice }),
       '[data-testid="live"]': page.live === true ? el({ 'data-status': 'ready' }) : null,
     };
     const document = {
@@ -354,15 +373,15 @@ describe('START_EXPRESSION', () => {
       sources: 1,
       title: WELCOME_TITLES.ar,
       onboarding: false,
+      notice: null,
       live: false,
       outside: [],
       cut: [],
     });
   });
 
-  it('reads "Looking for your backup" with no count, and a page without the start\'s screens', () => {
-    const looking = read({ start: el({ 'data-screen': 'looking', 'data-zone': 'actions', 'data-index': '0', 'data-language': 'en' }) });
-    expect(looking).toMatchObject({ screen: 'looking', sources: null });
+  it("reads the look-up's answer under setup's question, and a page without the start's screen", () => {
+    expect(read({ onboarding: 'true', notice: 'no-id' })).toMatchObject({ screen: null, onboarding: true, notice: 'no-id' });
     expect(read({ start: el({ 'data-screen': 'welcome', 'data-sources': '' }) })).toMatchObject({ sources: null, index: null });
     expect(read({ onboarding: 'true', boot: 'Boot error: x' })).toMatchObject({ screen: null, zone: null, index: null, language: null, title: null, onboarding: true, live: false, bootError: 'Boot error: x' });
     expect(read({ live: true })).toMatchObject({ screen: null, live: true, onboarding: false });
@@ -370,7 +389,7 @@ describe('START_EXPRESSION', () => {
 
   it("doesn't take the boot's placeholder (a not-ready onboarding root) for onboarding (found on Chromium 53)", () => {
     expect(read({ onboarding: 'false' })).toMatchObject({ screen: null, onboarding: false, live: false });
-    expect(read({ start: el({ 'data-screen': 'looking' }), onboarding: 'false' })).toMatchObject({ screen: 'looking', onboarding: false });
+    expect(read({ start: el({ 'data-screen': 'welcome' }), onboarding: 'false' })).toMatchObject({ screen: 'welcome', onboarding: false });
   });
 
   it('reads whether the page was marked before a relaunch', () => {
@@ -430,7 +449,7 @@ describe('UPLOAD_EXPRESSION', () => {
 });
 
 describe('evaluateBackupWalk', () => {
-  it('passes a walk whose wipe was restored with no key pressed, in both languages', () => {
+  it('passes a walk whose wipe was restored by the look-up, its questions answered, in both languages', () => {
     expect(evaluateBackupWalk(walk(), LOOKUP, CATEGORIES)).toEqual([]);
     expect(evaluateBackupWalk(walk({ language: 'ar' }), LOOKUP, CATEGORIES)).toEqual([]);
   });
@@ -460,6 +479,13 @@ describe('evaluateBackupWalk', () => {
     expect(evaluateBackupWalk(walk({ welcome: welcomeState({ screen: null, onboarding: true, bootError: ' Boot error: x \n' }) }), LOOKUP, CATEGORIES)).toEqual(['after the wipe the start showed a boot error (Boot error: x), not "Welcome back"']);
   });
 
+  it("says what the look-up answered when it found nothing, and which key of the wipe's did not land", () => {
+    expect(evaluateBackupWalk(walk({ welcome: welcomeState({ screen: null, onboarding: true, notice: 'no-id' }) }), LOOKUP, CATEGORIES)).toEqual(['after the wipe the start showed onboarding (the look-up\'s answer: no-id), not "Welcome back"']);
+    const missing = (id: string) => walk().after.map((s) => (s.id === id ? { ...s, met: false, state: null } : s));
+    expect(evaluateBackupWalk(walk({ after: missing('used-before'), welcome: null }), LOOKUP, CATEGORIES)).toEqual(['after the wipe: "ArrowDown to "I used Lablo on this TV before"" did not land: expected used · rows 1, at nothing']);
+    expect(evaluateBackupWalk(walk({ after: missing('backup-on'), restored: null }), LOOKUP, CATEGORIES)).toEqual(['after the wipe: "ArrowUp twice to the backup and OK" did not land: expected choices · rows 0, at nothing']);
+  });
+
   it('checks "Welcome back": its language, title, count, focus and layout', () => {
     expect(evaluateBackupWalk(walk({ welcome: welcomeState({ language: 'ar' }) }), LOOKUP, CATEGORIES)).toEqual(['"Welcome back" is in ar (dir="ltr"), expected en (dir="ltr")']);
     expect(evaluateBackupWalk(walk({ language: 'ar', welcome: welcomeState({ language: 'ar', dir: 'ltr', title: WELCOME_TITLES.ar }) }), LOOKUP, CATEGORIES)).toEqual(['"Welcome back" is in ar (dir="ltr"), expected ar (dir="rtl")']);
@@ -476,14 +502,14 @@ describe('evaluateBackupWalk', () => {
     expect(evaluateBackupWalk(walk({ welcome: welcomeState({ cut: ['z-button__label: Continue'] }) }), LOOKUP, CATEGORIES)).toEqual(['"Welcome back" cuts a label: z-button__label: Continue']);
   });
 
-  it('wants the live screen to fill by itself after "Welcome back"', () => {
-    expect(evaluateBackupWalk(walk({ restored: null }), LOOKUP, CATEGORIES)).toEqual(['after "Welcome back" the live screen never filled by itself: nothing']);
+  it('wants the live screen to fill after "Welcome back" and its questions', () => {
+    expect(evaluateBackupWalk(walk({ restored: null }), LOOKUP, CATEGORIES)).toEqual(['after "Welcome back" and its questions the live screen never filled: nothing']);
     const unfilled = evaluateBackupWalk(walk({ restored: liveState({ rows: [], category: 0, top: 0, editing: null, active: null, value: null, phase: null, error: null, bootError: '', onboarding: false, guide: false, movies: false, hook: 'live/channels/0', dialog: false, platformBack: 0 }) }), LOOKUP, CATEGORIES);
     expect(unfilled).toHaveLength(1);
-    expect(unfilled[0]).toMatch(/^after "Welcome back" the live screen never filled by itself: the live screen, .*; the list draws no rows$/);
+    expect(unfilled[0]).toMatch(/^after "Welcome back" and its questions the live screen never filled: the live screen, .*; the list draws no rows$/);
     // Off the live screen: no row line (its rows say nothing about a screen that isn't there).
     const off = evaluateBackupWalk(walk({ restored: liveState({ rows: [], live: false, liveIdle: false, screen: null, onboarding: true, bootError: '', editing: null, active: null, value: null, phase: null, error: null, guide: false, movies: false, hook: null }) }), LOOKUP, CATEGORIES);
-    expect(off[0]).toMatch(/^after "Welcome back" the live screen never filled by itself: onboarding, /);
+    expect(off[0]).toMatch(/^after "Welcome back" and its questions the live screen never filled: onboarding, /);
     expect(off[0]).not.toMatch(/draws no rows/);
   });
 
@@ -494,34 +520,36 @@ describe('evaluateBackupWalk', () => {
   });
 
   it("checks the stand-in's requests, all under the simulated LGUDID's lookup ID", () => {
-    expect(evaluateBackupWalk(walk({ requests: ['GET 404', 'GET 404', 'PUT 200', 'GET 404'] }), LOOKUP, CATEGORIES)).toEqual([
-      'the backup stand-in answered GET 404, GET 404, PUT 200, GET 404, expected GET 404, GET 404, PUT 200, GET 200',
+    expect(evaluateBackupWalk(walk({ requests: ['GET 404', 'PUT 200', 'GET 404'] }), LOOKUP, CATEGORIES)).toEqual([
+      'the backup stand-in answered GET 404, PUT 200, GET 404, expected GET 404, PUT 200, GET 200',
     ]);
-    expect(evaluateBackupWalk(walk({ requests: [] }), LOOKUP, CATEGORIES)).toEqual(['the backup stand-in answered nothing, expected GET 404, GET 404, PUT 200, GET 200']);
+    expect(evaluateBackupWalk(walk({ requests: [] }), LOOKUP, CATEGORIES)).toEqual(['the backup stand-in answered nothing, expected GET 404, PUT 200, GET 200']);
     expect(evaluateBackupWalk(walk({ lookupIds: [LOOKUP, 'other'] }), LOOKUP, CATEGORIES)).toEqual([`the requests went under ${LOOKUP}, other, expected only the simulated LGUDID's (${LOOKUP})`]);
     expect(evaluateBackupWalk(walk({ lookupIds: ['other'] }), LOOKUP, CATEGORIES)).toEqual([`the requests went under other, expected only the simulated LGUDID's (${LOOKUP})`]);
     expect(evaluateBackupWalk(walk({ lookupIds: [] }), LOOKUP, CATEGORIES)).toEqual([`the requests went under no lookup ID, expected only the simulated LGUDID's (${LOOKUP})`]);
   });
 
-  it('wants the LGUDID read at the look-up and the upload, and again after the wipe', () => {
-    expect(evaluateBackupWalk(walk({ lunaBefore: [DEVICE_ID_URI, 'luna://x'] }), LOOKUP, CATEGORIES)).toEqual(['the first page read the LGUDID 1 times, expected at the look-up and at the upload']);
-    expect(evaluateBackupWalk(walk({ lunaBefore: null }), LOOKUP, CATEGORIES)).toEqual(['the first page read the LGUDID 0 times, expected at the look-up and at the upload']);
+  it("wants the LGUDID unread until the trial's question is answered, read at the upload, and again after the wipe", () => {
+    expect(evaluateBackupWalk(walk({ lunaUnasked: [DEVICE_ID_URI, 'luna://x'] }), LOOKUP, CATEGORIES)).toEqual(["the first page read the LGUDID 1 times before the trial's question was answered, expected never"]);
+    expect(evaluateBackupWalk(walk({ lunaUnasked: null }), LOOKUP, CATEGORIES)).toEqual(["the bridge's calls could not be read at the trial's question"]);
+    expect(evaluateBackupWalk(walk({ lunaBefore: ['luna://x'] }), LOOKUP, CATEGORIES)).toEqual(['the first page never read the LGUDID, expected at the upload']);
+    expect(evaluateBackupWalk(walk({ lunaBefore: null }), LOOKUP, CATEGORIES)).toEqual(['the first page never read the LGUDID, expected at the upload']);
     expect(evaluateBackupWalk(walk({ lunaAfter: ['luna://x'] }), LOOKUP, CATEGORIES)).toEqual(['the page after the wipe never read the LGUDID']);
     expect(evaluateBackupWalk(walk({ lunaAfter: null }), LOOKUP, CATEGORIES)).toEqual(['the page after the wipe never read the LGUDID']);
   });
 
-  it("checks the restored profile: the phone's source, the language and no answer of this TV's", () => {
+  it("checks the restored profile: the phone's source, the language and the answers just given", () => {
     expect(evaluateBackupWalk(walk({ profile: null }), LOOKUP, CATEGORIES)).toEqual(['the restored profile could not be read']);
-    expect(evaluateBackupWalk(walk({ profile: { sources: null, language: null, consent: null, error: 'NotFoundError' } }), LOOKUP, CATEGORIES)).toEqual(['the restored profile could not be read: NotFoundError']);
-    expect(evaluateBackupWalk(walk({ profile: { sources: null, language: 'en', consent: null } }), LOOKUP, CATEGORIES)).toEqual(['the restored profile has the sources no profile, expected s1,m3u,Phone list']);
-    expect(evaluateBackupWalk(walk({ profile: { sources: [], language: 'en', consent: null } }), LOOKUP, CATEGORIES)).toEqual(['the restored profile has the sources none, expected s1,m3u,Phone list']);
-    expect(evaluateBackupWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list'], ['s2', 'm3u', 'x']], language: 'en', consent: null } }), LOOKUP, CATEGORIES)).toEqual([
+    expect(evaluateBackupWalk(walk({ profile: { sources: null, language: null, answers: ANSWERED, error: 'NotFoundError' } }), LOOKUP, CATEGORIES)).toEqual(['the restored profile could not be read: NotFoundError']);
+    expect(evaluateBackupWalk(walk({ profile: { sources: null, language: 'en', answers: ANSWERED } }), LOOKUP, CATEGORIES)).toEqual(['the restored profile has the sources no profile, expected s1,m3u,Phone list']);
+    expect(evaluateBackupWalk(walk({ profile: { sources: [], language: 'en', answers: ANSWERED } }), LOOKUP, CATEGORIES)).toEqual(['the restored profile has the sources none, expected s1,m3u,Phone list']);
+    expect(evaluateBackupWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list'], ['s2', 'm3u', 'x']], language: 'en', answers: ANSWERED } }), LOOKUP, CATEGORIES)).toEqual([
       'the restored profile has the sources s1,m3u,Phone list; s2,m3u,x, expected s1,m3u,Phone list',
     ]);
-    expect(evaluateBackupWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'ar', consent: null } }), LOOKUP, CATEGORIES)).toEqual(['the restored answers are language ar, consent null, expected en and null']);
-    expect(evaluateBackupWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: null, consent: false } }), LOOKUP, CATEGORIES)).toEqual(['the restored answers are language -, consent false, expected en and null']);
-    expect(evaluateBackupWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'en', consent: true } }), LOOKUP, CATEGORIES)).toEqual(['the restored answers are language en, consent true, expected en and null']);
-    expect(evaluateBackupWalk(walk({ language: 'ar', profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'ar', consent: null } }), LOOKUP, CATEGORIES)).toEqual([`the restored profile has the sources s1,m3u,Phone list, expected s1,m3u,${PHONE_NAMES.ar}`]);
+    expect(evaluateBackupWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'ar', answers: ANSWERED } }), LOOKUP, CATEGORIES)).toEqual([`the restored answers are language ar, ${ANSWERED}, expected en, ${ANSWERED}`]);
+    expect(evaluateBackupWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: null, answers: 'none' } }), LOOKUP, CATEGORIES)).toEqual([`the restored answers are language -, none, expected en, ${ANSWERED}`]);
+    expect(evaluateBackupWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'en', answers: 'trial yes, backup no, reports no' } }), LOOKUP, CATEGORIES)).toEqual([`the restored answers are language en, trial yes, backup no, reports no, expected en, ${ANSWERED}`]);
+    expect(evaluateBackupWalk(walk({ language: 'ar', profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'ar', answers: ANSWERED } }), LOOKUP, CATEGORIES)).toEqual([`the restored profile has the sources s1,m3u,Phone list, expected s1,m3u,${PHONE_NAMES.ar}`]);
   });
 });
 
@@ -553,7 +581,7 @@ describe('evaluateBackupRun', () => {
     expect(evaluateBackupRun(run({ walks: [noAgent, walk({ language: 'ar' })] }), { major: 53 }, CATEGORIES)).toEqual([]);
   });
 
-  it('sums each walk up: the time from the relaunch to "Welcome back" and to the live screen', () => {
+  it('sums each walk up: the time from OK on the look-up to "Welcome back" and to the live screen', () => {
     expect(backupSummary(run())).toBe('  en: "Welcome back" 2.1 s, live 7.9 s; ar: "Welcome back" 2.1 s, live 7.9 s');
     expect(backupSummary(run({ walks: [walk({ welcomeMs: null, liveMs: null })] }))).toBe('  en: "Welcome back" -, live -');
     expect(backupSummary(run({ walks: [] }))).toBe('');
