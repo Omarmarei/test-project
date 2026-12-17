@@ -45,6 +45,12 @@ export const RETENTION_DAYS = { backup: 180, telemetry: 90, report: 30, sync: 18
 export const EMAIL_CONFIRM_HOURS = 48;
 
 /**
+ * The usage reports' random number: the days before a TV makes a new one. A copy of
+ * ./telemetry-buckets.ts's `TELEMETRY_ID_DAYS`, pinned in legal.test.ts.
+ */
+export const REPORTS_TERMS = { idDays: 30 } as const;
+
+/**
  * The licence's numbers the terms quote (RELAY step 85a1): the TVs a One covers (decision 20; the
  * texts say "one TV" in words, so legal.test.ts asks for a rewording if it is ever more), the TVs
  * a Lablo code holds and a Home covers, the removals allowed in a window of days, the free trial's
@@ -88,13 +94,14 @@ export interface LegalFacts {
   readonly contact: string;
   readonly retention: { readonly [K in keyof typeof RETENTION_DAYS]: number };
   readonly confirmHours: number;
+  readonly reports: { readonly [K in keyof typeof REPORTS_TERMS]: number };
   readonly licence: { readonly [K in keyof typeof LICENCE_TERMS]: number };
   readonly room: { readonly [K in keyof typeof RELAY_ROOM_LIMITS]: number };
   /** Since step 87h. */
   readonly buyerMail: BuyerMailFacts;
 }
 
-export const LEGAL_FACTS: LegalFacts = { contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS, licence: LICENCE_TERMS, room: RELAY_ROOM_LIMITS, buyerMail: BUYER_MAIL_FACTS };
+export const LEGAL_FACTS: LegalFacts = { contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS, reports: REPORTS_TERMS, licence: LICENCE_TERMS, room: RELAY_ROOM_LIMITS, buyerMail: BUYER_MAIL_FACTS };
 
 export interface LegalSection {
   readonly heading: string;

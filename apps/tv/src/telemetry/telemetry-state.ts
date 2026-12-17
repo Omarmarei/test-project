@@ -61,12 +61,12 @@ export interface TelemetryOptions {
 }
 
 export interface Telemetry {
-  /** Records an event: held until a send, dropped while the switch is off. */
+  /** Records an event: held until a send, dropped while the switch is off or a kids profile is in use. */
   record(event: TelemetryEvent): void;
   /** The session's last plays, stalls and crashes, oldest first, whatever the switch (step 33d2: the diagnostics report). */
   recent(): TelemetryEvent[];
-  /** This TV's answer, read at the start. */
-  load(on: boolean): void;
+  /** This TV's answer, read at the start, and whether the viewer watching is a kids one: nothing is recorded or sent then, until the next start. */
+  load(on: boolean, kids?: boolean): void;
   /**
    * Settings' switch (step 33b3): off drops what is held and sends once, so the worker clears the
    * queue, resolving when that send has answered (at once when the sends are stopped); on resolves at once.
@@ -94,6 +94,8 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
   const warn = options.warn ?? ((message: string, detail: unknown) => console.warn(message, detail));
   /** This TV's answer (`null`: not read yet). */
   let on: boolean | null = null;
+  /** A kids profile is in use (a switch of viewer starts the app again). */
+  let kids = false;
   let held: TelemetryEvent[] = [];
   /** The last plays, stalls and crashes, for a report (kept while off too). */
   const latest: TelemetryEvent[] = [];
@@ -122,7 +124,7 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
   const arm = (): void => {
     clearTimer();
     // (`dispose` ends `started` too.)
-    if (!started || running || hidden || on !== true) return;
+    if (!started || running || hidden || on !== true || kids) return;
     let due = Infinity;
     if (pendingSince !== null) due = Math.max(pendingSince + TELEMETRY_FIRST_MS, lastStart + TELEMETRY_GAP_MS);
     else if (retry) due = lastStart + TELEMETRY_GAP_MS;
@@ -130,9 +132,17 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
     timer = timers.set(() => void run(), Math.max(0, due - now()));
   };
 
+  /** A kids profile: what was recorded goes, the plays and crashes kept for a report too. */
+  const quiet = (): void => {
+    kids = true;
+    held = [];
+    latest.length = 0;
+    pendingSince = null;
+  };
+
   /** Puts a dead worker's events back before the ones recorded since, the newest kept. */
   const putBack = (events: TelemetryEvent[], since: number | null): void => {
-    if (on === false || events.length === 0) return;
+    if (on === false || kids || events.length === 0) return;
     const merged = events;
     for (let i = 0; i < held.length; i++) merged.push(held[i]!);
     held = merged.length > TELEMETRY_MEMORY_MAX ? merged.slice(merged.length - TELEMETRY_MEMORY_MAX) : merged;
@@ -159,6 +169,8 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
       putBack(events, since);
     }
     running = false;
+    // (The sync can make the viewer watching a kids one with no new start.)
+    if (answer !== null && answer.state === 'kids') quiet();
     retry = answer !== null && (answer.state === 'failed' || ((answer.state === 'sent' || answer.state === 'refused') && answer.queued > 0));
     if (answer !== null && answer.state === 'failed') warn('Telemetry was not sent', answer.failure === 'status' ? answer.status : answer.failure);
     else if (answer !== null && answer.state === 'refused') warn('Telemetry was refused', answer.status);
@@ -177,7 +189,7 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
       if (hidden) return;
       hidden = true;
       // A timer is armed only for what is pending, so this send clears it; one in progress counts.
-      if (on === true && (pendingSince !== null || retry)) void run();
+      if (on === true && !kids && (pendingSince !== null || retry)) void run();
       return;
     }
     hidden = false;
@@ -186,6 +198,7 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
 
   return {
     record(event) {
+      if (kids) return;
       if (event.kind === 'play_result' || event.kind === 'stall' || event.kind === 'crash') {
         latest.push(event);
         if (latest.length > DIAG_EVENTS_MAX) latest.shift();
@@ -201,8 +214,9 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
     recent() {
       return latest.slice();
     },
-    load(value) {
+    load(value, child = false) {
       on = value;
+      if (child) quiet();
       if (!value) {
         held = [];
         pendingSince = null;

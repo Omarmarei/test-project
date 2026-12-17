@@ -153,14 +153,14 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Usage and crash reports',
         paragraphs: [
-          'Lablo can send anonymous reports: which app version and kind of TV, how often playback starts, stalls or fails (as rough counts), and the kind of error. They never hold your links, logins or channel names, and use a random install number that changes after a wipe.',
-          `They are off until you turn them on, at setup or in Settings, and you can turn them off in Settings at any time. Reports already sent are kept ${k.retention.telemetry} days.`,
+          `Lablo can send usage and crash reports: which app version and kind of TV, how often playback starts, stalls or fails (as rough counts), and the kind of error. They never hold your links, logins or channel names, and go under a random number that changes every ${k.reports.idDays} days and after a wipe.`,
+          `They are off until you turn them on, at setup or in Settings, and you can turn them off in Settings at any time. Nothing is noted or sent while a kids profile is in use. Reports already sent are kept ${k.retention.telemetry} days.`,
         ],
       },
       {
         heading: 'Setup steps in the reports',
         paragraphs: [
-          'With the reports on, Lablo also notes a few steps, each once per install and with the random install number only: the first start, the first source, the first play, a return a week later, the start of the trial, and the lock when it ends.',
+          'With the reports on, Lablo also notes a few steps, each once and with the same random number only: the first start, the first source, the first play, a return a week later, the start of the trial, and the lock when it ends.',
           `They are kept ${k.retention.telemetry} days like the other reports, and stop when you turn the reports off.`,
         ],
       },

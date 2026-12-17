@@ -44,7 +44,9 @@ export const EN_VIEWERS = {
   // The menu's kind for viewers 2 to 5 (RELAY step 81d2a), before "Remove": only the PIN leaves kids.
   'viewers.makeKids': 'Set as kids',
   'viewers.makeAdult': 'Set as adult',
-  // Under the name field: an empty name shows as the default one ({name}: "Viewer 2").
+  // The name field: what the viewers call each other, not a full name.
+  'viewers.name': 'Nickname',
+  // Under it: an empty name shows as the default one ({name}: "Viewer 2").
   'viewers.nameHint': 'Leave it empty for “{name}”',
   // The colours' dialog, and each colour's spoken name.
   'viewers.colourTitle': 'Pick a colour',

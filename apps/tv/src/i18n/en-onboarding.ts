@@ -42,7 +42,7 @@ export const EN_ONBOARDING = {
   'choices.backupHint': "Your sources, favourites, history and settings, for after a reset. A number made from this TV's ID finds it again.",
   'choices.backupBefore': "Left off, the backup Lablo has of this TV is deleted. Turned on, it stays, and a number made from this TV's ID finds it again.",
   'choices.reports': 'Send usage and crash reports',
-  'choices.reportsHint': 'How Lablo runs and which parts are used, under a random number. Never your links, logins or channel names.',
+  'choices.reportsHint': 'How Lablo runs and which parts are used, under a random number that changes every 30 days. Never your links, logins or channel names.',
   'choices.on': 'On',
   'choices.off': 'Off',
   // Under "Your choices": the policy's place (step 96y).

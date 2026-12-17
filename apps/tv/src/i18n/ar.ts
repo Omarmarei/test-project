@@ -164,7 +164,7 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'choices.backupHint': 'مصادرك ومفضلتك وما شاهدته وإعداداتك، لتعود بعد إعادة الضبط. يُعثر عليها برقم يُنشأ من معرّف هذا التلفاز.',
   'choices.backupBefore': 'إذا بقي متوقفًا، تُحذف نسخة هذا التلفاز الاحتياطية. وإذا شغّلته تبقى، ويُعثر عليها برقم يُنشأ من معرّف هذا التلفاز.',
   'choices.reports': 'إرسال تقارير الاستخدام والأعطال',
-  'choices.reportsHint': 'كيف يعمل لابلو وما يُستخدم منه، برقم عشوائي. لا تتضمن أبدًا روابطك أو بيانات دخولك أو أسماء قنواتك.',
+  'choices.reportsHint': 'كيف يعمل لابلو وما يُستخدم منه، برقم عشوائي يتغيّر كل 30 يومًا. لا تتضمن أبدًا روابطك أو بيانات دخولك أو أسماء قنواتك.',
   'choices.on': 'مفعّل',
   'choices.off': 'متوقف',
   // مسودة للمستشار القانوني (الخطوة 78x1b، Lablo-docs/omar-checklist.md §3).
@@ -1318,6 +1318,7 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'viewers.remove': 'إزالة',
   'viewers.makeKids': 'تحويله إلى أطفال',
   'viewers.makeAdult': 'تحويله إلى بالغ',
+  'viewers.name': 'الاسم المستعار',
   'viewers.nameHint': 'اتركه فارغًا ليظهر «{name}»',
   'viewers.colourTitle': 'اختر لونًا',
   'viewers.colourN': 'اللون {n}',

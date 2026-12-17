@@ -181,6 +181,7 @@ describe('the limits', () => {
       rateBucket,
       TELEMETRY_BATCH_MAX,
       TELEMETRY_BODY_MAX_BYTES,
+      TELEMETRY_ID_DAYS: 30,
       TELEMETRY_KINDS,
       TIP_ANSWERS,
       TIP_IDS,

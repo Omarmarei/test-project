@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { LegalChrome, LegalDocId, LegalFacts, LegalLang, LegalTexts } from './legal';
-import { BUYER_MAIL_FACTS, EMAIL_CONFIRM_HOURS, LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DOCS, LEGAL_DRAFT, LEGAL_DRAFT_MARK, LEGAL_FACTS, LEGAL_LANGS, LEGAL_UPDATED, LICENCE_TERMS, RELAY_ROOM_LIMITS, RETENTION_DAYS, legalDoc } from './legal';
+import { BUYER_MAIL_FACTS, EMAIL_CONFIRM_HOURS, LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DOCS, LEGAL_DRAFT, LEGAL_DRAFT_MARK, LEGAL_FACTS, LEGAL_LANGS, LEGAL_UPDATED, LICENCE_TERMS, RELAY_ROOM_LIMITS, REPORTS_TERMS, RETENTION_DAYS, legalDoc } from './legal';
 import { arabicLegal } from './legal-ar';
 import { englishLegal } from './legal-en';
 import { spanishLegal } from './legal-es';
@@ -9,7 +9,7 @@ import { frenchLegal } from './legal-fr';
 import { LICENCE_KINDS, LICENCE_SEATS_MAX, SEAT_REMOVALS_DAYS, SEAT_REMOVALS_MAX } from './licence';
 import { RELAY_ROOM_IDLE_MS, RELAY_ROOM_TTL_MS } from './relay';
 import { SYNC_KEEP_DAYS } from './sync-limits';
-import { FUNNEL_STEPS } from './telemetry-buckets';
+import { FUNNEL_STEPS, TELEMETRY_ID_DAYS } from './telemetry-buckets';
 
 /**
  * The terms and the privacy policy (RELAY step 40d): every language says the same things (English,
@@ -223,6 +223,16 @@ describe('the legal text (RELAY step 40d)', () => {
     }
   });
 
+  it("says how long the reports' random number lasts, and that a kids profile sends none, in every language", () => {
+    expect(REPORTS_TERMS.idDays).toBe(TELEMETRY_ID_DAYS);
+    const KIDS: Readonly<Record<LegalLang, string>> = { en: 'while a kids profile is in use', ar: 'أثناء استخدام ملف للأطفال', fr: 'sous un profil enfant', es: 'mientras se usa un perfil para niños' };
+    for (const lang of LANGS) {
+      const reports = legalDoc(lang, 'privacy').sections[6]!.paragraphs;
+      expect(reports[0], lang).toMatch(new RegExp(`(^|\\D)${REPORTS_TERMS.idDays}(\\D|$)`));
+      expect(reports[1], lang).toContain(KIDS[lang]);
+    }
+  });
+
   it("names every setup step the reports send, and no other (FUNNEL_STEPS, step 85a1)", () => {
     // A new step fails here until the text says it.
     const SAID: Readonly<Record<(typeof FUNNEL_STEPS)[number], string>> = {
@@ -237,7 +247,7 @@ describe('the legal text (RELAY step 40d)', () => {
     const steps = legalDoc('en', 'privacy').sections[7]!;
     expect(steps.heading).toBe('Setup steps in the reports');
     for (const phrase of Object.values(SAID)) expect(steps.paragraphs[0], phrase).toContain(phrase);
-    expect(steps.paragraphs[0]).toContain('each once per install and with the random install number only');
+    expect(steps.paragraphs[0]).toContain('each once and with the same random number only');
     // Kept as long as the other reports, in every language.
     for (const lang of LANGS) expect(legalDoc(lang, 'privacy').sections[7]!.paragraphs.join(' '), lang).toMatch(new RegExp(`(^|\\D)${RETENTION_DAYS.telemetry}(\\D|$)`));
   });
@@ -388,11 +398,11 @@ describe('the legal text (RELAY step 40d)', () => {
     expect(allText('es', 'privacy')).toContain('Usarlo elimina su dirección de inmediato.');
   });
 
-  it('says what the privacy policy must: the sources stay on the TV, the backup is encrypted, the reports are anonymous', () => {
+  it('says what the privacy policy must: the sources stay on the TV, the backup is encrypted, the reports never hold a link, a login or a channel', () => {
     const en = allText('en', 'privacy');
     expect(en).toContain('are kept on your TV');
     expect(en).toContain('encrypted');
-    expect(en).toContain('anonymous');
+    expect(en).toContain('They never hold your links, logins or channel names');
     expect(en).toContain('never see your streams');
     // "Three optional things" until step 85a1 added sync, the phone remote and the licence record.
     expect(en).toContain('A few optional things leave your TV');
@@ -404,16 +414,16 @@ describe('the legal text (RELAY step 40d)', () => {
     expect(terms).toContain('court order');
     // Step 84e3: the same claims in French and Spanish.
     const fr = allText('fr', 'privacy');
-    for (const phrase of ['sont conservés sur votre télé', 'chiffrée', 'anonymes', 'ne voient jamais vos flux', `Quelques éléments facultatifs quittent votre télé${NB}:`, 'un hachage à clé de votre adresse Internet un jour au plus, jamais l’adresse', 'aucun compte à créer ni aucune publicité']) expect(fr).toContain(phrase);
+    for (const phrase of ['sont conservés sur votre télé', 'chiffrée', 'Ils ne contiennent jamais vos liens, vos identifiants ni les noms des chaînes', 'ne voient jamais vos flux', `Quelques éléments facultatifs quittent votre télé${NB}:`, 'un hachage à clé de votre adresse Internet un jour au plus, jamais l’adresse', 'aucun compte à créer ni aucune publicité']) expect(fr).toContain(phrase);
     expect(allText('fr', 'terms')).toContain('Il ne fournit aucune chaîne');
     expect(allText('fr', 'terms')).toContain('ordonnance d’un tribunal');
     const es = allText('es', 'privacy');
-    for (const phrase of ['se guardan en su televisor', 'cifrada', 'anónimos', 'nunca ven sus transmisiones', 'Algunas cosas opcionales salen de su televisor:', 'un hash con clave de su dirección de internet durante un día como máximo, nunca la dirección', 'No hay que crear una cuenta ni hay publicidad']) expect(es).toContain(phrase);
+    for (const phrase of ['se guardan en su televisor', 'cifrada', 'Nunca contienen sus enlaces, credenciales ni nombres de canales', 'nunca ven sus transmisiones', 'Algunas cosas opcionales salen de su televisor:', 'un hash con clave de su dirección de internet durante un día como máximo, nunca la dirección', 'No hay que crear una cuenta ni hay publicidad']) expect(es).toContain(phrase);
     expect(allText('es', 'terms')).toContain('No ofrece canales');
     expect(allText('es', 'terms')).toContain('orden judicial');
   });
 
-  it('promises no text to come, names no "one country", and keeps "anonymous" out of "In short"', () => {
+  it('promises no text to come, names no "one country", and calls nothing anonymous', () => {
     const GONE: Readonly<Record<LegalLang, readonly string[]>> = {
       en: ['for one country', 'before launch', 'will be named', 'will be added', 'Counsel'],
       ar: ['لبلد واحد', 'قبل الإطلاق', 'النص النهائي', 'المستشار القانوني'],
@@ -421,12 +431,13 @@ describe('the legal text (RELAY step 40d)', () => {
       es: ['para un solo país', 'antes del lanzamiento', 'texto final', 'asesor legal'],
     };
     const ANONYMOUS: Readonly<Record<LegalLang, RegExp>> = { en: /anonym/i, ar: /مجهول/, fr: /anonym/i, es: /anónim/i };
+    const WORD: Readonly<Record<LegalLang, string>> = { en: 'anonymous', ar: 'مجهولة', fr: 'anonymes', es: 'anónimos' };
     for (const lang of LANGS) {
       const text = DOCS.map((id) => allText(lang, id)).join('\n').toLowerCase();
       for (const phrase of GONE[lang]) expect(text, `${lang}: ${phrase}`).not.toContain(phrase.toLowerCase());
-      // The word each language's reports section still uses, so the pattern is the right one.
-      expect(legalDoc(lang, 'privacy').sections[6]!.paragraphs.join(' '), lang).toMatch(ANONYMOUS[lang]);
-      expect(legalDoc(lang, 'privacy').sections[0]!.paragraphs.join(' '), lang).not.toMatch(ANONYMOUS[lang]);
+      // (A number is kept with the reports, so no text calls them that. Each pattern finds its language's own word.)
+      expect(WORD[lang], lang).toMatch(ANONYMOUS[lang]);
+      expect(text, lang).not.toMatch(ANONYMOUS[lang]);
     }
   });
 
@@ -488,6 +499,7 @@ describe('the legal text (RELAY step 40d)', () => {
       contact: 'legal@example.com',
       retention: { backup: 11, telemetry: 13, report: 17, sync: 19, country: 47 },
       confirmHours: 23,
+      reports: { idDays: 53 },
       // (`oneTvs` is in words in every text: the test above asks for a rewording if it changes.)
       licence: { oneTvs: 1, tvs: 7, removals: 8, removalDays: 29, trialDays: 31, refundDays: 37 },
       room: { hours: 41, idleMinutes: 43 },
@@ -501,11 +513,11 @@ describe('the legal text (RELAY step 40d)', () => {
       expect(text.lang).toBe(lang);
       const privacy = text.docs.privacy.sections.map((s) => s.paragraphs.join(' ')).join(' ');
       const terms = text.docs.terms.sections.map((s) => s.paragraphs.join(' ')).join(' ');
-      for (const n of [11, 13, 17, 19, 23, 41, 43, 47, 61, 67, 71]) expect(has(privacy, n), `${lang} privacy ${n}`).toBe(true);
+      for (const n of [11, 13, 17, 19, 23, 41, 43, 47, 53, 61, 67, 71]) expect(has(privacy, n), `${lang} privacy ${n}`).toBe(true);
       for (const n of [7, 8, 29, 31, 37]) expect(has(terms, n), `${lang} terms ${n}`).toBe(true);
       // (Not the lost-code link's 24 hours: a file sent from the phone lasts 24 hours too. The 61 above is the link's.)
       const mail = BUYER_MAIL_FACTS;
-      for (const n of [RETENTION_DAYS.backup, RETENTION_DAYS.telemetry, RETENTION_DAYS.report, RETENTION_DAYS.sync, RETENTION_DAYS.country, EMAIL_CONFIRM_HOURS, RELAY_ROOM_LIMITS.hours, RELAY_ROOM_LIMITS.idleMinutes, mail.codeRetryDays, mail.unusedKeptDays]) {
+      for (const n of [RETENTION_DAYS.backup, RETENTION_DAYS.telemetry, RETENTION_DAYS.report, RETENTION_DAYS.sync, RETENTION_DAYS.country, EMAIL_CONFIRM_HOURS, REPORTS_TERMS.idDays, RELAY_ROOM_LIMITS.hours, RELAY_ROOM_LIMITS.idleMinutes, mail.codeRetryDays, mail.unusedKeptDays]) {
         expect(has(privacy, n), `${lang} privacy ${n}`).toBe(false);
       }
       for (const n of [LICENCE_TERMS.tvs, LICENCE_TERMS.removals, LICENCE_TERMS.removalDays, LICENCE_TERMS.trialDays, LICENCE_TERMS.refundDays]) {
@@ -518,6 +530,6 @@ describe('the legal text (RELAY step 40d)', () => {
       // legal.ts's are written from LEGAL_FACTS.
       expect(write(LEGAL_FACTS).docs).toEqual(LEGAL_DOCS[lang]);
     }
-    expect(LEGAL_FACTS).toEqual({ contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS, licence: LICENCE_TERMS, room: RELAY_ROOM_LIMITS, buyerMail: BUYER_MAIL_FACTS });
+    expect(LEGAL_FACTS).toEqual({ contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS, reports: REPORTS_TERMS, licence: LICENCE_TERMS, room: RELAY_ROOM_LIMITS, buyerMail: BUYER_MAIL_FACTS });
   });
 });

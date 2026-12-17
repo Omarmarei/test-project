@@ -127,7 +127,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'choices.backupHint': "Vos sources, favoris, historique et paramètres, en cas de réinitialisation. Un numéro créé à partir de l'ID de cette télé permet de la retrouver.",
   'choices.backupBefore': "Désactivée, la sauvegarde que Lablo a de cette télé est supprimée. Activée, elle reste, et un numéro créé à partir de l'ID de cette télé permet de la retrouver.",
   'choices.reports': "Envoyer des rapports d'utilisation et de plantage",
-  'choices.reportsHint': 'Comment Lablo fonctionne et quelles parties sont utilisées, sous un numéro aléatoire. Jamais vos liens, identifiants ou noms de chaînes.',
+  'choices.reportsHint': 'Comment Lablo fonctionne et quelles parties sont utilisées, sous un numéro aléatoire qui change tous les 30 jours. Jamais vos liens, identifiants ou noms de chaînes.',
   'choices.on': 'Activé',
   'choices.off': 'Désactivé',
   'onboarding.policyNote': "La politique de confidentialité se trouve dans les Paramètres, sous « À propos de Lablo ».",
@@ -1356,6 +1356,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'viewers.makeKids': 'Profil enfant',
   'viewers.makeAdult': 'Profil adulte',
 
+  'viewers.name': 'Surnom',
   'viewers.nameHint': 'Laissez vide pour « {name} »',
 
   'viewers.colourTitle': 'Choisir une couleur',

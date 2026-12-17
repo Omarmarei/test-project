@@ -259,7 +259,9 @@ async function writeSales(tx: Tx, day: string, from: Date, to: Date): Promise<nu
 
 /**
  * The telemetry of `day`, by the instant the server received it, written again, then the day's
- * marker with the count of its rows (`sales` of them from `writeSales`).
+ * marker with the count of its rows (`sales` of them from `writeSales`). A TV's number lasts 30 days:
+ * on the day it changes, a TV that sent under both counts twice in `telemetry.tvs`, and each number
+ * sends its `capability` once, so those keys count a TV again every 30 days.
  */
 async function writeTelemetry(tx: Tx, day: string, from: Date, to: Date, sales: number): Promise<void> {
   await lockStats(tx);

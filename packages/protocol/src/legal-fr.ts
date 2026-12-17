@@ -164,14 +164,14 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Rapports d’utilisation et de plantage',
         paragraphs: [
-          `Lablo peut envoyer des rapports anonymes${NB}: la version de l’application et le type de télé, la fréquence à laquelle la lecture démarre, s’interrompt ou échoue (en nombres approximatifs) et le type d’erreur. Ils ne contiennent jamais vos liens, vos identifiants ni les noms des chaînes, et utilisent un numéro d’installation aléatoire qui change après un effacement.`,
-          `Ils restent désactivés tant que vous ne les activez pas, à la configuration ou dans les Paramètres, et vous pouvez les désactiver dans les Paramètres en tout temps. Les rapports déjà envoyés sont conservés ${k.retention.telemetry}${NB}jours.`,
+          `Lablo peut envoyer ces rapports${NB}: la version de l’application et le type de télé, la fréquence des lectures, des interruptions et des échecs (en nombres approximatifs) et le type d’erreur. Ils ne contiennent jamais vos liens, vos identifiants ni les noms des chaînes, et partent sous un numéro aléatoire qui change tous les ${k.reports.idDays}${NB}jours et après un effacement.`,
+          `Ils restent désactivés tant que vous ne les activez pas, à la configuration ou dans les Paramètres, où vous pouvez les désactiver en tout temps. Rien n’est noté ni envoyé sous un profil enfant. Les rapports envoyés sont conservés ${k.retention.telemetry}${NB}jours.`,
         ],
       },
       {
         heading: 'Étapes de configuration dans les rapports',
         paragraphs: [
-          `Si les rapports sont activés, Lablo note aussi quelques étapes, chacune une fois par installation et avec le seul numéro d’installation aléatoire${NB}: le premier démarrage, la première source, la première lecture, un retour une semaine plus tard, le début de l’essai et le verrouillage à sa fin.`,
+          `Si les rapports sont activés, Lablo note aussi quelques étapes, chacune une seule fois et avec ce même numéro aléatoire seulement${NB}: le premier démarrage, la première source, la première lecture, un retour une semaine plus tard, le début de l’essai et le verrouillage à sa fin.`,
           `Elles sont conservées ${k.retention.telemetry}${NB}jours comme les autres rapports, et cessent quand vous désactivez les rapports.`,
         ],
       },

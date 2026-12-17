@@ -120,7 +120,7 @@ export function ViewerNameView({ i18n, title, form, place, field, action }: { i1
       <div class="viewers__form">
         <TextField
           id={VIEWER_NAME_FIELD}
-          label={t('field.name')}
+          label={t('viewers.name')}
           value={form.text.value}
           hint={t('viewers.nameHint', { name: unnamed(i18n, place) })}
           maxLength={VIEWER_NAME_MAX}

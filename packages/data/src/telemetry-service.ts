@@ -5,17 +5,24 @@
  *
  * `send({events, base, platform, appVersion, sampling})`:
  * 1. **The switch:** without this TV's own "yes" to the reports (`tv.answers`, tv-answers.ts), the
- *    queue, the install ID, the last `capability` and the funnel's record are deleted and the answer
- *    is `off`: nothing is posted. A new ID is made when it is on again, so rows from before and after
- *    can't be linked.
+ *    queue, the install ID and its day, the last `capability` and the funnel's record are deleted and
+ *    the answer is `off`: nothing is posted. A new ID is made when it is on again, so rows from before
+ *    and after can't be linked. **While a kids profile is in use** the answer is `kids`: the request's
+ *    events are dropped and nothing is written or posted; what waits from before stays for the next
+ *    send under a grown-up's profile.
  * 2. **The install ID** (`telemetry.id`): 16 random bytes as unpadded base64url, made at first
- *    need. It is never in the backup, so a wipe gives a new one.
+ *    need. It is never in the backup, so a wipe gives a new one. **It lasts `TELEMETRY_ID_DAYS`** from
+ *    the day it was made (`telemetry.idAt`): then a new one is made, and the queue of the old one and
+ *    the last `capability` are deleted with it, so no event is sent under two numbers and each number
+ *    says what TV it is on. An ID with no day is replaced at once. A clock that reads before the day
+ *    keeps the ID; when that clock is a set one, the day moves back to it.
  * 3. **Sampling** per kind (the config's `telemetrySampling`; a kind with no rate is kept), decided
  *    per install: `fnv1a(id + ':' + kind) / 2^32 < rate`, so an install sends a kind always or never.
  * 4. **`capability`** is kept only when it differs from the last one queued (`telemetry.capability`).
  *    **A `funnel` step** (step 63a) is kept only when this install ID has not queued it before
  *    (`telemetry.funnel`, each step's time); and a send whose clock reads `FUNNEL_RETURN_MS` or more
- *    after the recorded `install` adds `return_d7`, once. Both live and die with the ID.
+ *    after the recorded `install` adds `return_d7`, once. The steps outlive the ID, so a new number
+ *    sends none of them again; and it sends no `return_d7` for an install an older number saw.
  * 5. **A `crash`'s stack is scrubbed** (step 33c, `scrubText`) with the user's own logins, links and
  *    hosts (`knownStrings` of the stored profile), before it is queued: main hands over the raw
  *    text, and no unscrubbed stack is ever written to the database.
@@ -33,27 +40,32 @@
 import { toBase64Url } from '@lablo/crypto';
 import type { DiagGuide, DiagLocale, DiagReport, DiagSource, TelemetryEvent } from '@lablo/protocol';
 import { scrubText } from '@lablo/protocol/scrub';
-import { ageBucket, countBucket, DIAG_EVENTS_MAX, DIAG_GUIDES_MAX, DIAG_SOURCES_MAX, rateBucket, TELEMETRY_BATCH_MAX, TELEMETRY_BODY_MAX_BYTES } from '@lablo/protocol/telemetry-buckets';
+import { ageBucket, countBucket, DIAG_EVENTS_MAX, DIAG_GUIDES_MAX, DIAG_SOURCES_MAX, rateBucket, TELEMETRY_BATCH_MAX, TELEMETRY_BODY_MAX_BYTES, TELEMETRY_ID_DAYS } from '@lablo/protocol/telemetry-buckets';
 import type { ByteResponse, ByteTransport } from './bytes';
 import type { SourceMeta } from './catalog-store';
 import type { EpgMeta } from './epg-store';
 import { getValue, onSuccess, transact } from './idb';
+import { LICENCE_EPOCH_MS } from './licence-state';
 import { storedProfileDoc } from './profile';
 import { STORE } from './schema';
 import type { Clock } from './throttle';
 import { REAL_CLOCK } from './throttle';
 import { TV_ANSWERS_KEY, readTvAnswers, saidYes } from './tv-answers';
+import { VIEWER_KEY, isViewerId, kidsAllowOf } from './viewers';
 
 /** `kv`'s key for the install ID (22 characters). */
 export const TELEMETRY_ID_KEY = 'telemetry.id';
+/** `kv`'s key for when that ID was made (the TV's clock): it is replaced `TELEMETRY_ID_DAYS` later. */
+export const TELEMETRY_ID_AT_KEY = 'telemetry.idAt';
 /** `kv`'s key for the events not yet sent, oldest first. */
 export const TELEMETRY_QUEUE_KEY = 'telemetry.queue';
 /** `kv`'s key for the last `capability` queued (`capabilityKey`). */
 export const TELEMETRY_CAPABILITY_KEY = 'telemetry.capability';
-/** `kv`'s key for the setup funnel's steps this install ID has queued (step 63a): each step's time. */
+/** `kv`'s key for the setup funnel's steps this TV has queued (step 63a): each step's time. They outlive the install ID. */
 export const TELEMETRY_FUNNEL_KEY = 'telemetry.funnel';
+const DAY_MS = 86_400_000;
 /** The day-7 return: a send this long or more after the recorded install (the TV's clock). */
-export const FUNNEL_RETURN_MS = 7 * 86_400_000;
+export const FUNNEL_RETURN_MS = 7 * DAY_MS;
 
 /** The events kept in the queue; a new one past this drops the oldest. */
 export const TELEMETRY_QUEUE_MAX = TELEMETRY_BATCH_MAX;
@@ -80,6 +92,8 @@ export interface TelemetrySendRequest {
 export type TelemetrySendResult =
   /** No "yes" to the reports on this TV: the queue and the ID are gone, nothing was posted. */
   | { readonly state: 'off' }
+  /** A kids profile is in use: the request's events are dropped, what waited stays, nothing was posted. */
+  | { readonly state: 'kids' }
   /** Nothing to post. */
   | { readonly state: 'empty' }
   /** The API stored `sent` events; `queued` wait for the next send. */
@@ -101,6 +115,12 @@ export interface TelemetryServiceOptions {
 /** Whether this TV said yes to the usage reports. */
 async function reportsOn(db: IDBDatabase): Promise<boolean> {
   return saidYes(readTvAnswers(await getValue<unknown>(db, STORE.kv, TV_ANSWERS_KEY)), 'reports');
+}
+
+/** Whether the viewer chosen on this TV is a kids one in `doc`, the profile as stored. */
+async function kidsInUse(db: IDBDatabase, doc: unknown): Promise<boolean> {
+  const viewer = await getValue<unknown>(db, STORE.kv, VIEWER_KEY);
+  return isViewerId(viewer) && kidsAllowOf(doc, viewer) !== null;
 }
 
 /** Where `kind` falls for this install, in [0, 1): FNV-1a of `id:kind` over 2^32. */
@@ -383,12 +403,15 @@ class TelemetryService {
           const kv = tx.objectStore(STORE.kv);
           kv.delete(TELEMETRY_QUEUE_KEY);
           kv.delete(TELEMETRY_ID_KEY);
+          kv.delete(TELEMETRY_ID_AT_KEY);
           kv.delete(TELEMETRY_CAPABILITY_KEY);
           kv.delete(TELEMETRY_FUNNEL_KEY);
         });
         return { state: 'off' };
       }
-      const { id, queue } = await this.enqueue(db, request, knownStrings(await storedProfileDoc(db)));
+      const doc = await storedProfileDoc(db);
+      if (await kidsInUse(db, doc)) return { state: 'kids' };
+      const { id, queue } = await this.enqueue(db, request, knownStrings(doc));
       if (queue.length === 0) return { state: 'empty' };
       const { body, count } = batchBody(id, request.platform, request.appVersion, queue);
       const answer = await this.post(request.base + '/v1/telemetry', body);
@@ -403,56 +426,70 @@ class TelemetryService {
   }
 
   /**
-   * The ID (made now if there is none) and the queue with `request`'s kept events, written in one
-   * transaction with the funnel's record; each crash's stack scrubbed with `known` first.
+   * The ID (made now if there is none, or its days are over) and the queue with `request`'s kept
+   * events, written in one transaction with the funnel's record; each crash's stack scrubbed with
+   * `known` first.
    */
   private enqueue(db: IDBDatabase, request: TelemetrySendRequest, known: readonly string[]): Promise<{ id: string; queue: TelemetryEvent[] }> {
     return transact<{ id: string; queue: TelemetryEvent[] }>(db, STORE.kv, 'readwrite', (tx, done) => {
       const kv = tx.objectStore(STORE.kv);
+      const now = this.clock.now();
       onSuccess(kv.get(TELEMETRY_ID_KEY), (storedId) => {
-        let id = typeof storedId === 'string' && INSTALL_ID.test(storedId) ? storedId : null;
-        if (id === null) {
-          id = toBase64Url(this.random(TELEMETRY_ID_BYTES));
-          kv.put(id, TELEMETRY_ID_KEY);
-        }
-        const installId = id;
-        onSuccess(kv.get(TELEMETRY_QUEUE_KEY), (storedQueue) => {
-          onSuccess(kv.get(TELEMETRY_CAPABILITY_KEY), (storedCapability) => {
-            onSuccess(kv.get(TELEMETRY_FUNNEL_KEY), (storedFunnel) => {
-              const queue: TelemetryEvent[] = Array.isArray(storedQueue) ? (storedQueue as TelemetryEvent[]) : [];
-              /** The last capability queued: the stored one's key, then each one queued now. */
-              let capability: unknown = storedCapability;
-              /** The funnel's steps queued with this ID, and whether this send adds one. */
-              const steps = funnelRecord(storedFunnel);
-              let stepped = false;
-              const before = queue.length;
-              for (let i = 0; i < request.events.length; i++) {
-                const event = request.events[i]!;
-                if (!sampled(installId, event.kind, request.sampling)) continue;
-                if (event.kind === 'capability') {
-                  const key = capabilityKey(event, request.appVersion);
-                  if (key === capability) continue;
-                  capability = key;
-                  kv.put(key, TELEMETRY_CAPABILITY_KEY);
-                }
-                if (event.kind === 'funnel') {
-                  if (steps[event.step] !== undefined) continue;
-                  steps[event.step] = event.at;
+        onSuccess(kv.get(TELEMETRY_ID_AT_KEY), (storedAt) => {
+          let id = typeof storedId === 'string' && INSTALL_ID.test(storedId) && typeof storedAt === 'number' && Number.isFinite(storedAt) && now - storedAt < TELEMETRY_ID_DAYS * DAY_MS ? storedId : null;
+          /** Made in this send: what waited under the one before goes (the reads below find none). */
+          const renewed = id === null;
+          if (id === null) {
+            id = toBase64Url(this.random(TELEMETRY_ID_BYTES));
+            kv.put(id, TELEMETRY_ID_KEY);
+            kv.delete(TELEMETRY_QUEUE_KEY);
+            kv.delete(TELEMETRY_CAPABILITY_KEY);
+          }
+          // (A clock before its first right month isn't set yet: it says nothing about the day.)
+          if (renewed || (now < (storedAt as number) && now >= LICENCE_EPOCH_MS)) kv.put(now, TELEMETRY_ID_AT_KEY);
+          const installId = id;
+          onSuccess(kv.get(TELEMETRY_QUEUE_KEY), (storedQueue) => {
+            onSuccess(kv.get(TELEMETRY_CAPABILITY_KEY), (storedCapability) => {
+              onSuccess(kv.get(TELEMETRY_FUNNEL_KEY), (storedFunnel) => {
+                const queue: TelemetryEvent[] = Array.isArray(storedQueue) ? (storedQueue as TelemetryEvent[]) : [];
+                /** The last capability queued: the stored one's key, then each one queued now. */
+                let capability: unknown = storedCapability;
+                /** The funnel's steps this TV has queued, and whether this send adds one. */
+                const steps = funnelRecord(storedFunnel);
+                let stepped = false;
+                // An older number saw this install: its return isn't this number's to tell.
+                if (renewed && steps['install'] !== undefined && steps['return_d7'] === undefined) {
+                  steps['return_d7'] = now;
                   stepped = true;
                 }
-                queue.push(event.kind === 'crash' ? scrubbedCrash(event, known) : event);
-              }
-              // The day-7 return: this send's clock a week or more after the install, once (no install: none).
-              const now = this.clock.now();
-              if (steps['return_d7'] === undefined && now - (steps['install'] ?? now) >= FUNNEL_RETURN_MS && sampled(installId, 'funnel', request.sampling)) {
-                steps['return_d7'] = now;
-                stepped = true;
-                queue.push({ kind: 'funnel', at: now, step: 'return_d7' });
-              }
-              if (stepped) kv.put(steps, TELEMETRY_FUNNEL_KEY);
-              const kept = queue.length > TELEMETRY_QUEUE_MAX ? queue.slice(queue.length - TELEMETRY_QUEUE_MAX) : queue;
-              if (queue.length !== before) kv.put(kept, TELEMETRY_QUEUE_KEY);
-              done({ id: installId, queue: kept });
+                const before = queue.length;
+                for (let i = 0; i < request.events.length; i++) {
+                  const event = request.events[i]!;
+                  if (!sampled(installId, event.kind, request.sampling)) continue;
+                  if (event.kind === 'capability') {
+                    const key = capabilityKey(event, request.appVersion);
+                    if (key === capability) continue;
+                    capability = key;
+                    kv.put(key, TELEMETRY_CAPABILITY_KEY);
+                  }
+                  if (event.kind === 'funnel') {
+                    if (steps[event.step] !== undefined) continue;
+                    steps[event.step] = event.at;
+                    stepped = true;
+                  }
+                  queue.push(event.kind === 'crash' ? scrubbedCrash(event, known) : event);
+                }
+                // The day-7 return: this send's clock a week or more after the install, once (no install: none).
+                if (steps['return_d7'] === undefined && now - (steps['install'] ?? now) >= FUNNEL_RETURN_MS && sampled(installId, 'funnel', request.sampling)) {
+                  steps['return_d7'] = now;
+                  stepped = true;
+                  queue.push({ kind: 'funnel', at: now, step: 'return_d7' });
+                }
+                if (stepped) kv.put(steps, TELEMETRY_FUNNEL_KEY);
+                const kept = queue.length > TELEMETRY_QUEUE_MAX ? queue.slice(queue.length - TELEMETRY_QUEUE_MAX) : queue;
+                if (queue.length !== before) kv.put(kept, TELEMETRY_QUEUE_KEY);
+                done({ id: installId, queue: kept });
+              });
             });
           });
         });

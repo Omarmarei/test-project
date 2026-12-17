@@ -427,6 +427,51 @@ describe('the telemetry schedule', () => {
     expect(v.engine.runs).toHaveLength(0);
   });
 
+  it('a kids profile in use: nothing is recorded, held or sent, whatever came before it was known', async () => {
+    const t = setup();
+    t.telemetry.start();
+    // Before "Who's watching?" was answered.
+    t.telemetry.record(stall(1));
+    t.telemetry.load(true, true);
+    expect(t.telemetry.recent()).toEqual([]);
+    t.telemetry.record(stall(2));
+    expect(t.telemetry.recent()).toEqual([]);
+    expect(t.clock.due()).toEqual([]);
+    t.lifecycle('hidden');
+    t.lifecycle('visible');
+    t.clock.advance(TELEMETRY_GAP_MS * 2);
+    expect(t.engine.runs).toHaveLength(0);
+    // A send asked by the test hook carries nothing, not even what came before.
+    void t.telemetry.sendNow();
+    expect(t.engine.last.request.events).toEqual([]);
+    // The same with a grown-up's profile sends.
+    const u = setup();
+    u.telemetry.start();
+    u.telemetry.record(stall(1));
+    u.telemetry.load(true, false);
+    u.clock.advance(TELEMETRY_FIRST_MS);
+    expect(u.engine.last.request.events).toEqual([stall(1)]);
+  });
+
+  it('a profile that became a kids one while the app runs: the worker says so, and recording stops at once', async () => {
+    const t = setup();
+    t.telemetry.load(true);
+    t.telemetry.start();
+    t.telemetry.record(stall(1));
+    t.clock.advance(TELEMETRY_FIRST_MS);
+    // Recorded while that send runs.
+    t.telemetry.record(stall(2));
+    t.engine.last.resolve({ state: 'kids' });
+    await flush();
+    expect(t.clock.due()).toEqual([]);
+    expect(t.telemetry.recent()).toEqual([]);
+    t.telemetry.record(stall(3));
+    expect(t.clock.due()).toEqual([]);
+    t.lifecycle('hidden');
+    expect(t.engine.runs).toHaveLength(1);
+    expect(t.warnings).toEqual([]);
+  });
+
   it('off from Settings drops what is held and sends once, so the worker clears the queue; on again records', async () => {
     const t = setup();
     t.telemetry.load(true);
