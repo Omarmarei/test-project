@@ -25,16 +25,16 @@ export interface XtreamLogin {
  * Onboarding by keys in the TV's language with an Xtream login, then "Start watching": the live
  * screen, its channels shown. `query` goes on the start URL (`locale=…`, `tier=low`).
  */
-export async function addXtreamAndWatch(remote: RemoteDriver, login: XtreamLogin, query: string, loadTimeout = 20_000): Promise<Locator> {
-  return startWatching(remote, await fillXtream(remote, login, query), loadTimeout);
+export async function addXtreamAndWatch(remote: RemoteDriver, login: XtreamLogin, query: string, loadTimeout = 20_000, consent: Consent = 'allow'): Promise<Locator> {
+  return startWatching(remote, await fillXtream(remote, login, query, consent), loadTimeout);
 }
 
 /**
  * Onboarding by keys up to the Xtream form, filled, its "Add source" focused (RELAY step 30c2b);
- * `consent` answers the TV's ID ("Allow" unless it says `not-now`, step 78x1b), `atConsent` runs before it.
+ * `consent` answers setup's questions, `atQuestion` runs on each first.
  */
-export async function fillXtream(remote: RemoteDriver, login: XtreamLogin, query: string, consent: Consent = 'allow', atConsent?: () => Promise<void>): Promise<Locator> {
-  const onboarding = await toSourceTypes(remote, query, consent, atConsent);
+export async function fillXtream(remote: RemoteDriver, login: XtreamLogin, query: string, consent: Consent = 'allow', atQuestion?: AtQuestion): Promise<Locator> {
+  const onboarding = await toSourceTypes(remote, query, consent, atQuestion);
   // An Xtream login.
   await toSourceRow(remote, 'xtream');
   await remote.go('OK', 'form/fields/0');
@@ -50,8 +50,8 @@ export async function fillXtream(remote: RemoteDriver, login: XtreamLogin, query
  * Onboarding by keys in the TV's language with an M3U link (typed the way a user would, without
  * `http://`), then "Start watching": the live screen, its channels shown (RELAY step 25b).
  */
-export async function addM3uAndWatch(remote: RemoteDriver, link: string, query: string, loadTimeout = 20_000): Promise<Locator> {
-  const onboarding = await toSourceTypes(remote, query);
+export async function addM3uAndWatch(remote: RemoteDriver, link: string, query: string, loadTimeout = 20_000, consent: Consent = 'allow'): Promise<Locator> {
+  const onboarding = await toSourceTypes(remote, query, consent);
   await toSourceRow(remote, 'm3u');
   await remote.go('OK', 'form/fields/0');
   await typeInto(remote, onboarding, 'playlist', link);
@@ -72,27 +72,88 @@ export async function toSourceRow(remote: RemoteDriver, row: keyof typeof SOURCE
   for (let i = 1; i <= SOURCE_ROW[row]; i += 1) await remote.go('DOWN', `source/types/${i}`);
 }
 
-/** The answer to the TV's ID at onboarding's consent screen. */
-export type Consent = 'allow' | 'not-now';
+/**
+ * What setup's questions are answered: `allow` starts the trial (where it is asked about) and turns
+ * the backup on, `not-now` says no to both, and both leave the usage reports off; `all` turns the
+ * reports on too.
+ */
+export type Consent = 'allow' | 'not-now' | 'all';
+
+/** Runs on each question's screen before it is answered (text-fit's look). */
+export type AtQuestion = (screen: 'trial' | 'choices') => Promise<void>;
 
 /**
- * The start URL with `query`, then the TV's language, the disclaimer and "Allow" (or "Not now",
- * step 78x1b): the source types. `atConsent` runs on the consent screen (text-fit's look).
+ * From the first question on show to its last answer's OK: the trial's, only where the config locks
+ * TVs, then "Your choices" (off when it opens, "Continue" focused). What comes next is the caller's
+ * to expect. Setup asks them, and so does the start of a TV whose profile came back from a backup.
  */
-export async function toSourceTypes(remote: RemoteDriver, query: string, consent: Consent = 'allow', atConsent?: () => Promise<void>): Promise<Locator> {
-  const { page } = remote;
-  await page.goto(`${remote.start}?${query}`);
-  const onboarding = page.getByTestId('onboarding');
-  await expect(onboarding).toHaveAttribute('data-ready', 'true');
-  const ar = /locale=ar/.test(query);
-  // The TV's language is focused first, in LANGUAGES' order (en, ar, fr, es; steps 84c and 84d).
-  const at = ar ? 1 : /locale=fr/.test(query) ? 2 : /locale=es/.test(query) ? 3 : 0;
-  await remote.expectFocus(`language/languages/${at}`);
+export async function answerQuestions(remote: RemoteDriver, rtl: boolean, consent: Consent = 'allow', atQuestion?: AtQuestion, timeout = 10_000): Promise<void> {
+  // (The disclaimer waits for the config a moment, to know whether a trial is at stake.)
+  await expect.poll(() => remote.focusPath(), { timeout, message: 'a question of setup should show' }).toMatch(/^(trial|choices)\/actions\/0$/);
+  if ((await remote.focusPath()) === 'trial/actions/0') {
+    await remote.expectFocus('trial/actions/0');
+    if (atQuestion !== undefined) await atQuestion('trial');
+    if (consent === 'not-now') await remote.go(rtl ? 'LEFT' : 'RIGHT', 'trial/actions/1');
+    await remote.go('OK', 'choices/actions/0');
+  }
+  await remote.expectFocus('choices/actions/0');
+  for (const id of ['choice-backup', 'choice-reports']) await expect(remote.page.getByTestId(id)).toHaveAttribute('data-on', 'false');
+  if (atQuestion !== undefined) await atQuestion('choices');
+  if (consent !== 'not-now') {
+    await remote.go('UP', 'choices/rows/1');
+    if (consent === 'all') await turnOn(remote, 'choice-reports');
+    await remote.go('UP', 'choices/rows/0');
+    await turnOn(remote, 'choice-backup');
+    await remote.go('DOWN', 'choices/rows/1');
+    await remote.go('DOWN', 'choices/actions/0');
+  }
+  await remote.press('OK');
+}
+
+async function turnOn(remote: RemoteDriver, id: string): Promise<void> {
+  await remote.press('OK');
+  await expect(remote.page.getByTestId(id)).toHaveAttribute('data-on', 'true');
+}
+
+/** From the language screen, the TV's language focused, to the source types: "New here", the disclaimer, the questions. */
+export async function fromLanguage(remote: RemoteDriver, rtl: boolean, consent: Consent = 'allow', atQuestion?: AtQuestion): Promise<void> {
+  await remote.go('OK', 'used/rows/0');
   await remote.go('OK', 'disclaimer/actions/0');
-  await remote.go('OK', 'consent/actions/0');
-  if (atConsent !== undefined) await atConsent();
-  if (consent === 'not-now') await remote.go(ar ? 'LEFT' : 'RIGHT', 'consent/actions/1');
-  await remote.go('OK', 'source/types/0');
+  await remote.press('OK');
+  await answerQuestions(remote, rtl, consent, atQuestion);
+  await remote.expectFocus('source/types/0');
+}
+
+/** The language screen of the start URL with `query`, the TV's language focused. */
+async function openSetup(remote: RemoteDriver, query: string): Promise<Locator> {
+  await remote.page.goto(`${remote.start}?${query}`);
+  const onboarding = remote.page.getByTestId('onboarding');
+  await expect(onboarding).toHaveAttribute('data-ready', 'true');
+  // The TV's language is focused first, in LANGUAGES' order (en, ar, fr, es; steps 84c and 84d).
+  const at = /locale=ar/.test(query) ? 1 : /locale=fr/.test(query) ? 2 : /locale=es/.test(query) ? 3 : 0;
+  await remote.expectFocus(`language/languages/${at}`);
+  return onboarding;
+}
+
+/** A TV whose data was wiped, at its next start: the TV's language, then "I used Lablo on this TV before", which looks for its backup. */
+export async function lookForBackup(remote: RemoteDriver, query: string): Promise<void> {
+  await openSetup(remote, query);
+  await remote.go('OK', 'used/rows/0');
+  await remote.go('DOWN', 'used/rows/1');
+  await remote.go('OK', 'looking/actions/0');
+}
+
+/** "Welcome back" after a restore, OK on it, then what the TV is asked (its answers are in no backup). What comes next is the caller's to expect. */
+export async function welcomeBack(remote: RemoteDriver, rtl: boolean, consent: Consent = 'allow', atQuestion?: AtQuestion): Promise<void> {
+  await expect(remote.page.getByTestId('backup-start')).toHaveAttribute('data-screen', 'welcome', { timeout: 30_000 });
+  await remote.press('OK');
+  await answerQuestions(remote, rtl, consent, atQuestion);
+}
+
+/** The start URL with `query`, then the TV's language and `fromLanguage`: the source types. */
+export async function toSourceTypes(remote: RemoteDriver, query: string, consent: Consent = 'allow', atQuestion?: AtQuestion): Promise<Locator> {
+  const onboarding = await openSetup(remote, query);
+  await fromLanguage(remote, /locale=ar/.test(query), consent, atQuestion);
   return onboarding;
 }
 

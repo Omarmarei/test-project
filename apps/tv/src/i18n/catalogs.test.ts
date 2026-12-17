@@ -95,8 +95,8 @@ describe('the words of the UX pass (RELAY step 96c)', () => {
     expect(EN['mapping.title']).toBe('Guide channel');
   });
 
-  it('says in Arabic "allow" as a verb on the consent button, and "off" as a state, not the verb-noun \u0625\u064a\u0642\u0627\u0641 (V6)', () => {
-    expect(AR['onboarding.allow']).toBe('\u0627\u0633\u0645\u062d');
+  it('says in Arabic "allow" as a verb on the licence button, and "off" as a state, not the verb-noun \u0625\u064a\u0642\u0627\u0641 (V6)', () => {
+    expect(AR['licence.allowYes']).toBe('\u0627\u0633\u0645\u062d');
     expect([AR['tracks.off'], AR['appearance.logos.off']]).toEqual(['\u0645\u062a\u0648\u0642\u0641\u0629', '\u0645\u062a\u0648\u0642\u0641\u0629']);
     // A real "turn off" button keeps the verb-noun.
     expect(AR['backup.offConfirm']).toBe('\u0625\u064a\u0642\u0627\u0641');

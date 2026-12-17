@@ -1,6 +1,7 @@
-import { computed, signal } from '@preact/signals';
+import { computed, effect, signal } from '@preact/signals';
 import { render } from 'preact';
 import type { CatalogItem, ContentKey, DeviceTier, SearchHit } from '@lablo/core';
+import type { DeviceInfo } from '@lablo/platform-api';
 import { normalizeLang } from '@lablo/core';
 import type { BackupCallRequest, DiagSendResult, LastChannel, LoadedProfile } from '@lablo/data';
 import { answeredYes, saidYes } from '@lablo/data/client';
@@ -11,10 +12,10 @@ import { answersOf, backupRequest } from './backup/backup-request';
 import { createBackupSchedule } from './backup/backup-schedule';
 import { applySync } from './sync/sync-apply';
 import { createSyncSchedule } from './sync/sync-schedule';
-import type { BackupStartOptions } from './backup/backup-start';
 import { lookupRequest } from './backup/lookup-request';
 import { createConfigSchedule } from './data/config-schedule';
-import { createLicenceSchedule, licencePolicyOf, trialWeeksAtStake } from './licence/licence-schedule';
+import { createLicenceSchedule, licencePolicyOf, localStore } from './licence/licence-schedule';
+import { heldPolicy, keepTrialAsk, readTrialAsk, trialWeeks, trialWeeksUnknown } from './licence/trial-question';
 import { startTrialWarn } from './licence/licence-warn';
 import { createTipBudget } from './tips/tip-budget';
 import type { PrayerOfferId } from './tips/prayer-market';
@@ -111,6 +112,7 @@ import { createStage, setPlayerChrome, setPreviewChrome } from './player/stage';
 import { offeredLanguage } from './onboarding/languages';
 import type { LifecycleSource } from './parental/parental';
 import { createParental } from './parental/parental';
+import { missingQuestions } from './onboarding/questions';
 import { answerEdit, readStartProfile, startPoint } from './onboarding/start';
 import { createPlatform } from './platform';
 import { createCrashReporter, listenForCrashes } from './telemetry/crash-state';
@@ -248,16 +250,30 @@ function idCall(use: 'trialId' | 'backup', allow: boolean): Promise<{ said: bool
 /** The app's language now, kept with each answer given at this TV. */
 const tvLang = (): string => document.documentElement.lang;
 
+/** This TV has said whether its ID may start a trial: until then the licence has no policy to go by (`heldPolicy`). */
+const trialAnswered = signal(false);
+
 /**
- * Keeps an onboarding answer: the language and the disclaimer in the profile, the consent as this
- * TV's own answers, one for the trial and one for the backup (its screen asks for both). Best
- * effort: one that can't be saved is asked again on the next start, and counts as a no until then.
+ * Keeps an onboarding answer: the language and the disclaimer in the profile, the others as this
+ * TV's own answers. Best effort: one that can't be saved is asked again on the next start, and
+ * counts as a no until then. Resolves once it is kept, or failed.
  */
-function saveAnswer(answer: OnboardingAnswer): void {
+function saveAnswer(answer: OnboardingAnswer): Promise<void> {
   const data = dataEngine();
+  const { trialId, choices } = answer;
+  const say = (question: 'trialId' | 'backup' | 'reports', yes: boolean): Promise<unknown> => data.answerTv({ questions: [question], yes, lang: tvLang() });
   const saved: Promise<unknown> =
-    answer.consent === undefined ? data.editProfile(answerEdit(answer)) : data.answerTv({ questions: ['trialId', 'backup'], yes: answer.consent, lang: tvLang() });
-  saved.catch((error: unknown) => console.warn('The onboarding answer was not saved', error));
+    trialId !== undefined
+      ? say('trialId', trialId).then(() => {
+          trialAnswered.value = true;
+        })
+      : choices !== undefined
+        ? say('backup', choices.backup).then(() => say('reports', choices.reports))
+        : data.editProfile(answerEdit(answer));
+  return saved.then(
+    () => undefined,
+    (error: unknown) => console.warn('The onboarding answer was not saved', error),
+  );
 }
 
 /**
@@ -283,7 +299,7 @@ const sync = createSyncSchedule({
   lang: tvLang,
   lifecycle: (listener) => platform.onLifecycle(listener),
 });
-/** The look-up at a start with no profile is running (step 32c2): its backup worker may be in the database. */
+/** Setup's look-up for this TV's backup is running: its backup worker may be in the database. */
 let lookingUp = false;
 /** The app's catalogs, for the screens that wait for a picked or restored language's file (step 84a2). */
 const CATALOGS: Languages = { has: hasLanguage, load: loadLanguage };
@@ -302,8 +318,8 @@ const config = createConfigSchedule({
  * The licence (RELAY step 72a, ADR-016 §E): a licence worker once the live screen has painted and
  * the config's cached copy is read, then every 12 h; `licence.view` is main's small state signal.
  * The request is the backup's (the device ID only after a "yes" to the trial), and `declined` after
- * a "no" to it (step 78x1b: no free trial; not asked yet keeps one); the worker reads them only the first time
- * it chooses the TV's licence key. A TV that never had a verified config counts its own 42 days
+ * a "no" to it (step 78x1b: no free trial); the worker reads them only the first time it chooses the
+ * TV's licence key, which waits for that answer (`heldPolicy`, licence/trial-question.ts). A TV that never had a verified config counts its own 42 days
  * where the build says so (step 78x2, `licencePolicyOf`).
  */
 const neverOnline = readNeverOnline(location.search, __NEVER_ONLINE_LOCK__, __PLATFORM__ === 'browser');
@@ -313,16 +329,25 @@ const licence = createLicenceSchedule({
       dataEngine()
         .checkLicence(request, onCached)
         .then((result) => {
-          // "Allow this TV's ID" (step 96y), once the server's answer is kept: this TV's answers say so too, and the backup follows it.
-          if (request.allow === true && result.failure === null) saveAnswer({ consent: true });
+          // "Allow this TV's ID" (step 96y), once the server's answer is kept: this TV's answer to the trial says so too.
+          if (request.allow === true && result.failure === null) void saveAnswer({ trialId: true });
           return result;
         }),
   },
   request: (allow) =>
     Promise.all([idCall('trialId', allow), platform.storeCountry === undefined ? null : platform.storeCountry()]).then(([{ said, call }, storeCountry]) => ({ base: call.base, platform: __PLATFORM__, appVersion: __APP_VERSION__, appId: call.appId, secret: call.secret, declined: said === false, storeCountry })),
-  policy: computed(() => licencePolicyOf(config.last.value, neverOnline)),
+  policy: computed(() => heldPolicy(licencePolicyOf(config.last.value, neverOnline), trialAnswered.value)),
   config: config.last,
   lifecycle: (listener) => platform.onLifecycle(listener),
+});
+
+/** The free trial at stake for a TV that says no to its ID, `undefined` while this start's config isn't known. */
+const trialAtStake = computed(() => trialWeeks(config.last.value, neverOnline));
+// A rule that locks TVs came to one that was never asked about its trial: its next start asks.
+effect(() => {
+  const weeks = trialAtStake.value;
+  if (trialAnswered.value) keepTrialAsk(localStore(), false);
+  else if (weeks !== undefined) keepTrialAsk(localStore(), weeks !== null);
 });
 
 /**
@@ -370,18 +395,28 @@ const crashes = createCrashReporter({ record: (event) => telemetry.record(event)
 listenForCrashes(window, crashes);
 
 /**
- * The start's events (step 33b1), once its screen has painted: `app_start` (the tier, the time to
- * that first frame, the catalog's size) and `capability` (the worker drops a repeat); and the
- * funnel's `install` (step 63a: the worker keeps the first).
+ * What this TV is (step 33b1): `capability` (the worker drops a repeat) and the funnel's `install`
+ * (step 63a: the worker keeps the first). At a start with the reports on, or in setup at the "yes"
+ * that turns them on: nothing from before it is recorded.
+ */
+function recordTv(at: number): Promise<DeviceInfo> {
+  funnel('install', at);
+  return platform.info().then((info) => {
+    telemetry.record(capabilityEvent(at, info, deviceProbes(window)));
+    return info;
+  });
+}
+
+/**
+ * The start's events (step 33b1), once its screen has painted: `recordTv`'s, and `app_start` (the
+ * tier, the time to that first frame, the catalog's size).
  */
 function recordStart(): void {
   requestAnimationFrame(() => {
     const coldStartMs = performance.now();
     const at = Date.now();
-    funnel('install', at);
-    platform.info().then(
+    recordTv(at).then(
       (info) => {
-        telemetry.record(capabilityEvent(at, info, deviceProbes(window)));
         dataEngine()
           .summary()
           .then(
@@ -1800,6 +1835,95 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   };
 }
 
+/** The app starts again on the profile a restore left: "Welcome back" (as after Settings' "Restore it"), or plainly when a source got there meanwhile. */
+function restartOn(restored: boolean): void {
+  if (restored) location.replace(restartUrl(location.href));
+  else location.reload();
+}
+
+/** How long a start waits for the config, when it has to know whether a trial is at stake. */
+const CONFIG_WAIT_MS = 4_000;
+
+/** Runs `then` with the trial at stake once the config has answered, or after `CONFIG_WAIT_MS`. */
+function whenTrialKnown(then: (weeks: number | null) => void): void {
+  let done = false;
+  const settle = (weeks: number | null): void => {
+    if (done) return;
+    done = true;
+    then(weeks);
+  };
+  trialAtStake.subscribe((weeks) => {
+    if (weeks !== undefined) settle(weeks);
+  });
+  setTimeout(() => settle(trialWeeksUnknown(neverOnline)), CONFIG_WAIT_MS);
+}
+
+/** The start's spinner, until its screen is ready. */
+function starting(into: Element): void {
+  render(
+    <main class="onboarding" data-testid="onboarding" data-ready="false">
+      <Spinner size="l" />
+    </main>,
+    into,
+  );
+}
+
+/**
+ * The start of a TV that has its source, after what it still has to answer: its own answers are in
+ * no backup, so a TV whose profile came back is asked here, before "Who's watching?" and the live
+ * screen, where the licence chooses its number and the backup and the reports go by the answers.
+ *
+ * Only a TV that misses one waits for the config (is a trial at stake?). One that was never asked
+ * about a trial, because no rule locked TVs at its setup, is asked once such a rule has come
+ * (`readTrialAsk`).
+ */
+function startAnswered(into: Element, profile: LoadedProfile | null, restored: boolean, toSources = false, toGuides = false): void {
+  const go = (asked: LoadedProfile | null): void => startWith(into, asked, restored, toSources, toGuides);
+  const answers = answersOf(profile);
+  const missing = missingQuestions(answers, null, readTrialAsk(localStore()));
+  if (profile === null || missing.length === 0 || startPoint(profile).screen !== 'home') {
+    go(profile);
+    return;
+  }
+  starting(into);
+  applyLook(profile);
+  // (Started again by `startWith`: only the first call counts.)
+  config.start();
+  whenTrialKnown((weeks) => {
+    const ask = missingQuestions(answers, null, weeks !== null);
+    if (ask.length === 0) {
+      go(profile);
+      return;
+    }
+    void loadOnboarding().then(({ createOnboarding, OnboardingApp }) => {
+      let saved: Promise<unknown> = Promise.resolve();
+      const asking = createOnboarding({
+        platform,
+        // (No source is added here.)
+        loader: createEngineLoader({ engine: dataEngine(), tier: () => Promise.resolve('full'), languages: () => [] }),
+        initial: { language: startPoint(profile).language },
+        catalogs: CATALOGS,
+        ask,
+        trial: { weeks: signal(weeks), unknown: weeks },
+        answer: (answer) => {
+          saved = Promise.all([saved, saveAnswer(answer)]);
+        },
+      });
+      showFocus(asking.nav);
+      const finish = (): void => {
+        starting(into);
+        asking.dispose();
+        // The answers are kept before anything goes by them; then the profile with them.
+        void saved.then(() => dataEngine().profile()).then(
+          (after) => go(after ?? profile),
+          () => go(profile),
+        );
+      };
+      render(<OnboardingApp platform={platform} onboarding={asking} PairPage={PairPage} onFinish={finish} />, into);
+    });
+  });
+}
+
 /**
  * Onboarding (RELAY steps 13a and 13b): the source loads through the data engine, and every
  * answer goes into the profile as it is given. "Start watching" opens the live screen.
@@ -1847,17 +1971,42 @@ function openOnboarding(into: Element, { createOnboarding, OnboardingApp }: Onbo
       build: { platform: BACKUP_BUILD.platform, appId: BACKUP_BUILD.appId, base: configRequest.base },
       underId: () => backupCall().then((call) => call.secret !== null),
       slotFree: refreshSlotFree,
-      restart: (restored) => {
-        // Restored: "Welcome back", as after Settings' "Restore it"; kept (a source got there meanwhile): a plain start.
-        if (restored) location.replace(restartUrl(location.href));
-        else location.reload();
+      restart: restartOn,
+    },
+    // "I used Lablo on this TV before": the one read of the TV's ID before a question of its own, for the one look-up
+    // it was pressed for. Restored: the app starts again, as after the code's.
+    lookBack: {
+      engine: {
+        restoreBackup: (request, options) => {
+          lookingUp = true;
+          const ended = (): void => {
+            lookingUp = false;
+          };
+          const answer = data.restoreBackup(request, options);
+          answer.then(ended, ended);
+          return answer;
+        },
+        profile: () => data.profile(),
       },
+      request: () => lookupRequest(platform, BACKUP_BUILD, configRequest.base),
+      slotFree: refreshSlotFree,
+      restart: restartOn,
     },
     // The done screen's "Set a PIN" (step 38c3): a pad of onboarding's own, with no session to end on hide (nothing is unlocked).
     pad: (nav) => createParental({ nav, engine: data, changed: () => undefined, restart: () => location.reload() }),
-    answer: saveAnswer,
-    // What "Not now" costs (step 96y, S5): the trial where the config locks this TV, followed while the consent shows.
-    trial: computed(() => trialWeeksAtStake(licencePolicyOf(config.last.value, neverOnline))),
+    answer: (answer) => {
+      void saveAnswer(answer);
+      const { choices } = answer;
+      if (choices === undefined) return;
+      // A yes to the reports starts them here; a no, after an earlier yes, drops what is held.
+      telemetry.load(choices.reports);
+      if (choices.reports) {
+        sends.agreed();
+        void recordTv(Date.now()).catch((error: unknown) => console.warn('The TV was not recorded', error));
+      }
+    },
+    // What "Not now" to the TV's ID costs: the trial, asked about only where the config locks this TV.
+    trial: { weeks: trialAtStake, unknown: trialWeeksUnknown(neverOnline) },
   });
   onboarding = started;
   showFocus(started.nav);
@@ -1899,7 +2048,7 @@ function severalIn(profile: LoadedProfile | null): boolean {
 
 /**
  * Whether setup ends with the one viewer's intro (step 96w): one viewer, the intro not shown yet
- * on this TV, and no lock on the live screen: the licence's, or the one a "Not now" to the consent
+ * on this TV, and no lock on the live screen: the licence's, or the one a "Not now" to the trial
  * brings where the config locks TVs (no free trial).
  */
 function introDue(profile: LoadedProfile): boolean {
@@ -1913,6 +2062,15 @@ function loadViewer(profile: LoadedProfile | null): void {
   progress.load(profile);
   reminders.load(profile);
   prayer.load(profile);
+}
+
+/** The profile's captions, text size and theme, for every screen from here on. */
+function applyLook(profile: LoadedProfile | null): void {
+  memory.load(profile);
+  appearance.setCaptionBackground(memory.captionBackground());
+  appearance.setCaptionColor(memory.captionColor());
+  appearance.setLargeText(memory.largeText());
+  appearance.setTheme(memory.theme());
 }
 
 /**
@@ -1930,11 +2088,7 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
   // comes first in that frame's tasks: start-throttled.spec.ts checks that nothing new started before it.
   // (After "Who's watching?", `asked`, the start's first frame was the picker's.)
   if (!asked) afterPaint(() => mark('lablo:start-paint'));
-  memory.load(profile);
-  appearance.setCaptionBackground(memory.captionBackground());
-  appearance.setCaptionColor(memory.captionColor());
-  appearance.setLargeText(memory.largeText());
-  appearance.setTheme(memory.theme());
+  applyLook(profile);
   const start = startPoint(profile);
   const several = severalIn(profile);
   if (!asked && start.screen === 'home' && several) {
@@ -1942,13 +2096,15 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
     return;
   }
   loadViewer(profile);
-  // Telemetry's switch (step 33b1): this TV's answer, off without a "yes".
-  const reports = saidYes(answersOf(profile), 'reports');
+  // Telemetry's switch (step 33b1): this TV's answer, off without a "yes". And whether its trial was answered.
+  const answers = answersOf(profile);
+  const reports = saidYes(answers, 'reports');
+  if (answers.trialId !== undefined) trialAnswered.value = true;
   telemetry.load(reports);
   // (A picked viewer's view keeps the TV's viewers: the header's "Who's watching?" and Settings' row, step 81c3.)
   if (start.screen === 'home') showLive(into, start.language, restored ? null : start.resume, restored, toSources, toGuides, several, profile?.kids === true);
   else showOnboarding(into, start.language, reports);
-  recordStart();
+  if (reports) recordStart();
   // The helper's mark (step 79b3b): "‹name› is connected" over every screen and the player, in its own root before the alerts' (under them and the gate).
   const markRoot = document.createElement('div');
   document.body.appendChild(markRoot);
@@ -1977,35 +2133,26 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
 }
 
 /**
- * A start after Settings' "Restore it" (RELAY step 32d2b, `?restored=1`): "Welcome back" on the
- * restored profile at once, then the live screen as after a restore at a first start.
+ * A start on a profile that has just come back (`?restored=1`: Settings' "Restore it", step 32d2b,
+ * or a restore during setup): "Welcome back" from startup.js (step 81c1), what this TV still has to
+ * answer, then the live screen. The profile's language loads beside startup.js (step 84a2).
  */
 function startRestored(into: Element, profile: LoadedProfile): void {
-  // The profile's language loads beside startup.js (step 84a2), so "Welcome back" paints at once:
-  // the look-up's screen never shows first.
   const language = startPoint(profile).language;
   const ready = language === null ? null : loadLanguage(language);
-  // (startup.js not loaded: the live screen as after "Continue".)
-  backupStart(into, { engine: dataEngine(), restored: profile }, () => startWith(into, profile, true), ready);
-}
-
-/**
- * "Looking for your backup" or "Welcome back" (step 32c2), from startup.js (step 81c1), then the
- * start on the profile it ends with; `fallback` when the file doesn't load. `ready`: a language's
- * file to wait for too (it never fails: a failed one answers English).
- */
-function backupStart(into: Element, options: BackupStartOptions, fallback: () => void, ready: Promise<unknown> | null = null): void {
-  loadStartup().then((file) => (ready === null ? file : ready.then(() => file))).then((file) => {
-    // "Welcome back" waits for the restored language's file (step 84a2).
-    const look = file.createBackupStart({ ...options, catalogs: CATALOGS });
-    showFocus(look.nav);
-    render(<file.BackupStartApp platform={platform} start={look} />, into);
-    void look.done.then((end) => {
-      lookingUp = false;
-      startWith(into, end.profile, end.restored, end.toSources, end.toGuides);
-      look.dispose();
-    });
-  }, fallback);
+  loadStartup().then((file) => (ready === null ? file : ready.then(() => file))).then(
+    (file) => {
+      const look = file.createBackupStart({ restored: profile, catalogs: CATALOGS });
+      showFocus(look.nav);
+      render(<file.BackupStartApp platform={platform} start={look} />, into);
+      void look.done.then((end) => {
+        startAnswered(into, end.profile, end.restored, end.toSources, end.toGuides);
+        look.dispose();
+      });
+    },
+    // (startup.js not loaded: as after "Continue".)
+    () => startAnswered(into, profile, true),
+  );
 }
 
 /** settings.js with its English words (en-settings.js, step 82c1), and the English "Help" and legal text (step 84e1; the other languages' come with their catalogs). */
@@ -2050,40 +2197,13 @@ function whoStart(into: Element, profile: LoadedProfile, go: (picked: LoadedProf
   );
 }
 
-/**
- * A start with no profile (RELAY step 32c2, Omar's decision in step 32): a fresh install, or a
- * TV whose app data was wiped. Before onboarding asks anything, the TV reads its device ID (the one
- * read with no consent asked) and looks for its backup behind "Looking for your backup"; a profile
- * that came back shows "Welcome back", then the live screen. No device ID: onboarding at once.
- */
-function startWithoutProfile(into: Element): void {
-  void lookupRequest(platform, BACKUP_BUILD, configRequest.base).then((request) => {
-    if (request === null) {
-      startWith(into, null, false);
-      return;
-    }
-    lookingUp = true;
-    // (startup.js not loaded: onboarding, as with no device ID.)
-    backupStart(into, { engine: dataEngine(), request }, () => {
-      lookingUp = false;
-      startWith(into, null, false);
-    });
-  });
-}
-
 // The developer screens behind `?screen=` (RELAY step 35b): the dev app's and the TV build's test
 // copy's only; the store build's stand-in shows none, so it starts as a TV does.
 if (!showDevScreen(readScreen(location.search), root, { platform, showFocus, dataEngine, configRequest, busy })) {
   // The profile decides: a stored source skips onboarding (step 13b).
-  render(
-    <main class="onboarding" data-testid="onboarding" data-ready="false">
-      <Spinner size="l" />
-    </main>,
-    root,
-  );
+  starting(root);
   void readStartProfile(dataEngine()).then((profile) => {
-    if (profile === null) startWithoutProfile(root);
-    else if (readRestored(location.search)) startRestored(root, profile);
-    else startWith(root, profile, false);
+    if (profile !== null && readRestored(location.search)) startRestored(root, profile);
+    else startAnswered(root, profile, false);
   });
 }

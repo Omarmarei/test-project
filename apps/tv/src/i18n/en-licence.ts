@@ -37,7 +37,7 @@ export const EN_LICENCE = {
   'licence.noTrial': "You chose not to use this TV's ID at setup, so it has no free trial.",
   'licence.allow': "Allow this TV's ID",
   'licence.allowTitle': "Allow Lablo to use this TV's ID?",
-  'licence.allowBody': "It starts your free trial, if this TV hasn't had one, and keeps an encrypted backup of your channels and favourites.",
+  'licence.allowBody': "It starts your free trial, if this TV hasn't had one. It is once for each TV.",
   'licence.allowId': "Lablo makes a number from the TV's ID and sends that number, not the ID.",
   'licence.allowYes': 'Allow',
   'licence.allowNo': 'Not now',
@@ -149,7 +149,7 @@ export const EN_LICENCE = {
   'lock.over': 'Your free trial has ended. Buy a licence to keep watching, or add this TV to a licence you have.',
   'lock.blockedTitle': 'This TV is blocked',
   // Steps 78x1b and 96y (T5), counsel's drafts; the second only with the card's "Allow this TV's ID".
-  'lock.noTrialChange': "To start a free trial, choose Allow this TV's ID.",
+  'lock.noTrialChange': "To start a free trial, if this TV hasn't had one, choose Allow this TV's ID.",
   'lock.noTrial': "You chose not to use this TV's ID at setup, so it has no free trial. Buy a licence to watch, or add this TV to a licence you have.",
   'lock.open': 'Settings, Check the connection, Help and your backup stay open.',
   'lock.buy': 'Buy',

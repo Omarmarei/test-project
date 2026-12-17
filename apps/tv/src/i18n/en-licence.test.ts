@@ -35,7 +35,7 @@ function sources(dir = SRC, found: Array<[string, string]> = []): Array<[string,
 }
 
 /** onboarding.js's sources (step 96a; tools/build/src/lazy-files.ts's `APP_LAZY`): the rest of apps/tv/src/onboarding/ is main's. */
-const ONBOARDING_FILES = ['onboarding/onboarding.ts', 'onboarding/onboarding-state.ts', 'onboarding/OnboardingApp.tsx', 'onboarding/restore-code.ts', 'onboarding/RestoreCodePage.tsx'];
+const ONBOARDING_FILES = ['onboarding/onboarding.ts', 'onboarding/onboarding-state.ts', 'onboarding/OnboardingApp.tsx', 'onboarding/look-back.ts', 'onboarding/restore-code.ts', 'onboarding/restore-run.ts', 'onboarding/RestoreCodePage.tsx'];
 
 /**
  * tips.js's sources (step 96i2; `APP_LAZY`): the rest of apps/tv/src/tips/ (the start's budget) is main's. And

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { getValue, openDatabase, transact } from './idb';
 import type { StoredGuide } from './epg-sources';
 import type { AnyProfile, ProfileDoc, StoredSource } from './profile';
-import { listSnapshots, loadProfile, putProfileFromCode, putProfileIfNone, putProfileOver, restoreSnapshot, saveProfile, updateProfile } from './profile';
+import { listSnapshots, loadProfile, putProfileFromCode, putProfileOver, restoreSnapshot, saveProfile, updateProfile } from './profile';
 import { QueryService } from './query-service';
 import { STORE } from './schema';
 import { removeSourceFromProfile } from './source-removal';
@@ -235,10 +235,10 @@ describe('the restores (step 80d3b2)', () => {
     });
   });
 
-  it('putProfileIfNone (a restore at the first start) stamps with no ids where there was no profile', async () => {
+  it('putProfileFromCode (a restore in setup) stamps with no ids where there was no profile', async () => {
     await joined(P0);
     await storeCurrent(undefined);
-    expect(await restore(putProfileIfNone, { ...P0, cleanNames: true })).toBe(true);
+    expect(await restore(putProfileFromCode, { ...P0, cleanNames: true })).toBe(true);
     expect(await changes('lineup')).toEqual({ items: {}, registers: { cleanNames: { t: AT, value: true } } });
     expect(await changes('fav')).toEqual(NO_CHANGES);
     expect(await tombstones()).toEqual([]);
@@ -263,7 +263,6 @@ describe('the restores (step 80d3b2)', () => {
     await joined(P0);
     const before = await dumpStore(db, STORE.kv);
     const P1 = profile({ sources: [S1], favourites: [], cleanNames: true });
-    expect(await restore(putProfileIfNone, P1)).toBe(false);
     expect(await restore(putProfileFromCode, P1)).toBe(false);
     await storeCurrent({ ...P0, v: 99 });
     expect(await restore(putProfileOver, P1)).toBe(false);

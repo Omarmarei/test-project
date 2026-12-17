@@ -143,9 +143,6 @@ export const EN = {
   'restore.fieldHint': 'Upper or lower case, with or without spaces',
 
   // The backup's look-up at a start with no profile (RELAY step 32c2), and the restore's welcome.
-  'backup.lookingTitle': 'Looking for your backup',
-  'backup.lookingBody': 'Lablo is checking whether this TV has a backup of your sources. This takes a few seconds.',
-  'backup.skip': 'Skip',
   'backup.welcomeTitle': 'Welcome back',
   'backup.welcomeBody': 'Your sources, favourites and settings are back. Your channels are loading now.',
   // No source loads by itself: each is a file to send again or needs its login (RELAY step 32d4b).

@@ -22,7 +22,7 @@
 }
 
 /*
- * Setup's five step dots (step 96g4, S7) over every screen, the current one a longer accent pill.
+ * Setup's step dots (step 96g4, S7) over every screen, the current one a longer accent pill.
  * In flow with margins (no flex gap on Chromium 68), so their order mirrors in Arabic.
  */
 .onboarding__steps {
@@ -114,7 +114,7 @@
   line-height: var(--line-height-label);
 }
 
-/* A note under a screen's buttons (the consent's usage reports, step 33b3), apart from them. */
+/* A note under a screen's buttons (where the privacy policy is), apart from them. */
 .onboarding__note--after {
   margin: var(--space-7) 0 0;
 }
@@ -199,6 +199,27 @@
 .onboarding__type.is-focused .onboarding__easiest {
   background: var(--color-on-focus);
   color: var(--color-focus);
+}
+
+/* "On" or "Off" at the end of a choice's name: a pill, its outline in the accent once it is on. */
+.onboarding__choice {
+  flex: none;
+  box-sizing: border-box;
+  margin-left: auto;
+  padding: 0 var(--space-4);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+}
+
+.onboarding__choice.is-on {
+  border-color: var(--color-accent);
+}
+
+/* On the focus fill the outline takes the fill's text colour. */
+.onboarding__type.is-focused .onboarding__choice {
+  border-color: var(--color-on-focus);
 }
 
 .onboarding__fields .z-field {

@@ -7,14 +7,14 @@ import type { KeyLike, TextKey } from '@lablo/platform-api';
 import type { EditableLike, FieldEditing, ItemState, ZoneView } from '@lablo/ui';
 import { Button, ProgressBar, Spinner, TextField } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
-import { LOOKUP_LIMIT_MS } from '../backup/backup-start';
 import { appI18n } from '../i18n';
 import type { Pairing } from '../pairing/pair-state';
 import { SOURCE_TYPES, createOnboarding, sourceRows } from './onboarding-state';
 import type { RestoreCodeContentProps } from './RestoreCodePage';
 import { RestoreCodeContent, codeProblemText, restoreNoticeText } from './RestoreCodePage';
 import type { RestoreCodeHost, RestoreNotice } from './restore-code';
-import { CODE_FIELD, CODE_LIMIT_MS, RESTORE_CODE_SCREEN, codeProblem, codeTyped, restoreNotice } from './restore-code';
+import { CODE_FIELD, RESTORE_CODE_SCREEN, codeProblem, codeTyped, restoreNotice } from './restore-code';
+import { RESTORE_LIMIT_MS } from './restore-run';
 
 /**
  * "Restore with a backup code" at the first start (RELAY step 32d3c): the source screen's row,
@@ -130,9 +130,9 @@ function setup(options: { pairing?: boolean; restore?: boolean; slotHeld?: boole
     for (let i = 0; i < 12; i++) await Promise.resolve();
   };
   const restore = () => ob.restoreCode!;
-  /** Language, disclaimer, "Not now", then the source screen's last row: the code's screen on its field. */
+  /** Language, disclaimer, "Continue", then the source screen's last row: the code's screen on its field. */
   const toScreen = (): void => {
-    press('OK', 'OK', 'RIGHT', 'OK');
+    press('OK', 'OK', 'OK');
     const rows = (ob.nav.top.zone('types') as { count: number }).count;
     for (let i = 1; i < rows; i++) press('DOWN');
     press('OK');
@@ -210,7 +210,7 @@ describe("the source screen's row", () => {
 
   it("is the last row, after the phone's and the types', and opens the code's screen on its field", () => {
     const s = setup({ pairing: true });
-    s.press('OK', 'OK', 'RIGHT', 'OK');
+    s.press('OK', 'OK', 'OK');
     expect(s.at()).toBe('source · types 0');
     expect((s.ob.nav.top.zone('types') as { count: number }).count).toBe(4);
     // The first row, with the focus, is the phone's.
@@ -229,7 +229,7 @@ describe("the source screen's row", () => {
 
   it('is the third row without a way to pair', () => {
     const s = setup();
-    s.press('OK', 'OK', 'RIGHT', 'OK');
+    s.press('OK', 'OK', 'OK');
     expect((s.ob.nav.top.zone('types') as { count: number }).count).toBe(3);
     s.press('DOWN', 'DOWN', 'OK');
     expect(s.at()).toBe(`${RESTORE_CODE_SCREEN} · field 0`);
@@ -238,7 +238,7 @@ describe("the source screen's row", () => {
   it("isn't there without the host, nor the screen", () => {
     const s = setup({ restore: false, pairing: true });
     expect(s.ob.restoreCode).toBeNull();
-    s.press('OK', 'OK', 'RIGHT', 'OK');
+    s.press('OK', 'OK', 'OK');
     expect((s.ob.nav.top.zone('types') as { count: number }).count).toBe(3);
     s.press('OK');
     expect(s.pairing.open).toHaveBeenCalledTimes(1);
@@ -354,8 +354,8 @@ describe('restoring', () => {
     ob.nav.handle('DOWN');
     ob.nav.handle('OK');
     await s.flush();
-    expect(s.timers.map((t) => t.ms)).toEqual([CODE_LIMIT_MS]);
-    expect(CODE_LIMIT_MS).toBe(LOOKUP_LIMIT_MS);
+    expect(s.timers.map((t) => t.ms)).toEqual([RESTORE_LIMIT_MS]);
+    expect(RESTORE_LIMIT_MS).toBe(30_000);
   });
 
   it("shows scrypt's progress", async () => {
@@ -728,7 +728,7 @@ describe('nothing resolves twice', () => {
 
   it('opens nothing once disposed', () => {
     const s = setup();
-    s.press('OK', 'OK', 'RIGHT', 'OK');
+    s.press('OK', 'OK', 'OK');
     s.restore().dispose();
     s.restore().open();
     expect(s.at()).toBe('source · types 0');

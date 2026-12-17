@@ -17,7 +17,7 @@ import { LICENCE_HOUSEHOLD_KEY } from './household-record';
 import { getValue, openDatabase, transact } from './idb';
 import { LICENCE_MASTER_KEY } from './licence-master';
 import type { ProfileDoc, ProfileSnapshot, StoredSource } from './profile';
-import { listSnapshots, loadProfile, putProfileIfNone, saveProfile, updateProfile } from './profile';
+import { listSnapshots, loadProfile, putProfileFromCode, saveProfile, updateProfile } from './profile';
 import { STORE } from './schema';
 import { SYNC_SNAPSHOT_ITEMS, openSlot, sealDoc } from './sync-run';
 import type { SectionName } from './sync-sections';
@@ -540,7 +540,7 @@ describe('the sync service: a wiped TV restores, then pulls (step 80g, ADR-018 Â
     await putKv(wiped.factory, LICENCE_HOUSEHOLD_KEY, { code: CODE });
     // The restore at the first start (over no profile): with no sync.ids, it stamps nothing.
     const put = await transact<boolean>(await open(wiped.factory), [STORE.profile, STORE.kv], 'readwrite', (tx, done) => {
-      putProfileIfNone(tx.objectStore(STORE.profile), backup, wiped.clock.now(), done);
+      putProfileFromCode(tx.objectStore(STORE.profile), backup, wiped.clock.now(), done);
     });
     expect(put).toBe(true);
     expect(await kv(wiped, SYNC_IDS_KEY)).toBeUndefined();

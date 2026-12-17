@@ -15,9 +15,9 @@ import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
 import { doc } from './config-server';
 import type { Consent } from './onboard';
-import { fillXtream, settled, toStartButton, trackErrors } from './onboard';
+import { fillXtream, lookForBackup, settled, toStartButton, trackErrors, welcomeBack } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { allowOnWelcome, answersOnTv } from './tv-answers';
+import { answerOnTv, answersOnTv } from './tv-answers';
 
 /**
  * RELAY step 78x1b (decision 11, ADR-016 §A): "Not now" to the TV's ID against the real API
@@ -206,7 +206,7 @@ test('"Not now", then "Allow this TV\'s ID" on the lock card: the ID\'s own row 
       await onboard(remote, front, 'not-now', device);
       await expect.poll(() => focus(page), { timeout: 20_000 }).toBe('licence-lock/actions/0');
       expect(await licence(page)).toMatchObject({ state: 'locked', reason: 'no-trial' });
-      expect(await answersOnTv(page)).toEqual({ trialId: false, backup: false });
+      expect(await answersOnTv(page)).toEqual({ trialId: false, backup: false, reports: false });
       await remote.go('RIGHT', 'licence-lock/actions/1');
       await remote.go('OK', 'licence-allow/actions/0');
       expect(await text(page, 'licence-allow-title')).toBe(ENGLISH['licence.allowTitle']);
@@ -217,7 +217,7 @@ test('"Not now", then "Allow this TV\'s ID" on the lock card: the ID\'s own row 
       await expect(page.getByTestId('licence-allow')).toHaveAttribute('data-state', 'failed', { timeout: 30_000 });
       expect(await text(page, 'licence-allow-line')).toBe(ENGLISH['licence.allowFailed']);
       await remote.expectFocus('licence-allow/actions/0');
-      expect(await answersOnTv(page)).toEqual({ trialId: false, backup: false });
+      expect(await answersOnTv(page)).toEqual({ trialId: false, backup: false, reports: false });
       expect(await licence(page)).toMatchObject({ state: 'locked', reason: 'no-trial' });
       expect(checkBodies(front)).toEqual([]);
       expect(await fullRow(tv.tvId)).toBeNull();
@@ -236,16 +236,18 @@ test('"Not now", then "Allow this TV\'s ID" on the lock card: the ID\'s own row 
       const row = await fullRow(tv.tvId);
       expect(row).toMatchObject({ noTrial: false, lockFrom: null });
       first = row!.firstSeen;
-      await expect.poll(() => answersOnTv(page)).toEqual({ trialId: true, backup: true });
-      // Allowed, so the TV's backup is taken under its ID.
+      // The trial alone: the backup stays off until it is turned on itself, and then it is under the same ID.
+      await expect.poll(() => answersOnTv(page)).toEqual({ trialId: true, backup: false, reports: false });
+      expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('off');
+      await answerOnTv(page, ['backup'], true);
       expect(['sent', 'same']).toContain(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup()));
     });
 
-    await test.step('reinstalled: the backup comes back, "Allow" again, and the same ID is the same row, its trial not started again', async () => {
+    await test.step('reinstalled: the backup comes back, the number allowed again, and the same ID is the same row, its trial not started again', async () => {
       await wipe(page);
       const before = checkBodies(front).length;
-      await page.goto(`/?device=${device}&api=${encodeURIComponent(front.origin)}&locale=en-US`);
-      await allowOnWelcome(page);
+      await lookForBackup(remote, `device=${device}&api=${encodeURIComponent(front.origin)}&locale=en-US`);
+      await welcomeBack(remote, false);
       await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
       await expect.poll(() => checkBodies(front).length, { timeout: 30_000 }).toBeGreaterThan(before);
       await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 30_000 }).toBe('exempt');

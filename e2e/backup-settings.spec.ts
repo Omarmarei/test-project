@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
-import { addM3uAndWatch, settled, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto } from './onboard';
+import { addM3uAndWatch, fromLanguage, settled, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, toSettingsRow } from './settings-rows';
 import { answersOnTv } from './tv-answers';
@@ -135,14 +135,12 @@ async function toConfirm(remote: RemoteDriver, rtl: boolean): Promise<void> {
   await remote.go(rtl ? 'RIGHT' : 'LEFT', 'backup-confirm/actions/0');
 }
 
-/** Onboarding again where it is (after "Skip"), in the TV's language, with "Allow" and an M3U link. */
+/** Setup on the page open now, in the TV's language, with the backup on and an M3U link. */
 async function onboardHere(remote: RemoteDriver, link: string, rtl: boolean): Promise<void> {
   const onboarding = remote.page.getByTestId('onboarding');
   await expect(onboarding).toHaveAttribute('data-ready', 'true');
   await remote.expectFocus(rtl ? 'language/languages/1' : 'language/languages/0');
-  await remote.go('OK', 'disclaimer/actions/0');
-  await remote.go('OK', 'consent/actions/0');
-  await remote.go('OK', 'source/types/0');
+  await fromLanguage(remote, rtl);
   await toSourceRow(remote, 'm3u');
   await remote.go('OK', 'form/fields/0');
   await typeInto(remote, onboarding, 'playlist', link);
@@ -153,9 +151,9 @@ async function onboardHere(remote: RemoteDriver, link: string, rtl: boolean): Pr
 }
 
 /**
- * A held backup: onboarding (Arabic, "Allow") with the first playlist and an upload; the TV wiped;
- * the next start's look-up skipped while its `GET` is held; onboarding again with `second` in
- * `locale`'s language; its upload finds the backup and holds.
+ * A held backup: onboarding (Arabic, the backup on) with the first playlist and an upload; the TV
+ * wiped; setup again as "New here" with `second` in `locale`'s language, so nothing looks for the
+ * backup; its upload finds it and holds.
  */
 async function heldBackup(remote: RemoteDriver, server: ConfigServer, locale: 'ar-SA' | 'en-US', second: string): Promise<void> {
   const { page } = remote;
@@ -163,14 +161,7 @@ async function heldBackup(remote: RemoteDriver, server: ConfigServer, locale: 'a
   await addM3uAndWatch(remote, `${host}/list.m3u`, `device=${DEVICE}&api=${server.origin}&locale=ar-SA`);
   expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('sent');
   await wipe(page);
-  const release = server.backup.holdGets();
   await page.goto(`/?device=${DEVICE}&api=${server.origin}&locale=${locale}`);
-  await expect(page.getByTestId('backup-start')).toHaveAttribute('data-screen', 'looking');
-  await expect.poll(() => server.backup.held()).toBe(1);
-  await remote.expectFocus('looking/actions/0');
-  await remote.press('OK');
-  await expect(page.getByTestId('onboarding')).toHaveAttribute('data-ready', 'true');
-  release();
   await onboardHere(remote, `${host}/${second}`, locale === 'ar-SA');
   await appIdle(page);
   const before = server.backup.requests.length;

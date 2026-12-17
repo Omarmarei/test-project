@@ -15,7 +15,7 @@ import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
 import { catalog } from './live-rows';
 import { leaks } from './no-plaintext';
-import { addXtreamAndWatch, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto } from './onboard';
+import { addXtreamAndWatch, lookForBackup, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto, welcomeBack } from './onboard';
 import { playlistOnly } from './playlist-only';
 import { SHOTS, shoot } from './pairing-steps';
 import { RemoteDriver } from './remote-driver';
@@ -288,7 +288,7 @@ for (const language of ['en', 'ar'] as const) {
         app.mockState.scenario = playlistOnly();
         await addM3uWithGuide(remote, query);
       }
-      expect(backupCalls(front).calls).toEqual(['GET 404']);
+      expect(backupCalls(front).calls).toEqual([]);
       expect(front.forwarded.find((f) => f.path.startsWith('/v1/backup/'))?.path).toBe(`/v1/backup/${keys.lookupId}`);
 
       // Favourites and places (English), written while no data worker runs, then the live screen again.
@@ -303,7 +303,7 @@ for (const language of ['en', 'ar'] as const) {
       // The upload, against the real routes: the first send asks GET, then PUT with the write token.
       expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('sent');
       const sent = backupCalls(front);
-      expect(sent.calls).toEqual(['GET 404', 'GET 404', 'PUT 200']);
+      expect(sent.calls).toEqual(['GET 404', 'PUT 200']);
       expect(sent.preflights).toBeGreaterThan(0);
       const puts = front.received.filter((r) => r.method === 'PUT' && r.path === `/v1/backup/${keys.lookupId}`);
       expect(puts).toHaveLength(1);
@@ -378,9 +378,9 @@ for (const language of ['en', 'ar'] as const) {
       // The licence's rows (step 72a) keep hashes only: never the device ID, the TV's id or its secret.
       expect(leaks(await everyRow(), [device, licence.tvId, licence.secret]), 'the licence in the rows').toEqual([]);
 
-      // The wipe, then a start with no key pressed.
+      // The wipe, then "I used Lablo on this TV before".
       await wipe(page);
-      await page.goto(`/?${query}`);
+      await lookForBackup(remote, query);
       const start = page.getByTestId('backup-start');
       await expect(start).toHaveAttribute('data-screen', 'welcome', { timeout: 30_000 });
       await expect(start).toHaveAttribute('data-language', language);
@@ -388,6 +388,7 @@ for (const language of ['en', 'ar'] as const) {
       // Back as the envelope held it, before the live screen reads anything again.
       expect(await storedDoc(page)).toEqual(opened);
       await shoot(page, `backup-api-welcome-${language}`);
+      await welcomeBack(remote, language === 'ar');
       const live = page.getByTestId('live');
       await expect(live).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
       await expect(live).toContainText(catalog.live[0]!.name);
@@ -395,7 +396,7 @@ for (const language of ['en', 'ar'] as const) {
       // No player by itself. (The focused channel's preview may play in its box: it starts once the focus rests, step 67b.)
       await expect(page.getByTestId('player')).toHaveCount(0);
       await shoot(page, `backup-api-live-${language}`);
-      expect(backupCalls(front).calls).toEqual(['GET 404', 'GET 404', 'PUT 200', 'GET 200']);
+      expect(backupCalls(front).calls).toEqual(['GET 404', 'PUT 200', 'GET 200']);
       const restored = (await storedDoc(page))!;
       expect(restored.sources).toEqual(opened!.sources);
       expect(restored.favourites).toEqual(opened!.favourites);

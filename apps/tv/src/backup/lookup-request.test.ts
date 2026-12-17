@@ -3,8 +3,8 @@ import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { lookupRequest } from './lookup-request';
 
-// RELAY step 32c2: the look-up at a start with no profile reads the device ID with no consent
-// asked (Omar's decision in step 32), and nothing else does.
+// The look-up behind setup's "I used Lablo on this TV before" reads the device ID for that one search, and nothing else
+// does before this TV's own yes.
 
 const BUILD = { platform: 'tizen', appId: 'LabloIPTV1.Lablo' };
 const BASE = 'http://127.0.0.1:3100';
@@ -49,7 +49,7 @@ function callers(pattern: RegExp): Record<string, number> {
 }
 
 describe('lookupRequest', () => {
-  it('reads the device ID with no consent asked, and passes it with the build and the API base', async () => {
+  it('reads the device ID, and passes it with the build and the API base', async () => {
     const p = platform(() => Promise.resolve('DUID-1'));
     expect(await lookupRequest(p, BUILD, BASE)).toEqual({ platform: 'tizen', appId: 'LabloIPTV1.Lablo', secret: 'DUID-1', base: BASE });
     expect(p.calls()).toBe(1);
@@ -79,15 +79,12 @@ describe('who reads the device ID (a scan of apps/tv/src)', () => {
     expect(callers(/\bbackupRequest\(/)).toEqual({ 'backup/backup-request.ts': 1, 'main.tsx': 1 });
   });
 
-  it('only the start with no profile calls lookupRequest', () => {
+  it('only setup\'s "I used Lablo on this TV before" calls lookupRequest', () => {
     expect(callers(/\blookupRequest\(/)).toEqual({ 'backup/lookup-request.ts': 1, 'main.tsx': 1 });
+    // As the look-up's own request, which is asked for at that press (onboarding/look-back.test.ts).
     const main = readFileSync(join(SRC, 'main.tsx'), 'utf8');
-    // Inside `startWithoutProfile`, which is called once, right under `profile === null`.
-    const fn = main.indexOf('function startWithoutProfile(');
-    expect(fn).toBeGreaterThan(-1);
-    const body = main.slice(fn, main.indexOf('\n}\n', fn));
-    expect(body).toMatch(/\blookupRequest\(/);
-    expect(main.match(/\bstartWithoutProfile\(/g)).toHaveLength(2);
-    expect(main).toMatch(/if \(profile === null\) \{?\s*startWithoutProfile\(/);
+    const host = main.indexOf('    lookBack: {');
+    expect(host).toBeGreaterThan(-1);
+    expect(main.slice(host, main.indexOf('\n    },\n', host))).toMatch(/\n {6}request: \(\) => lookupRequest\(/);
   });
 });

@@ -10,7 +10,7 @@ import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
-import { settled, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto } from './onboard';
+import { fromLanguage, settled, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, toSettingsRow } from './settings-rows';
 import { misfits } from './text-fit';
@@ -114,11 +114,7 @@ async function toSources(remote: RemoteDriver, rtl: boolean, allow = true): Prom
   const onboarding = remote.page.getByTestId('onboarding');
   await expect(onboarding).toHaveAttribute('data-ready', 'true');
   await remote.expectFocus(rtl ? 'language/languages/1' : 'language/languages/0');
-  await remote.go('OK', 'disclaimer/actions/0');
-  await remote.go('OK', 'consent/actions/0');
-  // "Not now": the other way along the row (the left in Arabic).
-  if (!allow) await remote.go(rtl ? 'LEFT' : 'RIGHT', 'consent/actions/1');
-  await remote.go('OK', 'source/types/0');
+  await fromLanguage(remote, rtl, allow ? 'allow' : 'not-now');
   return onboarding;
 }
 
@@ -132,7 +128,7 @@ async function toCodeScreen(remote: RemoteDriver, hint: string, label: string, s
   const screen = remote.page.getByTestId('restore-code');
   await expect(screen).toHaveAttribute('data-phase', 'typing');
   // The backup code's screen counts as setup's source step (S7, step 96g4).
-  await expect(remote.page.getByTestId('step-dots')).toHaveAttribute('data-step', '4');
+  await expect(remote.page.getByTestId('step-dots')).toHaveAttribute('data-step', '5');
   return screen;
 }
 

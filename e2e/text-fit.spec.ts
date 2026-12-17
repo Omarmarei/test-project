@@ -325,8 +325,8 @@ for (const { locale, tag } of [
       };
 
       await test.step('onboarding', async () => {
-        // The consent screen first (step 78x1b), with no trial at stake; the trial's words are in the test of a TV with none, below.
-        const onboarding = await toSourceTypes(remote, `locale=${locale}`, 'allow', size === 'normal' ? () => look('onboarding-consent') : undefined);
+        // "Your choices" first, with no trial at stake; the trial's question is in the test of a TV with none, below.
+        const onboarding = await toSourceTypes(remote, `locale=${locale}`, 'allow', size === 'normal' ? (screen) => look(`onboarding-${screen}`) : undefined);
         if (size === 'normal') {
           await look('onboarding-types');
           // The M3U form too (step 96f2: since the Xtream form lost them, the guide link and the
@@ -1570,8 +1570,8 @@ for (const { locale, tag } of [
 }
 
 /**
- * A TV that said "Not now" to its ID where the config locks it (step 96y): the consent with the trial's words and "Not
- * now (no free trial)" (at the normal size: a first start is never large), the lock card with its five buttons, both
+ * A TV that said "Not now" to its ID where the config locks it (step 96y): the trial's question with "Not now (no free
+ * trial)" (at the normal size: a first start is never large), the lock card with its five buttons, both
  * its lines and a failed "Check now", "Allow this TV's ID" (with no ID to give, then with the server down), and the
  * Licence page with "Allow this TV's ID". No text is written in: every screen is the app's own.
  */
@@ -1608,9 +1608,10 @@ for (const { locale, tag } of [
       };
 
       config.licence.next = null;
-      const onboarding = await fillXtream(remote, { host, username: U, password: P }, query, 'not-now', async () => {
-        await expect(page.getByTestId('action-1')).toHaveText(CATALOG[tag]['onboarding.notNowNoTrial']);
-        if (size === 'normal') await look('onboarding-consent-trial');
+      const onboarding = await fillXtream(remote, { host, username: U, password: P }, query, 'not-now', async (screen) => {
+        if (screen !== 'trial') return;
+        await expect(page.getByTestId('action-1')).toHaveText(CATALOG[tag]['trial.no']);
+        if (size === 'normal') await look('onboarding-trial');
       });
       await remote.press('OK');
       await expect(onboarding).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });
