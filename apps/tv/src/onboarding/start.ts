@@ -55,11 +55,10 @@ export function readStartProfile(
   });
 }
 
-/** An onboarding answer as a profile edit (the profile's language is a plain code). */
-export function answerEdit(answer: OnboardingAnswer): { kind: 'answers'; answers: { language?: string; disclaimerAt?: number; consent?: boolean } } {
-  const answers: { language?: string; disclaimerAt?: number; consent?: boolean } = {};
+/** An onboarding answer as a profile edit (the profile's language is a plain code). The consent is this TV's own answer, not the profile's. */
+export function answerEdit(answer: OnboardingAnswer): { kind: 'answers'; answers: { language?: string; disclaimerAt?: number } } {
+  const answers: { language?: string; disclaimerAt?: number } = {};
   if (answer.language !== undefined) answers.language = answer.language;
   if (answer.disclaimerAt !== undefined) answers.disclaimerAt = answer.disclaimerAt;
-  if (answer.consent !== undefined) answers.consent = answer.consent;
   return { kind: 'answers', answers };
 }

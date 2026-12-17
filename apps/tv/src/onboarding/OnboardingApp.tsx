@@ -178,9 +178,9 @@ export function ConsentView({ i18n, trial, item }: { i18n: AppI18n; trial: numbe
         <Button label={t('onboarding.allow')} variant="primary" {...item(0)} testId="action-0" />
         <Button label={trial === null ? t('onboarding.notNow') : t('onboarding.notNowNoTrial')} {...item(1)} testId="action-1" />
       </div>
-      {/* The usage reports (step 33b3) and the privacy policy's place, under the buttons: they answer the TV ID only. */}
-      <p class="onboarding__note onboarding__note--after" data-testid="consent-telemetry">
-        {t('onboarding.telemetryNote')}
+      {/* Where the privacy policy is (step 96y), under the buttons: they answer the TV ID only. */}
+      <p class="onboarding__note onboarding__note--after" data-testid="consent-policy">
+        {t('onboarding.policyNote')}
       </p>
     </Panel>
   );

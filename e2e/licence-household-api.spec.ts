@@ -21,6 +21,7 @@ import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
+import { allowOnWelcome, answerOnTv } from './tv-answers';
 
 /**
  * RELAY step 73a: the Lablo code against the real API (`next start` and `lablo_e2e`, through the
@@ -305,7 +306,9 @@ for (const { locale, tag } of [
         await wipe(page);
         mark = front.forwarded.length;
         await page.goto(`/?${query}`);
-        await expect(page.getByTestId('backup-start')).toHaveAttribute('data-screen', 'welcome', { timeout: 30_000 });
+        await allowOnWelcome(page);
+        // (And to the sync, so that the silence below is the missing key's.)
+        await answerOnTv(page, ['sync'], true);
         await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
         // The sync schedule starts with the live list: its first run is `SYNC_START_MS` on.
         const liveAt = await page.evaluate(() => performance.now());

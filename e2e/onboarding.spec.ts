@@ -5,11 +5,13 @@ import { expect, test } from '@playwright/test';
 import { loadCatalog } from '../apps/mock-provider/src/config';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
+import { AR } from '../apps/tv/src/i18n/ar';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { ARABIC_FACE, LATIN_FACE, renderedFontsUnder } from './fonts';
 import { ONBOARDING_LOAD, loadSeen, recordLoad } from './load-looks';
 import { toStartButton } from './onboard';
 import { RemoteDriver } from './remote-driver';
+import { answersOnTv } from './tv-answers';
 
 /**
  * Onboarding (RELAY steps 13a and 13b), the start screen of the dev app, by keys only: the
@@ -249,20 +251,15 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       await expect(page.getByTestId('onboarding-title')).toHaveText(ar ? 'هل تسمح للابلو باستخدام معرّف هذا التلفاز؟' : "Allow Lablo to use this TV's ID?");
       await expect(page.locator('.onboarding__text')).toHaveText(
         ar
-          ? ['يحتفظ به لابلو بنسخة احتياطية مشفّرة من قنواتك ومفضلتك.', 'لا يغادر المعرّف هذا التلفاز أبدًا.']
-          : ['It keeps an encrypted backup of your channels and favourites.', 'The ID never leaves this TV.'],
+          ? ['يحتفظ به لابلو بنسخة احتياطية مشفّرة من قنواتك ومفضلتك.', AR['onboarding.consentId']]
+          : ['It keeps an encrypted backup of your channels and favourites.', "Lablo makes a number from the TV's ID and sends that number, not the ID."],
       );
       await expect(page.getByTestId('action-0')).toHaveText(ar ? 'اسمح' : 'Allow');
       await expect(page.getByTestId('action-1')).toHaveText(ar ? 'ليس الآن' : 'Not now');
-      // One note, under the buttons, which answer the TV ID only: the usage reports and the setup steps (steps
-      // 33b3, 85a2), and where the privacy policy is (step 40d, in this note since 96y).
-      await expect(page.locator('.onboarding__note')).toHaveText([
-        ar
-          ? 'يرسل لابلو أيضًا تقارير استخدام وأعطال مجهولة الهوية وبضع خطوات إعداد، ولا تتضمن أبدًا روابطك أو بيانات دخولك أو أسماء قنواتك. يمكنك إيقافها من الإعدادات، وفيها أيضًا سياسة الخصوصية تحت «عن لابلو».'
-          : 'Lablo also sends anonymous usage and crash reports, and a few setup steps, never your links, logins or channel names. You can turn them off in Settings; the privacy policy is there too, under "About Lablo".',
-      ]);
+      // One note, under the buttons, which answer the TV ID only: where the privacy policy is (steps 40d and 96y).
+      await expect(page.locator('.onboarding__note')).toHaveText([ar ? AR['onboarding.policyNote'] : 'The privacy policy is in Settings, under "About Lablo".']);
       const below = await page.evaluate(() => {
-        const note = document.querySelector('[data-testid=consent-telemetry]')!.getBoundingClientRect();
+        const note = document.querySelector('[data-testid=consent-policy]')!.getBoundingClientRect();
         const buttons = document.querySelector('.onboarding__actions')!.getBoundingClientRect();
         return note.top - buttons.bottom;
       });
@@ -392,7 +389,9 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       await checkScreen(page, `${locale}-done`);
       // Saved: the answers and the source (its login stays in IndexedDB; not printed here).
       const saved = await storedProfile(page);
-      expect(saved?.onboarding).toEqual({ language, disclaimerAt: expect.any(Number), consent: true });
+      expect(saved?.onboarding).toEqual({ language, disclaimerAt: expect.any(Number), consent: null });
+      // The consent is this TV's own answer, never the profile's: the trial's and the backup's.
+      await expect.poll(() => answersOnTv(page)).toEqual({ trialId: true, backup: true });
       // (Stored under the host: the titles only say "your source".)
       expect(saved?.sources.map((s) => [s.id, s.type, s.name])).toEqual([['s1', 'xtream', host.split(':')[0]]]);
       // No guide link typed: the guide list is empty (the panel's own guide comes with the login;

@@ -13,7 +13,7 @@ import { createTelemetryClient, emptyProfile, getValue, openDatabase, saveProfil
 import type { TelemetryEvent } from '@lablo/protocol';
 import { diagRequestSchema, readTelemetryEvents, telemetryBatchSchema } from '@lablo/protocol';
 import { describe, expect, it } from 'vitest';
-import { freshFactory } from '../packages/data/src/test-support';
+import { freshFactory, giveAnswers } from '../packages/data/src/test-support';
 import { checkBudget, formatBudget } from '../tools/build/src/budgets';
 import { bundleIife } from '../tools/build/src/bundle';
 import { CHROMIUM_68_MISSING, pipe } from './realm-support';
@@ -90,6 +90,7 @@ describe('the bundled telemetry worker', () => {
     expect(code).not.toContain('discriminatedUnion');
 
     const tv = freshFactory();
+    await giveAnswers(tv, { reports: true });
     const randoms = { calls: 0 };
     const posts: Post[] = [];
 
@@ -119,9 +120,9 @@ describe('the bundled telemetry worker', () => {
     expect(await getValue(db, STORE.kv, TELEMETRY_ID_KEY)).toBe((JSON.parse(posts[0]!.body) as { installId: string }).installId);
     expect(await getValue(db, STORE.kv, TELEMETRY_QUEUE_KEY)).toBeUndefined();
 
-    // The profile's switch off: the worker posts nothing and forgets the ID.
-    await saveProfile(db, { ...emptyProfile(), telemetry: false });
     db.close();
+    // The reports off on this TV: the worker posts nothing and forgets the ID.
+    await giveAnswers(tv, { reports: false });
     const third = createTelemetryClient(startWorker(code, tv, randoms, recordingFetch(posts, [])));
     expect(await third.call('send', REQUEST)).toEqual({ state: 'off' });
     third.close();
@@ -134,6 +135,7 @@ describe('the bundled telemetry worker', () => {
   it("scrubs a crash's stack with the stored profile's logins before it is queued (step 33c), in the Chromium 68 realm", async () => {
     const code = await workerCode();
     const tv = freshFactory();
+    await giveAnswers(tv, { reports: true });
     const db = await openDatabase(tv);
     await saveProfile(db, {
       ...emptyProfile(),
@@ -171,7 +173,6 @@ describe('the bundled telemetry worker', () => {
         { id: 's1', type: 'xtream', name: 'Panel', account: { base: 'http://Panel.Example.tv:8080/sub', username: 'omar.k', password: 'p@ss99' }, added: 1 },
         { id: 's2', type: 'm3u', name: 'List', url: null, origin: 'http://cdn.list-host.xyz', added: 2 },
       ],
-      telemetry: false,
     } as never);
     const now = Date.now();
     await new Promise<void>((resolve, reject) => {

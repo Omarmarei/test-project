@@ -12,7 +12,7 @@ import { STORE } from './schema';
 import type { DiagParts, DiagSendRequest } from './telemetry-service';
 import { DIAG_ANSWER_MAX_BYTES, diagGuide, diagReport, diagSource, TELEMETRY_TIMEOUT_MS, telemetryHandlers } from './telemetry-service';
 import type { Clock } from './throttle';
-import { freshFactory } from './test-support';
+import { freshFactory, giveAnswers } from './test-support';
 
 /**
  * The telemetry worker's diagnostics report (RELAY step 33d2): what it reads from the database, what
@@ -152,7 +152,7 @@ function posted(body: string): { platform: string; appVersion: string; report: D
   return diagRequestSchema.parse(JSON.parse(body));
 }
 
-const FULL_PROFILE = { sources: [XTREAM, M3U, FILE, XTREAM_BARE, M3U_BARE], guides: [GUIDE], telemetry: false } as unknown as Partial<ProfileDoc>;
+const FULL_PROFILE = { sources: [XTREAM, M3U, FILE, XTREAM_BARE, M3U_BARE], guides: [GUIDE] } as unknown as Partial<ProfileDoc>;
 const FULL_METAS = [
   meta('src-marker-x', { counts: { live: 1200, movie: 30000, series: 400 }, updatedAt: NOW - 30 * HOUR, checkedAt: NOW - 2 * HOUR }),
   meta('src-marker-m', { counts: { live: 40 }, updatedAt: NOW - 8 * 24 * HOUR }),
@@ -198,8 +198,9 @@ describe('the report', () => {
     expect(t.counts()).toStrictEqual({ opens: 1, closes: 1 });
   });
 
-  it('sends a report with no profile, no catalogs and no events: the switch on', async () => {
+  it('sends a report with no profile, no catalogs and no events: the usage reports on', async () => {
     const t = setup();
+    await giveAnswers(t.factory, { reports: true });
     expect(await t.report(request([]))).toStrictEqual({ state: 'sent', code: 'K7M2Q9' });
     expect(posted(t.api.posts[0]!.body).report).toStrictEqual({ v: 1, ...PARTS, telemetry: true, sources: [], guides: [], events: [] });
   });
@@ -319,7 +320,7 @@ describe('diagSource and diagGuide', () => {
 
   it('build the report from a profile of another shape without failing', () => {
     for (const doc of [undefined, null, 'x', { sources: 'x' }, { sources: [null, 7, { id: 1 }] }]) {
-      expect(diagReport(doc, [], [], request([]), NOW).sources).toStrictEqual([]);
+      expect(diagReport(doc, false, [], [], request([]), NOW).sources).toStrictEqual([]);
     }
   });
 });

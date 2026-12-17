@@ -1,7 +1,6 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { consentOf } from './backup-request';
 import { lookupRequest } from './lookup-request';
 
 // RELAY step 32c2: the look-up at a start with no profile reads the device ID with no consent
@@ -90,19 +89,5 @@ describe('who reads the device ID (a scan of apps/tv/src)', () => {
     expect(body).toMatch(/\blookupRequest\(/);
     expect(main.match(/\bstartWithoutProfile\(/g)).toHaveLength(2);
     expect(main).toMatch(/if \(profile === null\) \{?\s*startWithoutProfile\(/);
-  });
-});
-
-describe('consentOf', () => {
-  it("reads the profile's answer: true, false, else null", () => {
-    const profile = (onboarding: unknown) => ({ version: 8, doc: { v: 8, onboarding } }) as never;
-    expect(consentOf(null)).toBeNull();
-    expect(consentOf(profile({ consent: true }))).toBe(true);
-    expect(consentOf(profile({ consent: false }))).toBe(false);
-    expect(consentOf(profile({ consent: null }))).toBeNull();
-    expect(consentOf(profile({ consent: 'yes' }))).toBeNull();
-    expect(consentOf(profile({}))).toBeNull();
-    expect(consentOf(profile(null))).toBeNull();
-    expect(consentOf(profile(undefined))).toBeNull();
   });
 });

@@ -17,6 +17,7 @@ import { SHOTS, shoot } from './pairing-steps';
 import { restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, fromSettingsRow, settingsRow, toSettingsRow } from './settings-rows';
+import { answerOnTv } from './tv-answers';
 
 /**
  * "Include logins and links" off, and the way back (RELAY step 32d4b), against the real API: the
@@ -375,6 +376,8 @@ for (const language of ['en', 'ar'] as const) {
       await expect.poll(async () => ((await storedDoc(page))?.player as { last?: unknown } | undefined)?.last ?? null, { timeout: 20_000 }).not.toBeNull();
       await remote.press('BACK');
       await appIdle(page);
+      // (The backup brought no answer of this TV's.)
+      await answerOnTv(page, ['backup'], true);
       expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('sent');
       const next = puts(front, keys.lookupId);
       expect(next).toHaveLength(2);

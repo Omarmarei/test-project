@@ -21,6 +21,7 @@ import { RemoteDriver } from './remote-driver';
 import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
 import { misfits } from './text-fit';
 import { NO_PRODUCTION_FLAGS } from '../tv-defines.config';
+import { agreeToReports } from './tv-answers';
 
 /**
  * The player in the app on the generated media (RELAY step 20a; `pnpm e2e:media`, in
@@ -440,7 +441,10 @@ test('"Test stream" plays the config\'s link on the app\'s player under its bar;
   try {
     // The mock's first channel (Lablo Test 1 SMPTE: bars and a tone) stands in for Lablo's test pattern.
     server.serve(devSignedAnswer(doc({ kill: [], testStream: { url: `http://${host}/live/${U}/${P}/101.m3u8` } })));
-    await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=en-US&api=${encodeURIComponent(server.origin)}`);
+    const query = `locale=en-US&api=${encodeURIComponent(server.origin)}`;
+    // (What the usage reports say of the test stream is checked below: this TV said yes to them.)
+    await agreeToReports(remote, query);
+    await addXtreamAndWatch(remote, { host, username: U, password: P }, query);
     await expect.poll(() => page.evaluate(() => window.__LABLO_TEST__?.config()?.status ?? null)).toBe('fresh');
     await openSettings(remote, 'RIGHT');
     await toSettingsRow(remote, 'connection');
@@ -486,7 +490,9 @@ test("the first play to its first frame sends the funnel's first play, once; a z
   const remote = new RemoteDriver(page);
   const server = await startConfigServer(devSignedAnswer(doc({})));
   try {
-    await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=en-US&api=${encodeURIComponent(server.origin)}`);
+    const query = `locale=en-US&api=${encodeURIComponent(server.origin)}`;
+    await agreeToReports(remote, query);
+    await addXtreamAndWatch(remote, { host, username: U, password: P }, query);
     // Onboarding's steps first.
     expect(await sendNow(page)).toMatchObject({ state: 'sent' });
     expect(funnelSteps(server.telemetry.posts)).toEqual(['install', 'first_source']);

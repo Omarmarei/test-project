@@ -3,11 +3,11 @@
  * (`syncHandlers`): main starts one for each run (step 80e2), as the backup worker is started, so
  * no key leaves it.
  *
- * `run({base, on?})`:
+ * `run({base, on?, lang?})`:
  * - **"Keep this TV in sync"** (step 80f1, ADR-018 §G "Apply"): `on` turns it on or off first,
- *   kept in `sync.off` (a TV's own choice, never in the profile). While it is off, a run answers
+ *   kept as this TV's own answer (`tv.answers`, tv-answers.ts). Without a "yes" a run answers
  *   `off` before anything else: nothing pulled, pushed or committed, the profile kept as it is,
- *   and edits still stamped into the sync state for the run after it is on again.
+ *   and edits still stamped into the sync state for the run after it is on.
  * - **reads** in one transaction: the licence master (the seat's `tvId` and `secret`), the
  *   household (its key), the profile, `sync.ids` and the sections' states. `none`, with nothing
  *   sent, when there is no master, no household key (a restore that brought only the code: the
@@ -30,7 +30,7 @@
  *   A commit that finds no profile it can read puts nothing; storage that is full ends the run
  *   (`failed`, `storage`).
  * - **a 401 or 404** (`gone`: the seat or the household is gone) forgets the ids and the sections'
- *   states (not `sync.off`). The profile stays as it is.
+ *   states (not this TV's answer). The profile stays as it is.
  * - **answers** `synced`, `too-large` or `failed`, each with what its commits changed (`changed`:
  *   the sections whose values changed, and the sources and guides added or removed, for step 80f's
  *   catalogs and query worker) and the sections of a newer format (`newer`: neither applied nor
@@ -60,9 +60,11 @@ import { haveOf, planRun, remoteOf, sealDoc, settle } from './sync-run';
 import type { SectionName, SyncIds } from './sync-sections';
 import type { SyncIdMakers } from './sync-sources';
 import type { SectionState, SyncIdsRecord } from './sync-state';
-import { SYNC_IDS_KEY, SYNC_OFF_KEY, SYNC_STATE_SECTIONS, changedSections, sectionStateOf, syncIdsRecordOf, syncSectionKey } from './sync-state';
+import { SYNC_IDS_KEY, SYNC_STATE_SECTIONS, changedSections, sectionStateOf, syncIdsRecordOf, syncSectionKey } from './sync-state';
 import type { Clock } from './throttle';
 import { REAL_CLOCK } from './throttle';
+import { TV_ANSWERS_KEY, readTvAnswers, saidYes } from './tv-answers';
+import { putTvAnswer } from './tv-answers-store';
 
 export interface SyncServiceOptions {
   openDb: () => Promise<IDBDatabase>;
@@ -76,8 +78,10 @@ export interface SyncServiceOptions {
 export interface SyncRunRequest {
   /** The API's origin, `http(s)://host[:port]`, no path. */
   readonly base: string;
-  /** Turns "Keep this TV in sync" on or off first (step 80f1; kept in `sync.off`). */
+  /** Turns "Keep this TV in sync" on or off first (step 80f1; this TV's answer). */
   readonly on?: boolean;
+  /** With `on`: the language the switch was shown in, kept with the answer. */
+  readonly lang?: string;
 }
 
 /** Why a run ended before every section was settled. */
@@ -107,7 +111,7 @@ export interface SyncRunDone {
   readonly newer: readonly SectionName[];
 }
 
-/** `off`: "Keep this TV in sync" is off (step 80f1), so nothing was read from the server or sent. */
+/** `off`: this TV hasn't said yes to the sync (step 80f1), so nothing was read from the server or sent. */
 export type SyncRunResult = SyncRunDone | { readonly state: 'none' } | { readonly state: 'gone' } | { readonly state: 'off' };
 
 const NO_IDS: SyncIds = { sources: {}, lists: {}, guides: {} };
@@ -117,7 +121,7 @@ const ORIGIN = /^https?:\/\/[^/?#\s]+$/i;
 function checkRequest(request: SyncRunRequest): void {
   // (`exec` reads anything that isn't text as text, which never matches.)
   if (typeof request !== 'object' || request === null || ORIGIN.exec(request.base) === null) throw new TypeError("A sync run's base is the API's http(s) origin");
-  if (request.on !== undefined && typeof request.on !== 'boolean') throw new TypeError("A sync run's switch is on or off");
+  if (request.on !== undefined && (typeof request.on !== 'boolean' || typeof request.lang !== 'string')) throw new TypeError("A sync run's switch is on or off, in a language");
 }
 
 /** What a run reads before it pulls. */
@@ -132,7 +136,7 @@ interface RunRead {
 
 /** The keys `run` reads from `kv`. */
 function readKeys(): string[] {
-  const keys = [SYNC_OFF_KEY, LICENCE_MASTER_KEY, LICENCE_HOUSEHOLD_KEY, SYNC_IDS_KEY];
+  const keys = [TV_ANSWERS_KEY, LICENCE_MASTER_KEY, LICENCE_HOUSEHOLD_KEY, SYNC_IDS_KEY];
   for (const section of SYNC_STATE_SECTIONS) keys.push(syncSectionKey(section));
   return keys;
 }
@@ -149,7 +153,7 @@ function readRun(db: IDBDatabase): Promise<RunRead | 'off' | null> {
     const finish = (): void => {
       left -= 1;
       if (left > 0) return;
-      if (own(values, SYNC_OFF_KEY) === true) {
+      if (!saidYes(readTvAnswers(own(values, TV_ANSWERS_KEY)), 'sync')) {
         done('off');
         return;
       }
@@ -180,16 +184,12 @@ function readRun(db: IDBDatabase): Promise<RunRead | 'off' | null> {
   });
 }
 
-/** Keeps "Keep this TV in sync" (`sync.off`: `true` while off, absent while on). */
-function keepOn(db: IDBDatabase, on: boolean): Promise<void> {
-  return transact(db, STORE.kv, 'readwrite', (tx) => {
-    const kv = tx.objectStore(STORE.kv);
-    if (on) kv.delete(SYNC_OFF_KEY);
-    else kv.put(true, SYNC_OFF_KEY);
-  });
+/** Keeps "Keep this TV in sync" as this TV's answer. */
+function keepOn(db: IDBDatabase, on: boolean, at: number, lang: string): Promise<void> {
+  return transact(db, STORE.kv, 'readwrite', (tx) => putTvAnswer(tx.objectStore(STORE.kv), ['sync'], { yes: on, at, lang }));
 }
 
-/** Forgets the sync state's records (a 401 or 404), not `sync.off`: the next sync after a join is a first sync. */
+/** Forgets the sync state's records (a 401 or 404), not this TV's answer: the next sync after a join is a first sync. */
 function forget(db: IDBDatabase): Promise<void> {
   return transact(db, STORE.kv, 'readwrite', (tx) => {
     const kv = tx.objectStore(STORE.kv);
@@ -268,7 +268,7 @@ export class SyncService {
     const db = await this.options.openDb();
     try {
       // (Off, the read answers `off` at once.)
-      if (request.on !== undefined) await keepOn(db, request.on);
+      if (request.on !== undefined) await keepOn(db, request.on, this.clock.now(), request.lang!);
       return await this.runIn(db, request.base);
     } finally {
       db.close();

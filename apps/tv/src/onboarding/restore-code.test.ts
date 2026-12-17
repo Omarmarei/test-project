@@ -62,7 +62,7 @@ function setup(options: { pairing?: boolean; restore?: boolean; slotHeld?: boole
   const warn = vi.fn();
   const timers: Timer[] = [];
   const slots: Array<() => void> = [];
-  const state = { profile: null as LoadedProfile | null, profileFails: false, profileReads: 0, slotHeld: options.slotHeld === true, slotAsks: 0, rejectOnCancel: true };
+  const state = { profile: null as LoadedProfile | null, profileFails: false, profileReads: 0, slotHeld: options.slotHeld === true, slotAsks: 0, rejectOnCancel: true, underId: false as boolean | null };
   const inputs = new Map<string, FakeInput>();
   const host: RestoreCodeHost = {
     engine: {
@@ -80,6 +80,7 @@ function setup(options: { pairing?: boolean; restore?: boolean; slotHeld?: boole
       },
     },
     build: BUILD,
+    underId: () => (state.underId === null ? Promise.reject(new Error('the database is gone')) : Promise.resolve(state.underId)),
     slotFree: () => {
       state.slotAsks += 1;
       return state.slotHeld ? new Promise<void>((resolve) => slots.push(resolve)) : Promise.resolve();
@@ -334,19 +335,19 @@ describe('restoring', () => {
     s.slots[0]!();
     await s.flush();
     expect(s.calls).toHaveLength(1);
-    expect(s.calls[0]!.request).toEqual({ ...BUILD, code: SHOWN });
+    expect(s.calls[0]!.request).toEqual({ ...BUILD, code: SHOWN, underId: false });
     expect(s.timers).toHaveLength(1);
     expect(s.timers[0]!.ms).toBe(1234);
   });
 
   it("uses the look-up's time limit by default", async () => {
     const s = setup();
-    const { engine, build, slotFree, restart, timers, warn } = s.host;
+    const { engine, build, underId, slotFree, restart, timers, warn } = s.host;
     const ob = createOnboarding({
       platform: { rootBackPolicy: () => 'exit-dialog', exitApp: vi.fn(), textKey: () => null, onSoftKeyboard: () => () => undefined },
       loader: { start: () => ({ done: new Promise(() => undefined), cancel: () => undefined }) },
       find: () => new FakeInput(),
-      restoreCode: { engine, build, slotFree, restart, timers, warn },
+      restoreCode: { engine, build, underId, slotFree, restart, timers, warn },
     });
     ob.restoreCode!.open();
     ob.restoreCode!.setText(CODE);
@@ -578,6 +579,20 @@ describe('restoring', () => {
   });
 });
 
+describe("whose backup this TV keeps", () => {
+  it.each([
+    ['under its own ID', true, true],
+    ['under the code', false, false],
+    // Unknown: the code stays the other TV's.
+    ["an answer that can't be read", null, true],
+  ])('says it with the restore: %s', async (_, underId, said) => {
+    const s = setup();
+    s.state.underId = underId;
+    await s.restoring();
+    expect(s.calls[0]!.request.underId).toBe(said);
+  });
+});
+
 describe('nothing resolves twice', () => {
   it("drops a cancelled restore's answer", async () => {
     const s = setup();
@@ -623,12 +638,15 @@ describe('nothing resolves twice', () => {
   it('starts the app once, whatever comes after', async () => {
     const s = setup();
     const first = await s.restoring();
-    // Cancelled just after its restore committed, and a second restore asked for at once.
-    s.state.profile = WITH_SOURCE;
+    // Cancelled just after its restore committed, and a second restore asked for before the profile is read back.
+    let read!: (profile: LoadedProfile) => void;
+    s.host.engine.profile = () => new Promise((resolve) => (read = resolve));
     s.press('OK');
     s.press('OK');
     await s.flush();
     expect(s.calls).toHaveLength(2);
+    read(WITH_SOURCE);
+    await s.flush();
     expect(s.restart).toHaveBeenCalledTimes(1);
     expect(s.restart).toHaveBeenCalledWith(true);
     // The second one's answer starts nothing more.

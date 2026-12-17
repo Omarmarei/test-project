@@ -182,7 +182,7 @@ function walk(over: Partial<CodeWalk> = {}): CodeWalk {
     liveMs: 7900,
     requests: [...CODE_REQUESTS],
     requestIds: [LOOKUP, LOOKUP, MISTYPED_LOOKUP, LOOKUP],
-    profile: { sources: [['s1', 'm3u', PHONE_NAMES[language]]], language, consent: false },
+    profile: { sources: [['s1', 'm3u', PHONE_NAMES[language]]], language, consent: true },
     keptAfter: { code: CODE },
     screenshots: [],
     screenshotError: null,
@@ -272,41 +272,30 @@ describe('the steps', () => {
   const keys = (steps: readonly CodeStep[]): string[] =>
     steps.flatMap((s) => [...(s.navigate === true ? ['(start)'] : []), ...(s.keys ?? []).map((k) => k.key), ...(s.type === undefined ? [] : [`"${s.type}"`])]);
 
-  it('walks onboarding by phone as the wipe walk does, with "Not now" for "Allow" and no intro after it (step 96w)', () => {
-    for (const language of ['en', 'ar'] as const) {
-      const steps = codeFirstSteps(language);
-      const backup = backupSteps(language);
-      const at = backup.findIndex((s) => s.id === 'consent');
-      expect(steps.slice(0, at)).toEqual(backup.slice(0, at));
-      expect(steps.slice(at + 2)).toEqual(backup.slice(at + 1).flatMap((s) => (s.id === 'who-intro' ? [] : [s.id === 'watch' ? { ...s, label: 'OK on "Start watching"' } : s])));
-      expect(steps.map((s) => s.id)).not.toContain('who-intro');
-      expect(steps.slice(at, at + 2)).toEqual([
-        { id: 'not-now', label: `${language === 'ar' ? 'ArrowLeft' : 'ArrowRight'} to "Not now"`, keys: [{ key: language === 'ar' ? 'ArrowLeft' : 'ArrowRight', keyCode: language === 'ar' ? 37 : 39 }], expect: { screen: 'consent', zone: 'actions', index: 1 }, wait: 'key' },
-        { id: 'consent', label: 'OK on "Not now"', keys: [{ key: 'Enter', keyCode: 13 }], expect: { screen: 'source', zone: 'types', index: 0 }, wait: 'key' },
-      ]);
-    }
+  it('walks onboarding by phone as the wipe walk does, with "Allow" and the intro after it', () => {
+    for (const language of ['en', 'ar'] as const) expect(codeFirstSteps(language)).toEqual(backupSteps(language));
     // "Use your phone" is the first row (step 96f1): OK on it, no Downs.
-    expect(keys(codeFirstSteps('en'))).toEqual(['(start)', 'Enter', 'Enter', 'ArrowRight', 'Enter', 'Enter', 'Enter']);
-    expect(keys(codeFirstSteps('ar'))).toEqual(['(start)', 'ArrowRight', 'Enter', 'Enter', 'ArrowLeft', 'Enter', 'Enter', 'Enter']);
+    expect(keys(codeFirstSteps('en'))).toEqual(['(start)', 'Enter', 'Enter', 'Enter', 'Enter', 'Enter', 'Enter']);
+    expect(keys(codeFirstSteps('ar'))).toEqual(['(start)', 'ArrowRight', 'Enter', 'Enter', 'Enter', 'Enter', 'Enter', 'Enter']);
   });
 
   it('after the wipe: onboarding to "Use a backup code", the mistyped code, then the real one typed', () => {
     const wrong = '3F7K Q9XM 2HD8 VBN4 T6WC RY1P AH';
     const clear = Array<string>(CLEAR_KEYS).fill('Backspace');
     expect(keys(codeRestoreSteps('en', CODE))).toEqual([
-      '(start)', 'Enter', 'Enter', 'ArrowRight', 'Enter',
+      '(start)', 'Enter', 'Enter', 'Enter',
       'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter',
       'Enter', `"${wrong}"`, 'Enter', 'Enter',
       'Enter', ...clear, '"3f7k q9xm 2hd8 vbn4 t6wc ry1p ag"', 'Enter',
     ]);
     expect(keys(codeRestoreSteps('ar', CODE))).toEqual([
-      '(start)', 'ArrowRight', 'Enter', 'Enter', 'ArrowLeft', 'Enter',
+      '(start)', 'ArrowRight', 'Enter', 'Enter', 'Enter',
       'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter',
       'Enter', `"${wrong}"`, 'Enter', 'Enter',
       'Enter', ...clear, '"3f7k q9xm 2hd8 vbn4 t6wc ry1p ag"', 'Enter',
     ]);
     expect(codeRestoreSteps('ar', CODE).map((s) => s.id)).toEqual([
-      'restart', 'pick-arabic', 'language', 'disclaimer', 'not-now', 'consent', 'to-code', 'code', 'open-field', 'type-wrong', 'end-wrong', 'wrong', 'reopen', 'clear', 'type', 'end-edit',
+      'restart', 'pick-arabic', 'language', 'disclaimer', 'consent', 'to-code', 'code', 'open-field', 'type-wrong', 'end-wrong', 'wrong', 'reopen', 'clear', 'type', 'end-edit',
     ]);
   });
 
@@ -314,7 +303,7 @@ describe('the steps', () => {
     const steps = codeRestoreSteps('en', CODE);
     expect(steps[0]).toEqual({ ...codeFirstSteps('en')[0], id: 'restart', label: 'the start after the wipe' });
     expect(steps[0]!.expect).toEqual({ onboarding: true, screen: 'language', zone: 'languages', index: 0, language: 'en' });
-    expect(steps.slice(1, 5)).toEqual(codeFirstSteps('en').slice(1, 5));
+    expect(steps.slice(1, 4)).toEqual(codeFirstSteps('en').slice(1, 4));
   });
 
   it('expects each place on the code screen, and what it draws', () => {
@@ -526,11 +515,11 @@ describe('evaluateCodeWalk', () => {
 
   it('stops at a database it could not reset, the first step that did not land, or the phone', () => {
     expect(evaluateCodeWalk(walk({ reset: 'blocked' }), CATEGORIES)).toEqual(["the app's database could not be deleted before the walk (blocked)"]);
-    const steps = walk().steps.map((s) => (s.id === 'not-now' ? { ...s, met: false, state: codeState('consent/actions/0', { code: null }) } : s));
-    expect(evaluateCodeWalk(walk({ steps }), CATEGORIES)).toEqual(['"ArrowRight to "Not now"" did not land: expected consent · actions 1, at consent · actions 0, no DOM focus, language en, dir="ltr"']);
+    const steps = walk().steps.map((s) => (s.id === 'consent' ? { ...s, met: false, state: codeState('consent/actions/0', { code: null }) } : s));
+    expect(evaluateCodeWalk(walk({ steps }), CATEGORIES)).toEqual(['"OK on "Allow"" did not land: expected source · types 0, at consent · actions 0, no DOM focus, language en, dir="ltr"']);
     const unread = walk().steps.map((s) => (s.id === 'watch' ? { ...s, met: false, state: null } : s));
     expect(evaluateCodeWalk(walk({ steps: unread }), CATEGORIES)).toEqual([
-      '"OK on "Start watching"" did not land: expected the live screen, its data requests answered, live · channels 0, language en, dir="ltr", at nothing',
+      '"OK on the intro\'s "Start watching"" did not land: expected the live screen, its data requests answered, live · channels 0, language en, dir="ltr", at nothing',
     ]);
     expect(evaluateCodeWalk(walk({ phoneError: 'the stand-in has no session' }), CATEGORIES)).toEqual(['the phone: the stand-in has no session']);
   });
@@ -635,15 +624,15 @@ describe('evaluateCodeWalk', () => {
     ]);
   });
 
-  it("checks the restored profile: the phone's source, the language, and no consent", () => {
+  it("checks the restored profile: the phone's source, the language, and this TV's \"Allow\"", () => {
     expect(evaluateCodeWalk(walk({ profile: null }), CATEGORIES)).toEqual(['the restored profile could not be read']);
     expect(evaluateCodeWalk(walk({ profile: { sources: null, language: null, consent: null, error: 'NotFoundError' } }), CATEGORIES)).toEqual(['the restored profile could not be read: NotFoundError']);
-    expect(evaluateCodeWalk(walk({ profile: { sources: null, language: 'en', consent: false } }), CATEGORIES)).toEqual(['the restored profile has the sources no profile, expected s1,m3u,Phone list']);
-    expect(evaluateCodeWalk(walk({ profile: { sources: [], language: 'en', consent: false } }), CATEGORIES)).toEqual(['the restored profile has the sources none, expected s1,m3u,Phone list']);
-    expect(evaluateCodeWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'en', consent: true } }), CATEGORIES)).toEqual(['the restored answers are language en, consent true, expected en and false']);
-    expect(evaluateCodeWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'en', consent: null } }), CATEGORIES)).toEqual(['the restored answers are language en, consent null, expected en and false']);
-    expect(evaluateCodeWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'ar', consent: false } }), CATEGORIES)).toEqual(['the restored answers are language ar, consent false, expected en and false']);
-    expect(evaluateCodeWalk(walk({ language: 'ar', profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'ar', consent: false } }), CATEGORIES)).toEqual([`the restored profile has the sources s1,m3u,Phone list, expected s1,m3u,${PHONE_NAMES.ar}`]);
+    expect(evaluateCodeWalk(walk({ profile: { sources: null, language: 'en', consent: true } }), CATEGORIES)).toEqual(['the restored profile has the sources no profile, expected s1,m3u,Phone list']);
+    expect(evaluateCodeWalk(walk({ profile: { sources: [], language: 'en', consent: true } }), CATEGORIES)).toEqual(['the restored profile has the sources none, expected s1,m3u,Phone list']);
+    expect(evaluateCodeWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'en', consent: false } }), CATEGORIES)).toEqual(['the restored answers are language en, consent false, expected en and true']);
+    expect(evaluateCodeWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'en', consent: null } }), CATEGORIES)).toEqual(['the restored answers are language en, consent null, expected en and true']);
+    expect(evaluateCodeWalk(walk({ profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'ar', consent: true } }), CATEGORIES)).toEqual(['the restored answers are language ar, consent true, expected en and true']);
+    expect(evaluateCodeWalk(walk({ language: 'ar', profile: { sources: [['s1', 'm3u', 'Phone list']], language: 'ar', consent: true } }), CATEGORIES)).toEqual([`the restored profile has the sources s1,m3u,Phone list, expected s1,m3u,${PHONE_NAMES.ar}`]);
   });
 
   it('wants the typed code kept as the TV\'s own, and every screenshot taken', () => {
@@ -671,8 +660,8 @@ describe('evaluateCodeRun', () => {
   it('names the engine, a missing or failing Arabic walk, the clean-up and uncaught errors', () => {
     expect(evaluateCodeRun(run(), { major: 68 }, CATEGORIES)).toEqual([`the engine reports Chrome 53 ("${UA}"), expected 68`]);
     expect(evaluateCodeRun(run({ walks: [walk()] }), { major: 53 }, CATEGORIES)).toEqual(['in Arabic: the walk did not run']);
-    expect(evaluateCodeRun(run({ walks: [walk(), walk({ language: 'ar', profile: { sources: [['s1', 'm3u', PHONE_NAMES.ar]], language: 'ar', consent: true } })] }), { major: 53 }, CATEGORIES)).toEqual([
-      'in Arabic: the restored answers are language ar, consent true, expected ar and false',
+    expect(evaluateCodeRun(run({ walks: [walk(), walk({ language: 'ar', profile: { sources: [['s1', 'm3u', PHONE_NAMES.ar]], language: 'ar', consent: null } })] }), { major: 53 }, CATEGORIES)).toEqual([
+      'in Arabic: the restored answers are language ar, consent null, expected ar and true',
     ]);
     expect(evaluateCodeRun(run({ walks: [walk({ upload: 'held' }), walk({ language: 'ar' })] }), { major: 53 }, CATEGORIES)).toEqual(['the upload answered "held", expected "sent"']);
     expect(evaluateCodeRun(run({ cleanup: 'blocked' }), { major: 53 }, CATEGORIES)).toEqual(["the app's database could not be deleted after the walks (blocked)"]);

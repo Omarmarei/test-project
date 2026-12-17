@@ -22,7 +22,7 @@ import { stepOf } from './player-settings';
  * the logins either way (off takes them out of the copy on the server, it loses nothing).
  *
  * - **Reads,** when it opens and after each action: the backup worker's status (`backupStatus`),
- *   with the request the upload schedule uses (the device ID only after "Allow"), and the profile
+ *   with the request the upload schedule uses (the device ID only while the backup is on), and the profile
  *   (whether the backup includes the logins and links).
  * - **One backup worker at a time:** a switch, the logins' edit and a restore run inside the schedule's `hold` (it
  *   waits for a run in progress and starts none meanwhile); "Replace it" is the schedule's own run
@@ -65,8 +65,10 @@ export interface BackupPageEngine {
 
 /** What the page needs from the app around it (main.tsx). */
 export interface BackupPageHost {
-  /** The backup worker's request, as the upload schedule's: the build's salt, the device ID only after "Allow", the API base. */
+  /** The backup worker's request, as the upload schedule's: the build's salt, the device ID only after this TV's "yes" to the backup, the API base. */
   request(): Promise<BackupCallRequest>;
+  /** The app's language now, kept with the switch's answer. */
+  lang(): string;
   /** The upload schedule: its held backup and last answer, and the runs and the hold the page asks for. */
   readonly schedule: Pick<BackupSchedule, 'held' | 'last' | 'uploadNow' | 'replaceNow' | 'hold'>;
   /** Runs `job` with no catalog or guide refresh running or starting (they start again after). */
@@ -137,8 +139,8 @@ function prepareOf(request: BackupCallRequest): BackupPrepareRequest {
   return { platform: request.platform, appId: request.appId, secret: request.secret };
 }
 
-function switchOf(request: BackupCallRequest, on: boolean): BackupSwitchRequest {
-  return { platform: request.platform, appId: request.appId, secret: request.secret, base: request.base, on };
+function switchOf(request: BackupCallRequest, on: boolean, lang: string): BackupSwitchRequest {
+  return { platform: request.platform, appId: request.appId, secret: request.secret, base: request.base, on, lang };
 }
 
 export function createBackupPage(options: BackupPageOptions): BackupPage {
@@ -236,7 +238,7 @@ export function createBackupPage(options: BackupPageOptions): BackupPage {
       () =>
         host.request().then((request) =>
           schedule
-            .hold(() => engine.setBackup(switchOf(request, on)))
+            .hold(() => engine.setBackup(switchOf(request, on, host.lang())))
             // On: a run at once (after the hold, so it sends as the backup now is).
             .then(() => (on ? schedule.uploadNow().then(() => null) : null)),
         ),

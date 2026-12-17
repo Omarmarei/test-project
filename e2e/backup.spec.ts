@@ -8,6 +8,7 @@ import { doc, startConfigServer } from './config-server';
 import { addM3uAndWatch, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { fromSettingsRow, goSettingsRow, openSettings, toSettingsRow } from './settings-rows';
+import { answerOnTv, answersOnTv } from './tv-answers';
 
 /**
  * The backup's look-up and upload in the app (RELAY step 32c2), against the stand-in API on the
@@ -16,7 +17,8 @@ import { fromSettingsRow, goSettingsRow, openSettings, toSettingsRow } from './s
  *   profile (`PUT`, after the first send's `GET`);
  * - the TV wiped (the `lablo` database deleted from the gallery page, which starts no data
  *   worker), the next start shows "Looking for your backup" (its `GET` held), then "Welcome back"
- *   in the profile's language, then the live screen fills, with no key pressed;
+ *   in the profile's language, then the live screen fills, with no key pressed. The backup brings
+ *   no answer of this TV's: nothing is sent until it says yes itself, and the server's copy stays;
  * - a copy whose lists hold entries that don't read (step 98f2): the ones that do come back, and
  *   Settings › Sources and › Guides list them; the next upload sends the lists as they are now;
  * - "Skip" ends the look-up: onboarding, nothing kept;
@@ -190,8 +192,14 @@ for (const [language, tv] of [
       expect(await storedNames(page)).toEqual(['127.0.0.1']);
       expect(server.backup.requests.slice(3).map((r) => `${r.method} ${r.status}`)).toEqual(['GET 200']);
       await shoot(page, `backup-restored-live-${name}`);
-      // Restored: the next upload sends nothing new (the send record came with it).
+      // Restored, with no answer of this TV's: nothing is sent, and the server's copy stays.
       await appIdle(page);
+      expect(await answersOnTv(page)).toEqual({});
+      expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('off');
+      expect(server.backup.requests).toHaveLength(4);
+      expect(server.backup.blobs.has(lookupId)).toBe(true);
+      // After a yes, the next upload sends nothing new (the send record came with the restore).
+      await answerOnTv(page, ['backup'], true);
       expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toMatch(/^(same|sent)$/);
     });
     expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
@@ -232,6 +240,7 @@ test('a copy whose lists hold entries that don’t read comes back with the ones
     await expect(page.getByTestId('guide-0-link')).toContainText('127.0.0.1:9/guide.xml');
 
     await appIdle(page);
+    await answerOnTv(page, ['backup'], true);
     expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('sent');
     expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('same');
   });

@@ -84,6 +84,7 @@ function setup() {
   const warnings: [string, unknown][] = [];
   const schedule = createSyncSchedule({
     engine,
+    lang: () => 'ar',
     request: REQUEST,
     lifecycle: (l) => {
       listener = l;
@@ -399,7 +400,7 @@ describe('the sync schedule (step 80e2)', () => {
     // On again: a run now with the switch; then the pulls are timed again, without it.
     t.schedule.keep(true);
     expect(t.engine.runs).toHaveLength(2);
-    expect(t.engine.last.request).toEqual({ ...REQUEST, on: true });
+    expect(t.engine.last.request).toEqual({ ...REQUEST, on: true, lang: 'ar' });
     await t.answer(SYNCED);
     expect(t.clock.due()).toEqual([SYNC_PULL_MS]);
     t.clock.advance(SYNC_PULL_MS);
@@ -415,7 +416,7 @@ describe('the sync schedule (step 80e2)', () => {
     expect(t.engine.runs).toHaveLength(1);
     await t.answer(SYNCED);
     expect(t.engine.runs).toHaveLength(2);
-    expect(t.engine.last.request).toEqual({ ...REQUEST, on: false });
+    expect(t.engine.last.request).toEqual({ ...REQUEST, on: false, lang: 'ar' });
     await t.answer(OFF);
     expect(t.clock.due()).toEqual([]);
     expect(t.engine.runs).toHaveLength(2);

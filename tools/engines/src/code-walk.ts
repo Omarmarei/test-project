@@ -4,19 +4,19 @@
  * Chromium 68.
  *
  * **The plain Tizen build** (`<variant>/tizen`): an engine has no `webapis`, so the build reads no
- * device ID, which is a TV after "Not now" (and the restore walk of the platform the wipe walk,
+ * device ID, which is a TV that gives none (and the restore walk of the platform the wipe walk,
  * `backup-walk.ts`, doesn't cover). The salt's platform is `tizen`, its app id the staged
  * config.xml's (`tizenAppId`).
  *
  * **Each walk** (English, then Arabic), from a fresh database:
- * 1. onboarding by phone as the pairing walk, but "Not now" at the consent (RIGHT in English, LEFT
- *    in Arabic); "Start watching" (no intro after "Not now": no free trial, main's `introDue`); an upload now (the test hook's `uploadBackup()`): `GET 404`,
- *    `PUT 200`, under the new code's lookup ID;
+ * 1. onboarding by phone as the wipe walk's ("Allow": the backup is on only after it, and goes under
+ *    a code where the TV gives no ID); "Start watching", there and on the one viewer's intro; an
+ *    upload now (the test hook's `uploadBackup()`): `GET 404`, `PUT 200`, under the new code's lookup ID;
  * 2. the code read from the app's database (`kv` `backup.code`) by an ES5 read through CDP: the app
  *    has no hook that shows the code, and must not grow one. Its lookup ID is derived here
  *    (`codeLookupId`), and a mistyped code's (`mistyped`: its last character changed, still a code);
  * 3. the wipe (the database deleted from the blank page), the same address: onboarding at once (no
- *    device ID, nothing to look for); the language, the disclaimer, "Not now", ArrowDown three
+ *    device ID, nothing to look for); the language, the disclaimer, "Allow", ArrowDown three
  *    times to "Use a backup code", OK; the field's edit, the mistyped code typed as `char` key
  *    events (Chromium 53 has no `Input.insertText`), Enter, OK on "Restore": "No backup was
  *    found" (`GET 404`), the focus back on the field; the edit again, Backspace until the field is
@@ -25,7 +25,7 @@
  * 4. "Opening your backup…" seen or skipped (scrypt took about a second on 53, 0.1 s on 68), the app starts
  *    again (`?restored=1`): "Welcome back" in the walk's language with one source (a screenshot),
  *    then the live screen by itself, its rows filled, as the fixture says (a screenshot);
- * 5. the profile read back holds the phone's source, the walk's language and `consent: false`;
+ * 5. the profile read back holds the phone's source and the walk's language, this TV's answer is "Allow";
  *    `kv`'s code is the one read before the wipe; the stand-in answered `GET 404, PUT 200, GET 404,
  *    GET 200`, each under the code's lookup ID but the third, under the mistyped code's.
  * The database is deleted after the walks, and the stand-in forgets the backups.
@@ -203,7 +203,6 @@ export type CodeStepId =
   | PairStepId
   | 'who-intro'
   | 'watch'
-  | 'not-now'
   | 'restart'
   | 'to-code'
   | 'code'
@@ -235,22 +234,9 @@ export interface CodeStep {
   readonly wait: 'boot' | 'key' | 'load';
 }
 
-/** "Not now" (RIGHT in English, LEFT in Arabic: the end of the row), then OK: the source screen's first row. */
-function notNowSteps(language: WalkLanguage): CodeStep[] {
-  const next = language === 'ar' ? KEY.left : KEY.right;
-  return [
-    { id: 'not-now', label: `${next.key} to "Not now"`, keys: [next], expect: { screen: 'consent', zone: 'actions', index: 1 }, wait: 'key' },
-    { id: 'consent', label: 'OK on "Not now"', keys: [KEY.enter], expect: { screen: 'source', zone: 'types', index: 0 }, wait: 'key' },
-  ];
-}
-
-/** Before the wipe: the wipe walk's (onboarding by phone, "Start watching"), with "Not now" for "Allow", which has no intro after it (step 96w). */
+/** Before the wipe: the wipe walk's steps (onboarding by phone, "Allow", "Start watching" twice). */
 export function codeFirstSteps(language: WalkLanguage): CodeStep[] {
-  return backupSteps(language).flatMap((step): CodeStep[] => {
-    if (step.id === 'consent') return notNowSteps(language);
-    if (step.id === 'who-intro') return [];
-    return [step.id === 'watch' ? { ...step, label: 'OK on "Start watching"' } : step];
-  });
+  return backupSteps(language);
 }
 
 /** After the wipe, with the code read before it: onboarding to "Use a backup code", a mistyped code, then the real one typed. */
@@ -356,7 +342,7 @@ export interface CodeStepRecord {
 export interface CodeWalk {
   readonly language: WalkLanguage;
   readonly reset: string;
-  /** Before the wipe: onboarding by phone with "Not now", "Start watching". */
+  /** Before the wipe: onboarding by phone with "Allow", "Start watching" twice. */
   readonly steps: readonly CodeStepRecord[];
   readonly phoneError: string | null;
   /** The upload's state (`sent` …), or what went wrong starting it; null when the walk stopped before it. */
@@ -686,8 +672,8 @@ export function evaluateCodeWalk(walk: CodeWalk, categories: WalkCheck['categori
   else {
     const got = profile.sources === null ? 'no profile' : profile.sources.map((s) => s.join(',')).join('; ') || 'none';
     if (got !== sources) failures.push(`the restored profile has the sources ${got}, expected ${sources}`);
-    if (profile.language !== walk.language || profile.consent !== false) {
-      failures.push(`the restored answers are language ${profile.language ?? '-'}, consent ${String(profile.consent)}, expected ${walk.language} and false`);
+    if (profile.language !== walk.language || profile.consent !== true) {
+      failures.push(`the restored answers are language ${profile.language ?? '-'}, consent ${String(profile.consent)}, expected ${walk.language} and true`);
     }
   }
   if (walk.keptAfter?.code !== kept.code) failures.push(`after the restore the app keeps the code ${show(walk.keptAfter?.code ?? null)}, expected the one typed ("${kept.code}")`);

@@ -1,10 +1,10 @@
-import type { LoadedProfile, TelemetrySendRequest, TelemetrySendResult } from '@lablo/data';
+import type { TelemetrySendRequest, TelemetrySendResult } from '@lablo/data';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import type { TelemetryEvent } from '@lablo/protocol';
 import { describe, expect, it } from 'vitest';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
 import type { TelemetryCall, TelemetryEngine } from './telemetry-state';
-import { TELEMETRY_FIRST_MS, TELEMETRY_GAP_MS, TELEMETRY_MEMORY_MAX, createTelemetry, telemetryOn } from './telemetry-state';
+import { TELEMETRY_FIRST_MS, TELEMETRY_GAP_MS, TELEMETRY_MEMORY_MAX, createTelemetry } from './telemetry-state';
 
 // RELAY step 33b1: when main hands its events to the telemetry worker.
 
@@ -492,16 +492,6 @@ describe('the telemetry schedule', () => {
     w.clock.advance(TELEMETRY_GAP_MS);
     expect(w.engine.runs).toHaveLength(3);
     expect(w.engine.runs[2]!.request.events).toEqual([stall(2)]);
-  });
-
-  it("reads the profile's switch: on unless it says false, and with no profile yet (step 33b3)", () => {
-    const profile = (doc: Record<string, unknown>) => ({ doc, newer: false, migratedFrom: null }) as unknown as LoadedProfile;
-    expect(telemetryOn(null)).toBe(true);
-    expect(telemetryOn(profile({ v: 1 }))).toBe(true);
-    expect(telemetryOn(profile({ v: 1, telemetry: false }))).toBe(false);
-    // Only `false` turns it off (a value an older or newer app wrote otherwise counts as on).
-    expect(telemetryOn(profile({ v: 1, telemetry: 0 }))).toBe(true);
-    expect(telemetryOn(profile({ v: 1, telemetry: true }))).toBe(true);
   });
 
   it("resolves Settings' off once its clearing send has answered, and on, a repeat or off while stopped at once (step 33b3)", async () => {

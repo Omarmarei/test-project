@@ -137,7 +137,7 @@ describe('"Allow this TV\'s ID" (step 96y)', () => {
     const drawn = AllowScreenView({ i18n: en, state: 'idle', button: () => idle });
     expect(byId(drawn, 'licence-allow-title')!.children).toBe("Allow Lablo to use this TV's ID?");
     expect(byId(drawn, 'licence-allow-body')!.children).toContain("if this TV hasn't had one");
-    expect(byId(drawn, 'licence-allow-id')!.children).toBe('The ID never leaves this TV.');
+    expect(byId(drawn, 'licence-allow-id')!.children).toBe("Lablo makes a number from the TV's ID and sends that number, not the ID.");
     expect(buttons(drawn)).toEqual(['licence-allow-yes', 'licence-allow-no']);
     expect(line('idle')).toBeUndefined();
     expect(line('allowing')).toMatchObject({ 'data-tone': 'info', children: ENGLISH['licence.allowing'] });

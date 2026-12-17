@@ -1068,14 +1068,14 @@ architecture.md §3.4 "Built in step 33b1" has the design; this is how to see it
   `Uncaught Error: test [url]` with its frames.
 - **Where it waits:** the TV's IndexedDB, store `kv`: `telemetry.id` (the install ID),
   `telemetry.queue` (at most 200 events not yet stored), `telemetry.capability` (the last one
-  queued), `telemetry.funnel` (each funnel step queued with this ID, and its time: step 63a). The
-  profile's `telemetry: false` deletes all four at the next send, and nothing is posted. To see the
+  queued), `telemetry.funnel` (each funnel step queued with this ID, and its time: step 63a). Without
+  this TV's yes (`tv.answers`' `reports`, same store) the next send deletes all four, and nothing is posted. To see the
   day-7 return in the dev app, set `telemetry.funnel`'s `install` 8 days back in the `kv` store,
   then `await window.__LABLO_TEST__.sendTelemetry()`: the batch holds `return_d7`, once.
-- **The switch (step 33b3):** Settings' fourth row, "Usage and crash reports": OK switches it in
-  place. Off stores `telemetry: false` and sends once at once, so the four records above are gone
-  before the row takes OK again; on again makes a new install ID at the next send. The consent
-  screen says so in a note under its buttons. To check it by hand in the dev app: switch it off,
+- **The switch (step 33b3):** Settings' row "Usage and crash reports", off until this TV turns it on: OK switches it in
+  place. Off keeps a no and sends once at once, so the four records above are gone
+  before the row takes OK again; on again makes a new install ID at the next send.
+  Onboarding says nothing of them. To check it by hand in the dev app: switch it on, then off,
   then `await window.__LABLO_TEST__.sendTelemetry()` answers `{state: "off"}` and the `kv` store
   holds no `telemetry.*` key.
 - **The dev app** posts as `platform: "browser"`, which this route refuses (400): the TV drops

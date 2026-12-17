@@ -1,4 +1,3 @@
-import type { LoadedProfile } from '@lablo/data';
 import type { TelemetrySendRequest, TelemetrySendResult } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import type { TelemetryEvent } from '@lablo/protocol';
@@ -10,16 +9,15 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
  * event objects in memory, handed to the telemetry worker at each send (`DataEngine.sendTelemetry`),
  * which samples them, keeps them in `kv` and posts them. This module decides when:
  *
- * - **The switch:** `load` gives the profile's (`telemetryOn`). Events recorded before it
- *   are held; off drops them, and records nothing more. `setOn(false)` (Settings, step 33b3) drops
+ * - **The switch:** `load` gives this TV's answer (`tv.answers`: off without a "yes"). Events recorded
+ *   before it are held; off drops them, and records nothing more. `setOn(false)` (Settings, step 33b3) drops
  *   what is held and sends at once (or right after a send in progress), so the worker, which reads
- *   the profile's switch itself, clears the queue and the install ID; it resolves once that send
+ *   the answer itself, clears the queue and the install ID; it resolves once that send
  *   has answered (at once while the sends are stopped). An app ended between the
- *   switch's edit and that send keeps them on the TV, never sent while off; only an "on" later
+ *   answer and that send keeps them on the TV, never sent while off; only an "on" later
  *   would send them with the old ID.
- * - **Not before onboarding's note:** `start` arms the sends, once the consent screen's note has
- *   said what they carry (step 63b, `onboarding-sends.ts`), else from the live screen. What was
- *   recorded before is sent after.
+ * - **From the live screen:** `start` arms the sends; in onboarding only on a TV that said yes
+ *   before (`onboarding-sends.ts`). What was recorded before is sent after.
  * - **After an event:** a send `TELEMETRY_FIRST_MS` after the first event not yet sent, never
  *   sooner than `TELEMETRY_GAP_MS` after the last send began.
  * - **After a send that left a queue** (a failure, or a body that couldn't take it all): once more,
@@ -41,11 +39,6 @@ export const TELEMETRY_FIRST_MS = 60_000;
 export const TELEMETRY_GAP_MS = 15 * 60_000;
 /** Events held in memory between sends. */
 export const TELEMETRY_MEMORY_MAX = 200;
-
-/** The profile's switch: on unless it says `telemetry: false` (no profile yet: on). */
-export function telemetryOn(profile: LoadedProfile | null): boolean {
-  return profile === null || (profile.doc as { telemetry?: unknown }).telemetry !== false;
-}
 
 /** What the schedule needs from the data engine (a `DataEngine` fits; tests pass a fake). */
 export interface TelemetryEngine {
@@ -72,14 +65,14 @@ export interface Telemetry {
   record(event: TelemetryEvent): void;
   /** The session's last plays, stalls and crashes, oldest first, whatever the switch (step 33d2: the diagnostics report). */
   recent(): TelemetryEvent[];
-  /** The profile's switch, read at the start. */
+  /** This TV's answer, read at the start. */
   load(on: boolean): void;
   /**
    * Settings' switch (step 33b3): off drops what is held and sends once, so the worker clears the
    * queue, resolving when that send has answered (at once when the sends are stopped); on resolves at once.
    */
   setOn(on: boolean): Promise<void>;
-  /** Arms the sends (onboarding's note, or the live screen); again after `stop`. */
+  /** Arms the sends (onboarding on a TV that said yes, or the live screen); again after `stop`. */
   start(): void;
   /** No more sends until `start` (a send in progress finishes); events stay held. */
   stop(): void;
@@ -99,7 +92,7 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
   const now = options.now ?? (() => Date.now());
   const timers = options.timers ?? defaultTimers;
   const warn = options.warn ?? ((message: string, detail: unknown) => console.warn(message, detail));
-  /** The profile's switch (`null`: not read yet). */
+  /** This TV's answer (`null`: not read yet). */
   let on: boolean | null = null;
   let held: TelemetryEvent[] = [];
   /** The last plays, stalls and crashes, for a report (kept while off too). */
@@ -223,7 +216,7 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
       if (value) return Promise.resolve();
       held = [];
       pendingSince = null;
-      // The worker reads the profile's switch and clears the queue and the ID: now, or right after
+      // The worker reads the answer and clears the queue and the ID: now, or right after
       // the send in progress (which read the switch before it changed). That send's answer ends a
       // retry, and its start clears a timer.
       if (!started) return Promise.resolve();

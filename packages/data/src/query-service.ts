@@ -92,6 +92,7 @@ import { cachedBlocklist } from './blocklist';
 import { CONFIG_KEY } from './config-constants';
 import { getValue, transact } from './idb';
 import { STORE } from './schema';
+import { TV_ANSWERS_KEY } from './tv-answers';
 import type { LoadedProfile, ProfileDoc, ProfileEdit } from './profile';
 import {
   applyProfileEdit,
@@ -1364,18 +1365,22 @@ export class QueryService {
    * only the lists its allow-list names (step 81e1: its rail's chips and the star's panel); its
    * edits go by list id to its view as stored, so the others stay. Its view says `kids` (step
    * 81e2: main hides Settings' doors with no wait for the catalogs, as `lockState` would make it).
+   * Beside it, this TV's own answers as stored (`tv`, tv-answers.ts).
    */
   async profile(): Promise<LoadedProfile | null> {
-    const loaded = await loadProfile(await this.db(), { now: this.clock() });
-    if (loaded === null || loaded.newer) return loaded;
+    const db = await this.db();
+    const loaded = await loadProfile(db, { now: this.clock() });
+    if (loaded === null) return loaded;
+    const tv = (loaded.tv = await getValue<unknown>(db, STORE.kv, TV_ANSWERS_KEY));
+    if (loaded.newer) return loaded;
     const viewer = await this.storedViewer();
     const view = asViewer(loaded.doc as ProfileDoc, viewer);
     if (view === null || view === loaded.doc) return loaded;
     const allow = kidsAllowOf(loaded.doc, viewer);
     const lists = view.favouriteLists;
-    if (allow === null) return { doc: view, newer: false, migratedFrom: loaded.migratedFrom };
+    if (allow === null) return { doc: view, newer: false, migratedFrom: loaded.migratedFrom, tv };
     if (lists !== undefined) view.favouriteLists = lists.filter((list) => allow.lists.indexOf(list.id) !== -1);
-    return { doc: view, newer: false, migratedFrom: loaded.migratedFrom, kids: true };
+    return { doc: view, newer: false, migratedFrom: loaded.migratedFrom, kids: true, tv };
   }
 
   /** The `kv` record of who's watching, read once (no record, or not a viewer's id: the main viewer). */

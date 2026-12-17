@@ -173,6 +173,7 @@ export const PARTS = {
       'e2e/live-preview-rest.spec.ts',
       'e2e/live-rewind.spec.ts',
       'e2e/movies.spec.ts',
+      'e2e/nothing-sent.spec.ts',
       'e2e/mute.spec.ts',
       'e2e/pairing.spec.ts',
       'e2e/parental-first-pin.spec.ts',

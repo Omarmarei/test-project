@@ -24,6 +24,7 @@ import { openSettings, toSettingsRow } from './settings-rows';
 import type { Tv } from './two-tvs';
 import { checkNow, focus, licence, makeCode, moveTo, openTvs, removeRow, secondContext, sendTo, shownLinkCode, text, tvOn, tvRows } from './two-tvs';
 import { everyRow } from './web-rows';
+import { answerOnTv } from './tv-answers';
 
 /**
  * RELAY step 80h (ADR-018): sync across real TVs. Each TV is the dev app in a browser context of
@@ -32,6 +33,9 @@ import { everyRow } from './web-rows';
  * requests are told apart. A makes the Lablo code (its first sync at once, step 80g); B shows a
  * link code and A sends it from Your TVs › "Add a TV": B's join is its first sync. Both onboard the
  * same Xtream login, so their sources share one household id.
+ *
+ * **Each TV said yes to the sync** (`start` writes its answer): without one a TV on a code sends and
+ * takes nothing. licence-seats-api.spec.ts gives it by keys.
  *
  * **A sync now**, without a byte in main.js: an edit's own push (the schedule's `SYNC_EDIT_MS`
  * after it, at least `SYNC_GAP_MS` after the last run began), or "Keep this TV in sync" Off then
@@ -221,6 +225,7 @@ async function start(tv: Tv, front: ApiFront, device: string, pin?: string): Pro
   }
   await settled(live);
   await expect.poll(() => licence(tv.page).then((v) => (v === null ? null : [v.state, v.seats, v.household])), { timeout: 20_000 }).toEqual(['trial', 0, false]);
+  await answerOnTv(tv.page, ['sync'], true);
 }
 
 /** No worker writing the database: the backup's, telemetry's, the licence's and sync's (main.tsx's `idle`). */

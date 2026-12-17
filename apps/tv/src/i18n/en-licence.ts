@@ -38,7 +38,7 @@ export const EN_LICENCE = {
   'licence.allow': "Allow this TV's ID",
   'licence.allowTitle': "Allow Lablo to use this TV's ID?",
   'licence.allowBody': "It starts your free trial, if this TV hasn't had one, and keeps an encrypted backup of your channels and favourites.",
-  'licence.allowId': 'The ID never leaves this TV.',
+  'licence.allowId': "Lablo makes a number from the TV's ID and sends that number, not the ID.",
   'licence.allowYes': 'Allow',
   'licence.allowNo': 'Not now',
   'licence.allowing': 'Starting your free trial…',

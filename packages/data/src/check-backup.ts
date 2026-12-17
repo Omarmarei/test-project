@@ -26,6 +26,7 @@ import { backupDoc } from './logins';
 import type { ProfileDoc, ProfileSnapshot } from './profile';
 import { emptyProfile, listSnapshots, saveProfile, storedProfileDoc } from './profile';
 import { STORE } from './schema';
+import { putTvAnswer } from './tv-answers-store';
 
 /** The checks' own database. */
 export const BACKUP_CHECK_DB = 'lablo-backup-check';
@@ -205,6 +206,8 @@ export async function checkBackup(vector: BackupCheckVector, factory: IDBFactory
     }
   };
   const saveDoc = (doc: ProfileDoc): Promise<void> => withDb((db) => saveProfile(db, doc));
+  /** This TV says yes to the backup (tv-answers.ts): without it nothing is sent. A wipe forgets it. */
+  const sayYes = (): Promise<void> => withDb((db) => transact(db, STORE.kv, 'readwrite', (tx) => putTvAnswer(tx.objectStore(STORE.kv), ['backup'], { yes: true, at: 1, lang: 'en' })));
   /** The requests made since `from`: method and status. */
   const asked = (from: number): string =>
     api.requests
@@ -247,15 +250,13 @@ export async function checkBackup(vector: BackupCheckVector, factory: IDBFactory
       },
     },
     {
-      // The kept master (no scrypt): the GET finds nothing, the PUT stores the envelope.
+      // Nothing before this TV's yes; then, with the kept master (no scrypt), the GET finds nothing and the PUT stores the envelope.
       name: 'backup.upload',
       run: async () => {
-        const db = await openDatabase(factory, { name });
-        try {
-          await saveProfile(db, checkProfile());
-        } finally {
-          db.close();
-        }
+        await saveDoc(checkProfile());
+        const early = await service.upload(call);
+        if (early.state !== 'off' || api.requests.length !== 0) return `sent before a yes: ${early.state}, ${api.requests.length} requests`;
+        await sayYes();
         const result = await service.upload(call);
         const asked = api.requests.map((r) => r.method + ' ' + r.status).join(', ');
         return same('state', result.state, 'sent') + same('requests', asked, 'GET 404, PUT 200') + same('lookupId', String(api.blobs.has(vector.lookupId)), 'true');
@@ -315,6 +316,7 @@ export async function checkBackup(vector: BackupCheckVector, factory: IDBFactory
       run: async () => {
         await deleteDatabase(factory, name);
         await saveDoc(otherProfile());
+        await sayYes();
         const before = api.requests.length;
         const result = await service.upload(call);
         return same('state', result.state, 'held') + same('requests', asked(before), 'GET 200');
@@ -360,6 +362,7 @@ export async function checkBackup(vector: BackupCheckVector, factory: IDBFactory
       run: async () => {
         await deleteDatabase(factory, name);
         await saveDoc(otherProfile());
+        await sayYes();
         const before = api.requests.length;
         const result = await service.replaceHeld(call);
         const again = await service.upload(call);
@@ -371,7 +374,7 @@ export async function checkBackup(vector: BackupCheckVector, factory: IDBFactory
       name: 'backup.off',
       run: async () => {
         const before = api.requests.length;
-        const result = await service.setEnabled({ platform: call.platform, appId: call.appId, secret: call.secret, base: call.base, on: false });
+        const result = await service.setEnabled({ platform: call.platform, appId: call.appId, secret: call.secret, base: call.base, on: false, lang: 'en' });
         const upload = await service.upload(call);
         const status = await service.status(device);
         return (
@@ -387,7 +390,7 @@ export async function checkBackup(vector: BackupCheckVector, factory: IDBFactory
       // On again: the next upload is a first send.
       name: 'backup.on',
       run: async () => {
-        const result = await service.setEnabled({ platform: call.platform, appId: call.appId, secret: call.secret, base: call.base, on: true });
+        const result = await service.setEnabled({ platform: call.platform, appId: call.appId, secret: call.secret, base: call.base, on: true, lang: 'en' });
         const before = api.requests.length;
         const upload = await service.upload(call);
         return same('state', result.state, 'on') + same('upload', upload.state, 'sent') + same('requests', asked(before), 'GET 404, PUT 200');
@@ -430,11 +433,12 @@ export async function checkBackup(vector: BackupCheckVector, factory: IDBFactory
       },
     },
     {
-      // Step 32d3b: a TV that said "Not now" sends under a new backup code (scrypt for the code).
+      // Step 32d3b: a TV that gives no ID sends under a new backup code (scrypt for the code).
       name: 'backup.codeUpload',
       run: async () => {
         await deleteDatabase(factory, name);
         await saveDoc(codeProfile());
+        await sayYes();
         const before = api.requests.length;
         const result = await service.upload(codeCall);
         sentCode = await read(BACKUP_CODE_KEY);
@@ -453,7 +457,7 @@ export async function checkBackup(vector: BackupCheckVector, factory: IDBFactory
         await saveDoc(answersOnly());
         const before = api.requests.length;
         const typed = kept.slice(0, 13).toLowerCase() + ' ' + kept.slice(13);
-        const result = await service.restoreCode({ platform: vector.platform, appId: vector.appId, base: CHECK_BASE, code: typed });
+        const result = await service.restoreCode({ platform: vector.platform, appId: vector.appId, base: CHECK_BASE, code: typed, underId: false });
         if (result.state !== 'restored') return same('state', result.state, 'restored');
         const db = await openDatabase(factory, { name });
         let restored: unknown;
@@ -464,6 +468,7 @@ export async function checkBackup(vector: BackupCheckVector, factory: IDBFactory
         } finally {
           db.close();
         }
+        await sayYes();
         const again = await service.upload(codeCall);
         return (
           same('requests', asked(before), 'GET 200') +

@@ -5,6 +5,10 @@
  * guide-scan.ts) and opens the database at its first call, so an extras worker that nothing has
  * asked yet holds no connection.
  *
+ * - `answerTv`: keeps this TV's own answer to one or more questions (`tv.answers`, tv-answers.ts)
+ *   in one transaction, the others as they are. (The backup's and the sync's switches write theirs
+ *   in their own workers, where the rest of the change happens.)
+ *
  * - `scan` (step 68c): for each of up to `SCAN_TEXTS_MAX` texts, the programmes of every guide's
  *   current generation whose titles hold all its words (core's `scanGuide`: one pass reads every
  *   text not cached, each title normalized once), the `GUIDE_SCAN_MAX` soonest per text and guide,
@@ -30,9 +34,13 @@ import type { GuideVisit } from './guide-scan';
 import { walkGuides } from './guide-scan';
 import type { RpcContext } from './rpc';
 import { NEVER } from './rpc';
+import { transact } from './idb';
+import { STORE } from './schema';
 import type { CancelToken } from './rpc';
 import type { Clock } from './throttle';
 import { Throttle } from './throttle';
+import type { TvAnswers, TvQuestion } from './tv-answers';
+import { putTvAnswer } from './tv-answers-store';
 
 /** Texts one scan takes (step 68d's page follows up to 10). */
 export const SCAN_TEXTS_MAX = 10;
@@ -45,8 +53,16 @@ export interface ExtrasServiceOptions {
   openDb: () => Promise<IDBDatabase>;
   /** The throttle's clock (tests). */
   clock?: Clock;
-  /** The time a scan without `at` is made at (default `Date.now`). */
+  /** The time a scan without `at` is made at, and an answer's (default `Date.now`). */
   now?: () => number;
+}
+
+/** An answer given at this TV: the same one for each of `questions` (one screen may ask two things). */
+export interface TvAnswerRequest {
+  readonly questions: readonly TvQuestion[];
+  readonly yes: boolean;
+  /** The language the question was shown in. */
+  readonly lang: string;
 }
 
 /** What to scan for: raw user texts, normalized as names are. */
@@ -111,7 +127,16 @@ export class ExtrasService {
       setBusy: (req: { busy: boolean }): void => {
         this.throttle.setBusy(req.busy);
       },
+      answerTv: (req: TvAnswerRequest): Promise<TvAnswers> => this.answerTv(req),
     };
+  }
+
+  /** Keeps this TV's answer, with when it was given; answers every answer now kept. */
+  async answerTv(req: TvAnswerRequest): Promise<TvAnswers> {
+    const { questions, yes, lang } = req;
+    if (typeof yes !== 'boolean' || typeof lang !== 'string') throw new TypeError('An answer is a yes or a no, in a language');
+    const at = (this.options.now ?? Date.now)();
+    return transact<TvAnswers>(await this.db(), STORE.kv, 'readwrite', (tx, done) => putTvAnswer(tx.objectStore(STORE.kv), questions, { yes, at, lang }, done));
   }
 
   /** The guide scan (see the module comment). Rejects with a `RangeError` for more than `SCAN_TEXTS_MAX` texts. */

@@ -26,11 +26,10 @@ import {
   sampled,
   scrubbedCrash,
   telemetryHandlers,
-  telemetryOff,
   utf8Length,
 } from './telemetry-service';
 import type { Clock } from './throttle';
-import { freshFactory } from './test-support';
+import { freshFactory, giveAnswers, giveAnswersOnce } from './test-support';
 
 const opened: IDBDatabase[] = [];
 const ports: MessagePort[] = [];
@@ -103,6 +102,8 @@ const idBytes = (n: number): Uint8Array => Uint8Array.from({ length: 16 }, (_, i
 
 function setup(options: { answers?: Answer[]; limit?: 'never' | 'now'; factory?: IDBFactory; now?: () => number } = {}) {
   const factory = options.factory ?? freshFactory();
+  // (Awaited before each opening: a TV that said yes to the reports, unless the test says otherwise.)
+  const said = giveAnswersOnce(factory, { reports: true });
   const api = apiTransport(options.answers);
   const clock = testClock(options.limit, options.now);
   const randoms: number[] = [];
@@ -110,6 +111,7 @@ function setup(options: { answers?: Answer[]; limit?: 'never' | 'now'; factory?:
   let closes = 0;
   const handlers = telemetryHandlers({
     openDb: async () => {
+      await said;
       opens++;
       const db = await openDatabase(factory);
       opened.push(db);
@@ -172,13 +174,6 @@ describe("telemetry's records in kv", () => {
     expect(TELEMETRY_QUEUE_MAX).toBe(200);
     expect(TELEMETRY_TIMEOUT_MS).toBe(20_000);
     expect(TELEMETRY_ID_BYTES).toBe(16);
-  });
-});
-
-describe('telemetryOff', () => {
-  it('is only a profile that says `telemetry: false`', () => {
-    expect(telemetryOff({ v: 9, telemetry: false })).toBe(true);
-    for (const doc of [undefined, null, 'x', 9, { v: 9 }, { v: 9, telemetry: true }, { v: 9, telemetry: 'false' }, { v: 9, telemetry: 0 }]) expect(telemetryOff(doc)).toBe(false);
   });
 });
 
@@ -445,14 +440,14 @@ describe('the telemetry worker: send', () => {
     await t.send(request([start(1), capability(2), funnel('install', 1)]));
     expect(await kv(t.factory, TELEMETRY_QUEUE_KEY)).toHaveLength(3);
     expect(await kv(t.factory, TELEMETRY_FUNNEL_KEY)).toEqual({ install: 1 });
-    await putProfile(t.factory, { telemetry: false });
+    await giveAnswers(t.factory, { reports: false });
     expect(await t.send(request([start(3)]))).toEqual({ state: 'off' });
     expect(t.api.posts).toHaveLength(1);
     for (const key of [TELEMETRY_QUEUE_KEY, TELEMETRY_ID_KEY, TELEMETRY_CAPABILITY_KEY, TELEMETRY_FUNNEL_KEY]) expect(await kv(t.factory, key)).toBeUndefined();
     expect(t.counts()).toEqual({ opens: 2, closes: 2 });
 
     // On again: a new ID, and the same capability is queued again.
-    await putProfile(t.factory, {});
+    await giveAnswers(t.factory, { reports: true });
     expect(await t.send(request([capability(4)]))).toEqual({ state: 'sent', sent: 1, queued: 0 });
     expect(batchOf(t.api.posts[1]!)).toMatchObject({ installId: idText(1), events: [capability(4)] });
     // The new ID's funnel starts again: its install is sent.
@@ -460,8 +455,8 @@ describe('the telemetry worker: send', () => {
     expect(batchOf(t.api.posts[2]!)).toEqual(expect.objectContaining({ installId: idText(1), events: [funnel('install', 5)] }));
   });
 
-  it('posts for a profile with the switch on, or with none', async () => {
-    for (const fields of [{}, { telemetry: true }]) {
+  it("posts after this TV's yes, whatever an older app's profile says", async () => {
+    for (const fields of [{}, { telemetry: false }]) {
       const t = setup();
       await putProfile(t.factory, fields);
       expect(await t.send(request([start(1)]))).toEqual({ state: 'sent', sent: 1, queued: 0 });
@@ -642,6 +637,7 @@ describe('the telemetry worker: send', () => {
 
   it('answers over RPC as the worker serves it', async () => {
     const factory = freshFactory();
+    await giveAnswers(factory, { reports: true });
     const api = apiTransport();
     const channel = new MessageChannel();
     ports.push(channel.port1, channel.port2);

@@ -171,6 +171,8 @@ import type {
   ExtrasClient,
   GuideScanRequest,
   GuideScanResult,
+  TvAnswerRequest,
+  TvAnswers,
   LicenceLinkProgress,
   LicenceLinkRequest,
   LicenceLinkResult,
@@ -1011,8 +1013,8 @@ export class DataEngine {
 
   /**
    * Hands `request.events` to the telemetry queue and posts it (step 33b1), in a telemetry worker
-   * of its own: `sent`, `refused` (gone for good), `failed` (kept), `empty`, or `off` (the
-   * profile's switch: the queue and the install ID are gone).
+   * of its own: `sent`, `refused` (gone for good), `failed` (kept), `empty`, or `off` (this TV
+   * hasn't said yes to the reports: the queue and the install ID are gone).
    */
   sendTelemetry(request: TelemetrySendRequest): Promise<TelemetrySendResult> {
     const start = this.options.startTelemetryWorker;
@@ -1125,6 +1127,24 @@ export class DataEngine {
   startExtras(): void {
     if (this.disposed || this.options.startExtrasWorker === undefined) return;
     this.extrasClientOrStart();
+  }
+
+  /**
+   * Keeps an answer given at this TV (`tv.answers`, @lablo/data's tv-answers.ts), through the extras
+   * worker; `profile()` has it from then on. What follows the profile's changes hears of it too: a
+   * "yes" to the backup or the sync sends what waits.
+   */
+  answerTv(request: TvAnswerRequest): Promise<TvAnswers> {
+    try {
+      return this.extrasClientOrStart()
+        .call('answerTv', request)
+        .then((answers) => {
+          this.options.onProfileChanged?.();
+          return answers;
+        });
+    } catch (error) {
+      return Promise.reject(error);
+    }
   }
 
   /**

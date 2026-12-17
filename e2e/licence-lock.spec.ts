@@ -16,6 +16,7 @@ import { doc, startConfigServer } from './config-server';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_ROWS, SETTINGS_FIRST, fromSettingsRow, goSettingsRow, toSettingsRow } from './settings-rows';
+import { agreeToReports } from './tv-answers';
 
 /**
  * RELAY step 72c: the licence's lock, in English and Arabic, against the e2e config server (a
@@ -96,7 +97,10 @@ for (const { locale, tag } of [
     // The lock on for every TV since yesterday; the check fails at first, so the TV counts its own trial.
     config.serve(devSignedAnswer(doc({ licence: lockingLicence(12, Date.now() - DAY) })));
     const posts = config.telemetry.posts.length;
-    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(config.origin)}`);
+    const query = `locale=${locale}&api=${encodeURIComponent(config.origin)}`;
+    // (The funnel's step below is in the usage reports: this TV said yes to them.)
+    await agreeToReports(remote, query);
+    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, query);
     await settled(live);
     await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
 

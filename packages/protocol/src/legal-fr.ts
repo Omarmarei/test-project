@@ -165,7 +165,7 @@ function privacy(k: LegalFacts): LegalDoc {
         heading: 'Rapports d’utilisation et de plantage',
         paragraphs: [
           `Lablo peut envoyer des rapports anonymes${NB}: la version de l’application et le type de télé, la fréquence à laquelle la lecture démarre, s’interrompt ou échoue (en nombres approximatifs) et le type d’erreur. Ils ne contiennent jamais vos liens, vos identifiants ni les noms des chaînes, et utilisent un numéro d’installation aléatoire qui change après un effacement.`,
-          `Ils sont conservés ${k.retention.telemetry}${NB}jours. Vous pouvez les désactiver dans les Paramètres.`,
+          `Ils restent désactivés tant que vous ne les activez pas dans les Paramètres, et vous pouvez les y désactiver en tout temps. Les rapports déjà envoyés sont conservés ${k.retention.telemetry}${NB}jours.`,
         ],
       },
       {

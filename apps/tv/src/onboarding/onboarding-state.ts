@@ -177,11 +177,6 @@ export interface OnboardingOptions {
    * `trialWeeksAtStake`), `null` where none is at stake. The consent screen follows it.
    */
   readonly trial?: ReadonlySignal<number | null>;
-  /**
-   * Told each time the consent screen shows (step 63b): its note says what telemetry sends, and
-   * the app starts sending from there.
-   */
-  readonly noted?: () => void;
 }
 
 /**
@@ -400,7 +395,6 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
     onSelect: () => {
       answer({ disclaimerAt: clock() });
       nav.push(consentSpec);
-      options.noted?.();
     },
   };
 

@@ -16,6 +16,7 @@ import { appIdle, pinFields, restartWith } from './profile-edit';
 import { toRemindable } from './reminder-clock';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { answerOnTv } from './tv-answers';
 
 /**
  * RELAY step 96i2 (docs/design/ux-pass.md L2): the one-time tips, through the start's budget and
@@ -364,6 +365,8 @@ test(`"What's new" gives the start to the trial's card (step 96i5): none after i
   config.licence.next = trial();
   await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, query));
   await expect.poll(() => tipsShown(page)).toEqual([NEW]);
+  // (The card's answer is in the usage reports, below: this TV says yes to them, read at its next start.)
+  await answerOnTv(page, ['reports'], true);
   config.licence.next = trial();
   await restartWith(page, { tipsShown: [] }, `/?${query}`);
   await expect.poll(() => shownAlert(page).then((shown) => shown.id), { timeout: 20_000 }).toBe('trial-ends');

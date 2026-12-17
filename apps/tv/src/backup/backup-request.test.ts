@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backupRequest, declinedOf } from './backup-request';
+import { answersOf, backupRequest } from './backup-request';
 
 const BUILD = { platform: 'webos', appId: 'com.lablo.iptv' };
 
@@ -16,18 +16,18 @@ function platform(answer: () => Promise<string | null>) {
 }
 
 describe('backupRequest', () => {
-  it('reads the device ID after "Allow" and passes it with the build', async () => {
+  it('reads the device ID after a yes and passes it with the build', async () => {
     const p = platform(() => Promise.resolve('LGUDID-1'));
     expect(await backupRequest(p, true, BUILD)).toEqual({ platform: 'webos', appId: 'com.lablo.iptv', secret: 'LGUDID-1' });
     expect(p.calls()).toBe(1);
   });
 
   it.each([
-    ['"Not now"', false],
+    ['a no', false],
     ['no answer yet', null],
-  ])('never reads the device ID with %s, and asks for the backup code', async (_, consent) => {
+  ])('never reads the device ID with %s, and asks for the backup code', async (_, said) => {
     const p = platform(() => Promise.resolve('LGUDID-1'));
-    expect(await backupRequest(p, consent, { platform: 'tizen', appId: 'LabloIPTV1.Lablo' })).toEqual({ platform: 'tizen', appId: 'LabloIPTV1.Lablo', secret: null });
+    expect(await backupRequest(p, said, { platform: 'tizen', appId: 'LabloIPTV1.Lablo' })).toEqual({ platform: 'tizen', appId: 'LabloIPTV1.Lablo', secret: null });
     expect(p.calls()).toBe(0);
   });
 
@@ -58,8 +58,11 @@ describe('backupRequest', () => {
   });
 });
 
-describe('declinedOf (step 78x1b: no free trial)', () => {
-  it('is true only after "Not now"; not asked yet keeps a trial, as "Allow" does', () => {
-    expect([declinedOf(false), declinedOf(null), declinedOf(true)]).toEqual([true, false, false]);
+describe('answersOf', () => {
+  it("reads this TV's own record beside the profile, never the profile's old fields", () => {
+    const profile = (tv: unknown) => ({ doc: { v: 10, onboarding: { consent: true }, sources: [] }, newer: false, migratedFrom: null, tv }) as never;
+    const backup = { yes: true, at: 5, lang: 'ar' };
+    expect(answersOf(profile({ v: 1, backup }))).toEqual({ v: 1, backup });
+    for (const none of [null, profile(undefined), profile('broken'), profile({ v: 1, backup: true })]) expect(answersOf(none)).toEqual({ v: 1 });
   });
 });

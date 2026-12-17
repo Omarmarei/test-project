@@ -166,10 +166,13 @@ export type { GunzipMode } from './gunzip';
 export { GzipError, MaybeGunzip, hasNativeGunzip } from './gunzip';
 
 // The extras worker (RELAY steps 62b and 68c): its service, the guide scan and the walk over the guides.
-export type { ExtrasServiceOptions, GuideScanFound, GuideScanRequest, GuideScanResult, TextScan } from './extras-service';
+export type { ExtrasServiceOptions, GuideScanFound, GuideScanRequest, GuideScanResult, TextScan, TvAnswerRequest } from './extras-service';
 export { ExtrasService, SCAN_CACHE_TEXTS, SCAN_SHIFT_MARGIN, SCAN_TEXTS_MAX } from './extras-service';
 export type { GuideFound, GuidePass, GuideVisit, WalkOptions, WalkResult } from './guide-scan';
 export { GuideScanError, MAX_PASSES, SCAN_CHUNK, walkGuides } from './guide-scan';
+// This TV's own answers (`tv.answers`): what may leave it.
+export type { TvAgreement, TvAnswer, TvAnswers, TvQuestion } from './tv-answers';
+export { TV_ANSWERS_KEY, answeredYes, readTvAnswers, saidYes } from './tv-answers';
 export type { Clock, DutyCycle, ThrottleOptions, ThrottleStats } from './throttle';
 export { BUSY_MAX_MS, BUSY_POLL_MS, LOW_TIER_DUTY, REAL_CLOCK, Throttle, YIELD_EVERY_MS } from './throttle';
 
@@ -316,7 +319,7 @@ export type {
   OldCopy,
   SentRecord,
 } from './backup-service';
-export { BACKUP_CODE_KEY, BACKUP_MASTER_KEY, BACKUP_OFF_KEY, BACKUP_SENT_KEY, BackupService, backupHandlers, readMasterRecord, readSentRecord, secretCheck } from './backup-service';
+export { BACKUP_CODE_KEY, BACKUP_MASTER_KEY, BACKUP_SENT_KEY, BackupService, backupHandlers, readMasterRecord, readSentRecord, secretCheck } from './backup-service';
 export { BACKUP_PLAIN_MAX_BYTES, backupPlain, profileHash, readBackupPlain } from './backup-plain';
 export type { BackupAnswer } from './backup-api';
 export { BACKUP_ANSWER_MAX_BYTES, BACKUP_TIMEOUT_MS, BackupApi, envelopeBody, readEnvelope } from './backup-api';
@@ -359,7 +362,6 @@ export {
   samplePoint,
   sampled,
   telemetryHandlers,
-  telemetryOff,
   utf8Length,
 } from './telemetry-service';
 

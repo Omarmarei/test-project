@@ -19,6 +19,7 @@ import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow } from './settings-rows';
+import { answersOnTv } from './tv-answers';
 
 /**
  * RELAY step 73b1: Your TVs and "Type a Lablo code" against the real API (`next start` and
@@ -182,21 +183,32 @@ for (const { locale, tag } of [
         expect(front.forwarded.filter((f) => f.path === '/v1/licence/seats' && f.method === 'POST').map((f) => f.status)).toEqual([200]);
       });
 
-      await test.step('"Keep this TV in sync" (step 80f3): off, nothing sent; on again, a sync with the real API at once, "Synced just now"', async () => {
+      await test.step('"Keep this TV in sync" (step 80f3): off until this TV says yes, nothing sent; on, a sync with the real API at once; off and on again, "Synced just now"', async () => {
         const row = page.getByTestId('licence-sync');
         const synced = (): number[] => front.forwarded.filter((f) => f.path.startsWith('/v1/sync/') && f.method === 'POST').map((f) => f.status);
         const pulls = (): number[] => front.forwarded.filter((f) => f.path === '/v1/sync/pull' && f.method === 'POST').map((f) => f.status);
-        // On, the default. Making the code asked for a pull at once (step 80g): its first sync.
-        await expect(row).toHaveAttribute('data-line', 'synced', { timeout: 30_000 });
-        expect([await row.getAttribute('aria-checked'), await text(page, 'licence-sync-value')]).toEqual(['true', words['backup.on']]);
-        await expect.poll(() => synced().length).toBeGreaterThanOrEqual(1);
-        const before = pulls().length;
+        /** Off (step 96m2, T8): what the TV keeps instead, and no status line. */
+        const saysOff = async (): Promise<void> => {
+          await expect(row).toHaveAttribute('aria-checked', 'false');
+          expect([await text(page, 'licence-sync-value'), await text(page, 'licence-sync-what')]).toEqual([words['backup.off'], words['licence.syncOff']]);
+          await expect(page.getByTestId('licence-sync-line')).toHaveCount(0);
+        };
+        // Making the code asked for a run (step 80g): with no yes of this TV's it sent nothing.
+        await expect(row).toHaveAttribute('data-line', 'off', { timeout: 30_000 });
+        await saysOff();
+        expect(synced()).toEqual([]);
+        expect((await answersOnTv(page)).sync).toBeUndefined();
+        // On: the first sync at once.
         await remote.go('DOWN', 'licence-tvs/sync/0');
         await remote.press('OK');
-        await expect(row).toHaveAttribute('aria-checked', 'false');
-        // Off (step 96m2, T8): what the TV keeps instead, and no status line.
-        expect([await text(page, 'licence-sync-value'), await text(page, 'licence-sync-what')]).toEqual([words['backup.off'], words['licence.syncOff']]);
-        await expect(page.getByTestId('licence-sync-line')).toHaveCount(0);
+        await expect(row).toHaveAttribute('data-line', 'synced', { timeout: 60_000 });
+        expect([await row.getAttribute('aria-checked'), await text(page, 'licence-sync-value')]).toEqual(['true', words['backup.on']]);
+        expect((await answersOnTv(page)).sync).toBe(true);
+        expect(synced().length).toBeGreaterThanOrEqual(1);
+        const before = pulls().length;
+        await remote.press('OK');
+        await saysOff();
+        await expect.poll(async () => (await answersOnTv(page)).sync).toBe(false);
         expect(await focus(page)).toBe('licence-tvs/sync/0');
         await remote.press('OK');
         await expect(row).toHaveAttribute('data-line', 'synced', { timeout: 60_000 });

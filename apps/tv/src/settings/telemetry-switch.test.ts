@@ -1,4 +1,5 @@
-import type { LoadedProfile, ProfileEdit } from '@lablo/data';
+import type { LoadedProfile, TvAnswers } from '@lablo/data';
+import type { TvAnswerRequest } from '@lablo/data/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TelemetrySwitchEngine } from './telemetry-switch';
 import { createTelemetrySwitch } from './telemetry-switch';
@@ -16,26 +17,27 @@ function held<T>(into: Held<T>[]): Promise<T> {
   });
 }
 
-/** A stored profile: off when it says `telemetry: false`. */
+/** This TV's answers as the worker keeps them. */
+const kept = (on: boolean): TvAnswers => ({ v: 1, reports: { yes: on, at: 1, lang: 'en' } });
+
+/** A stored profile, whose older switch says the opposite, beside this TV's answer about the reports. */
 function stored(on: boolean): LoadedProfile {
-  const doc: Record<string, unknown> = { v: 1, sources: [] };
-  if (!on) doc['telemetry'] = false;
-  return { doc, newer: false, migratedFrom: null } as unknown as LoadedProfile;
+  return { doc: { v: 1, sources: [], telemetry: !on }, newer: false, migratedFrom: null, tv: kept(on) } as unknown as LoadedProfile;
 }
 
 /** A data engine and main's telemetry whose answers are held until the test gives them, all calls in one log. */
 class Fakes implements TelemetrySwitchEngine {
   readonly log: string[] = [];
   readonly profiles: Held<LoadedProfile | null>[] = [];
-  readonly edits: Held<boolean>[] = [];
+  readonly answers: Held<TvAnswers>[] = [];
   readonly sets: Held<void>[] = [];
   profile(): Promise<LoadedProfile | null> {
     this.log.push('profile');
     return held(this.profiles);
   }
-  editProfile(edit: ProfileEdit): Promise<boolean> {
-    this.log.push(`edit ${edit.kind} ${String((edit as { on?: boolean }).on)}`);
-    return held(this.edits);
+  answerTv(request: TvAnswerRequest): Promise<TvAnswers> {
+    this.log.push(`answer ${request.questions.join('+')} ${String(request.yes)} ${request.lang}`);
+    return held(this.answers);
   }
   readonly setOn = (on: boolean): Promise<void> => {
     this.log.push(`setOn ${String(on)}`);
@@ -52,7 +54,7 @@ const flush = async (): Promise<void> => {
 
 function setup() {
   const fakes = new Fakes();
-  const row = createTelemetrySwitch({ engine: fakes, setOn: fakes.setOn });
+  const row = createTelemetrySwitch({ engine: fakes, lang: () => 'ar', setOn: fakes.setOn });
   return { fakes, row };
 }
 
@@ -71,7 +73,7 @@ afterEach(() => {
 });
 
 describe('the usage reports’ switch (RELAY step 33b3)', () => {
-  it('reads the stored switch at each opening: no value until it answers, on unless the profile says false', async () => {
+  it('reads the stored switch at each opening: no value until it answers, on only after a yes at this TV', async () => {
     const t = setup();
     expect(t.row.value.value).toBeNull();
     t.row.read();
@@ -86,11 +88,18 @@ describe('the usage reports’ switch (RELAY step 33b3)', () => {
     t.fakes.lastProfile().resolve(stored(false));
     await flush();
     expect(t.row.value.value).toBe(false);
-    // No profile yet reads as on, as main's start does.
+    // No profile yet reads as off, as main's start does.
+    t.row.read();
+    t.fakes.lastProfile().resolve({ ...stored(true), tv: undefined });
+    await flush();
+    expect(t.row.value.value).toBe(false);
+    t.row.read();
+    t.fakes.lastProfile().resolve(stored(true));
+    await flush();
     t.row.read();
     t.fakes.lastProfile().resolve(null);
     await flush();
-    expect(t.row.value.value).toBe(true);
+    expect(t.row.value.value).toBe(false);
     expect(t.row.busy.value).toBe(false);
     expect(t.row.failed.value).toBe(false);
   });
@@ -124,20 +133,17 @@ describe('the usage reports’ switch (RELAY step 33b3)', () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
-  it('switches on OK: the edit first, the profile read back, then main told what it stored; busy until main has cleared', async () => {
+  it('switches on OK: the answer kept first, with the language it was given in, then main told what is stored; busy until main has cleared', async () => {
     const t = await readAs(true);
     t.row.press();
     expect(t.row.busy.value).toBe(true);
     expect(t.row.pending.value).toBe(1);
-    expect(t.fakes.log).toEqual(['edit telemetry false']);
-    t.fakes.edits[0]!.resolve(true);
-    await flush();
-    expect(t.fakes.log).toEqual(['edit telemetry false', 'profile']);
-    // Still "On" until the stored switch is read back.
+    expect(t.fakes.log).toEqual(['answer reports false ar']);
+    // Still "On" until the worker says what it kept.
     expect(t.row.value.value).toBe(true);
-    t.fakes.lastProfile().resolve(stored(false));
+    t.fakes.answers[0]!.resolve(kept(false));
     await flush();
-    expect(t.fakes.log).toEqual(['edit telemetry false', 'profile', 'setOn false']);
+    expect(t.fakes.log).toEqual(['answer reports false ar', 'setOn false']);
     expect(t.row.value.value).toBe(false);
     expect(t.row.failed.value).toBe(false);
     // Main's clearing send is still out: busy, counted.
@@ -151,13 +157,11 @@ describe('the usage reports’ switch (RELAY step 33b3)', () => {
     // And on again.
     t.fakes.log.length = 0;
     t.row.press();
-    t.fakes.edits[1]!.resolve(true);
-    await flush();
-    t.fakes.lastProfile().resolve(stored(true));
+    t.fakes.answers[1]!.resolve(kept(true));
     await flush();
     t.fakes.sets[1]!.resolve();
     await flush();
-    expect(t.fakes.log).toEqual(['edit telemetry true', 'profile', 'setOn true']);
+    expect(t.fakes.log).toEqual(['answer reports true ar', 'setOn true']);
     expect(t.row.value.value).toBe(true);
     expect(t.row.busy.value).toBe(false);
   });
@@ -167,29 +171,24 @@ describe('the usage reports’ switch (RELAY step 33b3)', () => {
     t.row.press();
     t.row.press();
     t.row.read();
-    expect(t.fakes.log).toEqual(['edit telemetry false']);
-    t.fakes.edits[0]!.resolve(true);
-    await flush();
-    t.fakes.lastProfile().resolve(stored(false));
+    expect(t.fakes.log).toEqual(['answer reports false ar']);
+    t.fakes.answers[0]!.resolve(kept(false));
     await flush();
     t.row.press();
     t.row.read();
-    expect(t.fakes.log).toEqual(['edit telemetry false', 'profile', 'setOn false']);
+    expect(t.fakes.log).toEqual(['answer reports false ar', 'setOn false']);
     t.fakes.sets[0]!.resolve();
     await flush();
     t.row.press();
-    expect(t.fakes.log[t.fakes.log.length - 1]).toBe('edit telemetry true');
+    expect(t.fakes.log[t.fakes.log.length - 1]).toBe('answer reports true ar');
   });
 
-  it('says a change didn’t take when the stored switch isn’t what was asked, and follows the stored one', async () => {
+  it('says a change didn’t take when what is stored isn’t what was asked, and follows the stored one', async () => {
     const t = await readAs(true);
     t.row.press();
-    // A newer app's profile: the edit changes nothing.
-    t.fakes.edits[0]!.resolve(false);
+    t.fakes.answers[0]!.resolve(kept(true));
     await flush();
-    t.fakes.lastProfile().resolve(stored(true));
-    await flush();
-    expect(t.fakes.log).toEqual(['edit telemetry false', 'profile', 'setOn true']);
+    expect(t.fakes.log).toEqual(['answer reports false ar', 'setOn true']);
     expect(t.row.value.value).toBe(true);
     expect(t.row.failed.value).toBe(true);
     t.fakes.sets[0]!.resolve();
@@ -199,9 +198,7 @@ describe('the usage reports’ switch (RELAY step 33b3)', () => {
     // The next OK clears it, and so does an opening.
     t.row.press();
     expect(t.row.failed.value).toBe(false);
-    t.fakes.edits[1]!.resolve(true);
-    await flush();
-    t.fakes.lastProfile().resolve(stored(true));
+    t.fakes.answers[1]!.resolve(kept(true));
     await flush();
     t.fakes.sets[1]!.resolve();
     await flush();
@@ -210,38 +207,28 @@ describe('the usage reports’ switch (RELAY step 33b3)', () => {
     expect(t.row.failed.value).toBe(false);
   });
 
-  it('says so when the edit or its read-back fails, changes nothing and tells main nothing', async () => {
+  it('says so when the answer can’t be kept, changes nothing and tells main nothing', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const t = await readAs(true);
     t.row.press();
-    t.fakes.edits[0]!.reject(new Error('quota'));
+    t.fakes.answers[0]!.reject(new Error('quota'));
     await flush();
-    expect(t.fakes.log).toEqual(['edit telemetry false']);
+    expect(t.fakes.log).toEqual(['answer reports false ar']);
     expect(t.row.value.value).toBe(true);
     expect(t.row.failed.value).toBe(true);
     expect(t.row.busy.value).toBe(false);
     expect(t.row.pending.value).toBe(0);
     expect(warn).toHaveBeenCalledWith("The usage reports' switch could not be changed", expect.any(Error));
 
-    t.row.press();
-    t.fakes.edits[1]!.resolve(true);
-    await flush();
-    t.fakes.lastProfile().reject(new Error('gone'));
-    await flush();
-    expect(t.fakes.log).toEqual(['edit telemetry false', 'edit telemetry false', 'profile']);
-    expect(t.row.value.value).toBe(true);
-    expect(t.row.failed.value).toBe(true);
-    expect(t.row.busy.value).toBe(false);
-
     // An engine that throws at once is a failed change too.
     const engine: TelemetrySwitchEngine = {
       profile: () => Promise.resolve(stored(true)),
-      editProfile: () => {
+      answerTv: () => {
         throw new Error('closed');
       },
     };
     const setOn = vi.fn(() => Promise.resolve());
-    const row = createTelemetrySwitch({ engine, setOn });
+    const row = createTelemetrySwitch({ engine, lang: () => 'en', setOn });
     row.read();
     await flush();
     row.press();
@@ -273,9 +260,7 @@ describe('the usage reports’ switch (RELAY step 33b3)', () => {
     t.row.read();
     const opening = t.fakes.lastProfile();
     t.row.press();
-    t.fakes.edits[0]!.resolve(true);
-    await flush();
-    t.fakes.lastProfile().resolve(stored(false));
+    t.fakes.answers[0]!.resolve(kept(false));
     await flush();
     opening.resolve(stored(true));
     await flush();
@@ -286,18 +271,16 @@ describe('the usage reports’ switch (RELAY step 33b3)', () => {
     const t = await readAs(true);
     t.row.press();
     t.row.dispose();
-    t.fakes.edits[0]!.resolve(true);
+    t.fakes.answers[0]!.resolve(kept(false));
     await flush();
-    t.fakes.lastProfile().resolve(stored(false));
-    await flush();
-    expect(t.fakes.log).toEqual(['edit telemetry false', 'profile', 'setOn false']);
+    expect(t.fakes.log).toEqual(['answer reports false ar', 'setOn false']);
     expect(t.row.value.value).toBe(true);
     expect(t.row.failed.value).toBe(false);
     t.fakes.sets[0]!.resolve();
     await flush();
     t.row.read();
     t.row.press();
-    expect(t.fakes.log).toHaveLength(3);
+    expect(t.fakes.log).toHaveLength(2);
 
     // A read out when disposed, and a failed change, change nothing.
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -316,7 +299,7 @@ describe('the usage reports’ switch (RELAY step 33b3)', () => {
     const w = await readAs(true);
     w.row.press();
     w.row.dispose();
-    w.fakes.edits[0]!.reject(new Error('gone'));
+    w.fakes.answers[0]!.reject(new Error('gone'));
     await flush();
     expect(w.row.failed.value).toBe(false);
     expect(w.row.busy.value).toBe(false);

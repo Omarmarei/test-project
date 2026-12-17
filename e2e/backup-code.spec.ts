@@ -14,13 +14,14 @@ import { settled, startWatching, toSourceRow, toSourceTypes, trackErrors, typeIn
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, toSettingsRow } from './settings-rows';
 import { misfits } from './text-fit';
+import { answersOnTv } from './tv-answers';
 
 /**
  * "Restore with a backup code" at the first start (RELAY step 32d3c), against the stand-in API on
- * the test's config server (`?api=`). The browser build reads no device ID without `?device=`,
- * so the backup goes under the backup code, as on a TV after "Not now":
- * - English: onboarding with "Not now" and a playlist, an upload (`sent`), the code read from
- *   Settings › Backup; the TV wiped, onboarding again (no look-up: no device ID), "Not now", the
+ * the test's config server (`?api=`). The browser build gives no device ID without `?device=`,
+ * so the backup goes under the backup code, as on a TV that said "Allow" and gives none:
+ * - English: onboarding with "Allow" and a playlist, an upload (`sent`), the code read from
+ *   Settings › Backup; the TV wiped, onboarding again (no look-up: no device ID), "Allow", the
  *   source screen's last row; a code that isn't one (its problem), one with no backup ("No backup
  *   was found"), then the real one typed in lower case with spaces: "Welcome back", the live list
  *   with the playlist's channels, Settings › Backup showing the same code, and the next upload
@@ -30,6 +31,8 @@ import { misfits } from './text-fit';
  * - English, on a TV that said "Allow" (step 98b1; `?device=`): another TV's code brings its
  *   sources, this TV's own answer stays, its first upload goes under its own ID, and the other
  *   TV's backup is left as it was.
+ * - English, on a TV that said "Not now": the code still brings the sources; this TV keeps no backup
+ *   (off in Settings, with nothing asked of the server), and the other TV's is left as it was.
  * - The four languages, with and without Larger text (step 98f2): whose code to type is said over
  *   the field; with the app's own keyboard open, and with an answer under the field, every text is
  *   in its box and on the screen, and the field isn't under the keyboard.
@@ -106,28 +109,8 @@ function storedUrls(page: Page): Promise<string[] | null> {
   );
 }
 
-/** The current profile's answer about the TV's ID. */
-function storedConsent(page: Page): Promise<unknown> {
-  return page.evaluate(
-    () =>
-      new Promise<unknown>((resolve, reject) => {
-        const open = indexedDB.open('lablo');
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const db = open.result;
-          const read = db.transaction('profile').objectStore('profile').get('current');
-          read.onsuccess = () => {
-            db.close();
-            resolve((read.result as { doc: { onboarding: { consent: unknown } } }).doc.onboarding.consent);
-          };
-          read.onerror = () => reject(read.error);
-        };
-      }),
-  );
-}
-
-/** Onboarding from its first screen in `rtl`'s language with "Not now" (or "Allow"), to the source screen's first row. */
-async function toSources(remote: RemoteDriver, rtl: boolean, allow = false): Promise<Locator> {
+/** Onboarding from its first screen in `rtl`'s language with "Allow" (or "Not now"), to the source screen's first row. */
+async function toSources(remote: RemoteDriver, rtl: boolean, allow = true): Promise<Locator> {
   const onboarding = remote.page.getByTestId('onboarding');
   await expect(onboarding).toHaveAttribute('data-ready', 'true');
   await remote.expectFocus(rtl ? 'language/languages/1' : 'language/languages/0');
@@ -184,7 +167,7 @@ test('English: the code from Settings typed after a wipe brings the sources back
   const remote = new RemoteDriver(page);
   await withServer(async (server) => {
     const host = server.origin.replace(/^http:\/\//, '');
-    // Onboarding with "Not now" and a playlist; an upload under the backup code.
+    // Onboarding with "Allow" and a playlist; this TV gives no ID, so an upload under the backup code.
     await page.goto(`/?api=${server.origin}&locale=en-US`);
     const first = await toSources(remote, false);
     await toSourceRow(remote, 'm3u');
@@ -328,7 +311,7 @@ test('English: a TV that said "Allow" takes the sources from another TV\'s code,
   const remote = new RemoteDriver(page);
   await withServer(async (server) => {
     const host = server.origin.replace(/^http:\/\//, '');
-    // The other TV: "Not now", a playlist, its backup under its code.
+    // The other TV: "Allow", no ID to give, a playlist, its backup under its code.
     await page.goto(`/?api=${server.origin}&locale=en-US`);
     const first = await toSources(remote, false);
     await toSourceRow(remote, 'm3u');
@@ -347,7 +330,7 @@ test('English: a TV that said "Allow" takes the sources from another TV\'s code,
     // This TV, with a device ID and "Allow".
     await wipe(page);
     await page.goto(`/?device=LGUDID-98B1&api=${server.origin}&locale=en-US`);
-    const onboarding = await toSources(remote, false, true);
+    const onboarding = await toSources(remote, false);
     for (let i = 1; i <= 3; i += 1) await remote.go('DOWN', `source/types/${i}`);
     await remote.go('OK', 'restore-code/field/0');
     await typeInto(remote, onboarding, 'code', code);
@@ -357,7 +340,7 @@ test('English: a TV that said "Allow" takes the sources from another TV\'s code,
     await expect(live).toHaveAttribute('data-status', 'ready', { timeout: 20_000 });
     await expect(live).toContainText('Family News');
     expect(await storedUrls(page)).toEqual([`${server.origin}/list.m3u`]);
-    expect(await storedConsent(page)).toBe(true);
+    expect(await answersOnTv(page)).toEqual({ trialId: true, backup: true });
 
     // Its backup goes under its own ID, and the other TV's stays as it was.
     await appIdle(page);
@@ -368,6 +351,55 @@ test('English: a TV that said "Allow" takes the sources from another TV\'s code,
     expect(server.backup.requests.filter((r) => r.method === 'PUT').map((r) => r.lookupId === theirs[0]![0])).toEqual([true, false]);
     const backup = await openBackup(remote);
     await expect(backup).toHaveAttribute('data-source', 'device');
+    await expect(page.getByTestId('backup-code')).toHaveCount(0);
+  });
+  expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
+});
+
+test('English: a TV that said "Not now" takes the sources from another TV\'s code, and keeps no backup of them', async ({ page }) => {
+  test.setTimeout(150_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  await withServer(async (server) => {
+    const host = server.origin.replace(/^http:\/\//, '');
+    // The other TV: its backup under its code.
+    await page.goto(`/?api=${server.origin}&locale=en-US`);
+    const first = await toSources(remote, false);
+    await toSourceRow(remote, 'm3u');
+    await remote.go('OK', 'form/fields/0');
+    await typeInto(remote, first, 'playlist', `${host}/list.m3u`);
+    await remote.go('DOWN', 'form/fields/2');
+    await remote.go('DOWN', 'form/actions/0');
+    await startWatching(remote, first, 20_000);
+    await appIdle(page);
+    expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('sent');
+    await openBackup(remote);
+    const code = (await page.getByTestId('backup-code').getAttribute('data-code')) ?? '';
+    const theirs = [...server.backup.blobs];
+    expect(theirs).toHaveLength(1);
+
+    // This TV: "Not now", then the code.
+    await wipe(page);
+    const before = server.backup.requests.length;
+    await page.goto(`/?api=${server.origin}&locale=en-US`);
+    const onboarding = await toSources(remote, false, false);
+    await toSourceRow(remote, 'restore');
+    await remote.go('OK', 'restore-code/field/0');
+    await typeInto(remote, onboarding, 'code', code);
+    await remote.press('OK');
+    await expect(page.getByTestId('backup-start')).toHaveAttribute('data-screen', 'welcome', { timeout: 20_000 });
+    const live = page.getByTestId('live');
+    await expect(live).toHaveAttribute('data-status', 'ready', { timeout: 20_000 });
+    await expect(live).toContainText('Family News');
+    expect(await storedUrls(page)).toEqual([`${server.origin}/list.m3u`]);
+    // The other TV's profile brought no "yes" with it: one GET, for the code, and no upload.
+    expect(await answersOnTv(page)).toEqual({ trialId: false, backup: false });
+    await appIdle(page);
+    expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('off');
+    expect(asked(server, before)).toEqual(['GET 200']);
+    expect([...server.backup.blobs]).toEqual(theirs);
+    const backup = await openBackup(remote);
+    await expect(backup).toHaveAttribute('data-on', 'false');
     await expect(page.getByTestId('backup-code')).toHaveCount(0);
   });
   expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);

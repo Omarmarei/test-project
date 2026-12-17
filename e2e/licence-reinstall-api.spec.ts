@@ -20,6 +20,7 @@ import { doc } from './config-server';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
+import { allowOnWelcome } from './tv-answers';
 
 /**
  * RELAY step 74b: after a purchase, a reinstall, then a refund, against the real API (`next start`
@@ -231,7 +232,7 @@ for (const { locale, tag } of [
         await page.unroute(CHECK);
         const before = posts('/v1/licence/check').length;
         await page.goto(`/?${query}`);
-        await expect(page.getByTestId('backup-start')).toHaveAttribute('data-screen', 'welcome', { timeout: 30_000 });
+        await allowOnWelcome(page);
         await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
         await settled(page.getByTestId('live'));
         await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.ends, v.seats, v.household])), { timeout: 30_000 }).toEqual(['licensed', null, 1, true]);
