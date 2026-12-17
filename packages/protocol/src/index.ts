@@ -34,6 +34,7 @@ export {
   killRule,
   LICENCE_RULES_MAX,
   LICENCE_TOKEN_KEYS_MAX,
+  OFFER_COUNTRIES_MAX,
   licencePolicy,
   licenceRule,
   licenceWebRule,
@@ -112,8 +113,8 @@ export type {
   WebProduct,
 } from './licence';
 
-export { compareVersions, licenceRuleFor, matchesRule, RULE_DAY_MS, trialEndsAt, versionParts } from './rules';
-export type { RuleInput, RuleMatch } from './rules';
+export { compareVersions, licenceRuleFor, matchesRule, offeredIn, RULE_DAY_MS, trialEndsAt, versionParts } from './rules';
+export type { OfferedCountries, RuleInput, RuleMatch } from './rules';
 
 export {
   pairCode,

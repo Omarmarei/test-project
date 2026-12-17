@@ -19,19 +19,19 @@ const DAY = 86_400_000;
 const row = (country: string, product: WebPriceRow['product'], currency: string, amount: string, validFrom = T0 - DAY, validTo: number | null = null): WebPriceRow => ({ country, product, currency, amount, validFrom, validTo });
 const EGYPT: CountryFlags = { country: 'EG', lock: false, qrOnly: true };
 const book = (rows: WebPriceRow[], countries: CountryFlags[] = [EGYPT]): PriceBookRead => ({ inCharge: true, rows, payable: [], countries, floors: {} });
-const DEFAULT = [row('*', 'one', 'USD', '12.99'), row('*', 'home', 'USD', '24.99')];
+const DEFAULT = [row('US', 'one', 'USD', '12.99'), row('US', 'home', 'USD', '24.99')];
 
 describe('the live prices at an instant', () => {
   it('take a row from its `validFrom` up to its `validTo`, to the millisecond, and are off with none live', () => {
-    const read = book([row('*', 'one', 'USD', '12.99', T0, T0 + DAY)]);
+    const read = book([row('US', 'one', 'USD', '12.99', T0, T0 + DAY)]);
     expect(bookPricesAt(read, T0 - 1)).toBeNull();
-    expect(bookPricesAt(read, T0)?.get('*')).toStrictEqual({ currency: 'USD', one: '12.99', qrOnly: false });
-    expect(bookPricesAt(read, T0 + DAY - 1)?.get('*')).toStrictEqual({ currency: 'USD', one: '12.99', qrOnly: false });
+    expect(bookPricesAt(read, T0)?.get('US')).toStrictEqual({ currency: 'USD', one: '12.99', qrOnly: false });
+    expect(bookPricesAt(read, T0 + DAY - 1)?.get('US')).toStrictEqual({ currency: 'USD', one: '12.99', qrOnly: false });
     expect(bookPricesAt(read, T0 + DAY)).toBeNull();
     expect(bookPricesAt(book([]), T0)).toBeNull();
   });
 
-  it('replace `*` with a country’s rows as a set, never per product', () => {
+  it('are each country’s own rows, and none for another; an old `*` row sells nothing', () => {
     const prices = bookPricesAt(book([...DEFAULT, row('AE', 'home', 'AED', '92.00')]), T0);
     expect(prices?.get('AE')).toStrictEqual({ currency: 'AED', home: '92.00', qrOnly: false });
     expect(saleOffers(prices!, 'AE', 'code')).toStrictEqual([{ product: 'home', amount: '92.00', currency: 'AED' }]);
@@ -39,6 +39,12 @@ describe('the live prices at an instant', () => {
       { product: 'home', amount: '24.99', currency: 'USD' },
       { product: 'one', amount: '12.99', currency: 'USD' },
     ]);
+    const old = [row('*', 'one', 'USD', '9.99'), row('*', 'home', 'USD', '19.99')];
+    const withOld = bookPricesAt(book([...DEFAULT, ...old]), T0)!;
+    expect([...withOld.keys()]).toStrictEqual(['US']);
+    for (const country of ['SA', 'EG', null]) for (const route of ['code', 'household'] as const) expect(saleOffers(withOld, country, route), `${country} ${route}`).toStrictEqual([]);
+    // Alone, the sale is off.
+    expect(bookPricesAt(book(old), T0)).toBeNull();
   });
 
   it('refuse rows the panel never writes: two currencies live in one country, two prices of one product, an upgrade alone, a zero', () => {
@@ -56,32 +62,26 @@ describe('the live prices at an instant', () => {
     expect(bookPricesAt(book([row('SA', 'one', 'SAR', '49.00'), row('SA', 'home', 'USD', '24.99', T0 + DAY)]), T0)?.get('SA')).toStrictEqual({ currency: 'SAR', one: '49.00', qrOnly: false });
   });
 
-  it('apply a country’s rules with or without rows of its own (94e review line 1), the default’s prices standing in', () => {
+  it('sell nothing for a country that has rules and no rows of its own', () => {
     const prices = bookPricesAt(book(DEFAULT, [EGYPT, { country: 'SA', lock: true, qrOnly: false }, { country: 'AE', lock: false, qrOnly: false }]), T0)!;
-    // Egypt without rows: QR-only at the default's prices.
-    expect(prices.get('EG')).toStrictEqual({ currency: 'USD', one: '12.99', home: '24.99', qrOnly: true });
-    expect(saleOffers(prices, 'EG', 'code')).toStrictEqual([]);
-    expect(saleOffers(prices, 'EG', 'household')).toStrictEqual(saleOffers(prices, 'US', 'household'));
-    // Saudi Arabia without rows: its codes locked to it, at the default's prices.
-    expect(codeLock(prices, 'SA')).toBe('SA');
-    expect(saleOffers(prices, 'SA', 'code')).toStrictEqual(saleOffers(prices, 'US', 'code'));
-    // A row with no rule set adds no entry.
-    expect(prices.has('AE')).toBe(false);
-    // With no default and no rows of its own, a rule sells nothing.
-    expect(bookPricesAt(book([row('SA', 'one', 'SAR', '49.00')], [EGYPT]), T0)?.has('EG')).toBe(false);
+    expect([...prices.keys()]).toStrictEqual(['US']);
+    for (const country of ['EG', 'SA', 'AE']) {
+      for (const route of ['code', 'household'] as const) expect(saleOffers(prices, country, route), `${country} ${route}`).toStrictEqual([]);
+      expect(codeLock(prices, country), country).toBeNull();
+    }
   });
 
   it('let the book decide Egypt’s rule, not `HOUSEHOLD_ONLY_COUNTRIES`: cleared, its code sells; locked, it sells locked', () => {
     const egypt = [row('EG', 'one', 'EGP', '299.00'), row('EG', 'home', 'EGP', '499.00')];
     const cleared = bookPricesAt(book([...DEFAULT, ...egypt], [{ country: 'EG', lock: false, qrOnly: false }]), T0)!;
     expect(saleOffers(cleared, 'EG', 'code')).toMatchObject([{ currency: 'EGP' }, { currency: 'EGP' }]);
-    expect(codeLock(cleared, 'EG')).toBeNull();
+    expect(codeLock(cleared, 'EG')).toBe('EG');
     const locked = bookPricesAt(book([...DEFAULT, ...egypt], [{ country: 'EG', lock: true, qrOnly: true }]), T0)!;
     expect(locked.get('EG')).toStrictEqual({ currency: 'EGP', one: '299.00', home: '499.00', lock: true, qrOnly: true });
     expect(saleOffers(locked, 'EG', 'code')).toMatchObject([{ currency: 'EGP' }, { currency: 'EGP' }]);
     expect(codeLock(locked, 'EG')).toBe('EG');
     // And the env's prices keep the constant: an EG entry without `lock` sells no code.
-    const env = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99' }, EG: { currency: 'EGP', one: '299.00' } }) })!;
+    const env = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ US: { currency: 'USD', one: '12.99' }, EG: { currency: 'EGP', one: '299.00' } }) })!;
     expect(saleOffers(env, 'EG', 'code')).toStrictEqual([]);
   });
 });
@@ -115,7 +115,7 @@ function fakeDb(fake: Fake): PrismaClient {
   return client as unknown as PrismaClient;
 }
 
-const ENV_PRICES: SalePrices = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99' }, SA: { currency: 'SAR', one: '49.00' } }) })!;
+const ENV_PRICES: SalePrices = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ US: { currency: 'USD', one: '12.99' }, SA: { currency: 'SAR', one: '49.00' } }) })!;
 
 function setup(over: Partial<Fake> = {}, envSaleOn = true): { fake: Fake; deps: PriceBookDeps; clock: { now: number } } {
   const fake: Fake = { rows: [], priced: [], anyWeb: false, countries: [EGYPT], reads: 0, fail: null, floors: [], ...over };
@@ -134,11 +134,11 @@ describe('the switch and the cache', () => {
     const { fake, deps } = setup();
     expect(await priceBook({ deps })).toBe(ENV_PRICES);
     resetPriceBook();
-    fake.rows = [row('*', 'one', 'USD', '9.99')];
+    fake.rows = [row('US', 'one', 'USD', '9.99')];
     const prices = await priceBook({ deps });
-    // The env's SA entry is gone; Egypt's rule makes its entry from the default's prices.
-    expect([...prices!.keys()].sort()).toStrictEqual(['*', 'EG']);
-    expect(saleOffers(prices, 'SA', 'code')).toStrictEqual([{ product: 'one', amount: '9.99', currency: 'USD' }]);
+    // The env's SA entry is gone, and Egypt's rule makes none.
+    expect([...prices!.keys()]).toStrictEqual(['US']);
+    expect(saleOffers(prices, 'SA', 'code')).toStrictEqual([]);
     // Only ended rows left (none read as not ended): still in charge, the sale off.
     resetPriceBook();
     fake.rows = [];
@@ -147,20 +147,20 @@ describe('the switch and the cache', () => {
   });
 
   it('keep one read for a minute, choosing the live rows at each call; an order reads afresh', async () => {
-    const { fake, deps, clock } = setup({ rows: [row('*', 'one', 'USD', '9.99', T0 - DAY, T0 + 1000), row('*', 'one', 'USD', '8.99', T0 + 1000)] });
-    expect(saleOffers(await priceBook({ deps }), null, 'code')).toMatchObject([{ amount: '9.99' }]);
+    const { fake, deps, clock } = setup({ rows: [row('US', 'one', 'USD', '9.99', T0 - DAY, T0 + 1000), row('US', 'one', 'USD', '8.99', T0 + 1000)] });
+    expect(saleOffers(await priceBook({ deps }), 'US', 'code')).toMatchObject([{ amount: '9.99' }]);
     // The kept read's scheduled row goes live at its `validFrom`, with no new read.
     clock.now = T0 + 1000;
-    expect(saleOffers(await priceBook({ deps }), null, 'code')).toMatchObject([{ amount: '8.99' }]);
+    expect(saleOffers(await priceBook({ deps }), 'US', 'code')).toMatchObject([{ amount: '8.99' }]);
     expect(fake.reads).toBe(1);
-    fake.rows = [row('*', 'one', 'USD', '7.99')];
+    fake.rows = [row('US', 'one', 'USD', '7.99')];
     clock.now = T0 + PRICE_BOOK_CACHE_MS - 1;
-    expect(saleOffers(await priceBook({ deps }), null, 'code')).toMatchObject([{ amount: '8.99' }]);
-    expect(saleOffers(await priceBook({ deps, fresh: true }), null, 'code')).toMatchObject([{ amount: '7.99' }]);
+    expect(saleOffers(await priceBook({ deps }), 'US', 'code')).toMatchObject([{ amount: '8.99' }]);
+    expect(saleOffers(await priceBook({ deps, fresh: true }), 'US', 'code')).toMatchObject([{ amount: '7.99' }]);
     expect(fake.reads).toBe(2);
     // The fresh read is kept from its own time.
     clock.now = T0 + 2 * PRICE_BOOK_CACHE_MS - 2;
-    expect(saleOffers(await priceBook({ deps }), null, 'code')).toMatchObject([{ amount: '7.99' }]);
+    expect(saleOffers(await priceBook({ deps }), 'US', 'code')).toMatchObject([{ amount: '7.99' }]);
     expect(fake.reads).toBe(2);
     clock.now = T0 + 2 * PRICE_BOOK_CACHE_MS - 1;
     await priceBook({ deps });
@@ -239,44 +239,41 @@ describe('the least a payment may be in its country (step 98c2)', () => {
   const paid = (channel: PayableRow['channel'], country: string, usd: number, validFrom = OLD, validTo: number | null = null, product: PayableRow['product'] = 'home'): PayableRow => ({ channel, country, product, usd, validFrom, validTo });
   const least = (rows: PayableRow[], country: string | null): number | null => leastUsd(rows, 'home', country, T0);
 
-  it('is the country’s own price, else the default’s; a country that isn’t known has the default’s', () => {
-    const rows = [paid('lg', '*', 24.99), paid('lg', 'EG', 10), paid('lg', '*', 12.99, OLD, null, 'one')];
+  it('is the country’s own price, else the least the channel charges anywhere; so for a country that isn’t known', () => {
+    const rows = [paid('lg', 'US', 24.99), paid('lg', 'EG', 10), paid('lg', 'US', 12.99, OLD, null, 'one')];
     expect(least(rows, 'EG')).toBe(10);
-    expect(least(rows, 'SA')).toBe(24.99);
-    expect(least(rows, null)).toBe(24.99);
+    expect(least(rows, 'US')).toBe(24.99);
+    expect(least(rows, 'SA')).toBe(10);
+    expect(least(rows, null)).toBe(10);
     expect(leastUsd(rows, 'one', 'EG', T0)).toBe(12.99);
     expect(leastUsd(rows, 'upgrade', 'EG', T0)).toBeNull();
     expect(least([], 'EG')).toBeNull();
   });
 
-  it('is the lower of the website’s and LG’s, each with its own default', () => {
-    // A country dearer than the default on the website and without a row at LG: LG sells at the default's.
-    const rows = [paid('web', '*', 24.99), paid('web', 'KW', 45), paid('lg', '*', 20)];
+  it('is the lower of the website’s and LG’s, each by its own rows', () => {
+    // A country with a price on the website and no row at LG: what LG charges there isn't in the book.
+    const rows = [paid('web', 'US', 24.99), paid('web', 'KW', 45), paid('lg', 'US', 20)];
     expect(least(rows, 'KW')).toBe(20);
     expect(least([...rows, paid('lg', 'KW', 40)], 'KW')).toBe(40);
     expect(least([...rows, paid('lg', 'KW', 50)], 'KW')).toBe(45);
   });
 
-  it('counts a price that ended for PRICE_LAG_MS more, a scheduled one already, and the default’s until the country’s own has been live as long', () => {
-    expect(least([paid('lg', '*', 12, OLD, T0 - PRICE_LAG_MS + 1), paid('lg', '*', 24, T0 - PRICE_LAG_MS + 1)], 'SA')).toBe(12);
-    expect(least([paid('lg', '*', 12, OLD - 1, T0 - PRICE_LAG_MS), paid('lg', '*', 24, T0 - PRICE_LAG_MS)], 'SA')).toBe(24);
-    expect(least([paid('lg', '*', 24), paid('lg', '*', 12, T0 + DAY)], 'SA')).toBe(12);
-    // Egypt's own, cheaper: from the day it is written, with the default's beside it.
-    expect(least([paid('lg', '*', 24), paid('lg', 'EG', 10, OLD + 1)], 'EG')).toBe(10);
-    expect(least([paid('lg', '*', 24), paid('lg', 'EG', 10, T0 + DAY)], 'EG')).toBe(10);
-    // Kuwait's own, dearer: alone once live for that long, and only while live.
-    expect(least([paid('lg', '*', 24), paid('lg', 'KW', 40, OLD)], 'KW')).toBe(40);
-    expect(least([paid('lg', '*', 24), paid('lg', 'KW', 40, OLD + 1)], 'KW')).toBe(24);
-    expect(least([paid('lg', '*', 24), paid('lg', 'KW', 40, OLD, T0)], 'KW')).toBe(24);
-    expect(least([paid('lg', '*', 24), paid('lg', 'KW', 40, OLD, T0 + 1)], 'KW')).toBe(40);
+  it('counts a price that ended for PRICE_LAG_MS more, and a scheduled one already', () => {
+    expect(least([paid('lg', 'SA', 12, OLD, T0 - PRICE_LAG_MS + 1), paid('lg', 'SA', 24, T0 - PRICE_LAG_MS + 1)], 'SA')).toBe(12);
+    expect(least([paid('lg', 'SA', 12, OLD - 1, T0 - PRICE_LAG_MS), paid('lg', 'SA', 24, T0 - PRICE_LAG_MS)], 'SA')).toBe(24);
+    expect(least([paid('lg', 'SA', 24), paid('lg', 'SA', 12, T0 + DAY)], 'SA')).toBe(12);
+    // Dearer than another's: its own alone, from the day it is written to PRICE_LAG_MS after it ended.
+    for (const [from, to] of [[OLD, null], [T0 + DAY, null], [OLD, T0]] as const) expect(least([paid('lg', 'US', 24), paid('lg', 'KW', 40, from, to)], 'KW')).toBe(40);
+    expect(least([paid('lg', 'US', 24), paid('lg', 'KW', 40, OLD - DAY, T0 - PRICE_LAG_MS)], 'KW')).toBe(24);
   });
 
   it('makes the floor two-thirds of it, to the cent below, where that is above the product’s own floor', async () => {
-    const { fake, deps } = setup({ priced: [paid('lg', '*', 24.99), paid('lg', 'EG', 6), paid('web', 'EG', 30), paid('web', 'KW', 45)] });
-    expect(await paymentFloorUsd('home', 'SA', deps)).toBe(16.66);
-    // Dearer on the website only: LG still sells there at its default's price.
-    expect(await paymentFloorUsd('home', 'KW', deps)).toBe(16.66);
-    expect(await paymentFloorUsd('home', null, deps)).toBe(16.66);
+    const { fake, deps } = setup({ priced: [paid('lg', 'US', 24.99), paid('lg', 'EG', 6), paid('web', 'EG', 30), paid('lg', 'KW', 45)] });
+    expect(await paymentFloorUsd('home', 'US', deps)).toBe(16.66);
+    expect(await paymentFloorUsd('home', 'KW', deps)).toBe(20);
+    // No price of its own, or no country: the least anyone pays, so the Home's own floor.
+    expect(await paymentFloorUsd('home', 'SA', deps)).toBe(PAYMENTWALL_FLOOR_USD.home);
+    expect(await paymentFloorUsd('home', null, deps)).toBe(PAYMENTWALL_FLOOR_USD.home);
     // Egypt's two-thirds (US$4) are under the Home's own floor (US$5).
     expect(await paymentFloorUsd('home', 'EG', deps)).toBe(PAYMENTWALL_FLOOR_USD.home);
     // A product the book prices nowhere keeps its own.
@@ -288,17 +285,17 @@ describe('the least a payment may be in its country (step 98c2)', () => {
     for (const [usd, floor] of [[10, 6.66], [1, 0.66], [12.99, 8.66], [4.35, 2.9], [1.11, 0.74], [8.7, 5.8]] as const) {
       resetPriceBook();
       fake.floors = [{ product: 'home', usd: { toString: () => '0.30' } }];
-      fake.priced = [paid('lg', '*', usd)];
+      fake.priced = [paid('lg', 'SA', usd)];
       expect(await paymentFloorUsd('home', 'SA', deps), String(usd)).toBe(floor);
     }
   });
 
   it('never puts an LG row, or a website’s that ended, among the prices the website sells at', async () => {
-    const { deps } = setup({ priced: [paid('lg', '*', 24.99), paid('web', '*', 20, OLD, T0 - 1)] });
+    const { deps } = setup({ priced: [paid('lg', 'US', 24.99), paid('web', 'US', 20, OLD, T0 - 1)] });
     // The ended website row keeps the book in charge: the sale is off, never the env's.
     expect(await priceBook({ deps })).toBeNull();
     resetPriceBook();
-    const lgOnly = setup({ priced: [paid('lg', '*', 24.99)] });
+    const lgOnly = setup({ priced: [paid('lg', 'US', 24.99)] });
     expect(await priceBook({ deps: lgOnly.deps })).toBe(ENV_PRICES);
   });
 });
@@ -309,9 +306,9 @@ describe('the home page’s switch', () => {
     resetPriceBook();
     expect(await homeSaleOn(setup({}, false).deps)).toBe(false);
     resetPriceBook();
-    expect(await homeSaleOn(setup({ rows: [row('*', 'one', 'USD', '9.99')] }, false).deps)).toBe(true);
+    expect(await homeSaleOn(setup({ rows: [row('US', 'one', 'USD', '9.99')] }, false).deps)).toBe(true);
     resetPriceBook();
-    expect(await homeSaleOn(setup({ rows: [row('*', 'one', 'USD', '9.99', T0 + DAY)] }, true).deps)).toBe(false);
+    expect(await homeSaleOn(setup({ rows: [row('US', 'one', 'USD', '9.99', T0 + DAY)] }, true).deps)).toBe(false);
     resetPriceBook();
     // Rows the panel refuses show the section and leave the error to /buy, as a malformed env value.
     expect(await homeSaleOn(setup({ rows: [row('SA', 'upgrade', 'SAR', '45.00')] }, false).deps)).toBe(true);
@@ -321,7 +318,7 @@ describe('the home page’s switch', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const failing = setup({ fail: new Error('down') }, true);
     expect(await homeSaleOn(failing.deps)).toBe(false);
-    const { fake, deps, clock } = setup({ rows: [row('*', 'one', 'USD', '9.99')] }, false);
+    const { fake, deps, clock } = setup({ rows: [row('US', 'one', 'USD', '9.99')] }, false);
     expect(await homeSaleOn(deps)).toBe(true);
     fake.fail = new Error('down');
     clock.now = T0 + 10 * DAY;
@@ -333,14 +330,14 @@ describe('the home page’s switch', () => {
 describe('LABLO_WEB_PRICES as book rows (the panel’s “copy from the env”)', () => {
   it('gives each entry’s prices, its dollars on USD rows only, a lock’s country locked and Egypt QR-only', () => {
     const value = JSON.stringify({
-      '*': { currency: 'USD', one: '12.99', home: '24.99' },
+      US: { currency: 'USD', one: '12.99', home: '24.99' },
       SA: { currency: 'SAR', one: '49.00', home: '94.00', upgrade: '45.00', lock: true },
       EG: { currency: 'EGP', one: '299.00' },
     });
     const { rows, countries } = priceRowsFromEnv(value);
     expect(rows).toStrictEqual([
-      { product: 'one', channel: 'web', country: '*', currency: 'USD', amount: '12.99', usd: '12.99' },
-      { product: 'home', channel: 'web', country: '*', currency: 'USD', amount: '24.99', usd: '24.99' },
+      { product: 'one', channel: 'web', country: 'US', currency: 'USD', amount: '12.99', usd: '12.99' },
+      { product: 'home', channel: 'web', country: 'US', currency: 'USD', amount: '24.99', usd: '24.99' },
       { product: 'one', channel: 'web', country: 'SA', currency: 'SAR', amount: '49.00', usd: null },
       { product: 'home', channel: 'web', country: 'SA', currency: 'SAR', amount: '94.00', usd: null },
       { product: 'upgrade', channel: 'web', country: 'SA', currency: 'SAR', amount: '45.00', usd: null },
@@ -362,6 +359,6 @@ describe('LABLO_WEB_PRICES as book rows (the panel’s “copy from the env”)'
   it('gives nothing for an empty value and the env’s refusal for a malformed one', () => {
     expect(priceRowsFromEnv('')).toStrictEqual({ rows: [], countries: [] });
     expect(() => priceRowsFromEnv('not json')).toThrow(LicenceSetupError);
-    expect(() => priceRowsFromEnv(JSON.stringify({ '*': { currency: 'USD', one: '12.99', lock: true } }))).toThrow(/lock: true/);
+    expect(() => priceRowsFromEnv(JSON.stringify({ '*': { currency: 'USD', one: '12.99' } }))).toThrow(/two capital letters/);
   });
 });

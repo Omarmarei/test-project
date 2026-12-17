@@ -170,7 +170,12 @@ export const EN_LICENCE = {
   'licence.buy': 'Buy a licence',
   'licence.buyTitle': 'Buy a licence',
   // Decision 20 (RELAY step 90b3, Q4): the promise beside the prices, then Home and One, each with its line.
-  'licence.buyPromise': 'Pay once, no subscription. Refund within 14 days. The TV needs the internet at least once every 60 days.',
+  'licence.buyPromise': 'Pay once, no subscription. The TV needs the internet at least once every 60 days.',
+  'licence.refundEgypt': 'Refund within 14 days of buying, used or not. The money comes back within 7 days.',
+  'licence.refundQatar': "Refund within 3 days of buying, if the licence hasn't been used.",
+  'licence.refundSaudiArabia': 'Refund within 7 days of buying, used or not. The money comes back within 14 days.',
+  'licence.refundNone': "No refund for a change of mind in your country. If Lablo is faulty, the law's warranty stands.",
+  'licence.refundUnknown': 'Refunds depend on your country: see the terms.',
   'licence.buyHow': 'Choose one to pay on this TV.',
   'licence.one': 'One licence',
   'licence.buyOneLine': 'This TV. You can move it to another later.',

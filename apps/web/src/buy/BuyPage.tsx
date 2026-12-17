@@ -24,6 +24,7 @@
  * says the codes work only on TVs there, and another under "It's a gift" says so for a gift.
  */
 import type { LicenceProduct } from '@lablo/protocol';
+import type { RefundLine } from '@lablo/protocol/refunds';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BuyApi } from '../phone/api';
@@ -42,6 +43,7 @@ import type { KeptOrder, StorageOf } from './keep';
 import { forgetOrder, keepOrder, keptOrder, purgeKept } from './keep';
 import type { BuyOffer } from './order';
 import { isHouseholdId, isOrderId } from './order';
+import { REFUND_KEYS } from './refund-keys';
 import '../ui/page.css';
 import './buy.css';
 
@@ -59,6 +61,8 @@ export interface BuyPageProps {
   readonly mail?: boolean;
   /** The name of the country a code bought here is locked to (step 90e), in the page's language; null or absent: none. */
   readonly locked?: string | null;
+  /** The refund line of the country the prices are for; absent: the country isn't known. */
+  readonly refund?: RefundLine;
   /** Support's address, for a lost code. */
   readonly contact: string;
   /** The site's footer with the legal pages' links, drawn by the server (step 89e): the legal text stays out of the page's script. */
@@ -75,7 +79,7 @@ const LINE: Readonly<Record<LicenceProduct, MessageKey>> = { one: 'buy.oneLine',
 const localStore: StorageOf = () => window.localStorage;
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function BuyPage({ lang, model, order: givenOrder, household = null, paid = false, mail = false, locked = null, contact, footer, notice = null, api: givenApi }: BuyPageProps): ReactNode {
+export function BuyPage({ lang, model, order: givenOrder, household = null, paid = false, mail = false, locked = null, refund = 'unknown', contact, footer, notice = null, api: givenApi }: BuyPageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createBuyApi(), [givenApi]);
   // A TV's QR (step 78w4a) wins over an order: no code, no poll.
   const tv = household !== null && isHouseholdId(household) ? household : null;
@@ -313,9 +317,12 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
                 {t('buy.tvBody')}
               </p>
             )}
-            {/* Q4's promise beside the prices, as the TV's Buy screen (step 90b4); it holds the refund's days. */}
+            {/* Q4's promise beside the prices, as the TV's Buy screen (step 90b4), then the refund where the buyer is. */}
             <p className="site-page__p" data-testid="buy-promise">
               {t('buy.promise')}
+            </p>
+            <p className="site-page__p" data-testid="buy-refund">
+              {t(REFUND_KEYS[refund])}
             </p>
             {lockedTo === null ? null : (
               <p className="site-page__p site-page__strong" data-testid="buy-locked">

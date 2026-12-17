@@ -334,19 +334,19 @@ describe('the price (REVENUE_PAYMENT, step 75a1)', () => {
     expect(await send(fields(home.householdId, 'one', 'b-one2', '0', { REVENUE_PAYMENT: '2.99' }))).toStrictEqual(refused(400, 'bad_request'));
   });
 
-  it('takes a payment of at least two-thirds of the price in its household’s country (step 98c2): its payment start’s, else its TV’s, else the default', async () => {
+  it('takes a payment of at least two-thirds of the price in its household’s country (step 98c2): its payment start’s, else its TV’s; not known: the least anyone pays', async () => {
     const { tv, home } = await seatedHome();
     await raw.query('DELETE FROM "PriceBook"');
     try {
       // Qatar's own price ended 13 days ago: LG's dashboard may still hold it.
-      for (const [n, country, currency, amount, usd, validTo] of [[1, '*', 'USD', '24.99', '24.99', null], [2, 'EG', 'EGP', '499.00', '10.00', null], [3, 'QA', 'USD', '9.00', '9.00', new Date(T0 - 13 * DAY)]] as const)
+      for (const [n, country, currency, amount, usd, validTo] of [[1, 'SA', 'USD', '24.99', '24.99', null], [2, 'EG', 'EGP', '499.00', '10.00', null], [3, 'QA', 'USD', '9.00', '9.00', new Date(T0 - 13 * DAY)]] as const)
         await client.priceBook.create({ data: { id: `p98c2${String(n).padStart(28, '0')}`, product: 'home', channel: 'lg', country, currency, amount, usd, validFrom: new Date(T0 - 30 * DAY), validTo } });
       resetPriceBook();
       let refs = 0;
       const pays = async (usd: string): Promise<number> => (await send(fields(home.householdId, 'home', `c${(refs += 1)}`, '0', { REVENUE_PAYMENT: usd }))).status;
       const body = { tvId: tv.tvId, secret: tv.secret };
-      // Nothing known of its country: the default's price.
-      expect([await pays('16.65'), await pays('16.66')]).toStrictEqual([400, 200]);
+      // Nothing known of its country: the least LG charges anywhere.
+      expect([await pays('5.99'), await pays('6.00')]).toStrictEqual([400, 200]);
       // Its TV checked from Egypt.
       expect((await checkLicence(deps(), post('check', { ...body, ...APP }, { 'x-vercel-ip-country': 'EG' }))).status).toBe(200);
       expect([await pays('6.65'), await pays('6.66')]).toStrictEqual([400, 200]);

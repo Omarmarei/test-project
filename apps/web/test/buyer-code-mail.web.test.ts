@@ -49,7 +49,7 @@ const SECRET = 'test-pingback-secret-87b1';
 const SETUP: PaymentwallSetup = { projectKey: 'test-project-key-87b1', secretKey: SECRET };
 const MAIL_SECRET = 'mail-secret-87b1-made-up-for-tests';
 const PAYMENTWALL = '216.127.71.40';
-const PRICES = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' } }) });
+const PRICES = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ US: { currency: 'USD', one: '12.99', home: '24.99' } }) });
 const BUYER = 'buyer@example.com';
 const ORIGIN = 'https://lablo.example';
 
@@ -78,7 +78,7 @@ function licenceDeps(changes: Partial<LicenceDeps> = {}): LicenceDeps {
 }
 
 function saleDeps(changes: Partial<SaleDeps> = {}): SaleDeps {
-  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, random: (n) => new Uint8Array(randomBytes(n)), prices: () => PRICES, paymentwall: () => SETUP, mail: mailSetup, ...changes };
+  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, random: (n) => new Uint8Array(randomBytes(n)), prices: () => PRICES, offer: () => Promise.resolve(undefined), paymentwall: () => SETUP, mail: mailSetup, ...changes };
 }
 
 const codeMailDeps = (): CodeMailDeps => ({ db: () => client, mail: mailSetup, now: () => clock });
@@ -97,7 +97,7 @@ interface Made {
 
 async function order(body: Record<string, unknown> = { product: 'one', lang: 'en', email: BUYER }, d: SaleDeps = saleDeps()): Promise<Response> {
   addresses += 1;
-  const request = new Request(`${ORIGIN}/v1/licence/order`, { method: 'POST', headers: { 'x-forwarded-for': `198.51.100.${addresses % 250}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const request = new Request(`${ORIGIN}/v1/licence/order`, { method: 'POST', headers: { 'x-forwarded-for': `198.51.100.${addresses % 250}`, 'x-vercel-ip-country': 'US', 'content-type': 'application/json' }, body: JSON.stringify(body) });
   return saleRoute('order', (got) => createOrder(got, request), () => d);
 }
 
@@ -128,7 +128,7 @@ const newTv = (): LicenceKeys => licenceKeys(new Uint8Array(randomBytes(32)));
 async function redeem(tv: LicenceKeys, code: string): Promise<number> {
   const request = new Request(`${ORIGIN}/v1/licence/redeem`, {
     method: 'POST',
-    headers: { 'x-forwarded-for': '203.0.113.7', 'content-type': 'application/json' },
+    headers: { 'x-forwarded-for': '203.0.113.7', 'x-vercel-ip-country': 'US', 'content-type': 'application/json' },
     body: JSON.stringify({ tvId: tv.tvId, secret: tv.secret, platform: 'webos', appVersion: '1.1.0', code }),
   });
   return (await redeemLicence(licenceDeps(), request)).status;
@@ -466,7 +466,7 @@ describe('the pushes of a website order (step 94f6a)', () => {
     // The push waits for the answer, in `after()`.
     expect(events).toStrictEqual([]);
     await settle();
-    const sale = { kind: 'sale', product: 'home', channel: 'web', country: null, amount: '24.99', currency: 'USD', usd: '24.99' };
+    const sale = { kind: 'sale', product: 'home', channel: 'web', country: 'US', amount: '24.99', currency: 'USD', usd: '24.99' };
     expect(events).toStrictEqual([sale]);
     // A resent payment pushes nothing; another payment of the paid order is an issue.
     expect(await pingback(answer.order, 'o94f6-1', '0', 'home', d)).toStrictEqual(OK);

@@ -33,6 +33,7 @@ const FILLED: Readonly<Record<FormKind, Readonly<Record<string, string>>>> = {
   block: { hosts: 'one.example\n two.example \n\n' },
   unblock: { hosts: 'one.example' },
   grace: { days: '3' },
+  offer: { offerCountries: 'us, eg\n sa US' },
   'lock.add': { id: 'aq-lock', lock: 'on', lockFrom: '2027-01-15', place: 'last', platform: '', versionMin: '', versionMax: '2.0.0', countries: '' },
   'web.add': { id: 'qr-off', on: 'off', place: 'first', platform: 'tizen', versionMin: '', versionMax: '', countries: 'US' },
   tunable: { name: 'openTimeoutMs', value: '20000' },
@@ -48,6 +49,7 @@ describe('the control room’s forms', () => {
       { ok: true, edit: { kind: 'block', hosts: ['one.example', 'two.example'] } },
       { ok: true, edit: { kind: 'unblock', hosts: ['one.example'] } },
       { ok: true, edit: { kind: 'grace', days: 3 } },
+      { ok: true, edit: { kind: 'offer', countries: ['EG', 'SA', 'US'] } },
       { ok: true, edit: { kind: 'lock.add', place: 'last', rule: { id: 'aq-lock', match: { versions: { max: '2.0.0' } }, lock: true, from: Date.UTC(2027, 0, 15) } } },
       { ok: true, edit: { kind: 'web.add', place: 'first', rule: { id: 'qr-off', match: { platform: 'tizen', countries: ['US'] }, on: false } } },
       { ok: true, edit: { kind: 'tunable', name: 'openTimeoutMs', value: 20000 } },
@@ -66,6 +68,7 @@ describe('the control room’s forms', () => {
       draft = result.draft;
     }
     expect(draft.licence?.graceDays).toBe(3);
+    expect(draft.offer).toStrictEqual({ countries: ['EG', 'SA', 'US'] });
     expect(draft.blocklist.hashes).toHaveLength(1);
     expect(draft.tunables).toStrictEqual({ openTimeoutMs: 20000, telemetrySampling: { stall: 0.25 } });
   });
@@ -82,6 +85,7 @@ describe('the control room’s forms', () => {
   });
 
   it('name the field whose value is not of its kind', () => {
+    for (const offerCountries of ['', ' , ', 'USA', 'US *', 'U5']) expect(formEdit('offer', { offerCountries }), offerCountries).toStrictEqual({ ok: false, field: 'offerCountries' });
     expect(formEdit('grace', { days: '' })).toStrictEqual({ ok: false, field: 'days' });
     expect(formEdit('grace', { days: 'three' })).toStrictEqual({ ok: false, field: 'days' });
     expect(formEdit('tunable', { name: 'openTimeoutMs', value: '1e999' })).toStrictEqual({ ok: false, field: 'value' });

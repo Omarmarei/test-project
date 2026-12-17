@@ -190,6 +190,16 @@ describe('the product list’s CheckValue', () => {
     expect(samsung.calls).toStrictEqual(['products SA', 'products SA']);
   });
 
+  it('is refused for a country where Lablo isn’t offered (403); the household’s purchases stay readable there', async () => {
+    const tv = await knownTv();
+    const only = deps({ offer: { countries: ['US'] } });
+    const refused = await ask(productsBody(tv, 'AE'), only);
+    expect([refused.status, refused.body]).toStrictEqual([403, { error: 'not_offered' }]);
+    expect((await ask(productsBody(tv, 'US'), only)).status).toBe(200);
+    const seated = await seatedHome();
+    expect((await ask(purchasesBody(seated.tv, seated.home, 1, 'AE'), only)).status).toBe(200);
+  });
+
   it('is refused for a TV that never checked (401), registering nothing, and for another secret (401)', async () => {
     const stranger = newTv();
     const before = await everything();

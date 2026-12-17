@@ -1,7 +1,8 @@
 /**
  * `/buy`, the website's buy page (RELAY step 78w3, ADR-016 §F): the language from `?lang=`,
  * else the browser's `Accept-Language`, else English, as `/p`; the offers for the geo header's
- * country and route (`sale.ts`'s `saleModel`, the prices `price-book.ts`'s). While the sale is off (no
+ * country and route (`sale.ts`'s `saleModel`, the prices `price-book.ts`'s), with that country's
+ * refund line. While the sale is off (no
  * live `web` price in the book; before the book holds one, `LABLO_WEB_PRICES` unset) the page
  * doesn't exist (404), as the order route. `?order=<id>` is where Paymentwall's widget sends the
  * buyer back; `?h=<household>` is a TV's QR (step 78w4a), and `&paid=1` its way back from the
@@ -14,6 +15,7 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { LEGAL_CONTACT } from '@lablo/protocol/legal';
+import { refundLine } from '@lablo/protocol/refunds';
 import { BuyPage } from '../../buy/BuyPage';
 import { countryName } from '../../buy/country-name';
 import { t } from '../../phone/catalog';
@@ -54,6 +56,7 @@ export default async function Page(props: PageProps): Promise<ReactNode> {
   const plain = await modelFor(requestCountry(asked), false);
   // The household is read only while the sale is open, and so many times per caller (step 98d1).
   const tvs = plain.kind === 'open' && household !== null && (await qrReadAllowed(asked)) ? await qrHousehold(db, household) : null;
+  const country = tvs === null ? requestCountry(asked) : tvs.country;
   const model = tvs === null ? plain : await modelFor(tvs.country, tvs.upgrade);
   if (model.kind === 'off') notFound();
   // Step 90e: the country a code bought here is locked to, by its name in the page's language.
@@ -67,6 +70,7 @@ export default async function Page(props: PageProps): Promise<ReactNode> {
       paid={first(query.paid) === '1'}
       mail={mailOffered()}
       locked={locked}
+      refund={refundLine(country, Date.now())}
       contact={LEGAL_CONTACT}
       footer={<SiteFooter lang={lang} testPrefix="buy" />}
       notice={await siteNotice(lang)}

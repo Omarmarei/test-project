@@ -259,6 +259,11 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'config.licence-four-token-keys', schema: 'configDoc', input: withLicence({ tokenKeys: [KEY, KEY_2, KEY, KEY_2] }), issues: [] },
   { name: 'config.licence-five-token-keys', schema: 'configDoc', input: withLicence({ tokenKeys: [KEY, KEY_2, KEY, KEY_2, KEY] }), issues: ['too_big@licence.tokenKeys'] },
   { name: 'config.licence-token-key-short', schema: 'configDoc', input: withLicence({ tokenKeys: [ID] }), issues: ['invalid_format@licence.tokenKeys.0'] },
+  // Where Lablo is offered: optional, two capital letters each.
+  { name: 'config.offer', schema: 'configDoc', input: config({ offer: { countries: ['US', 'EG'] } }), issues: [] },
+  { name: 'config.offer-empty', schema: 'configDoc', input: config({ offer: { countries: [] } }), issues: ['too_small@offer.countries'] },
+  { name: 'config.offer-lower', schema: 'configDoc', input: config({ offer: { countries: ['us'] } }), issues: ['invalid_format@offer.countries.0'] },
+  { name: 'config.offer-any', schema: 'configDoc', input: config({ offer: { countries: ['*'] } }), issues: ['invalid_format@offer.countries.0'] },
   { name: 'config.licence-no-rules-field', schema: 'configDoc', input: config({ licence: { trialDays: 42, graceDays: 14, tokenKeys: [KEY] } }), issues: ['invalid_type@licence.rules'] },
   // The website's QR on the TV (step 78w4b1): optional, the first rule that matches decides.
   {

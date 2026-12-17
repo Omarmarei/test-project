@@ -16,8 +16,9 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { ConfigDoc } from '@lablo/protocol';
-import type { LiveConfig, MainDb, ReleaseHistory, TvGroup, UploadRefusal } from '@lablo/web/admin';
-import { activeTvGroups, CONFIG_RED_DAYS, checkUpload, panelLiveConfig, releaseConfig, releaseHistory, uploadKeys } from '@lablo/web/admin';
+import type { CountryTvs, LiveConfig, MainDb, ReleaseHistory, TvGroup, UploadRefusal } from '@lablo/web/admin';
+import { OFFER_COUNTRIES_MAX } from '@lablo/protocol';
+import { activeTvGroups, activeTvsByCountry, CONFIG_RED_DAYS, checkUpload, panelLiveConfig, releaseConfig, releaseHistory, uploadKeys } from '@lablo/web/admin';
 import { audited } from './audit';
 import { sameConfig } from './control-diff';
 import type { Draft, DraftEdit, DraftEditKind, DraftRefusal, RulePlace, TunableName } from './control-draft';
@@ -74,11 +75,13 @@ export interface ControlView {
   readonly draft: SavedDraft | null;
   readonly history: ReleaseHistory;
   readonly groups: readonly TvGroup[];
+  /** The active TVs by country, the most first. */
+  readonly countries: readonly CountryTvs[];
 }
 
 export async function controlView(admin: AdminDb, main: MainDb, production: boolean, now: number): Promise<ControlView> {
-  const [live, draft, history, groups] = await Promise.all([panelLiveConfig(main, production), currentDraft(admin), releaseHistory(main, production), activeTvGroups(main, now)]);
-  return { live, draft, history, groups };
+  const [live, draft, history, groups, countries] = await Promise.all([panelLiveConfig(main, production), currentDraft(admin), releaseHistory(main, production), activeTvGroups(main, now), activeTvsByCountry(main, now)]);
+  return { live, draft, history, groups, countries };
 }
 
 /**
@@ -168,6 +171,10 @@ export function editOf(input: unknown): DraftEdit | null {
     }
     case 'grace':
       return isNumber(edit.days) ? { kind, days: edit.days } : null;
+    case 'offer': {
+      const countries = edit.countries;
+      return Array.isArray(countries) && countries.length <= OFFER_COUNTRIES_MAX && countries.every((country) => isString(country, 2)) ? { kind, countries } : null;
+    }
     case 'tunable':
       return isString(edit.name, 40) && (edit.value === null || isNumber(edit.value)) ? { kind, name: edit.name as TunableName, value: edit.value } : null;
     case 'sampling':

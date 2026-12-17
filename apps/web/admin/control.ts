@@ -79,6 +79,24 @@ export async function activeTvGroups(client: PrismaClient, now: number): Promise
   return rows.map((row) => ({ platform: row.platform, version: row.lastAppVersion ?? '', country: row.country, tvs: row._count._all }));
 }
 
+/** The active TVs of one country; null: neither their store nor their address gave one. */
+export interface CountryTvs {
+  readonly country: string | null;
+  readonly tvs: number;
+}
+
+/**
+ * The active TVs at `now` by country, the most first: the country a TV's store says, which decides
+ * where Lablo is offered, else the one its last check came from.
+ */
+export function activeTvsByCountry(client: PrismaClient, now: number): Promise<CountryTvs[]> {
+  return client.$queryRaw<CountryTvs[]>`
+    SELECT COALESCE(t."storeCountry", t."country") AS "country", count(*)::int AS "tvs"
+    FROM "Trial" AS t
+    WHERE t."lastCheckAt" >= ${new Date(now - ACTIVE_TV_DAYS * 86_400_000)}::timestamp(3)
+    GROUP BY 1 ORDER BY 2 DESC, 1 NULLS LAST`;
+}
+
 /**
  * About how many active TVs a rule's match takes in. "About": a TV's group has the country of its
  * last check, while the lock matches the country its trial began in (`lockCountry`).

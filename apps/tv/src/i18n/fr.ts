@@ -1258,7 +1258,12 @@ export const FR: Readonly<Record<MessageKey, string>> = {
 
   'licence.buy': 'Acheter une licence',
   'licence.buyTitle': 'Acheter une licence',
-  'licence.buyPromise': "Un seul paiement, sans abonnement. Remboursement sous 14 jours. La télé a besoin d'Internet au moins une fois tous les 60 jours.",
+  'licence.buyPromise': "Un seul paiement, sans abonnement. La télé a besoin d'Internet au moins une fois tous les 60 jours.",
+  'licence.refundEgypt': "Remboursement sous 14 jours après l'achat, licence utilisée ou non. L'argent revient sous 7 jours.",
+  'licence.refundQatar': "Remboursement sous 3 jours après l'achat, si la licence n'a pas été utilisée.",
+  'licence.refundSaudiArabia': "Remboursement sous 7 jours après l'achat, licence utilisée ou non. L'argent revient sous 14 jours.",
+  'licence.refundNone': "Pas de remboursement dans votre pays si vous changez d'avis. Si Lablo a un défaut, la garantie de la loi s'applique.",
+  'licence.refundUnknown': 'Le remboursement dépend de votre pays : voir les conditions.',
   'licence.buyHow': 'Choisissez-en une pour payer sur cette télé.',
   'licence.one': 'Licence One',
   'licence.buyOneLine': 'Cette télé. Vous pourrez la transférer à une autre plus tard.',

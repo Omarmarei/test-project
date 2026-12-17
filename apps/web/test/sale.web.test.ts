@@ -46,7 +46,7 @@ const SIGNER = { publicKey: toBase64Url(PAIR.publicKey), secretKey: PAIR.secretK
 const SECRET = 'test-pingback-secret-78w2';
 const SETUP: PaymentwallSetup = { projectKey: 'test-project-key-78w2', secretKey: SECRET };
 const PAYMENTWALL = '216.127.71.40';
-const PRICES = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' }, SA: { currency: 'SAR', one: '49.00', home: '94.00' }, AE: { currency: 'AED', home: '92.00' } }) });
+const PRICES = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ US: { currency: 'USD', one: '12.99', home: '24.99' }, SA: { currency: 'SAR', one: '49.00', home: '94.00' }, AE: { currency: 'AED', home: '92.00' } }) });
 
 const noSamsung = (): never => {
   throw new Error('no Samsung purchase here');
@@ -62,7 +62,7 @@ const noMail = (): never => {
 };
 
 function saleDeps(changes: Partial<SaleDeps> = {}): SaleDeps {
-  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, random: (n) => new Uint8Array(randomBytes(n)), prices: () => PRICES, paymentwall: () => SETUP, mail: noMail, ...changes };
+  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, random: (n) => new Uint8Array(randomBytes(n)), prices: () => PRICES, offer: () => Promise.resolve(undefined), paymentwall: () => SETUP, mail: noMail, ...changes };
 }
 
 let addresses = 0;
@@ -87,11 +87,11 @@ interface Made {
 }
 
 /** An order through `saleRoute`, as the route file runs it. */
-async function order(body: unknown = { product: 'home', lang: 'en' }, country: string | null = null, d: SaleDeps = saleDeps()): Promise<Response> {
+async function order(body: unknown = { product: 'home', lang: 'en' }, country: string | null = 'US', d: SaleDeps = saleDeps()): Promise<Response> {
   return saleRoute('order', (got) => createOrder(got, orderRequest(body, country)), () => d);
 }
 
-async function made(body: unknown = { product: 'home', lang: 'en' }, country: string | null = null): Promise<Made> {
+async function made(body: unknown = { product: 'home', lang: 'en' }, country: string | null = 'US'): Promise<Made> {
   const response = await order(body, country);
   expect(response.status).toBe(201);
   return (await response.json()) as Made;
@@ -144,11 +144,11 @@ function tvPost(path: string, body: unknown, country: string | null = null): Req
   return new Request(`https://lablo.example/v1/licence/${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
 }
 
-async function redeemAnswer(tv: LicenceKeys, code: string, country: string | null = null): Promise<Response> {
+async function redeemAnswer(tv: LicenceKeys, code: string, country: string | null = 'US'): Promise<Response> {
   return redeemLicence(licenceDeps(), tvPost('redeem', { tvId: tv.tvId, secret: tv.secret, ...APP, code }, country));
 }
 
-async function redeem(tv: LicenceKeys, code: string, country: string | null = null): Promise<number> {
+async function redeem(tv: LicenceKeys, code: string, country: string | null = 'US'): Promise<number> {
   return (await redeemAnswer(tv, code, country)).status;
 }
 
@@ -251,7 +251,7 @@ describe('an order (POST /v1/licence/order)', () => {
     expect(sign).toBe(widgetSignature(params, SECRET));
 
     const row = await orderRow(answer.order);
-    expect(row).toStrictEqual({ id: answer.order, kind: 'home', codeHash: voucherHash(answer.code), refHash: null, createdAt: new Date(T0), paidAt: null, refundedAt: null, lockedTo: null, adminSealedCode: expect.any(String), adminSealKeyId: DEV_SEAL_ID, amount: '24.99', currency: 'USD', usd: null, country: null });
+    expect(row).toStrictEqual({ id: answer.order, kind: 'home', codeHash: voucherHash(answer.code), refHash: null, createdAt: new Date(T0), paidAt: null, refundedAt: null, lockedTo: 'US', adminSealedCode: expect.any(String), adminSealKeyId: DEV_SEAL_ID, amount: '24.99', currency: 'USD', usd: null, country: 'US' });
     // Step 94d1: the code sealed for the admin panel, here with the dev key (the test database is local).
     expect(devOpened(row!.adminSealedCode)).toBe(answer.code);
     // No voucher until the payment: the code is unknown to a TV.
@@ -260,7 +260,7 @@ describe('an order (POST /v1/licence/order)', () => {
     expect(logged).toStrictEqual([]);
   });
 
-  it('prices by the buyer’s country, else the default, and names the product in the page’s language', async () => {
+  it('prices by the buyer’s country, and names the product in the page’s language', async () => {
     const sa = await made({ product: 'one', lang: 'ar' }, 'SA');
     expect(sa).toMatchObject({ amount: '49.00', currency: 'SAR' });
     const params = new URL(sa.widget).searchParams;
@@ -277,13 +277,20 @@ describe('an order (POST /v1/licence/order)', () => {
   });
 
   it('answers 404 while the sale is off, and for a product with no price in the buyer’s country, writing nothing', async () => {
-    expect((await order({ product: 'home', lang: 'en' }, null, saleDeps({ prices: () => null }))).status).toBe(404);
+    expect((await order({ product: 'home', lang: 'en' }, 'US', saleDeps({ prices: () => null }))).status).toBe(404);
     // The UAE's entry sells the Home only.
     expect((await order({ product: 'one', lang: 'en' }, 'AE')).status).toBe(404);
     const onlySaudi = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ SA: { currency: 'SAR', one: '49.00' } }) });
-    expect((await order({ product: 'one', lang: 'en' }, 'US', saleDeps({ prices: () => onlySaudi }))).status).toBe(404);
-    expect((await order({ product: 'one', lang: 'en' }, null, saleDeps({ prices: () => onlySaudi }))).status).toBe(404);
+    for (const country of ['US', null]) expect((await order({ product: 'one', lang: 'en' }, country, saleDeps({ prices: () => onlySaudi }))).status, String(country)).toBe(404);
     expect(await client.webOrder.count()).toBe(0);
+  });
+
+  it('refuses an order from a country where Lablo isn’t offered (403), writing nothing, and takes one from a country on the list', async () => {
+    const only = saleDeps({ offer: () => Promise.resolve({ countries: ['US', 'AE'] }) });
+    const refused = await order({ product: 'home', lang: 'en' }, 'SA', only);
+    expect([refused.status, await refused.json()]).toStrictEqual([403, { error: 'not_offered' }]);
+    expect(await client.webOrder.count()).toBe(0);
+    expect((await order({ product: 'home', lang: 'en' }, 'AE', only)).status).toBe(201);
   });
 
   it('refuses a body that isn’t a product and a language, with an address and a gift tick at most (400), or too large (413)', async () => {
@@ -298,12 +305,12 @@ describe('an order (POST /v1/licence/order)', () => {
   });
 
   it('answers 503 when the prices are malformed or Paymentwall’s keys are unset, naming only the variables', async () => {
-    const malformed = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: '{"*": {"currency": "USD"}}' });
-    expect((await order(undefined, null, saleDeps({ prices: malformed }))).status).toBe(503);
+    const malformed = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: '{"US": {"currency": "USD"}}' });
+    expect((await order(undefined, 'US', saleDeps({ prices: malformed }))).status).toBe(503);
     const unset = (): never => {
       throw new LicenceSetupError('Paymentwall needs PAYMENTWALL_PROJECT_KEY and PAYMENTWALL_SECRET_KEY (RELAY step 34)');
     };
-    const refused = await order(undefined, null, saleDeps({ paymentwall: unset }));
+    const refused = await order(undefined, 'US', saleDeps({ paymentwall: unset }));
     expect([refused.status, refused.headers.get('access-control-allow-origin'), refused.headers.get('cache-control')]).toStrictEqual([503, null, 'no-store']);
     expect(logged).toHaveLength(2);
     expect(logged[0]).toMatch(/^error: sale: order failed \(LicenceSetupError: .*LABLO_WEB_PRICES/);
@@ -313,20 +320,20 @@ describe('an order (POST /v1/licence/order)', () => {
 
   it('answers 503 for prices with a key other than one, home, upgrade and lock: the old pass and lifetime', async () => {
     for (const key of ['pass', 'lifetime', 'locked']) {
-      const prices = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99', [key]: '12.00' } }) });
-      expect((await order({ product: 'one', lang: 'en' }, null, saleDeps({ prices }))).status, key).toBe(503);
+      const prices = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ US: { currency: 'USD', one: '12.99', home: '24.99', [key]: '12.00' } }) });
+      expect((await order({ product: 'one', lang: 'en' }, 'US', saleDeps({ prices }))).status, key).toBe(503);
     }
-    expect(logged).toStrictEqual(Array<string>(3).fill('error: sale: order failed (LicenceSetupError: LABLO_WEB_PRICES has the default entry ("*") with a key other than currency, one, home, upgrade and lock)'));
+    expect(logged).toStrictEqual(Array<string>(3).fill('error: sale: order failed (LicenceSetupError: LABLO_WEB_PRICES has the entry for US with a key other than currency, one, home, upgrade and lock)'));
     // A country's entry too: the old keys alone.
-    const prices = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99' }, SA: { currency: 'SAR', pass: '75.00', lifetime: '185.00' } }) });
+    const prices = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ US: { currency: 'USD', one: '12.99' }, SA: { currency: 'SAR', pass: '75.00', lifetime: '185.00' } }) });
     expect((await order({ product: 'one', lang: 'en' }, 'US', saleDeps({ prices }))).status).toBe(503);
     expect(logged.slice(3)).toStrictEqual(['error: sale: order failed (LicenceSetupError: LABLO_WEB_PRICES has the entry for SA with a key other than currency, one, home, upgrade and lock)']);
     expect(await client.webOrder.count()).toBe(0);
   });
 
   it('takes an upgrade’s price beside a One or a Home, and sells it to no code (step 90c1 sells it to a TV’s QR)', async () => {
-    const prices = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' }, SA: { currency: 'SAR', home: '94.00', upgrade: '45.00' } }) });
-    expect((await order({ product: 'upgrade', lang: 'en' }, null, saleDeps({ prices }))).status).toBe(400);
+    const prices = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ US: { currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' }, SA: { currency: 'SAR', home: '94.00', upgrade: '45.00' } }) });
+    expect((await order({ product: 'upgrade', lang: 'en' }, 'US', saleDeps({ prices }))).status).toBe(400);
     const sa = await order({ product: 'home', lang: 'en' }, 'SA', saleDeps({ prices }));
     expect([sa.status, await sa.json()]).toMatchObject([201, { amount: '94.00', currency: 'SAR' }]);
     expect((await order({ product: 'one', lang: 'en' }, 'SA', saleDeps({ prices }))).status).toBe(404);
@@ -336,7 +343,7 @@ describe('an order (POST /v1/licence/order)', () => {
 
   it('limits each address to 30 orders an hour', async () => {
     const address = '198.51.100.250';
-    const once = () => saleRoute('order', (got) => createOrder(got, orderRequest({ product: 'one', lang: 'en' }, null, address)), () => saleDeps());
+    const once = () => saleRoute('order', (got) => createOrder(got, orderRequest({ product: 'one', lang: 'en' }, 'US', address)), () => saleDeps());
     for (let i = 0; i < 30; i++) expect((await once()).status).toBe(201);
     const refused = await once();
     expect(refused.status).toBe(429);
@@ -351,11 +358,11 @@ describe('an order (POST /v1/licence/order)', () => {
     let calls = 0;
     // The first order takes 1s; the second's first try repeats them, its second takes 2s.
     const random = (n: number): Uint8Array => bytes(n, calls++ < 4 ? 1 : 2);
-    const firstResponse = await saleRoute('order', (got) => createOrder(got, orderRequest({ product: 'one', lang: 'en' })), () => saleDeps({ random }));
+    const firstResponse = await saleRoute('order', (got) => createOrder(got, orderRequest({ product: 'one', lang: 'en' }, 'US')), () => saleDeps({ random }));
     expect(firstResponse.status).toBe(201);
     const first = (await firstResponse.json()) as Made;
     expect(first.order).toBe(`o${'01'.repeat(16)}`);
-    const second = await saleRoute('order', (got) => createOrder(got, orderRequest({ product: 'one', lang: 'en' })), () => saleDeps({ random }));
+    const second = await saleRoute('order', (got) => createOrder(got, orderRequest({ product: 'one', lang: 'en' }, 'US')), () => saleDeps({ random }));
     expect(second.status).toBe(201);
     expect(((await second.json()) as Made).order).toBe(`o${'02'.repeat(16)}`);
   });
@@ -381,7 +388,7 @@ describe('an order (POST /v1/licence/order)', () => {
 
 describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', () => {
   /** A household with one TV seated, as the TV's create run makes it before the QR shows. */
-  async function seatedHome(country: string | null = null): Promise<{ tv: LicenceKeys; home: HouseholdKeys }> {
+  async function seatedHome(country: string | null = 'US'): Promise<{ tv: LicenceKeys; home: HouseholdKeys }> {
     const tv = newTv();
     const home = householdKeys(new Uint8Array(randomBytes(32)));
     const response = await createHousehold(licenceDeps(), tvPost('household', { tvId: tv.tvId, secret: tv.secret, ...APP, householdId: home.householdId, auth: home.auth, label: sealSeatLabel('Living room', home.labelKey) }));
@@ -431,15 +438,17 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
     expect(logged).toStrictEqual([]);
   });
 
-  it('prices by the country its TVs are in, whatever the phone’s (step 98c2): the payment start’s, else the one of the TV that checked last, else the default', async () => {
-    const { tv, home } = await seatedHome();
+  it('prices by the country its TVs are in, whatever the phone’s (step 98c2): the payment start’s, else the one of the TV that checked last; not known: no price', async () => {
+    const { tv, home } = await seatedHome(null);
     const price = async (phone: string | null): Promise<string> => {
-      const answer = (await (await order({ product: 'home', lang: 'en', household: home.householdId }, phone)).json()) as { amount: string; currency: string };
+      const response = await order({ product: 'home', lang: 'en', household: home.householdId }, phone);
+      if (response.status !== 201) return String(response.status);
+      const answer = (await response.json()) as { amount: string; currency: string };
       return `${answer.amount} ${answer.currency}`;
     };
     const country = async (): Promise<string | null> => (await qrHousehold(() => client, home.householdId, () => clock))!.country;
-    // Not known: the default's, even for a phone in Saudi Arabia.
-    expect([await price('SA'), await country()]).toStrictEqual(['24.99 USD', null]);
+    // Not known: nothing is sold, even to a phone in Saudi Arabia.
+    expect([await price('SA'), await country()]).toStrictEqual(['404', null]);
     await checkedIn(tv, 'SA');
     expect([await price('AE'), await price(null), await country()]).toStrictEqual(['94.00 SAR', '94.00 SAR', 'SA']);
     // A second TV, in the Emirates, checks later; then the first one again. A third whose country isn't known, the last to check, says nothing.
@@ -480,21 +489,31 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
 
   it('sells at Egypt’s price to the QR of a TV in Egypt, and no code at all to Egypt (decision 20’s Q7, step 90b4)', async () => {
     const { home } = await seatedHome('EG');
-    const prices = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' }, EG: { currency: 'EGP', one: '299.00', home: '499.00' } }) });
+    const prices = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ US: { currency: 'USD', one: '12.99', home: '24.99' }, EG: { currency: 'EGP', one: '299.00', home: '499.00' } }) });
     for (const product of ['one', 'home'] as const) {
       const response = await order({ product, lang: 'ar', household: home.householdId }, 'EG', saleDeps({ prices }));
       expect(response.status, product).toBe(201);
       expect(await response.json(), product).toMatchObject({ amount: product === 'one' ? '299.00' : '499.00', currency: 'EGP' });
-      // An Egyptian code: none, neither at Egypt's price nor at the default's.
+      // An Egyptian code: none.
       expect((await order({ product, lang: 'ar' }, 'EG', saleDeps({ prices }))).status, product).toBe(404);
     }
     // The QR of a TV elsewhere, read by a phone in Egypt: that TV's country's price (step 98c2).
     const abroad = await order({ product: 'home', lang: 'en', household: (await seatedHome('US')).home.householdId }, 'EG', saleDeps({ prices }));
     expect([abroad.status, await abroad.json()]).toMatchObject([201, { amount: '24.99', currency: 'USD' }]);
-    // A Saudi buyer's code still sells, at the default's price.
-    const saudi = await order({ product: 'one', lang: 'en' }, 'SA', saleDeps({ prices }));
-    expect([saudi.status, await saudi.json()]).toMatchObject([201, { amount: '12.99', currency: 'USD' }]);
+    // An American buyer's code still sells.
+    const american = await order({ product: 'one', lang: 'en' }, 'US', saleDeps({ prices }));
+    expect([american.status, await american.json()]).toMatchObject([201, { amount: '12.99', currency: 'USD' }]);
     expect(await client.webOrder.count()).toBe(1);
+  });
+
+  it('answers 403 `not_offered` for a household whose TVs are where Lablo isn’t offered, whatever the phone’s country', async () => {
+    const only = saleDeps({ offer: () => Promise.resolve({ countries: ['US'] }) });
+    const { home } = await seatedHome('SA');
+    const refused = await order({ product: 'home', lang: 'en', household: home.householdId }, 'US', only);
+    expect([refused.status, await refused.json()]).toStrictEqual([403, { error: 'not_offered' }]);
+    expect(await written()).toStrictEqual([0, 0, 0]);
+    const listed = (await seatedHome('US')).home.householdId;
+    expect((await order({ product: 'home', lang: 'en', household: listed }, 'SA', only)).status).toBe(201);
   });
 
   it('answers 403 `blocked` for a frozen household, writing nothing, and the widget again once it is unfrozen; a plain website order stays open (step 94c3a)', async () => {
@@ -516,18 +535,18 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
     const unread = (): PrismaClient => {
       throw new Error('the database was read');
     };
-    expect((await order({ product: 'home', lang: 'en', household: home.householdId }, null, saleDeps({ prices: () => null, db: unread }))).status).toBe(404);
+    expect((await order({ product: 'home', lang: 'en', household: home.householdId }, 'US', saleDeps({ prices: () => null, db: unread }))).status).toBe(404);
     expect((await order({ product: 'one', lang: 'en', household: (await seatedHome('AE')).home.householdId })).status).toBe(404);
     for (const household of [`${home.householdId.slice(0, 42)}!`, `${home.householdId}A`, home.householdId.slice(1), Buffer.from(home.householdId, 'base64url').toString('hex')])
       expect((await order({ product: 'home', lang: 'en', household })).status, household).toBe(400);
-    // No upgrade price (the default prices have none): 404, as any product with no price (step 90c1).
+    // No upgrade price (the prices here have none): 404, as any product with no price (step 90c1).
     expect((await order({ product: 'upgrade', lang: 'en', household: home.householdId })).status).toBe(404);
     expect(await written()).toStrictEqual([0, 0, 0]);
   });
 
   // Step 90c1: the upgrade, only for a household holding a One and no Home.
   const UPGRADE_PRICES = (): SalePrices | null =>
-    salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' }, CA: { currency: 'CAD', one: '16.99', home: '32.99' } }) });
+    salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ US: { currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' }, CA: { currency: 'CAD', one: '16.99', home: '32.99' } }) });
 
   it('sells the upgrade only to a household holding a One and no Home (409 otherwise, nothing written), named in the page’s language (step 90c1)', async () => {
     const { tv, home } = await seatedHome();
@@ -556,7 +575,7 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
     // No upgrade price in Canada: 404, as any product with none there.
     const canada = (await seatedHome('CA')).home.householdId;
     await kept('one', 'code-one-90c1-ca', { householdId: canada });
-    expect((await order({ product: 'upgrade', lang: 'en', household: canada }, null, saleDeps({ prices: UPGRADE_PRICES }))).status).toBe(404);
+    expect((await order({ product: 'upgrade', lang: 'en', household: canada }, 'US', saleDeps({ prices: UPGRADE_PRICES }))).status).toBe(404);
     // The One refunded: none to upgrade.
     await client.licence.update({ where: { id: one.id }, data: { refundedAt: new Date(clock) } });
     expect((await upgrade()).status).toBe(409);
@@ -918,18 +937,16 @@ describe('Paymentwall’s pingback for an order', () => {
   it('takes a payment of at least two-thirds of the price in the country of its order (step 98c2)', async () => {
     await raw.query('DELETE FROM "PriceBook"');
     try {
-      for (const [n, country, currency, amount, usd] of [[1, '*', 'USD', '24.99', '24.99'], [2, 'EG', 'EGP', '499.00', '10.00']] as const)
+      for (const [n, country, currency, amount, usd] of [[1, 'SA', 'USD', '24.99', '24.99'], [2, 'AE', 'AED', '92.00', '10.00']] as const)
         await client.priceBook.create({ data: { id: `p98c2${String(n).padStart(28, '0')}`, product: 'home', channel: 'web', country, currency, amount, usd, validFrom: new Date(T0 - 30 * DAY) } });
       resetPriceBook();
       const saudi = (await made({ product: 'home', lang: 'en' }, 'SA')).order;
       expect((await send(fields(saudi, 'home', 'b98c2-a', '0', { REVENUE_PAYMENT: '16.65' }))).status).toBe(400);
       expect(await orderRow(saudi)).toMatchObject({ refHash: null });
       expect(await send(fields(saudi, 'home', 'b98c2-a', '0', { REVENUE_PAYMENT: '16.66' }))).toStrictEqual(OK);
-      const egypt = (await made({ product: 'home', lang: 'en' }, 'EG')).order;
-      expect((await send(fields(egypt, 'home', 'b98c2-b', '0', { REVENUE_PAYMENT: '6.65' }))).status).toBe(400);
-      expect(await send(fields(egypt, 'home', 'b98c2-b', '0', { REVENUE_PAYMENT: '6.66' }))).toStrictEqual(OK);
-      const unknown = (await made()).order;
-      expect((await send(fields(unknown, 'home', 'b98c2-c', '0', { REVENUE_PAYMENT: '10.00' }))).status).toBe(400);
+      const emirates = (await made({ product: 'home', lang: 'en' }, 'AE')).order;
+      expect((await send(fields(emirates, 'home', 'b98c2-b', '0', { REVENUE_PAYMENT: '6.65' }))).status).toBe(400);
+      expect(await send(fields(emirates, 'home', 'b98c2-b', '0', { REVENUE_PAYMENT: '6.66' }))).toStrictEqual(OK);
     } finally {
       await raw.query('DELETE FROM "PriceBook"');
       await raw.query('DELETE FROM "PaymentIssue" WHERE "kind" = \'under_floor\'');
@@ -945,10 +962,10 @@ describe('Paymentwall’s pingback for an order', () => {
 });
 
 describe('a website code locked to its country (step 90e)', () => {
-  // Egypt locks its codes; Saudi Arabia's entry doesn't; other countries buy at the default's prices.
+  // Egypt's entry needs `lock` to sell a code at all; the others' codes are locked to their country without it.
   const LOCKED = salePricesFrom({
     LABLO_WEB_PRICES: JSON.stringify({
-      '*': { currency: 'USD', one: '12.99', home: '24.99' },
+      US: { currency: 'USD', one: '12.99', home: '24.99' },
       SA: { currency: 'SAR', one: '49.00', home: '94.00' },
       EG: { currency: 'EGP', one: '299.00', home: '499.00', lock: true },
     }),
@@ -964,18 +981,18 @@ describe('a website code locked to its country (step 90e)', () => {
     return got;
   }
 
-  it('keeps the country with an order whose entry locks, and none otherwise', async () => {
+  it('keeps the country with every order', async () => {
     const egypt = await order({ product: 'one', lang: 'ar' }, 'EG', lockedDeps());
     const egyptOrder = (await egypt.json()) as Made & { amount: string; currency: string };
     expect([egypt.status, egyptOrder.amount, egyptOrder.currency]).toStrictEqual([201, '299.00', 'EGP']);
     expect((await orderRow(egyptOrder.order))?.lockedTo).toBe('EG');
-    for (const country of ['SA', 'US', null]) {
+    for (const country of ['SA', 'US']) {
       const other = (await (await order({ product: 'home', lang: 'en' }, country, lockedDeps())).json()) as Made;
-      expect((await orderRow(other.order))?.lockedTo, String(country)).toBeNull();
+      expect((await orderRow(other.order))?.lockedTo).toBe(country);
     }
     // Without the lock, Egypt's entry still sells no code (Q7).
-    expect((await order({ product: 'one', lang: 'ar' }, 'EG', saleDeps({ prices: () => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99' }, EG: { currency: 'EGP', one: '299.00' } }) }) }))).status).toBe(404);
-    expect(await client.webOrder.count()).toBe(4);
+    expect((await order({ product: 'one', lang: 'ar' }, 'EG', saleDeps({ prices: () => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ US: { currency: 'USD', one: '12.99' }, EG: { currency: 'EGP', one: '299.00' } }) }) }))).status).toBe(404);
+    expect(await client.webOrder.count()).toBe(3);
   });
 
   it('an Egyptian code is refused on a Saudi TV and on a TV with no country, writing nothing, and taken on an Egyptian TV', async () => {
@@ -983,7 +1000,7 @@ describe('a website code locked to its country (step 90e)', () => {
     const saudi = newTv();
     const refused = await redeemAnswer(saudi, code, 'SA');
     expect([refused.status, await refused.json(), refused.headers.get('access-control-allow-origin')]).toStrictEqual([403, { error: 'other_country' }, '*']);
-    expect(await redeem(newTv(), code)).toBe(403);
+    expect(await redeem(newTv(), code, null)).toBe(403);
     expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(code) }, select: { uses: true } })).toStrictEqual({ uses: 0 });
     expect(await client.licence.count()).toBe(0);
     expect(await tvState(saudi)).not.toMatchObject({ state: 'licensed' });
@@ -997,13 +1014,15 @@ describe('a website code locked to its country (step 90e)', () => {
     expect(logged).toStrictEqual([]);
   });
 
-  it('a code bought at the default’s or an unlocked country’s price is taken anywhere', async () => {
+  it('a code of any country is taken only there; an order made before codes were locked is taken anywhere', async () => {
     const us = await paid('home', 'US', 'b90e-us');
-    expect(await redeem(newTv(), us.code, 'SA')).toBe(200);
+    expect(await redeem(newTv(), us.code, 'SA')).toBe(403);
+    expect(await redeem(newTv(), us.code, 'US')).toBe(200);
     const saudi = await paid('one', 'SA', 'b90e-sa');
-    expect(await redeem(newTv(), saudi.code, 'EG')).toBe(200);
-    const none = await paid('one', null, 'b90e-none');
-    expect(await redeem(newTv(), none.code)).toBe(200);
+    expect(await redeem(newTv(), saudi.code, 'EG')).toBe(403);
+    const old = await paid('one', 'SA', 'b90e-old');
+    await client.webOrder.update({ where: { id: old.order }, data: { lockedTo: null } });
+    expect(await redeem(newTv(), old.code, 'EG')).toBe(200);
   });
 
   it('matches the TV’s trial country once its trial began, not the request’s', async () => {
@@ -1073,21 +1092,25 @@ describe('the price book’s rows (step 94e1)', () => {
     resetPriceBook();
   });
 
-  it('charges a book row over the env, and with only a `*` row the env’s Saudi price is gone', async () => {
+  it('charges a book row over the env, and with only another country’s row the env’s Saudi price is gone; an old `*` row sells nothing', async () => {
     expect(await charged('one', 'SA')).toStrictEqual([201, '49.00', 'SAR']);
-    await price('*', 'one', 'USD', '9.99');
-    await price('*', 'home', 'USD', '19.99');
-    expect(await charged('one', 'SA')).toStrictEqual([201, '9.99', 'USD']);
+    await price('US', 'one', 'USD', '9.99');
+    await price('US', 'home', 'USD', '19.99');
+    expect(await charged('one', 'SA')).toStrictEqual([404]);
     expect(await charged('home', 'US')).toStrictEqual([201, '19.99', 'USD']);
-    expect(await charged('home', null)).toStrictEqual([201, '19.99', 'USD']);
+    expect(await charged('home', null)).toStrictEqual([404]);
+    await price('*', 'one', 'USD', '5.99');
+    await price('*', 'home', 'USD', '9.99');
+    for (const country of ['SA', null]) expect(await charged('home', country), String(country)).toStrictEqual([404]);
+    expect(await charged('home', 'US')).toStrictEqual([201, '19.99', 'USD']);
   });
 
   it('counts the env only while the book has no web row: a store’s row leaves it, a scheduled or an ended web row turns the sale off until one is live', async () => {
-    await price('*', 'one', 'USD', '7.99', T0 - DAY, null, 'samsung');
-    await price('*', 'one', 'USD', '8.99', T0 - DAY, null, 'lg');
+    await price('SA', 'one', 'USD', '7.99', T0 - DAY, null, 'samsung');
+    await price('SA', 'one', 'USD', '8.99', T0 - DAY, null, 'lg');
     expect(await charged('one', 'SA')).toStrictEqual([201, '49.00', 'SAR']);
     // Only a scheduled row: the book is in charge and the sale is off (never the env's).
-    await price('*', 'one', 'USD', '10.99', T0 + DAY);
+    await price('SA', 'one', 'USD', '10.99', T0 + DAY);
     expect(await charged('one', 'SA')).toStrictEqual([404]);
     expect(await saleModel(() => priceBook({ deps: bookDeps() }), 'SA', 'code')).toStrictEqual({ kind: 'off' });
     // It goes live at its `validFrom`, to the millisecond.
@@ -1097,26 +1120,26 @@ describe('the price book’s rows (step 94e1)', () => {
     expect(await charged('one', 'SA')).toStrictEqual([201, '10.99', 'USD']);
     // Only ended rows: off again.
     await clearBook();
-    await price('*', 'one', 'USD', '10.99', T0 - 2 * DAY, T0 - DAY);
+    await price('SA', 'one', 'USD', '10.99', T0 - 2 * DAY, T0 - DAY);
     expect(await charged('one', 'SA')).toStrictEqual([404]);
   });
 
-  it('replaces `*` with a country’s rows as a set: a country with a Home only sells no One', async () => {
-    await price('*', 'one', 'USD', '12.99');
-    await price('*', 'home', 'USD', '24.99');
+  it('sells a country’s own rows as a set: a country with a Home only sells no One', async () => {
+    await price('US', 'one', 'USD', '12.99');
+    await price('US', 'home', 'USD', '24.99');
     await price('AE', 'home', 'AED', '92.00');
     expect(await charged('home', 'AE')).toStrictEqual([201, '92.00', 'AED']);
     expect(await charged('one', 'AE')).toStrictEqual([404]);
-    expect(await charged('one', 'SA')).toStrictEqual([201, '12.99', 'USD']);
+    expect(await charged('one', 'US')).toStrictEqual([201, '12.99', 'USD']);
   });
 
-  it('keeps Egypt QR-only from the migration’s row, with or without prices of its own, until the panel clears it', async () => {
+  it('keeps Egypt QR-only from the migration’s row, at its own prices only, until the panel clears it', async () => {
     const home = await seatedHome('EG');
-    await price('*', 'one', 'USD', '12.99');
-    await price('*', 'home', 'USD', '24.99');
-    // No Egyptian rows: the QR sells at the default's price, a code is refused (review line 1).
+    await price('US', 'one', 'USD', '12.99');
+    await price('US', 'home', 'USD', '24.99');
+    // No Egyptian rows: neither the QR nor a code sells.
     expect(await charged('one', 'EG')).toStrictEqual([404]);
-    expect(await charged('home', 'EG', fromBook(), home.householdId)).toStrictEqual([201, '24.99', 'USD']);
+    expect(await charged('home', 'EG', fromBook(), home.householdId)).toStrictEqual([404]);
     await price('EG', 'one', 'EGP', '299.00');
     await price('EG', 'home', 'EGP', '499.00');
     expect(await charged('one', 'EG')).toStrictEqual([404]);
@@ -1127,8 +1150,8 @@ describe('the price book’s rows (step 94e1)', () => {
     expect(await charged('one', 'EG')).toStrictEqual([201, '299.00', 'EGP']);
   });
 
-  it('locks a code to its country from the book’s rule: refused on a Saudi TV, taken on an Egyptian one; a locked country without rows locks the default’s codes', async () => {
-    await price('*', 'one', 'USD', '12.99');
+  it('locks a code to its country from the book’s rule: refused on a Saudi TV, taken on an Egyptian one; a locked country without rows sells nothing', async () => {
+    await price('US', 'one', 'USD', '12.99');
     await price('EG', 'one', 'EGP', '299.00');
     await flags('EG', true, true);
     await flags('SA', true, false);
@@ -1138,21 +1161,20 @@ describe('the price book’s rows (step 94e1)', () => {
     expect(await send(fields(made.order, 'one', 'b94e1-eg'))).toStrictEqual(OK);
     expect(await redeem(newTv(), made.code, 'SA')).toBe(403);
     expect(await redeem(newTv(), made.code, 'EG')).toBe(200);
-    const saudi = (await (await order({ product: 'one', lang: 'en' }, 'SA', fromBook())).json()) as Made;
-    expect([saudi.amount, saudi.currency, (await orderRow(saudi.order))?.lockedTo]).toStrictEqual(['12.99', 'USD', 'SA']);
+    expect(await charged('one', 'SA')).toStrictEqual([404]);
     const american = (await (await order({ product: 'one', lang: 'en' }, 'US', fromBook())).json()) as Made;
-    expect((await orderRow(american.order))?.lockedTo).toBeNull();
+    expect((await orderRow(american.order))?.lockedTo).toBe('US');
   });
 
   it('charges a change at once, and shows it on the pages within the cache time', async () => {
-    const home = await seatedHome();
-    const old = await price('*', 'home', 'USD', '24.99');
+    const home = await seatedHome('US');
+    const old = await price('US', 'home', 'USD', '24.99');
     const page = () => saleModel(() => priceBook({ deps: bookDeps() }), 'US', 'code');
     expect(await page()).toMatchObject({ kind: 'open', offers: [{ product: 'home', amount: '24.99' }] });
     expect(await homeSaleOn(bookDeps())).toBe(true);
     // The panel closes the row and opens the next (94e2's write, by hand here).
     await client.priceBook.update({ where: { id: old }, data: { validTo: new Date(clock) } });
-    await price('*', 'home', 'USD', '19.99', clock);
+    await price('US', 'home', 'USD', '19.99', clock);
     clock += PRICE_BOOK_CACHE_MS - 1;
     expect(await page()).toMatchObject({ offers: [{ product: 'home', amount: '24.99' }] });
     // What is charged is read afresh: the website's order and the TV's QR.
@@ -1193,9 +1215,6 @@ describe('what was charged (step 94e4, review line 8)', () => {
     expect(await send(fields(saudi.order, 'one', 'b94e4-a', '0', { REVENUE_PAYMENT: '20.00' }))).toStrictEqual(OK);
     expect(await send(fields(saudi.order, 'one', 'b94e4-b', '0', { REVENUE_PAYMENT: '20.00' }))).toStrictEqual(OK);
     expect(await charged(saudi.order)).toStrictEqual({ amount: '49.00', currency: 'SAR', usd: '13.06', country: 'SA' });
-    // No country header: `*`'s price and no country.
-    const nowhere = await made();
-    expect(await charged(nowhere.order)).toStrictEqual({ amount: '24.99', currency: 'USD', usd: null, country: null });
   });
 
   it('an order its refund came before still takes its dollars when the payment comes', async () => {
@@ -1217,6 +1236,7 @@ describe('what was charged (step 94e4, review line 8)', () => {
       expect(response.status).toBe(200);
       homes.push(home);
       if (n === 0) tvHash = tv.tvIdHash;
+      else await checkedIn(tv, 'US');
     }
     await client.paymentStart.create({ data: { householdId: homes[0]!.householdId, tvIdHash: tvHash, createdAt: new Date(T0), country: 'AE' } });
     expect((await order({ product: 'home', lang: 'en', household: homes[0]!.householdId }, 'SA')).status).toBe(201);
@@ -1239,7 +1259,7 @@ describe('no plaintext (step 78w2)', () => {
       });
     }
     // Through the route files, with the process's own setup.
-    vi.stubEnv('LABLO_WEB_PRICES', JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' } }));
+    vi.stubEnv('LABLO_WEB_PRICES', JSON.stringify({ US: { currency: 'USD', one: '12.99', home: '24.99' } }));
     vi.stubEnv('PAYMENTWALL_PROJECT_KEY', SETUP.projectKey);
     vi.stubEnv('PAYMENTWALL_SECRET_KEY', SECRET);
     vi.stubEnv('DATABASE_URL', url);
@@ -1251,7 +1271,7 @@ describe('no plaintext (step 78w2)', () => {
     resets();
     try {
       for (const product of ['one', 'home'] as const) {
-        const response = await orderRouteModule.POST(orderRequest({ product, lang: 'en' }) as never);
+        const response = await orderRouteModule.POST(orderRequest({ product, lang: 'en' }, 'US') as never);
         expect(response.status).toBe(201);
         const answer = (await response.json()) as Made;
         codes.push(answer.code);

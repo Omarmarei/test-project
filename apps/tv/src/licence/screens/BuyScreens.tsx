@@ -1,3 +1,5 @@
+import type { RefundLine } from '@lablo/protocol/refunds';
+import { refundLine } from '@lablo/protocol/refunds';
 import type { ComponentChildren } from 'preact';
 import type { StoreProduct, StoreShelf } from '@lablo/platform-api';
 import type { EditorBinding, FieldEditing, Focus, FocusBinding, ItemBinding } from '@lablo/ui';
@@ -35,6 +37,15 @@ const BUY_BUTTONS: Readonly<Record<BuyAction, readonly [MessageKey, string, 'pri
   retry: ['loading.retry', 'licence-buy-retry', 'primary'],
   again: ['licence.checkAgain', 'licence-buy-again', 'primary'],
   close: ['action.close', 'licence-buy-close', undefined],
+};
+
+/** What a buyer is paid back, by the country of the store's shelf (the website's words: test/buy-words.test.ts). */
+const REFUNDS: Readonly<Record<RefundLine, MessageKey>> = {
+  EG: 'licence.refundEgypt',
+  QA: 'licence.refundQatar',
+  SA: 'licence.refundSaudiArabia',
+  none: 'licence.refundNone',
+  unknown: 'licence.refundUnknown',
 };
 
 const BUY_NOTICES: Readonly<Record<BuyNotice, MessageKey>> = {
@@ -114,6 +125,9 @@ export function BuyScreenView({
         )}
         <p class="licence__p" data-testid="licence-buy-promise">
           {t('licence.buyPromise')}
+        </p>
+        <p class="licence__p" data-testid="licence-buy-refund">
+          {t(REFUNDS[refundLine(shelf === null ? null : shelf.country, Date.now())])}
         </p>
         {line !== null && (
           <p class={phase === 'unconfirmed' ? 'licence__p licence__check licence__check--warn' : 'licence__p'} role="status" data-testid="licence-buy-line">

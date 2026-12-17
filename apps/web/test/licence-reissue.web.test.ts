@@ -44,7 +44,7 @@ const SIGNER = { publicKey: toBase64Url(PAIR.publicKey), secretKey: PAIR.secretK
 const SECRET = 'test-pingback-secret-78w3b';
 const SETUP: PaymentwallSetup = { projectKey: 'test-project-key-78w3b', secretKey: SECRET };
 const PAYMENTWALL = '216.127.71.40';
-const PRICES = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' } }) });
+const PRICES = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ US: { currency: 'USD', one: '12.99', home: '24.99' } }) });
 const DB_LINE = databaseLine(url);
 
 const DRY = 'Nothing written: run again with --yes to write.';
@@ -70,7 +70,7 @@ const noMail = (): never => {
 };
 
 function saleDeps(): SaleDeps {
-  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, random: (n) => new Uint8Array(randomBytes(n)), prices: () => PRICES, paymentwall: () => SETUP, mail: noMail };
+  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, random: (n) => new Uint8Array(randomBytes(n)), prices: () => PRICES, offer: () => Promise.resolve(undefined), paymentwall: () => SETUP, mail: noMail };
 }
 
 let addresses = 0;
@@ -78,7 +78,7 @@ const address = (): string => `198.51.100.${++addresses % 250}`;
 
 /** An order through the order route: its id and its code, as the buy page gets them. */
 async function made(product: WebProduct): Promise<{ order: string; code: string }> {
-  const request = new Request('https://lablo.example/v1/licence/order', { method: 'POST', headers: { 'x-forwarded-for': address(), 'content-type': 'application/json' }, body: JSON.stringify({ product, lang: 'en' }) });
+  const request = new Request('https://lablo.example/v1/licence/order', { method: 'POST', headers: { 'x-forwarded-for': address(), 'x-vercel-ip-country': 'US', 'content-type': 'application/json' }, body: JSON.stringify({ product, lang: 'en' }) });
   const response = await saleRoute('order', (got) => createOrder(got, request), () => saleDeps());
   expect(response.status).toBe(201);
   return (await response.json()) as { order: string; code: string };
@@ -106,7 +106,7 @@ const OK = { status: 200, body: 'OK' };
 const newTv = (): LicenceKeys => licenceKeys(new Uint8Array(randomBytes(32)));
 const APP = { platform: 'webos', appVersion: '1.1.0' };
 function tvPost(path: string, body: unknown): Request {
-  return new Request(`https://lablo.example/v1/licence/${path}`, { method: 'POST', headers: { 'x-forwarded-for': `203.0.113.${++addresses % 250}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return new Request(`https://lablo.example/v1/licence/${path}`, { method: 'POST', headers: { 'x-forwarded-for': `203.0.113.${++addresses % 250}`, 'x-vercel-ip-country': 'US', 'content-type': 'application/json' }, body: JSON.stringify(body) });
 }
 
 async function redeem(tv: LicenceKeys, code: string): Promise<number> {
@@ -224,7 +224,7 @@ describe('pnpm licence reissue', () => {
     const { order: id, code: first } = await made('home');
     expect(await pay(id, 'home', 'b78w3b-1')).toStrictEqual(OK);
     clock += DAY;
-    const order = [DB_LINE, `website order ${id}: home, made ${iso(T0)}, paid ${iso(T0)}`, 'its code’s voucher: uses 0 of 1', 'licences: 0'];
+    const order = [DB_LINE, `website order ${id}: home, made ${iso(T0)}, paid ${iso(T0)}`, 'its code’s voucher: uses 0 of 1', 'its code works only on TVs in US', 'licences: 0'];
     const before = await held();
     const dry = await run(['reissue', '--order', id]);
     expect(dry).toStrictEqual({ status: 0, lines: [...order, WOULD, DRY], errors: [] });
@@ -238,7 +238,7 @@ describe('pnpm licence reissue', () => {
     expect(second).not.toBe(first);
     // The order stays paid by the same payment; only its code changed (step 94e4: what it cost stays too).
     const row = await orderRow(id);
-    expect({ ...row, usd: row?.usd?.toString() ?? null }).toStrictEqual({ id, kind: 'home', codeHash: voucherHash(second), refHash: storeRefHash('b78w3b-1'), createdAt: new Date(T0), paidAt: new Date(T0), refundedAt: null, lockedTo: null, adminSealedCode: expect.any(String), adminSealKeyId: DEV_SEAL_ID, amount: '24.99', currency: 'USD', usd: '24.99', country: null });
+    expect({ ...row, usd: row?.usd?.toString() ?? null }).toStrictEqual({ id, kind: 'home', codeHash: voucherHash(second), refHash: storeRefHash('b78w3b-1'), createdAt: new Date(T0), paidAt: new Date(T0), refundedAt: null, lockedTo: 'US', adminSealedCode: expect.any(String), adminSealKeyId: DEV_SEAL_ID, amount: '24.99', currency: 'USD', usd: '24.99', country: 'US' });
     // Step 94d1: the new code is sealed again, on the order and on its new voucher.
     expect(devOpened(row!.adminSealedCode)).toBe(second);
     expect(devOpened((await client.voucher.findUniqueOrThrow({ where: { codeHash: voucherHash(second) } })).sealedCode)).toBe(second);
@@ -266,7 +266,7 @@ describe('pnpm licence reissue', () => {
     expect(await redeem(tv, third)).toBe(200);
     expect(await tvState(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
     const found = await run(['lookup', '--store', 'paymentwall', '--ref', 'b78w3b-1']);
-    expect(found.lines.slice(0, 4)).toStrictEqual([DB_LINE, `website order ${id}: home, made ${iso(T0)}, paid ${iso(T0)}`, `its code’s voucher: uses 1 of 1, reissued ${iso(T0 + 2 * DAY)}`, 'licences: 1']);
+    expect(found.lines.slice(0, 5)).toStrictEqual([DB_LINE, `website order ${id}: home, made ${iso(T0)}, paid ${iso(T0)}`, `its code’s voucher: uses 1 of 1, reissued ${iso(T0 + 2 * DAY)}`, 'its code works only on TVs in US', 'licences: 1']);
 
     // Each new code is printed once, by its reissue; no row and no other output holds a code.
     const others = [dry, found, { ...done, lines: done.lines.slice(0, -1) }, { ...again, lines: again.lines.slice(0, -1) }];
@@ -290,7 +290,7 @@ describe('pnpm licence reissue', () => {
 
   it('keeps a code locked to its country (step 90e): the lookup says so, and the new code too redeems only on a TV there', async () => {
     const { order: id } = await made('home');
-    // (As an order from a country whose entry locks, `sale.web.test.ts`'s.)
+    // (As an order from Egypt, `sale.web.test.ts`'s.)
     await client.webOrder.update({ where: { id }, data: { lockedTo: 'EG' } });
     await pay(id, 'home', 'b90e-reissue');
     const done = await run(['reissue', '--order', id, '--yes']);
@@ -354,10 +354,10 @@ describe('pnpm licence reissue', () => {
     await refund(refunded.order, 'one', 'b78w3b-refunded');
 
     const cases: [string, string[], string][] = [
-      [unpaid.order, [`website order ${unpaid.order}: home, made ${iso(T0)}, not paid`, 'its code’s voucher: none (no payment came)', 'licences: 0'], UNPAID],
-      [early.order, [`website order ${early.order}: one, made ${iso(T0)}, not paid, refunded ${iso(T0)}`, 'its code’s voucher: none (no payment came)', 'licences: 0'], REFUNDED],
-      [used.order, [`website order ${used.order}: home, made ${iso(T0)}, paid ${iso(T0)}`, 'its code’s voucher: uses 1 of 1', 'licences: 1', `  licence ${licence.id}: home (voucher), given ${iso(T0)}, a TV with no household`], USED],
-      [refunded.order, [`website order ${refunded.order}: one, made ${iso(T0 + DAY)}, paid ${iso(T0 + DAY)}, refunded ${iso(T0 + 2 * DAY)}`, 'its code’s voucher: uses 1 of 1, closed by the refund', 'licences: 0'], REFUNDED],
+      [unpaid.order, [`website order ${unpaid.order}: home, made ${iso(T0)}, not paid`, 'its code’s voucher: none (no payment came)', 'its code works only on TVs in US', 'licences: 0'], UNPAID],
+      [early.order, [`website order ${early.order}: one, made ${iso(T0)}, not paid, refunded ${iso(T0)}`, 'its code’s voucher: none (no payment came)', 'its code works only on TVs in US', 'licences: 0'], REFUNDED],
+      [used.order, [`website order ${used.order}: home, made ${iso(T0)}, paid ${iso(T0)}`, 'its code’s voucher: uses 1 of 1', 'its code works only on TVs in US', 'licences: 1', `  licence ${licence.id}: home (voucher), given ${iso(T0)}, a TV with no household`], USED],
+      [refunded.order, [`website order ${refunded.order}: one, made ${iso(T0 + DAY)}, paid ${iso(T0 + DAY)}, refunded ${iso(T0 + 2 * DAY)}`, 'its code’s voucher: uses 1 of 1, closed by the refund', 'its code works only on TVs in US', 'licences: 0'], REFUNDED],
     ];
     const before = await held();
     for (const [id, lines, refusal] of cases) {
@@ -375,7 +375,7 @@ describe('pnpm licence reissue', () => {
     for (const yes of [[], ['--yes']]) {
       expect(await run(['reissue', '--order', id, ...yes])).toStrictEqual({
         status: 1,
-        lines: [DB_LINE, `website order ${id}: home, made ${iso(T0)}, paid ${iso(T0)}`, 'its code’s voucher: uses 1 of 1', 'licences: 0'],
+        lines: [DB_LINE, `website order ${id}: home, made ${iso(T0)}, paid ${iso(T0)}`, 'its code’s voucher: uses 1 of 1', 'its code works only on TVs in US', 'licences: 0'],
         errors: [USED],
       });
     }
@@ -439,7 +439,7 @@ describe('the reissue’s transaction', () => {
       },
       () => run(['reissue', '--order', id, '--yes']),
     );
-    expect(ran).toStrictEqual({ status: 1, lines: [DB_LINE, `website order ${id}: home, made ${iso(T0)}, paid ${iso(T0)}`, 'its code’s voucher: uses 0 of 1', 'licences: 0'], errors: [USED] });
+    expect(ran).toStrictEqual({ status: 1, lines: [DB_LINE, `website order ${id}: home, made ${iso(T0)}, paid ${iso(T0)}`, 'its code’s voucher: uses 0 of 1', 'its code works only on TVs in US', 'licences: 0'], errors: [USED] });
     expect((await orderRow(id))!.codeHash).toBe(codeHash);
     expect(await client.voucher.count()).toBe(1);
     expect((await tvState(tv)).state).toBe('licensed');

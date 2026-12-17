@@ -23,7 +23,9 @@
  * answers 503.
  */
 import type { WebProduct } from '@lablo/protocol';
+import { refundLine } from '@lablo/protocol/refunds';
 import { groupVoucher } from '../buy/format';
+import { REFUND_KEYS } from '../buy/refund-keys';
 import type { PrismaClient } from '../generated/prisma/client';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
@@ -141,6 +143,8 @@ export interface CodeMailOrder {
   readonly gift: boolean;
   /** A new code in place of a lost one (step 87e1): it opens with that, not with the thanks. */
   readonly replaced?: boolean;
+  /** Where the order was paid and when, for its refund line; a replaced code's mail has none. */
+  readonly bought?: { readonly country: string | null; readonly at: number };
 }
 
 /** The code mail to `to`. */
@@ -158,6 +162,7 @@ export function codeMail(to: string, lang: Lang, order: CodeMailOrder, links: Bu
     t(lang, 'buy.use'),
     t(lang, 'buy.useLocked'),
     '',
+    ...(order.bought === undefined ? [] : [t(lang, REFUND_KEYS[refundLine(order.bought.country, order.bought.at)]), '']),
     words.keep,
     '',
     words.notYou,
@@ -193,6 +198,9 @@ interface ClaimedRow {
   readonly gift: boolean;
   readonly sealedCode: string;
   readonly kind: WebProduct;
+  readonly country: string | null;
+  /** When it was paid, in epoch milliseconds. */
+  readonly paidAt: number;
 }
 
 /**
@@ -223,14 +231,14 @@ export async function deliverCodeMail(deps: CodeMailDeps, orderId: string, origi
       AND o."paidAt" IS NOT NULL AND o."refundedAt" IS NULL
       AND o."paidAt" > ${new Date(now - CODE_MAIL_RETRY_MS)}::timestamp(3)
       AND o."kind" IN ('one', 'home')
-    RETURNING b."id", b."email", b."lang", b."gift", b."sealedCode", o."kind"`;
+    RETURNING b."id", b."email", b."lang", b."gift", b."sealedCode", o."kind", o."country", (extract(epoch FROM o."paidAt") * 1000)::float8 AS "paidAt"`;
   if (row === undefined) return 'none';
   try {
     const setup = deps.mail();
     const code = openCode(row.sealedCode, row.id, setup.secret);
     if (code === null) throw Object.assign(new Error('the sealed code does not open with this mail secret'), { code: 'SEAL_UNREADABLE' });
     const links = buyerLinks(setup.origin ?? origin, row.lang, buyerStopToken(row.id, setup.secret));
-    await setup.sender.send(codeMail(row.email, row.lang, { code, product: row.kind, gift: row.gift }, links));
+    await setup.sender.send(codeMail(row.email, row.lang, { code, product: row.kind, gift: row.gift, bought: { country: row.country, at: row.paidAt } }, links));
   } catch (error) {
     await client.$executeRaw`UPDATE "BuyerMail" SET "mailedAt" = NULL, "mailTries" = "mailTries" + 1 WHERE "id" = ${row.id} AND "mailedAt" = ${at}::timestamp(3)`;
     console.warn(`buyer mail: the code mail failed (${errorKind(error)}); it is tried again`);

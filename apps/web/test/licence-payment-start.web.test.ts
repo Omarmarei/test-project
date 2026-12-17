@@ -246,6 +246,27 @@ describe('a start', () => {
     expect(await starts()).toStrictEqual([]);
   });
 
+  it('refuses a start where Lablo isn’t offered (403), by the request’s country or the TV’s store’s; nothing written', async () => {
+    const only = deps({ offer: { countries: ['US', 'EG'] } });
+    const from = async (tv: LicenceKeys, home: HouseholdKeys, country: string | null): Promise<Answer> => {
+      const asked = request('payment', startBody(tv, home));
+      if (country !== null) asked.headers.set('x-vercel-ip-country', country);
+      return answer(startPayment(only, asked));
+    };
+    const tv = newTv();
+    const home = await code([tv]);
+    expect(await from(tv, home, 'SA')).toStrictEqual(refused(403, 'not_offered'));
+    expect(await starts()).toStrictEqual([]);
+    expect(await from(tv, home, 'EG')).toStrictEqual(STARTED);
+    // A country nobody knows is open (the order then finds no price).
+    expect(await from(tv, home, null)).toStrictEqual(STARTED);
+    const abroad = newTv();
+    const other = await code([abroad]);
+    expect((await checkLicence(deps(), request('check', { tvId: abroad.tvId, secret: abroad.secret, ...APP, storeCountry: 'SA' }))).status).toBe(200);
+    expect(await from(abroad, other, 'US')).toStrictEqual(refused(403, 'not_offered'));
+    expect((await starts()).map((start) => start.householdId)).toStrictEqual([home.householdId]);
+  });
+
   it('shares the purchase rate limit: 20 in 10 minutes from one address, counted before the body is read', async () => {
     expect(LICENCE_LIMITS.purchase).toStrictEqual({ scope: 'licence-purchase', rule: { limit: 20, windowMs: 600_000 } });
     const tv = newTv();

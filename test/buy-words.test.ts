@@ -1,3 +1,4 @@
+import { REFUND_RULES } from '@lablo/protocol/refunds';
 import { describe, expect, it } from 'vitest';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { EN } from '../apps/tv/src/i18n/en';
@@ -21,6 +22,11 @@ const TV: Readonly<Record<Lang, Readonly<Record<string, string>>>> = { en: { ...
 /** Each website key and the TV's key it repeats. */
 const SAME: readonly (readonly [WebKey, string])[] = [
   ['buy.promise', 'licence.buyPromise'],
+  ['buy.refundEgypt', 'licence.refundEgypt'],
+  ['buy.refundQatar', 'licence.refundQatar'],
+  ['buy.refundSaudiArabia', 'licence.refundSaudiArabia'],
+  ['buy.refundNone', 'licence.refundNone'],
+  ['buy.refundUnknown', 'licence.refundUnknown'],
   ['buy.one', 'licence.one'],
   ['buy.home', 'licence.home'],
   ['buy.homeLine', 'licence.buyHomeLine'],
@@ -36,6 +42,15 @@ describe('the website’s offers in the TV’s words (step 90b4)', () => {
       // The website's catalogs type the curly apostrophe (step 84e2), the TV's French the straight one.
       expect(t(lang, web), `${lang} ${web}`).toBe(TV[lang][tv]!.replace(/'/g, '’'));
     }
+  });
+
+  it.each(['en', 'ar', 'fr', 'es'] as const)('in %s: each country’s refund line holds its rule’s numbers, and no other line has one', (lang) => {
+    const numbers = (key: WebKey): number[] => (t(lang, key).match(/\d+/g) ?? []).map(Number);
+    const { EG, QA, SA } = REFUND_RULES;
+    expect(numbers('buy.refundEgypt')).toEqual([EG.days, EG.moneyDays]);
+    expect(numbers('buy.refundQatar')).toEqual([QA.days]);
+    expect(numbers('buy.refundSaudiArabia')).toEqual([SA.days, SA.moneyDays]);
+    for (const key of ['buy.refundNone', 'buy.refundUnknown'] as const) expect(numbers(key), key).toEqual([]);
   });
 
   it('keeps the One’s line the website’s own: a code covers the TV it is typed on, not "this TV"', () => {

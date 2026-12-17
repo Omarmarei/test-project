@@ -44,7 +44,7 @@ It is in the app's own US Spanish (`apps/tv/src/i18n/es.ts`): "televisor", "list
 
 **Sus televisores sincronizados.** Los televisores con un mismo código Lablo mantienen los mismos favoritos, listas, cambios de canales y ajustes, enviados cifrados. Sus datos de acceso y enlaces solo viajan si usted lo elige.
 
-**Seis semanas para probarlo todo.** Cada televisor puede tener todo Lablo durante 6 semanas, una sola vez. La prueba necesita su permiso para usar el ID del televisor, y los días que quedan aparecen en pantalla. Para seguir viendo después, compre una licencia: una licencia One para un televisor o una licencia Home para todos sus televisores, cada una con un solo pago. No hay suscripción y nada se renueva automáticamente. Una licencia Home sirve para hasta 5 de sus televisores, unidos con un código Lablo, sin crear una cuenta. Puede pedir un reembolso en un plazo de 14 días.
+**Seis semanas para probarlo todo.** Cada televisor puede tener todo Lablo durante 6 semanas, una sola vez. La prueba necesita su permiso para usar el ID del televisor, y los días que quedan aparecen en pantalla. Para seguir viendo después, compre una licencia: una licencia One para un televisor o una licencia Home para todos sus televisores, cada una con un solo pago. No hay suscripción y nada se renueva automáticamente. Una licencia Home sirve para hasta 5 de sus televisores, unidos con un código Lablo, sin crear una cuenta. El reembolso depende de su país: vea los términos.
 
 ### Importante
 Lablo no ofrece, vende, aloja ni enlaza canales, programas, listas de reproducción ni suscripciones, y no está afiliado a ningún proveedor de contenido. Usted es responsable de tener derecho a ver lo que agrega. Soporte y avisos: info@lablo.net

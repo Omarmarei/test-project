@@ -29,7 +29,7 @@ import { householdUid, pingbackHouseholdId, pingbackOrderId } from '../src/serve
 
 const env = (value: string | undefined): Record<string, string | undefined> => ({ [SALE_PRICES_ENV]: value });
 // Decision 20 (step 90b1): a One and a Home, at the e2e server's prices (web-db.ts), and a country that sells only the Home.
-const PRICES = JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' }, SA: { currency: 'SAR', one: '49.00', home: '94.00' }, AE: { currency: 'AED', home: '92.00' } });
+const PRICES = JSON.stringify({ US: { currency: 'USD', one: '12.99', home: '24.99' }, SA: { currency: 'SAR', one: '49.00', home: '94.00' }, AE: { currency: 'AED', home: '92.00' } });
 
 describe('the prices and the switch', () => {
   it('are one env value', () => {
@@ -42,7 +42,7 @@ describe('the prices and the switch', () => {
     expect(salePricesFrom(env(''))).toBeNull();
   });
 
-  it('give each country’s offers, Home first, and the default elsewhere, on both routes', () => {
+  it('give each country’s own offers, Home first, on both routes, and nothing without a country', () => {
     const prices = salePricesFrom(env(PRICES));
     for (const route of ['code', 'household'] as const) {
       expect(saleOffers(prices, 'SA', route), route).toStrictEqual([
@@ -53,18 +53,19 @@ describe('the prices and the switch', () => {
         { product: 'home', amount: '24.99', currency: 'USD' },
         { product: 'one', amount: '12.99', currency: 'USD' },
       ]);
-      // No geo header: the default.
-      expect(saleOffers(prices, null, route), route).toStrictEqual(saleOffers(prices, 'US', route));
-      // A product left out of a country's entry isn't sold there, even if the default has it.
+      // No geo header, or a country without a price of its own: nothing.
+      expect(saleOffers(prices, null, route), route).toStrictEqual([]);
+      expect(saleOffers(prices, 'KW', route), route).toStrictEqual([]);
+      // A product left out of a country's entry isn't sold there.
       expect(saleOffers(prices, 'AE', route), route).toStrictEqual([{ product: 'home', amount: '92.00', currency: 'AED' }]);
     }
     // Home first whatever the entry's order (the TV's order, decision 20's Q4).
     expect(SALE_OFFER_ORDER).toStrictEqual(['home', 'one']);
-    const reversed = salePricesFrom(env(JSON.stringify({ '*': { one: '12.99', currency: 'USD', home: '24.99' } })));
-    expect(saleOffers(reversed, null, 'code')).toStrictEqual(saleOffers(prices, 'US', 'code'));
+    const reversed = salePricesFrom(env(JSON.stringify({ US: { one: '12.99', currency: 'USD', home: '24.99' } })));
+    expect(saleOffers(reversed, 'US', 'code')).toStrictEqual(saleOffers(prices, 'US', 'code'));
   });
 
-  it('offer nothing where no entry and no default name the country, and nothing at all while off', () => {
+  it('offer nothing where no entry names the country, and nothing at all while off', () => {
     const prices = salePricesFrom(env(JSON.stringify({ SA: { currency: 'SAR', one: '49.00' } })));
     expect(saleOffers(prices, 'US', 'code')).toStrictEqual([]);
     expect(saleOffers(prices, null, 'household')).toStrictEqual([]);
@@ -74,14 +75,14 @@ describe('the prices and the switch', () => {
 
   it('take an amount of 1 to 6 digits with two decimals, above zero', () => {
     for (const amount of ['0.01', '1.00', '19.99', '999999.99', '000.30']) {
-      const prices = salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: amount } })));
-      expect(saleOffers(prices, null, 'code'), amount).toStrictEqual([{ product: 'one', amount, currency: 'USD' }]);
+      const prices = salePricesFrom(env(JSON.stringify({ US: { currency: 'USD', one: amount } })));
+      expect(saleOffers(prices, 'US', 'code'), amount).toStrictEqual([{ product: 'one', amount, currency: 'USD' }]);
     }
   });
 
   it('read and check the upgrade’s price, and offer it only to a TV’s QR for a household that may upgrade, in Home’s place (step 90c1)', () => {
-    const prices = salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' }, CA: { currency: 'CAD', home: '29.99', upgrade: '14.00' }, GB: { currency: 'GBP', one: '9.99', home: '19.99' } })));
-    expect(prices!.get('*')).toStrictEqual({ currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' });
+    const prices = salePricesFrom(env(JSON.stringify({ US: { currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' }, CA: { currency: 'CAD', home: '29.99', upgrade: '14.00' }, GB: { currency: 'GBP', one: '9.99', home: '19.99' } })));
+    expect(prices!.get('US')).toStrictEqual({ currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' });
     expect(prices!.get('CA')).toStrictEqual({ currency: 'CAD', home: '29.99', upgrade: '14.00' });
     const products = (country: string, route: 'code' | 'household', upgrade?: boolean) => saleOffers(prices, country, route, upgrade).map((offer) => [offer.product, offer.amount, offer.currency]);
     for (const route of ['code', 'household'] as const) {
@@ -109,30 +110,27 @@ describe('the prices and the switch', () => {
     ]);
   });
 
-  it('sell Egypt’s price only to a TV’s QR, with no default for its codes (decision 20’s Q7)', () => {
+  it('sell Egypt’s price only to a TV’s QR (decision 20’s Q7)', () => {
     expect([...HOUSEHOLD_ONLY_COUNTRIES]).toStrictEqual(['EG']);
-    const prices = salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' }, EG: { currency: 'EGP', one: '299.00', home: '499.00' } })));
+    const prices = salePricesFrom(env(JSON.stringify({ US: { currency: 'USD', one: '12.99', home: '24.99' }, EG: { currency: 'EGP', one: '299.00', home: '499.00' } })));
     expect(saleOffers(prices, 'EG', 'household')).toStrictEqual([
       { product: 'home', amount: '499.00', currency: 'EGP' },
       { product: 'one', amount: '299.00', currency: 'EGP' },
     ]);
-    // No Egyptian code at Egypt's price, nor at the default's.
+    // No Egyptian code at Egypt's price.
     expect(saleOffers(prices, 'EG', 'code')).toStrictEqual([]);
     // Another country's codes are untouched.
-    expect(saleOffers(prices, 'SA', 'code')).toStrictEqual(saleOffers(prices, 'US', 'code'));
-    expect(saleOffers(prices, 'SA', 'code')).toHaveLength(2);
-    // Without an EG entry, Egypt gets the default on both routes (a code at the default's price can't undercut anyone).
-    const noEgypt = salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' } })));
-    expect(saleOffers(noEgypt, 'EG', 'code')).toStrictEqual(saleOffers(noEgypt, 'US', 'code'));
-    expect(saleOffers(noEgypt, 'EG', 'household')).toStrictEqual(saleOffers(noEgypt, 'US', 'household'));
-    expect(saleOffers(noEgypt, 'EG', 'code')).toHaveLength(2);
+    expect(saleOffers(prices, 'US', 'code')).toHaveLength(2);
+    // Without an EG entry, Egypt is sold nothing on either route.
+    const noEgypt = salePricesFrom(env(JSON.stringify({ US: { currency: 'USD', one: '12.99', home: '24.99' } })));
+    for (const route of ['code', 'household'] as const) expect(saleOffers(noEgypt, 'EG', route), route).toStrictEqual([]);
   });
 
-  it('sell a code locked to its country where the entry says `lock: true`, Egypt’s included (step 90e)', () => {
+  it('sell every code locked to its country, Egypt’s where its entry says `lock: true` (step 90e)', () => {
     const prices = salePricesFrom(
       env(
         JSON.stringify({
-          '*': { currency: 'USD', one: '12.99', home: '24.99' },
+          US: { currency: 'USD', one: '12.99', home: '24.99' },
           EG: { currency: 'EGP', one: '299.00', home: '499.00', lock: true },
           SA: { currency: 'SAR', one: '49.00', home: '94.00', lock: false },
           IN: { currency: 'INR', one: '499.00', lock: true },
@@ -150,27 +148,28 @@ describe('the prices and the switch', () => {
     ]);
     expect(saleOffers(prices, 'EG', 'household')).toStrictEqual(saleOffers(prices, 'EG', 'code'));
     expect(saleOffers(prices, 'IN', 'code')).toStrictEqual([{ product: 'one', amount: '499.00', currency: 'INR' }]);
-    // The country a code is locked to: the buyer's, where its own entry locks; else none.
+    // The country a code is locked to: the buyer's, wherever it has prices; else none.
     expect(codeLock(prices, 'EG')).toBe('EG');
     expect(codeLock(prices, 'IN')).toBe('IN');
-    expect(codeLock(prices, 'SA')).toBeNull();
-    // A country without an entry buys at the default's prices: its codes redeem anywhere.
-    expect(codeLock(prices, 'US')).toBeNull();
+    expect(codeLock(prices, 'SA')).toBe('SA');
+    expect(codeLock(prices, 'US')).toBe('US');
+    expect(codeLock(prices, 'KW')).toBeNull();
     expect(codeLock(prices, null)).toBeNull();
     expect(codeLock(null, 'EG')).toBeNull();
   });
 
-  it('refuse `lock` on the default entry, or a lock that is not true or false (step 90e)', () => {
+  it('refuse a default entry ("*"), or a lock that is not true or false (step 90e)', () => {
     const cases: [string, string][] = [
-      [JSON.stringify({ '*': { currency: 'USD', one: '12.99', lock: true } }), 'LABLO_WEB_PRICES has the default entry ("*") with lock: true'],
-      [JSON.stringify({ '*': { currency: 'USD', one: '12.99' }, EG: { currency: 'EGP', one: '299.00', lock: 'true' } }), 'LABLO_WEB_PRICES has the entry for EG with a lock that is not true or false'],
-      [JSON.stringify({ '*': { currency: 'USD', one: '12.99' }, EG: { currency: 'EGP', one: '299.00', lock: 1 } }), 'LABLO_WEB_PRICES has the entry for EG with a lock that is not true or false'],
-      [JSON.stringify({ '*': { currency: 'USD', one: '12.99' }, EG: { currency: 'EGP', one: '299.00', lock: null } }), 'LABLO_WEB_PRICES has the entry for EG with a lock that is not true or false'],
-      [JSON.stringify({ '*': { currency: 'USD', one: '12.99' }, EG: { currency: 'EGP', one: '299.00', locked: true } }), 'LABLO_WEB_PRICES has the entry for EG with a key other than currency, one, home, upgrade and lock'],
+      [JSON.stringify({ '*': { currency: 'USD', one: '12.99' } }), 'LABLO_WEB_PRICES has a key that is not two capital letters'],
+      [JSON.stringify({ US: { currency: 'USD', one: '12.99' }, '*': { currency: 'USD', one: '12.99' } }), 'LABLO_WEB_PRICES has a key that is not two capital letters'],
+      [JSON.stringify({ US: { currency: 'USD', one: '12.99' }, EG: { currency: 'EGP', one: '299.00', lock: 'true' } }), 'LABLO_WEB_PRICES has the entry for EG with a lock that is not true or false'],
+      [JSON.stringify({ US: { currency: 'USD', one: '12.99' }, EG: { currency: 'EGP', one: '299.00', lock: 1 } }), 'LABLO_WEB_PRICES has the entry for EG with a lock that is not true or false'],
+      [JSON.stringify({ US: { currency: 'USD', one: '12.99' }, EG: { currency: 'EGP', one: '299.00', lock: null } }), 'LABLO_WEB_PRICES has the entry for EG with a lock that is not true or false'],
+      [JSON.stringify({ US: { currency: 'USD', one: '12.99' }, EG: { currency: 'EGP', one: '299.00', locked: true } }), 'LABLO_WEB_PRICES has the entry for EG with a key other than currency, one, home, upgrade and lock'],
     ];
     for (const [value, message] of cases) expect(() => salePricesFrom(env(value)), value).toThrow(new LicenceSetupError(message));
-    // `lock: false` on the default is allowed (nothing locked).
-    expect(salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: '12.99', lock: false } })))?.get('*')).toStrictEqual({ currency: 'USD', one: '12.99' });
+    // `lock: false` is dropped.
+    expect(salePricesFrom(env(JSON.stringify({ US: { currency: 'USD', one: '12.99', lock: false } })))?.get('US')).toStrictEqual({ currency: 'USD', one: '12.99' });
   });
 
   it('are refused malformed, naming the variable and never its value', () => {
@@ -180,31 +179,31 @@ describe('the prices and the switch', () => {
       'null',
       '"USD"',
       '{}',
-      JSON.stringify({ '*': null }),
-      JSON.stringify({ '*': [] }),
-      JSON.stringify({ '*': { currency: 'USD' } }),
-      JSON.stringify({ '*': { one: '12.99' } }),
-      JSON.stringify({ '*': { currency: 'usd', one: '12.99' } }),
-      JSON.stringify({ '*': { currency: 'USDT', one: '12.99' } }),
-      JSON.stringify({ '*': { currency: 'USD', one: 12.99 } }),
-      JSON.stringify({ '*': { currency: 'USD', home: 24.99 } }),
-      JSON.stringify({ '*': { currency: 'USD', one: '12.9' } }),
-      JSON.stringify({ '*': { currency: 'USD', one: '12' } }),
-      JSON.stringify({ '*': { currency: 'USD', one: '12.999' } }),
-      JSON.stringify({ '*': { currency: 'USD', one: '1234567.00' } }),
-      JSON.stringify({ '*': { currency: 'USD', one: '-1.00' } }),
-      JSON.stringify({ '*': { currency: 'USD', one: '0.00' } }),
-      JSON.stringify({ '*': { currency: 'USD', home: '0.00' } }),
-      JSON.stringify({ '*': { currency: 'USD', one: ' 12.99' } }),
-      JSON.stringify({ '*': { currency: 'USD', one: '12.99', lock: '1.00' } }),
-      JSON.stringify({ '*': { currency: 'USD', one: '12.99', email: 'x' } }),
+      JSON.stringify({ US: null }),
+      JSON.stringify({ US: [] }),
+      JSON.stringify({ US: { currency: 'USD' } }),
+      JSON.stringify({ US: { one: '12.99' } }),
+      JSON.stringify({ US: { currency: 'usd', one: '12.99' } }),
+      JSON.stringify({ US: { currency: 'USDT', one: '12.99' } }),
+      JSON.stringify({ US: { currency: 'USD', one: 12.99 } }),
+      JSON.stringify({ US: { currency: 'USD', home: 24.99 } }),
+      JSON.stringify({ US: { currency: 'USD', one: '12.9' } }),
+      JSON.stringify({ US: { currency: 'USD', one: '12' } }),
+      JSON.stringify({ US: { currency: 'USD', one: '12.999' } }),
+      JSON.stringify({ US: { currency: 'USD', one: '1234567.00' } }),
+      JSON.stringify({ US: { currency: 'USD', one: '-1.00' } }),
+      JSON.stringify({ US: { currency: 'USD', one: '0.00' } }),
+      JSON.stringify({ US: { currency: 'USD', home: '0.00' } }),
+      JSON.stringify({ US: { currency: 'USD', one: ' 12.99' } }),
+      JSON.stringify({ US: { currency: 'USD', one: '12.99', lock: '1.00' } }),
+      JSON.stringify({ US: { currency: 'USD', one: '12.99', email: 'x' } }),
       // Decision 20: an entry sells a One or a Home (an upgrade alone sells nothing), each price as text; the old products' keys are gone.
-      JSON.stringify({ '*': { currency: 'USD', upgrade: '12.00' } }),
-      JSON.stringify({ '*': { currency: 'USD', one: '12.99', upgrade: 12 } }),
-      JSON.stringify({ '*': { currency: 'USD', one: '12.99', upgrade: '0.00' } }),
-      JSON.stringify({ '*': { currency: 'USD', one: '12.99', upgrade: '12' } }),
-      JSON.stringify({ '*': { currency: 'USD', pass: '19.99', lifetime: '49.99' } }),
-      JSON.stringify({ '*': { currency: 'USD', one: '12.99', lifetime: '49.99' } }),
+      JSON.stringify({ US: { currency: 'USD', upgrade: '12.00' } }),
+      JSON.stringify({ US: { currency: 'USD', one: '12.99', upgrade: 12 } }),
+      JSON.stringify({ US: { currency: 'USD', one: '12.99', upgrade: '0.00' } }),
+      JSON.stringify({ US: { currency: 'USD', one: '12.99', upgrade: '12' } }),
+      JSON.stringify({ US: { currency: 'USD', pass: '19.99', lifetime: '49.99' } }),
+      JSON.stringify({ US: { currency: 'USD', one: '12.99', lifetime: '49.99' } }),
       JSON.stringify({ sa: { currency: 'SAR', one: '49.00' } }),
       JSON.stringify({ SAU: { currency: 'SAR', one: '49.00' } }),
       JSON.stringify({ '**': { currency: 'SAR', one: '49.00' } }),
@@ -372,35 +371,44 @@ describe('the buy page’s model (step 78w3)', () => {
     expect(await saleModel(() => Promise.resolve(null), 'SA', 'code')).toStrictEqual({ kind: 'off' });
   });
 
-  it('gives the country’s offers, else the default’s, else none', async () => {
-    expect(await saleModel(prices, 'SA', 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), 'SA', 'code'), lockedTo: null });
-    expect(await saleModel(() => Promise.resolve(prices()), 'SA', 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), 'SA', 'code'), lockedTo: null });
-    expect(await saleModel(prices, null, 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), null, 'code'), lockedTo: null });
-    expect(await saleModel(prices, 'US', 'code')).toStrictEqual({ kind: 'open', offers: [{ product: 'home', amount: '24.99', currency: 'USD' }, { product: 'one', amount: '12.99', currency: 'USD' }], lockedTo: null });
+  it('gives the country’s offers, else none', async () => {
+    expect(await saleModel(prices, 'SA', 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), 'SA', 'code'), lockedTo: 'SA' });
+    expect(await saleModel(() => Promise.resolve(prices()), 'SA', 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), 'SA', 'code'), lockedTo: 'SA' });
+    expect(await saleModel(prices, null, 'code')).toStrictEqual({ kind: 'open', offers: [], lockedTo: null });
+    expect(await saleModel(prices, 'US', 'code')).toStrictEqual({ kind: 'open', offers: [{ product: 'home', amount: '24.99', currency: 'USD' }, { product: 'one', amount: '12.99', currency: 'USD' }], lockedTo: 'US' });
     const noDefault = () => salePricesFrom(env(JSON.stringify({ SA: { currency: 'SAR', one: '49.00' } })));
     expect(await saleModel(noDefault, 'US', 'code')).toStrictEqual({ kind: 'open', offers: [], lockedTo: null });
   });
 
+  it('gives no offers where Lablo isn’t offered, on both routes, and the country’s own where it is', async () => {
+    const only = (...countries: string[]) => () => Promise.resolve({ countries });
+    for (const route of ['code', 'household'] as const) {
+      expect(await saleModel(prices, 'SA', route, false, only('US', 'AE')), route).toStrictEqual({ kind: 'open', offers: [], lockedTo: null });
+      expect(await saleModel(prices, 'SA', route, false, only('US', 'SA')), route).toMatchObject({ offers: saleOffers(prices(), 'SA', route) });
+    }
+    expect(await saleModel(() => null, 'SA', 'code', false, only('US'))).toStrictEqual({ kind: 'off' });
+  });
+
   it('gives the route’s offers: Egypt’s only to a TV’s QR (Q7)', async () => {
-    const withEgypt = () => salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' }, EG: { currency: 'EGP', one: '299.00', home: '499.00' } })));
+    const withEgypt = () => salePricesFrom(env(JSON.stringify({ US: { currency: 'USD', one: '12.99', home: '24.99' }, EG: { currency: 'EGP', one: '299.00', home: '499.00' } })));
     expect(await saleModel(withEgypt, 'EG', 'code')).toStrictEqual({ kind: 'open', offers: [], lockedTo: null });
     expect(await saleModel(withEgypt, 'EG', 'household')).toStrictEqual({ kind: 'open', offers: saleOffers(withEgypt(), 'EG', 'household'), lockedTo: null });
     expect(await saleModel(withEgypt, 'EG', 'household')).toMatchObject({ offers: [{ currency: 'EGP' }, { currency: 'EGP' }] });
   });
 
   it('names the country a code is locked to, on the code route only (step 90e)', async () => {
-    const locked = () => salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' }, EG: { currency: 'EGP', one: '299.00', home: '499.00', lock: true } })));
+    const locked = () => salePricesFrom(env(JSON.stringify({ US: { currency: 'USD', one: '12.99', home: '24.99' }, EG: { currency: 'EGP', one: '299.00', home: '499.00', lock: true } })));
     expect(await saleModel(locked, 'EG', 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(locked(), 'EG', 'code'), lockedTo: 'EG' });
     expect(await saleModel(locked, 'EG', 'code')).toMatchObject({ offers: [{ currency: 'EGP' }, { currency: 'EGP' }] });
     // A TV's QR sells no code: nothing to lock.
     expect(await saleModel(locked, 'EG', 'household')).toMatchObject({ kind: 'open', lockedTo: null });
-    expect(await saleModel(locked, 'SA', 'code')).toMatchObject({ kind: 'open', lockedTo: null });
+    expect(await saleModel(locked, 'US', 'code')).toMatchObject({ kind: 'open', lockedTo: 'US' });
   });
 
   it('is unavailable while the prices are refused, and logs the variable, never the value', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
-      const secretish = '{"*": {"currency": "usd", "one": "1.00"}}';
+      const secretish = '{"US": {"currency": "usd", "one": "1.00"}}';
       expect(await saleModel(() => salePricesFrom(env(secretish)), 'SA', 'code')).toStrictEqual({ kind: 'unavailable' });
       expect(log).toHaveBeenCalledTimes(1);
       const line = String(log.mock.calls[0]![0]);

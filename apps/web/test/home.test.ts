@@ -219,7 +219,7 @@ describe('the landing page in the new look (step 89d)', () => {
       expect(licence.getAttribute('id')).toBe('licence');
       expect(licence.querySelector(tag('h2'))!.textContent).toBe(t(lang, HOME_LICENCE.title));
       expect(licence.querySelectorAll(tag('li')).map((li) => li.textContent)).toEqual(HOME_LICENCE.lines.map((line) => t(lang, line, HOME_PARAMS)));
-      expect(licence.textContent).toContain(String(LICENCE_TERMS.refundDays));
+      expect(licence.textContent).toContain(t(lang, 'buy.refundUnknown'));
       expect(licence.textContent).toContain(String(LICENCE_TERMS.tvs));
       expect(byId(root, 'home-buy').getAttribute('href')).toBe(`/buy?lang=${lang}`);
       expect(byId(root, 'home-buy').textContent).toBe(t(lang, HOME_LICENCE.buy));

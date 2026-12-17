@@ -11,13 +11,17 @@
  *   unknown voucher to a TV.
  * - **The switch and the prices are the price book's** (step 94e1, `price-book.ts`) once it holds
  *   a `web` row. Until then they are one env value, `LABLO_WEB_PRICES`: unset or empty, the sale
- *   is off (404); else JSON by country (`*` the default), each entry a currency and the price of
+ *   is off (404); else JSON by country, each entry a currency and the price of
  *   one or both products, and of the upgrade (step 90b4: read and checked, sold from step 90c1).
  *   Malformed: a `LicenceSetupError` naming the variable (503).
- * - **Codes locked to their country** (step 90e): an entry with `lock: true` sells codes that
- *   redeem only on a TV in that country (`codeLock`; the order keeps it as `lockedTo`, and the
- *   redeem route refuses other TVs). **Egypt's price sells a code only so locked** (decision 20's
- *   Q7, step 90b4): `HOUSEHOLD_ONLY_COUNTRIES` without `lock: true` sell only to a TV's QR.
+ * - **A country sells only at a price of its own**: there is no default, so a country without an
+ *   entry, or a buyer whose country isn't known, is offered nothing. **And only where Lablo is
+ *   offered** (the live config's `offer`, `offeredIn`): elsewhere an order is refused
+ *   (`not_offered`) and the page has no offers. A payment already made is never refused for it.
+ * - **Every code is locked to its country** (step 90e): it redeems only on a TV in the country it
+ *   was bought in (`codeLock`; the order keeps it as `lockedTo`, and the redeem route refuses other
+ *   TVs). `HOUSEHOLD_ONLY_COUNTRIES` (decision 20's Q7, step 90b4) sell a code only with
+ *   `lock: true` in their entry, else only to a TV's QR.
  * - **A TV's QR sells at the TV's country's price** (step 98c2, `householdCountry`), whatever the
  *   phone's address: the licence is the household's, so its TVs' country is where it is bought.
  * - **Same origin only:** our own page calls these routes, so they send no CORS header.
@@ -32,8 +36,8 @@
  *   stop link. Without a mail setup (on Vercel until step 34) such an order answers 503.
  */
 import { randomBytes } from 'node:crypto';
-import type { LicenceProduct, WebProduct } from '@lablo/protocol';
-import { bytes32, LICENCE_PRODUCTS, WEB_PRODUCTS } from '@lablo/protocol';
+import type { LicenceProduct, OfferedCountries, WebProduct } from '@lablo/protocol';
+import { bytes32, LICENCE_PRODUCTS, offeredIn, WEB_PRODUCTS } from '@lablo/protocol';
 import type { PrismaClient } from '../generated/prisma/client';
 import { newBuyerMailId } from './buyer-mail';
 import { requestCountry } from './config';
@@ -43,6 +47,7 @@ import type { BodySchema } from './http';
 import { apiError, callerKey, json, otherSiteRefused, readBody } from './http';
 import { householdCountry, newVoucherCode, refusalOf, upgradable, voucherHash } from './licence';
 import { LicenceSetupError } from './licence-setup';
+import { liveConfig } from './live-config';
 import type { MailSetup } from './mail';
 import { mailSetup } from './mail';
 import { priceBook, PriceBookUnavailable } from './price-book';
@@ -123,8 +128,8 @@ export const SALE_PRODUCT_NAMES: Readonly<Record<SaleLanguage, Readonly<Record<L
 /**
  * One country's entry: its currency, and the price of each product sold there. `upgrade` is the
  * price of a One's upgrade to Home, which only a TV's QR sells, to a code holding a One (step
- * 90c1). `lock` (step 90e, never on `*`): the codes sold at this entry's price redeem only on a TV
- * in this country; kept only when true. `qrOnly` (step 94e1): set on every entry the price book
+ * 90c1). `lock` (step 90e): a household-only country sells codes too (every code is locked to its
+ * country); kept only when true. `qrOnly` (step 94e1): set on every entry the price book
  * makes, which decides that rule (`PriceCountry`); absent on the env's, where
  * `HOUSEHOLD_ONLY_COUNTRIES` decides it.
  */
@@ -137,7 +142,7 @@ export interface SaleEntry {
   readonly qrOnly?: boolean;
 }
 
-/** The prices by country (two capital letters) and `*`, the default. */
+/** The prices by country (two capital letters). */
 export type SalePrices = ReadonlyMap<string, SaleEntry>;
 
 /** What a country is offered: a product, its price and its currency. */
@@ -165,12 +170,12 @@ export type SaleRoute = 'code' | 'household';
  * The countries whose entry sells a website code only locked to the country (decision 20's Q7,
  * step 90b4; step 90e): a code at their price, typed on a TV anywhere, would undercut every other
  * price. Without `lock: true` in their entry they sell only to a TV's QR, and their buyers get no
- * code offer at all, not the default's: an Egyptian buys on the TV, or from its QR. This rule and
- * the entries' `lock` are the two country rules (`codeLock` and `saleOffers` read them).
+ * code offer at all: an Egyptian buys on the TV, or from its QR. `saleOffers` reads this rule and
+ * the entries' `lock`.
  */
 export const HOUSEHOLD_ONLY_COUNTRIES: ReadonlySet<string> = new Set(['EG']);
 
-const COUNTRY_KEY = /^(?:\*|[A-Z]{2})$/;
+const COUNTRY_KEY = /^[A-Z]{2}$/;
 const CURRENCY = /^[A-Z]{3}$/;
 /** An amount: 1 to 6 digits and two decimals (above zero, checked apart). */
 const AMOUNT = /^\d{1,6}\.\d{2}$/;
@@ -182,14 +187,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const refused = (why: string): LicenceSetupError => new LicenceSetupError(`${SALE_PRICES_ENV} ${why}`);
 
 function entryOf(key: string, value: unknown): SaleEntry {
-  const where = key === '*' ? 'the default entry ("*")' : `the entry for ${key}`;
+  const where = `the entry for ${key}`;
   if (!isRecord(value)) throw refused(`has ${where} that is not an object`);
   for (const name of Object.keys(value)) if (!ENTRY_KEYS.has(name)) throw refused(`has ${where} with a key other than currency, one, home, upgrade and lock`);
   const { currency, lock } = value;
   if (typeof currency !== 'string' || !CURRENCY.test(currency)) throw refused(`has ${where} without a currency of three capital letters`);
   if (lock !== undefined && typeof lock !== 'boolean') throw refused(`has ${where} with a lock that is not true or false`);
-  // A buyer the default prices has no country of its own to lock a code to.
-  if (lock === true && key === '*') throw refused('has the default entry ("*") with lock: true');
   const entry: { currency: string; one?: string; home?: string; upgrade?: string; lock?: true } = lock === true ? { currency, lock } : { currency };
   for (const product of LICENCE_PRODUCTS) {
     const amount = value[product];
@@ -219,7 +222,7 @@ export function salePricesFrom(env: Env): SalePrices | null {
   if (keys.length === 0) throw refused('has no entry');
   const prices = new Map<string, SaleEntry>();
   for (const key of keys) {
-    if (!COUNTRY_KEY.test(key)) throw refused('has a key that is neither "*" nor two capital letters');
+    if (!COUNTRY_KEY.test(key)) throw refused('has a key that is not two capital letters');
     prices.set(key, entryOf(key, parsed[key]));
   }
   return prices;
@@ -239,29 +242,27 @@ export function resetSalePrices(): void {
 }
 
 /**
- * The country a code bought from `country` is locked to (step 90e): `country` when its own entry
- * has `lock: true`, else null (the default's prices, or an entry without the lock: the code
- * redeems anywhere). The order keeps it (`WebOrder.lockedTo`).
+ * The country a code bought from `country` is locked to (step 90e): `country` itself wherever it
+ * has prices; null where nothing is sold. The order keeps it (`WebOrder.lockedTo`).
  */
 export function codeLock(prices: SalePrices | null, country: string | null): string | null {
-  return country !== null && prices?.get(country)?.lock === true ? country : null;
+  return country !== null && prices?.has(country) === true ? country : null;
 }
 
 /**
- * What `country` is offered on `route` (its entry, else the default), Home first; nothing while
- * the sale is off. A household-only country's entry offers nothing to a code unless it locks its
- * codes to the country (`lock: true`, step 90e), and the default doesn't stand in for it (Q7). For
+ * What `country` is offered on `route` at its own entry's prices, Home first; nothing while the
+ * sale is off, for a country without an entry, and for one that isn't known. A household-only
+ * country's entry offers nothing to a code unless it has `lock: true` (step 90e). For
  * a household that may upgrade (`upgrade`: it holds a One and no Home, `upgradable`, step 90c1), a
  * TV's QR offers the upgrade in Home's place when it has a price there: it covers the same TVs for
  * less. A code is never offered the upgrade.
  */
 export function saleOffers(prices: SalePrices | null, country: string | null, route: SaleRoute, upgrade = false): SaleOffer[] {
   if (prices === null) return [];
-  const own = country === null ? undefined : prices.get(country);
-  // The book's entries say whether the country is QR-only (step 94e1); the env's leave it to the constant.
-  if (own !== undefined && route === 'code' && (own.qrOnly ?? HOUSEHOLD_ONLY_COUNTRIES.has(country!)) && own.lock !== true) return [];
-  const entry = own ?? prices.get('*');
+  const entry = country === null ? undefined : prices.get(country);
   if (entry === undefined) return [];
+  // The book's entries say whether the country is QR-only (step 94e1); the env's leave it to the constant.
+  if (route === 'code' && (entry.qrOnly ?? HOUSEHOLD_ONLY_COUNTRIES.has(country!)) && entry.lock !== true) return [];
   const offers: SaleOffer[] = [];
   const order: readonly LicenceProduct[] = route === 'household' && upgrade && entry.upgrade !== undefined ? QR_UPGRADE_ORDER : SALE_OFFER_ORDER;
   for (const product of order) {
@@ -280,7 +281,7 @@ export type SaleModel = { readonly kind: 'off' } | { readonly kind: 'unavailable
 
 /** What the buy page opened by a TV's QR (`/buy?h=`) reads of its household. */
 export interface QrHousehold {
-  /** Where its TVs are, whose price the page shows (`householdCountry`, step 98c2); null: not known, the default's. */
+  /** Where its TVs are, whose price the page shows (`householdCountry`, step 98c2); null: not known, so nothing is offered. */
   readonly country: string | null;
   /** Whether it may buy the upgrade (`upgradable`, step 90c1). */
   readonly upgrade: boolean;
@@ -317,22 +318,38 @@ export async function qrReadAllowed(headers: Headers, from: () => Pick<SaleDeps,
 }
 
 /**
- * The buy page's model: `country`'s offers on `route` (possibly none), the upgrade among them for a
- * household that may buy it (`upgrade`, step 90c1). A refused `LABLO_WEB_PRICES` or price book,
+ * The buy page's model: `country`'s offers on `route` (none where Lablo isn't offered, by `offer`,
+ * the live config's list), the upgrade among them for a household that may buy it (`upgrade`, step
+ * 90c1). A refused `LABLO_WEB_PRICES` or price book,
  * or a book that can't be read (step 94e1), makes the page say "try later" and logs the error's
  * message, which names the variable or the book and never a value; any other failure goes on to
  * Next's error page.
  */
-export async function saleModel(prices: () => SalePrices | null | Promise<SalePrices | null>, country: string | null, route: SaleRoute, upgrade = false): Promise<SaleModel> {
+export async function saleModel(
+  prices: () => SalePrices | null | Promise<SalePrices | null>,
+  country: string | null,
+  route: SaleRoute,
+  upgrade = false,
+  offer: () => Promise<OfferedCountries | undefined> = liveOffer,
+): Promise<SaleModel> {
   let read: SalePrices | null;
+  let offered: boolean;
   try {
     read = await prices();
+    offered = offeredIn(await offer(), country);
   } catch (error) {
     if (!(error instanceof LicenceSetupError) && !(error instanceof PriceBookUnavailable)) throw error;
     console.error(`sale: the buy page's prices refused (${error.name}: ${error.message})`);
     return { kind: 'unavailable' };
   }
-  return read === null ? { kind: 'off' } : { kind: 'open', offers: saleOffers(read, country, route, upgrade), lockedTo: route === 'code' ? codeLock(read, country) : null };
+  if (read === null) return { kind: 'off' };
+  const offers = offered ? saleOffers(read, country, route, upgrade) : [];
+  return { kind: 'open', offers, lockedTo: route === 'code' && offers.length > 0 ? codeLock(read, country) : null };
+}
+
+/** Where Lablo is offered, as the live config lists it (`liveConfig` never throws); undefined: everywhere. */
+export async function liveOffer(): Promise<OfferedCountries | undefined> {
+  return (await liveConfig()).doc.offer;
 }
 
 /**
@@ -429,6 +446,8 @@ export interface SaleDeps {
    * book can't be read.
    */
   readonly prices: () => SalePrices | null | Promise<SalePrices | null>;
+  /** Where Lablo is offered (`liveOffer`); undefined: everywhere. */
+  readonly offer: () => Promise<OfferedCountries | undefined>;
   /** Paymentwall's keys; throws a `LicenceSetupError` while its env is unset or malformed. */
   readonly paymentwall: () => PaymentwallSetup;
   /** The mail setup, asked only for an order given with an address (its code is sealed with the secret); throws on Vercel until step 34. */
@@ -449,8 +468,9 @@ function isUniqueClash(error: unknown): boolean {
 /**
  * `POST /v1/licence/order`: `{product, lang}` in; `{order, code, amount, currency, widget}` out
  * (201), the widget URL signed for the buyer's country's price. 404 while the sale is off or the
- * product has no price there (a household-only country's code included, unless its entry locks
- * it: Q7, step 90e); 403 for another site's page; 400 or 413 for a body refused; 429 past the limit; 503 (via
+ * product has no price there (a household-only country's code included, unless its entry has
+ * `lock`: Q7, step 90e); 403 for another site's page, and `not_offered` for a country that isn't
+ * on the config's list; 400 or 413 for a body refused; 429 past the limit; 503 (via
  * `saleRoute`) when the prices, Paymentwall's keys or the database fail. Nothing is written
  * before the prices and the keys hold.
  *
@@ -463,7 +483,7 @@ function isUniqueClash(error: unknown): boolean {
  *
  * **For a TV's QR** (`household`, step 78w4a): `{amount, currency, widget}` (201), the widget's
  * `uid` the household (64 hex, the LG's form) and its success URL `/buy?h=<id>&paid=1`, at the
- * price of the household's TVs' country (`householdCountry`, step 98c2; not known: the default's),
+ * price of the household's TVs' country (`householdCountry`, step 98c2; not known: 404),
  * which the pingback measures the payment against too; 404 for a
  * household the server doesn't know, 409 for the upgrade (step 90c1) to a household that holds no
  * One or holds a Home (`upgradable`). No order and no code: the pingback's household branch (71c2)
@@ -487,6 +507,7 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
   const now = deps.now();
   const client = deps.db();
   const country = household === null ? requestCountry(request.headers) : await householdCountry(client, household, now);
+  if (!offeredIn(await deps.offer(), country)) return apiError(403, 'not_offered');
   // The upgrade is offered here only to ask its price; whether this household may buy it is read below.
   const offer = saleOffers(prices, country, household === null ? 'code' : 'household', product === 'upgrade').find((one) => one.product === product);
   if (offer === undefined) return apiError(404, 'not_found');
@@ -518,7 +539,7 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
     return json({ amount: offer.amount, currency: offer.currency, widget }, 201);
   }
   await sweepUnpaidOrders(client, now);
-  // Step 90e: the code redeems only on a TV in the buyer's country when its entry locks it.
+  // Step 90e: the code redeems only on a TV in the buyer's country.
   const lockedTo = codeLock(prices, country);
   for (let attempt = 1; ; attempt++) {
     const id = newOrderId(deps.random);
@@ -572,7 +593,7 @@ export async function orderState(deps: SaleDeps, request: Request, id: string): 
 /** The process's dependencies: the database when asked, the services, the clock, node's random bytes, the prices, Paymentwall's keys and the mail setup. */
 export function saleDeps(): SaleDeps {
   const { limiter, rateSecret } = services();
-  return { db, limiter, rateSecret, now: Date.now, random: (n) => new Uint8Array(randomBytes(n)), prices: () => priceBook({ fresh: true }), paymentwall: () => paymentwallSetup(), mail: () => mailSetup() };
+  return { db, limiter, rateSecret, now: Date.now, random: (n) => new Uint8Array(randomBytes(n)), prices: () => priceBook({ fresh: true }), offer: liveOffer, paymentwall: () => paymentwallSetup(), mail: () => mailSetup() };
 }
 
 /**

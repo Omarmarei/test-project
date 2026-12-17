@@ -9,7 +9,7 @@ import type { DraftEdit, TunableName } from '../server/control-draft';
 import { TUNABLE_NAMES } from '../server/control-draft';
 
 /** The forms that add or set something (a rule's removal is its row's own button). */
-export const FORM_KINDS = ['kill.add', 'minVersion', 'block', 'unblock', 'grace', 'lock.add', 'web.add', 'tunable', 'sampling'] as const;
+export const FORM_KINDS = ['kill.add', 'minVersion', 'block', 'unblock', 'grace', 'offer', 'lock.add', 'web.add', 'tunable', 'sampling'] as const;
 export type FormKind = (typeof FORM_KINDS)[number];
 
 export interface FormField {
@@ -37,6 +37,7 @@ export const FORM_FIELDS: Readonly<Record<FormKind, readonly FormField[]>> = {
   block: [{ name: 'hosts', type: 'textarea' }],
   unblock: [{ name: 'hosts', type: 'textarea' }],
   grace: [{ name: 'days', type: 'text' }],
+  offer: [{ name: 'offerCountries', type: 'textarea' }],
   'lock.add': [{ name: 'id', type: 'text' }, { name: 'lock', type: 'select', options: ['on', 'off'] }, { name: 'lockFrom', type: 'date' }, PLACE, ...MATCH_FIELDS],
   'web.add': [{ name: 'id', type: 'text' }, { name: 'on', type: 'select', options: ['on', 'off'] }, PLACE, ...MATCH_FIELDS],
   tunable: [
@@ -84,6 +85,14 @@ function numberOf(text: string): number | null | undefined {
   return Number.isFinite(number) ? number : undefined;
 }
 
+/** Country codes as typed: spaces, commas or line breaks between them, in either case. */
+function codesIn(text: string): string[] {
+  return text
+    .split(/[\s,]+/)
+    .filter((code) => code !== '')
+    .map((code) => code.toUpperCase());
+}
+
 /** The rule's match: only the conditions given (none matches every TV). */
 function matchOf(values: Values): Record<string, unknown> {
   const match: Record<string, unknown> = {};
@@ -92,10 +101,7 @@ function matchOf(values: Values): Record<string, unknown> {
   const min = value(values, 'versionMin');
   const max = value(values, 'versionMax');
   if (min !== '' || max !== '') match.versions = { ...(min === '' ? {} : { min }), ...(max === '' ? {} : { max }) };
-  const countries = value(values, 'countries')
-    .split(/[\s,]+/)
-    .filter((code) => code !== '')
-    .map((code) => code.toUpperCase());
+  const countries = codesIn(value(values, 'countries'));
   if (countries.length > 0) match.countries = countries;
   return match;
 }
@@ -128,6 +134,10 @@ export function formEdit(kind: FormKind, values: Values): FormEdit {
     case 'grace': {
       const days = numberOf(value(values, 'days'));
       return typeof days === 'number' ? { ok: true, edit: { kind, days } } : { ok: false, field: 'days' };
+    }
+    case 'offer': {
+      const countries = [...new Set(codesIn(value(values, 'offerCountries')))].sort();
+      return countries.length === 0 || countries.some((code) => !/^[A-Z]{2}$/.test(code)) ? { ok: false, field: 'offerCountries' } : { ok: true, edit: { kind, countries } };
     }
     case 'lock.add': {
       const place = value(values, 'place');

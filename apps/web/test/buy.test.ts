@@ -644,7 +644,7 @@ describe('the page’s address box (step 87b2)', () => {
     expect(root.querySelector(testId('buy-privacy'))?.textContent).toBe(t('en', 'buy.privacyNoEmail'));
   });
 
-  it.each(LANGS)('in %s for a code locked to the buyer’s country (step 90e): a line under the promise and one under the gift tick, each naming the country', (lang) => {
+  it.each(LANGS)('in %s for a code locked to the buyer’s country (step 90e): a line under the promise and the refund and one under the gift tick, each naming the country', (lang) => {
     const name = countryName(lang, 'EG');
     const root = page({ lang, mail: true, locked: name });
     expect(root.querySelector(testId('buy-locked'))?.textContent).toBe(t(lang, 'buy.locked', { country: name }));
@@ -696,13 +696,15 @@ describe('the page’s address box (step 87b2)', () => {
     // Decision 20: each card's name and line; only the Home's card carries the accent's class. On a TV's QR the One's line
     // says it covers the TV that showed the QR (step 90b1); the Home's is the same there.
     const tvRoot = page({ lang, household: HOME });
-    // Q4's promise (step 90b4; the TV's own words, test/buy-words.test.ts), before the offers on both routes; it holds the refund's
-    // days, so no other line names them.
+    // Q4's promise (step 90b4; the TV's own words, test/buy-words.test.ts), before the offers on both routes, then the refund where the buyer is.
     for (const each of [root, tvRoot]) {
-      const ids = each.querySelectorAll((e) => ['buy-promise', 'buy-offer-home', 'buy-offer-one'].includes(e.attrs['data-testid'] ?? '')).map((e) => e.attrs['data-testid']);
-      expect(ids).toStrictEqual(['buy-promise', 'buy-offer-home', 'buy-offer-one']);
+      const ids = each.querySelectorAll((e) => ['buy-promise', 'buy-refund', 'buy-offer-home', 'buy-offer-one'].includes(e.attrs['data-testid'] ?? '')).map((e) => e.attrs['data-testid']);
+      expect(ids).toStrictEqual(['buy-promise', 'buy-refund', 'buy-offer-home', 'buy-offer-one']);
       expect(each.querySelector(testId('buy-promise'))!.textContent).toBe(t(lang, 'buy.promise'));
-      expect(each.querySelectorAll((e) => e.tag === 'p' && (e.textContent ?? '').includes('14'))).toHaveLength(1);
+      expect(each.querySelector(testId('buy-refund'))!.textContent).toBe(t(lang, 'buy.refundUnknown'));
+    }
+    for (const [refund, key] of [['EG', 'buy.refundEgypt'], ['QA', 'buy.refundQatar'], ['SA', 'buy.refundSaudiArabia'], ['none', 'buy.refundNone']] as const) {
+      expect(page({ lang, refund }).querySelector(testId('buy-refund'))!.textContent, refund).toBe(t(lang, key));
     }
     for (const product of ['one', 'home'] as const) {
       const card = root.querySelector(testId(`buy-offer-${product}`))!;
