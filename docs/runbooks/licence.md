@@ -283,6 +283,45 @@ payment on its way lands in the new one, and a refund told later ends the right 
 by the payment's reference, Samsung's by reading the old household's list too. Moving is refused while
 one of the two is frozen or blocked.
 
+## What a TV agreed to
+Each TV says "I agree" to the terms of use at its setup, before anything is sent for it. The TV keeps
+what it agreed to (`kv`'s `tv.answers`), and its next licence check brings it, again until an answer says
+that it came. The server writes it once, in the table `TermsAgreement` (`apps/web/src/server/agreements.ts`):
+the TV's number, which text (`terms`, or `abroad` for data kept in another country), its version, the
+language it was read in, the time by the TV's clock and by ours, the country of the request and the
+country of the TV's store.
+- **Where to see it:** the panel, a TV's page, "What it agreed to". Nobody can change it there.
+- **The first one stays.** The same version sent again (after a reinstall, say) changes nothing.
+- **Only published versions are kept** (`AGREEMENT_VERSIONS`, `packages/protocol/src/legal-version.ts`). A check
+  that names another version is answered as always, and the version is left out.
+- **A "no" is never sent:** "Keep the old terms" and "Not now" stay on the TV.
+- **A TV that no rule locks doesn't check,** so what it agreed to stays on it. A country opens with a rule.
+- **It goes with the TV's `Trial` row** (a delete of the one deletes the other).
+
+By hand (read only): `SELECT * FROM "TermsAgreement" WHERE "tvIdHash" = '<hash>' ORDER BY "receivedAt";`
+
+## When the terms change
+A corrected word needs only the day (`LEGAL_UPDATED`, `packages/protocol/src/legal-common.ts`). A change that
+needs a new "I agree":
+1. **Write it in the four languages** (`legal-<language>.ts`, and the key points in `legal-key-<language>.ts` if
+   one changed). Keep the old text as `before`, so "Read the old terms" can show it, and say what changed
+   and why in the key points' `changed.terms`: the TV shows it above the ten points.
+2. **The version** (`packages/protocol/src/legal-version.ts`): set `TERMS_VERSION` to the day, and add that day to
+   `AGREEMENT_VERSIONS.terms`. Never take an old one out of that list.
+3. **Look at the screen** in the four languages with "Larger text" on. French is the longest, and a fourth
+   button ("Read the old terms") comes with the old text: `e2e/agreement.spec.ts` checks that nothing covers
+   anything.
+4. **The website first, then the TVs:** the server must know the version before a TV sends it, or it leaves the
+   answer out and the TV never sends it again.
+
+What each TV does at its next start: one with a licence may press "Keep the old terms" and isn't asked
+again about that version; one without may press "Not now", and after 30 days (`TERMS_NOTICE_DAYS`) has only "I
+agree", "Read everything" and "Exit". A TV whose licence can't be read in time counts as one with a licence.
+
+**The privacy policy** asks for no yes: set `POLICY_VERSION` and write `changed.policy`; each TV shows the notice
+once. **The question about data abroad:** `ABROAD_VERSION` with `AGREEMENT_VERSIONS.abroad`, and its countries in
+`ABROAD_COUNTRIES`.
+
 ## What support does
 1. **"I want a refund" (Samsung):** Samsung's ticket decides it. Once Samsung has refunded, the
    daily job ends the licence by itself (a sale of the last 120 days), and the TVs lock at their next

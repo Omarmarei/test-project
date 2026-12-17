@@ -257,7 +257,7 @@ function idCall(use: 'trialId' | 'backup', allow: boolean): Promise<{ said: bool
 const tvLang = (): string => document.documentElement.lang;
 
 /** Whether Lablo is offered in this TV's country (data/offered.ts): the store's country is asked for now, and again with each licence check. */
-const offered = createOffered(platform, () => config.policy.value.offer);
+const offered = createOffered(platform, () => config.policy.value.offer, localStore());
 void offered.read();
 
 /** The upload's request; none where Lablo isn't offered, but for a "no" whose copies are still to delete. */
@@ -1956,11 +1956,13 @@ function startAnswered(into: Element, profile: LoadedProfile | null, restored: b
         );
       };
       render(<OnboardingApp platform={platform} onboarding={asking} PairPage={PairPage} onFinish={finish} />, into);
-    }, () => go(profile)); // (A file that doesn't load: asked at the next start.)
+    }, () => go(profile)); // (A file of the app's own package that doesn't load is a broken install: asked at the next start, not locked out.)
   };
   whenKnown(trialAtStake, trialWeeksUnknown(neverOnline), (weeks) => {
-    if (due === null || due === 'first') {
-      show(weeks, false);
+    // (Where its data's country is still to be answered, nothing is sent first: such a TV may keep the old terms.)
+    const abroad = abroadDue(answers, offered.country.peek());
+    if (due === null || due === 'first' || abroad) {
+      show(weeks, abroad);
       return;
     }
     if (answers.trialId !== undefined) trialAnswered.value = true;
@@ -1977,7 +1979,7 @@ function startAnswered(into: Element, profile: LoadedProfile | null, restored: b
  * Onboarding (RELAY steps 13a and 13b): the source loads through the data engine, and every
  * answer goes into the profile as it is given. "Start watching" opens the live screen.
  *
- * Telemetry's sends start here only on a TV that said yes to the reports before (`answers`): its
+ * Telemetry's sends start here only on a TV that said yes to the reports before (`answers`) and has no terms due: its
  * sources are all gone. The gate's `disable-app` stops them meanwhile, as on the live screen.
  *
  * `before`: the live screen was shown on this TV before, so it isn't stopped where Lablo isn't offered.
@@ -1993,7 +1995,8 @@ function openOnboarding(into: Element, { createOnboarding, OnboardingApp }: Onbo
   let onboarding: Onboarding | null = null;
   const sends = onboardingSends(telemetry, () => gateStopped);
   gated = sends;
-  if (saidYes(answers, 'reports')) sends.agreed();
+  // (Not before terms that are due: "Your choices" asks about the reports again.)
+  if (saidYes(answers, 'reports') && agreeDue(answers, Date.now()) === null && !abroadDue(answers, offered.country.peek())) sends.agreed();
   const loader = createEngineLoader({
     engine: data,
     tier: () => platform.info().then(

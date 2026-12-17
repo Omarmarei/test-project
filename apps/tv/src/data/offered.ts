@@ -3,11 +3,14 @@ import { computed, signal } from '@preact/signals';
 import type { SyncRunRequest, SyncRunResult, TvAnswerRequest, TvAnswers } from '@lablo/data/client';
 import { offeredIn, saidYes } from '@lablo/data/client';
 import type { Platform } from '@lablo/platform-api';
+import type { HintStorage } from '../licence/licence-schedule';
 
 /**
  * Whether Lablo is offered in this TV's country: the config's list of open countries (`offer`)
  * against the country the TV's own store is in. No list, or a country not known (yet), counts as
- * offered. Where it isn't: setup stops after the language, and on a TV set up before the usage
+ * offered. The country is kept in `localStorage`, as the lock's hint is, so the next start knows it
+ * before the store answers: it asks what only some countries ask (`abroadDue`) before anything is
+ * sent. Where it isn't offered: setup stops after the language, and on a TV set up before the usage
  * reports, the backup and the sync send nothing (a "no" to one still reaches the server, which
  * deletes its copy).
  */
@@ -19,14 +22,30 @@ export interface Offered {
   read(): Promise<string | null>;
 }
 
-export function createOffered(platform: Pick<Platform, 'storeCountry'>, offer: () => { readonly countries: readonly string[] } | null): Offered {
-  const country = signal<string | null>(null);
+/** `localStorage`'s key for the country. */
+export const STORE_COUNTRY_KEY = 'lablo.store.country';
+
+export function createOffered(platform: Pick<Platform, 'storeCountry'>, offer: () => { readonly countries: readonly string[] } | null, storage: HintStorage | null = null): Offered {
+  let kept: string | null = null;
+  try {
+    kept = storage === null ? null : storage.getItem(STORE_COUNTRY_KEY);
+  } catch {
+    // Not readable: known once the store answers.
+  }
+  const country = signal(kept);
   return {
     country,
     notOffered: computed(() => !offeredIn(offer(), country.value)),
     read: () =>
       (platform.storeCountry === undefined ? Promise.resolve(null) : platform.storeCountry()).then((found) => {
-        if (found !== null) country.value = found;
+        if (found !== null) {
+          country.value = found;
+          try {
+            storage?.setItem(STORE_COUNTRY_KEY, found);
+          } catch {
+            // The next start waits for the store again.
+          }
+        }
         return country.peek();
       }),
   };

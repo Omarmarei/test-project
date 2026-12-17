@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import type { SyncRunRequest, SyncRunResult, TvAnswerRequest, TvAnswers } from '@lablo/data/client';
 import { describe, expect, it } from 'vitest';
-import { createOffered, offeredSync } from './offered';
+import { STORE_COUNTRY_KEY, createOffered, offeredSync } from './offered';
 
 const OFFER = { countries: ['EG', 'US'] };
 
@@ -32,6 +32,35 @@ describe('createOffered', () => {
     expect(offered.notOffered.value).toBe(false);
     const none = createOffered({}, () => OFFER);
     expect([await none.read(), none.notOffered.value]).toEqual([null, false]);
+  });
+});
+
+describe('the country kept for the next start', () => {
+  const storage = (items: Record<string, string> = {}) => ({
+    items,
+    getItem: (key: string) => items[key] ?? null,
+    setItem: (key: string, value: string) => void (items[key] = value),
+    removeItem: (key: string) => void delete items[key],
+  });
+
+  it('is known before the store answers, and a new answer replaces it', async () => {
+    const disk = storage();
+    await createOffered({ storeCountry: () => Promise.resolve('SA') }, () => OFFER, disk).read();
+    expect(disk.items).toEqual({ [STORE_COUNTRY_KEY]: 'SA' });
+    const next = createOffered({ storeCountry: () => Promise.resolve('EG') }, () => OFFER, disk);
+    expect([next.country.value, next.notOffered.value]).toEqual(['SA', true]);
+    await next.read();
+    expect([next.country.value, next.notOffered.value, disk.items[STORE_COUNTRY_KEY]]).toEqual(['EG', false, 'EG']);
+    // No answer leaves it as it was.
+    await createOffered({ storeCountry: () => Promise.resolve(null) }, () => OFFER, disk).read();
+    expect(disk.items[STORE_COUNTRY_KEY]).toBe('EG');
+  });
+
+  it('a storage that throws is as good as none', async () => {
+    const broken = { getItem: () => { throw new Error('no'); }, setItem: () => { throw new Error('no'); }, removeItem: () => undefined };
+    const offered = createOffered({ storeCountry: () => Promise.resolve('SA') }, () => OFFER, broken);
+    expect(offered.country.value).toBeNull();
+    expect(await offered.read()).toBe('SA');
   });
 });
 

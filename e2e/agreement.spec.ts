@@ -165,7 +165,19 @@ for (const { locale, tag, words, at } of LANGUAGES) {
         await expect(page.getByTestId('about-doc')).toHaveAttribute('data-page', String(n));
         expect(await said(page, 'about-heading')).toBe(stripIsolates(sections[n]!.heading));
         expect(await misfits(page), `section ${n + 1}`).toEqual([]);
-        if (n === 0) await shoot(page, `${tag}-doc`);
+        if (n === 0) {
+          // Drawn as Settings draws it: the page under the dots, its buttons at the bottom, apart.
+          const drawn = await page.evaluate(() => {
+            const box = (id: string): DOMRect => document.querySelector(`[data-testid=${id}]`)!.getBoundingClientRect();
+            const [one, two] = [box('about-previous'), box('about-next')].sort((a, b) => a.left - b.left);
+            return { title: box('about-doc-title').top - box('step-dots').bottom, bottom: box('about-close').bottom, gap: two!.left - one!.right };
+          });
+          expect(drawn.title).toBeGreaterThan(0);
+          expect(drawn.title).toBeLessThan(60);
+          expect(drawn.bottom).toBeGreaterThan(1000);
+          expect(drawn.gap).toBeGreaterThanOrEqual(12);
+          await shoot(page, `${tag}-doc`);
+        }
         await remote.press('OK');
       }
       await remote.go('BACK', 'agree/actions/1');
@@ -340,6 +352,30 @@ test('both answers go with the licence check, again until one says they came, an
   expect(checks().at(-1)).not.toHaveProperty('agreed');
   expect(checks().at(-1)).not.toHaveProperty('abroad');
   expect(errors.filter((e) => !/Failed to load resource|ERR_UNSAFE_PORT/.test(e))).toEqual([]);
+});
+
+test('Egypt known from an earlier start: the next one asks about the data before it sends anything, though the store has not answered', async ({ page }) => {
+  test.setTimeout(120_000);
+  const remote = new RemoteDriver(page);
+  const query = `device=e2e-abroad-late&api=${encodeURIComponent(server.origin)}&locale=en-US`;
+  server.licence.next = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
+  // Set up while the store said nothing: no question about it.
+  await settled(await addM3uAndWatch(remote, `${server.origin.replace(/^http:\/\//, '')}/list.m3u`, query));
+  expect((await storedAnswers(page)).abroad).toBeUndefined();
+  await appIdle(page);
+  // A start that hears "Egypt", gone before anything is answered.
+  await page.goto(`/?${query}&store-country=EG`);
+  await asked(page, remote, 'abroad/actions/0');
+  // The next start's store is silent.
+  const before = server.licence.requests.length;
+  await page.goto(`/?${query}`);
+  await asked(page, remote, 'abroad/actions/0');
+  await page.waitForTimeout(1_000);
+  expect(server.licence.requests.length).toBe(before);
+  await remote.press('OK');
+  await onLive(page, remote);
+  expect((await storedAnswers(page)).abroad).toMatchObject({ version: ABROAD_VERSION, lang: 'en' });
+  await expect.poll(() => server.licence.requests.length, { timeout: 20_000 }).toBeGreaterThan(before);
 });
 
 test('changed terms on a TV with a licence: "Keep the old terms" locks nothing and isn’t asked again; the changed policy is told once', async ({ page }) => {

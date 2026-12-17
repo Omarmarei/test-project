@@ -75,6 +75,7 @@ Omar's decision of 2026-11-21 ([ADR-014](../adr/ADR-014-settings-loaded-on-first
 - **Checked:** `tools/build` unit tests run the split bundles in a fake page (`test/script-page.ts`); `e2e/tv-bundle.spec.ts` opens Settings in the store build from `file://` with settings.js missing first (the failure, Back, "Try again" once it is back); `e2e/settings-loading.spec.ts` holds the file in `pnpm dev` (the quiet 300 ms, the spinner, Back); the old-engine walk opens Settings on Chromium 68 (on 53 and 56 too until step 61b; old-engines.md).
 - **Later screens:** steps 36, 38 and 40's screens go into settings.js (under `apps/tv/src/settings/`). A new lazy file needs its line in `APP_LAZY` (the file and the modules only it may hold) and the loader's shape rule (one file per `import()`, needing only main.js).
 - **ar.js** (step 61d, ADR-011's "Catalogs on demand", ADR-014's "Several lazy files"): the Arabic catalog, `import('./ar')` in `apps/tv/src/i18n/index.ts`. main.js 470.6 → 420.8 KB on Tizen, 456.9 → 407.0 KB on webOS; ar.js 50.9 KB. The `.ipk` holds it.
+- **legal-en.js, legal-ar.js, legal-fr.js, legal-es.js** (2026-12-17, ADR-011's "The legal text in files of its own"): one language's terms, privacy policy and ten key points each, `import()`ed by `apps/tv/src/legal/legal-files.ts` for setup's "I agree" and Settings' "About Lablo".
 
 ## The content policy (step 99a)
 
