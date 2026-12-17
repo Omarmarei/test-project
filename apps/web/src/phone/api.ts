@@ -22,12 +22,13 @@ import type { LostNewResult } from '../lost/flow';
 import { lostTokenFits } from '../lost/flow';
 import { buyerStopFits } from '../remind/flow';
 import type { PressResult, SignupResult, SubscribeAction } from '../subscribe/flow';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import { tokenFits } from '../subscribe/flow';
 import type { Lang } from './lang';
 
-/** What went wrong: the code is unknown or ended (404), already used (409), too many tries (429), or no usable answer. */
+/** What went wrong: the code is unknown or ended (404), already used (409), the terms changed since the page opened (403, an order's), too many tries (429), or no usable answer. */
 export type ApiFailure =
-  | { readonly ok: false; readonly error: 'gone' | 'conflict' | 'network' }
+  | { readonly ok: false; readonly error: 'gone' | 'conflict' | 'agree' | 'network' }
   | { readonly ok: false; readonly error: 'limited'; readonly retryAfterS: number };
 
 export type ApiResult<T> = { readonly ok: true; readonly value: T } | ApiFailure;
@@ -70,8 +71,17 @@ function codePath(code: string, rest = ''): string {
 /** What every request of the page sets: nothing cached, no cookies, no redirect followed, no referrer. */
 const PRIVATE: RequestInit = { cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' };
 
+/** The `{error}` of a refusal, or null when it isn't one of ours. */
+async function errorOf(response: Response): Promise<unknown> {
+  try {
+    return ((await response.json()) as { error?: unknown } | null)?.error ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** One request to the page's own origin, its answer read with `schema`: anything unexpected is `network`. */
-async function call<T>(fetcher: Fetcher, path: string, schema: Schema<T>, body?: SealedPayload | { readonly size: number } | { readonly product: LicenceProduct; readonly lang: Lang; readonly household?: string; readonly email?: string; readonly gift?: boolean }): Promise<ApiResult<T>> {
+async function call<T>(fetcher: Fetcher, path: string, schema: Schema<T>, body?: SealedPayload | { readonly size: number } | { readonly product: LicenceProduct; readonly lang: Lang; readonly terms: string; readonly household?: string; readonly email?: string; readonly gift?: boolean }): Promise<ApiResult<T>> {
   const init: RequestInit = {
     method: body === undefined ? 'GET' : 'POST',
     ...PRIVATE,
@@ -86,6 +96,7 @@ async function call<T>(fetcher: Fetcher, path: string, schema: Schema<T>, body?:
   if (response.status === 404) return { ok: false, error: 'gone' };
   if (response.status === 409) return { ok: false, error: 'conflict' };
   if (response.status === 429) return { ok: false, error: 'limited', retryAfterS: retryAfterSeconds(response.headers.get('retry-after')) };
+  if (response.status === 403 && (await errorOf(response)) === 'agree_first') return { ok: false, error: 'agree' };
   if (!response.ok) return { ok: false, error: 'network' };
   let json: unknown;
   try {
@@ -148,9 +159,9 @@ export interface BuyApi {
 
 export function createBuyApi(fetcher: Fetcher = (path, init) => fetch(path, init)): BuyApi {
   return {
-    // No address: the body is the product and the language alone, as before step 87b2.
-    order: (product, lang, mail) => call(fetcher, '/v1/licence/order', orderAnswerSchema, mail === undefined ? { product, lang } : { product, lang, email: mail.email, gift: mail.gift }),
-    tvOrder: (product, lang, household) => call(fetcher, '/v1/licence/order', tvOrderAnswerSchema, { product, lang, household }),
+    // `terms`: the version of the terms that this page's box shows. An address only when one was given.
+    order: (product, lang, mail) => call(fetcher, '/v1/licence/order', orderAnswerSchema, mail === undefined ? { product, lang, terms: TERMS_VERSION } : { product, lang, terms: TERMS_VERSION, email: mail.email, gift: mail.gift }),
+    tvOrder: (product, lang, household) => call(fetcher, '/v1/licence/order', tvOrderAnswerSchema, { product, lang, terms: TERMS_VERSION, household }),
     state: (order) => {
       // Only an order's id reaches a URL.
       if (!isOrderId(order)) throw new RangeError('an order id is o and 32 lowercase hex characters');

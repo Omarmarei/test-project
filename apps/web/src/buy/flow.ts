@@ -30,6 +30,8 @@ export type BuyView =
   | { readonly kind: 'limited' }
   /** As many codes ordered from this address as a day allows. */
   | { readonly kind: 'dayLimit' }
+  /** The terms changed while the page was open: it has to load again to show the new ones. */
+  | { readonly kind: 'agree' }
   /** The order couldn't be made (no sale of it here now, the server, the network). */
   | { readonly kind: 'failed' }
   /** Back from the widget: asking for the order's state. */
@@ -56,7 +58,7 @@ export interface BuyerMailChoice {
   readonly gift: boolean;
 }
 
-export type StartResult ={ readonly kind: 'leave'; readonly widget: string } | { readonly kind: 'storage' | 'limited' | 'dayLimit' | 'failed' | 'tvLink' };
+export type StartResult ={ readonly kind: 'leave'; readonly widget: string } | { readonly kind: 'storage' | 'limited' | 'dayLimit' | 'agree' | 'failed' | 'tvLink' };
 
 /** A wait longer than this is the day's limit of codes, not the hour's of tries. */
 const LONG_WAIT_S = 3600;
@@ -83,7 +85,7 @@ export function firstView(order: string | null, household: string | null, paid: 
 export async function startTvOrder(api: BuyApi, product: LicenceProduct, lang: Lang, household: string): Promise<StartResult> {
   const answer = await api.tvOrder(product, lang, household);
   if (answer.ok) return { kind: 'leave', widget: answer.value.widget };
-  return { kind: answer.error === 'limited' ? 'limited' : answer.error === 'gone' ? 'tvLink' : 'failed' };
+  return { kind: answer.error === 'limited' ? 'limited' : answer.error === 'gone' ? 'tvLink' : answer.error === 'agree' ? 'agree' : 'failed' };
 }
 
 /**
@@ -93,7 +95,7 @@ export async function startTvOrder(api: BuyApi, product: LicenceProduct, lang: L
  */
 export async function startOrder(api: BuyApi, storage: StorageOf, product: WebProduct, lang: Lang, now: number, mail: BuyerMailChoice | null = null): Promise<StartResult> {
   const answer = await api.order(product, lang, mail ?? undefined);
-  if (!answer.ok) return { kind: answer.error !== 'limited' ? 'failed' : answer.retryAfterS > LONG_WAIT_S ? 'dayLimit' : 'limited' };
+  if (!answer.ok) return { kind: answer.error === 'agree' ? 'agree' : answer.error !== 'limited' ? 'failed' : answer.retryAfterS > LONG_WAIT_S ? 'dayLimit' : 'limited' };
   const { order, code, widget } = answer.value;
   const kept = { code, product, expires: now + KEPT_FOR_MS, ...(mail === null ? {} : { email: mail.email }) };
   return keepOrder(storage, order, kept) ? { kind: 'leave', widget } : { kind: 'storage' };

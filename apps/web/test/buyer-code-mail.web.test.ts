@@ -5,6 +5,7 @@ import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { leaks } from '../../../e2e/no-plaintext';
 import { makeVouchers, refundLicences, reissueOrderCode, revokeVoucher } from '../admin/licence-admin';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import { groupVoucher } from '../src/buy/format';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { t } from '../src/phone/catalog';
@@ -97,7 +98,7 @@ interface Made {
 
 async function order(body: Record<string, unknown> = { product: 'one', lang: 'en', email: BUYER }, d: SaleDeps = saleDeps()): Promise<Response> {
   addresses += 1;
-  const request = new Request(`${ORIGIN}/v1/licence/order`, { method: 'POST', headers: { 'x-forwarded-for': `198.51.100.${addresses % 250}`, 'x-vercel-ip-country': 'US', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const request = new Request(`${ORIGIN}/v1/licence/order`, { method: 'POST', headers: { 'x-forwarded-for': `198.51.100.${addresses % 250}`, 'x-vercel-ip-country': 'US', 'content-type': 'application/json' }, body: JSON.stringify({ terms: TERMS_VERSION, ...(body as object) }) });
   return saleRoute('order', (got) => createOrder(got, request), () => d);
 }
 

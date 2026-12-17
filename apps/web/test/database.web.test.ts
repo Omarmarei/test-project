@@ -182,14 +182,15 @@ describe('the tables', () => {
     // `coveredTvIdHash` from step 90b1 (decision 20): the TV a One covers; `PaymentStart` names it where the payment can't.
     // Step 94e: what the buyer paid (when the store says), its US dollar value, and the country of the request that set the price.
     // Step 94f2: the channel of a Paymentwall licence (the phone's QR or LG's form).
-    const paid = ['amount', 'currency', 'usd', 'country', 'channel'];
+    // The terms the buyer agreed to as they paid, when, and the state or province their tax goes by.
+    const paid = ['amount', 'currency', 'usd', 'country', 'channel', 'termsVersion', 'agreedAt', 'region'];
     expect(columns('Licence')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'kind', 'until', 'store', 'receiptHash', 'voucherHash', 'coveredTvIdHash', 'refundedAt', 'createdAt', ...paid].sort());
     // Step 94d1: its batch and number there, its redeem-by instant, its seal for the admin panel and its key, its last use and its close.
     const batched = ['batchId', 'index', 'redeemBy', 'sealedCode', 'sealKeyId', 'lastUsedAt', 'closedAt'];
     expect(columns('Voucher')).toStrictEqual(['codeHash', 'kind', 'maxUses', 'uses', 'createdAt', 'failedTries', ...batched].sort());
     expect(columns('VoucherBatch')).toStrictEqual(['id', 'kind', 'count', 'maxUses', 'name', 'purpose', 'notes', 'redeemBy', 'createdAt', 'closedAt'].sort());
     // Step 94e: the price signed into the QR order or LG's form, and the country of its request.
-    expect(columns('PaymentStart')).toStrictEqual(['householdId', 'tvIdHash', 'createdAt', 'amount', 'currency', 'country'].sort());
+    expect(columns('PaymentStart')).toStrictEqual(['householdId', 'tvIdHash', 'createdAt', 'amount', 'currency', 'country', 'termsVersion', 'agreedAt', 'region'].sort());
   });
 
   it('give the price book’s four the columns of docs/design/admin-panel.md “New data” (RELAY step 94e)', async () => {
@@ -429,10 +430,10 @@ describe('the tables', () => {
     }
   });
 
-  it('give the website’s orders no buyer field: an id, a kind, two hashes, three dates, the country a code is locked to, its seal for the admin panel, and the offer’s price and the buyer’s country (RELAY steps 78w2, 90e, 94d1, 94e)', async () => {
+  it('give the website’s orders no buyer field: an id, a kind, two hashes, three dates, the country a code is locked to, its seal for the admin panel, the offer’s price and the buyer’s country, and the terms agreed to (RELAY steps 78w2, 90e, 94d1, 94e)', async () => {
     const { rows } = await raw.query<{ table_name: string; column_name: string }>("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'");
     const columns = rows.filter((row) => row.table_name === 'WebOrder').map((row) => row.column_name).sort();
-    const paid = ['amount', 'currency', 'usd', 'country'];
+    const paid = ['amount', 'currency', 'usd', 'country', 'termsVersion', 'agreedAt', 'region'];
     expect(columns).toStrictEqual(['id', 'kind', 'codeHash', 'refHash', 'createdAt', 'paidAt', 'refundedAt', 'lockedTo', 'adminSealedCode', 'adminSealKeyId', ...paid].sort());
   });
 });
@@ -560,6 +561,33 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
     expect(await client.termsAgreement.count({ where: { tvIdHash: hash('y') } })).toBe(3);
     await client.trial.delete({ where: { tvIdHash: hash('y') } });
     expect(await client.termsAgreement.count({ where: { tvIdHash: hash('y') } })).toBe(0);
+  });
+
+  it('keep the terms of a purchase as a day with its time, both or neither, and a state or province only in the US and Canada', async () => {
+    const row = (table: string): string =>
+      ({
+        WebOrder: `INSERT INTO "WebOrder" ("id", "kind", "codeHash", "termsVersion", "agreedAt", "country", "region") VALUES ('o${'7'.repeat(32)}', 'one', '${hash('7')}', $1, $2, $3, $4)`,
+        PaymentStart: `INSERT INTO "PaymentStart" ("householdId", "tvIdHash", "termsVersion", "agreedAt", "country", "region") VALUES ('${hash('7')}', '${hash('t')}', $1, $2, $3, $4)`,
+        Licence: `INSERT INTO "Licence" ("tvIdHash", "kind", "store", "receiptHash", "termsVersion", "agreedAt", "country", "region") VALUES ('${hash('t')}', 'one', 'fake', '${hash('7')}', $1, $2, $3, $4)`,
+      })[table]!;
+    const at = '2026-12-17 10:00:00';
+    for (const table of ['WebOrder', 'PaymentStart', 'Licence']) {
+      for (const bad of [
+        ['2026-12-16', null, 'US', 'CA'],
+        [null, at, 'US', 'CA'],
+        ['2026-12', at, 'US', 'CA'],
+      ])
+        expect(await refusal(row(table), bad), `${table} ${String(bad)}`).toStrictEqual({ code: '23514', constraint: `${table}_terms` });
+      for (const bad of [
+        [null, null, 'EG', 'C'],
+        [null, null, null, 'CA'],
+        [null, null, 'US', 'Cairo'],
+        [null, null, 'CA', 'on'],
+      ])
+        expect(await refusal(row(table), bad), `${table} ${String(bad)}`).toStrictEqual({ code: '23514', constraint: `${table}_region` });
+      expect(await refusal(row(table), ['2026-12-16', at, 'CA', 'ON']), table).toStrictEqual({});
+      await raw.query(`DELETE FROM "${table}" WHERE "termsVersion" = '2026-12-16'`);
+    }
   });
 
   it('keep a TV’s countries only as country codes, one row per country, gone with its TV (step 94c1)', async () => {

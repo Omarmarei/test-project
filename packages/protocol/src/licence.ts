@@ -203,6 +203,8 @@ export const purchaseRequestSchema = z.object({
   store: z.enum(PURCHASE_STORES),
   product: z.enum(LICENCE_PRODUCTS),
   receipt: storeRef,
+  /** The terms the buyer agreed to on the TV before the store's own checkout. */
+  agreed: z.optional(agreement),
 });
 export type PurchaseRequest = z.infer<typeof purchaseRequestSchema>;
 
@@ -243,9 +245,9 @@ export type SamsungListResponse = z.infer<typeof samsungListResponseSchema>;
  * pingback names only the household. The server keeps this TV as the household's payment start,
  * and the One the pingback brings covers it. The answer is 204, with no body. `product` is optional
  * (the phone QR's start doesn't know it); `upgrade` starts only for a code holding a One and no
- * Home, else 409 (RELAY step 90c1).
+ * Home, else 409 (RELAY step 90c1). `agreed` is what the buyer agreed to beside the pay button.
  */
-export const paymentStartRequestSchema = z.object({ ...tvFields, ...householdFields, product: z.optional(z.enum(LICENCE_PRODUCTS)) });
+export const paymentStartRequestSchema = z.object({ ...tvFields, ...householdFields, product: z.optional(z.enum(LICENCE_PRODUCTS)), agreed: z.optional(agreement) });
 export type PaymentStartRequest = z.infer<typeof paymentStartRequestSchema>;
 
 /**

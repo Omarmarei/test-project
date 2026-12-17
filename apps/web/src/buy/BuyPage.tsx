@@ -189,6 +189,7 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, nowh
       case 'limited':
       case 'dayLimit':
       case 'failed':
+      case 'agree':
       case 'confirming':
       case 'late':
         return 'buy.title';
@@ -320,13 +321,24 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, nowh
                 {t('buy.tvBody')}
               </p>
             )}
-            {/* Q4's promise beside the prices, as the TV's Buy screen (step 90b4), then the refund where the buyer is. */}
-            <p className="site-page__p" data-testid="buy-promise">
-              {t('buy.promise')}
-            </p>
-            <p className="site-page__p" data-testid="buy-refund">
-              {t(REFUND_KEYS[refund])}
-            </p>
+            {/* What each button below agrees to: it stands over them, on the same screen as the prices. */}
+            <section className="site-page__card buy__box" aria-labelledby="buy-box-title" data-testid="buy-box">
+              <h2 className="buy__name" id="buy-box-title">
+                {t('buy.boxTitle')}
+              </h2>
+              <ul className="buy__facts" role="list">
+                <li data-testid="buy-licence">{t('buy.boxLicence')}</li>
+                <li data-testid="buy-promise">{t('buy.promise')}</li>
+                <li data-testid="buy-tax">{t('buy.boxTax')}</li>
+                <li data-testid="buy-refund">{t(REFUND_KEYS[refund])}</li>
+              </ul>
+              <p className="site-page__p" data-testid="buy-terms">
+                {t('buy.boxTerms')}{' '}
+                <a href={`/terms?lang=${lang}`} target="_blank" rel="noreferrer" data-testid="buy-terms-link">
+                  {t('buy.boxRead')}
+                </a>
+              </p>
+            </section>
             {lockedTo === null ? null : (
               <p className="site-page__p site-page__strong" data-testid="buy-locked">
                 {t('buy.locked', { country: lockedTo })}
@@ -380,6 +392,15 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, nowh
           <>
             <p className="site-page__p">{t('buy.storage')}</p>
             {again('buy.tryAgain', () => setView({ kind: 'offers' }), 'buy-retry')}
+          </>
+        );
+      case 'agree':
+        return (
+          <>
+            <p className="site-page__p" role="alert" data-testid="buy-agree">
+              {t('buy.agree')}
+            </p>
+            {again('buy.reload', () => window.location.reload(), 'buy-reload')}
           </>
         );
       case 'limited':

@@ -321,6 +321,12 @@ model Licence {
   /// QR (its start carried the order's signed price), else `lg` (LG's form on the TV); null for
   /// every other store (CHECK `Licence_channel`). The daily totals' channel.
   channel     String?
+  /// The terms' version the buyer agreed to as they paid, and when, both or neither (CHECK
+  /// `Licence_terms`); null for one from before the box beside the pay button.
+  termsVersion String?
+  agreedAt    DateTime?
+  /// The state or province, in the US and Canada only (CHECK `Licence_region`): their taxes go by it.
+  region      String?
 
   @@unique([store, receiptHash])
   @@index([householdId])
@@ -343,6 +349,12 @@ model PaymentStart {
   amount      String?
   currency    String?
   country     String?
+  /// The terms' version the buyer agreed to as they paid, and when, both or neither (CHECK
+  /// `PaymentStart_terms`); null for one from before the box beside the pay button.
+  termsVersion String?
+  agreedAt    DateTime?
+  /// The state or province, in the US and Canada only (CHECK `PaymentStart_region`): their taxes go by it.
+  region      String?
 }
 
 /// A payment that needs a person (RELAY step 94c3a; the kinds are CHECK `PaymentIssue_kind`,
@@ -453,6 +465,12 @@ model WebOrder {
   currency   String?
   usd        Decimal?  @db.Decimal(8, 2)
   country    String?
+  /// The terms' version the buyer agreed to as they paid, and when, both or neither (CHECK
+  /// `WebOrder_terms`); null for one from before the box beside the pay button.
+  termsVersion String?
+  agreedAt    DateTime?
+  /// The state or province, in the US and Canada only (CHECK `WebOrder_region`): their taxes go by it.
+  region      String?
   buyerMail  BuyerMail?
 
   @@index([createdAt])

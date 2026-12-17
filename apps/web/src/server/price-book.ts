@@ -25,6 +25,7 @@ import type { LicenceProduct } from '@lablo/protocol';
 import { LICENCE_PRODUCTS } from '@lablo/protocol';
 import type { PrismaClient } from '../generated/prisma/client';
 import { homeHasPrices } from '../home/home-words';
+import { saleCompany } from './company';
 import { db } from './db';
 import { errorKind } from './health';
 import { LicenceSetupError } from './licence-setup';
@@ -210,6 +211,8 @@ async function bookRead(deps: Pick<PriceBookDeps, 'db' | 'now'>, fresh: boolean)
  * malformed env value or book.
  */
 export async function priceBook(options: { readonly fresh?: boolean; readonly deps?: PriceBookDeps } = {}): Promise<SalePrices | null> {
+  // Nobody to buy from: nothing is for sale, whatever the book says.
+  if (saleCompany() === null) return null;
   const deps = options.deps ?? liveDeps;
   const read = await bookRead(deps, options.fresh === true);
   return read.inCharge ? bookPricesAt(read, deps.now()) : deps.envPrices();
@@ -222,6 +225,7 @@ export async function priceBook(options: { readonly fresh?: boolean; readonly de
  * as a malformed env value does, and leave the error to `/buy`.
  */
 export async function homeSaleOn(deps: PriceBookDeps = liveDeps): Promise<boolean> {
+  if (saleCompany() === null) return false;
   let read: PriceBookRead;
   try {
     read = await bookRead(deps, false);

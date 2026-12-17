@@ -12,12 +12,13 @@ import * as stateRouteModule from '../src/app/v1/licence/order/[id]/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
-import { checkLicence, createHousehold, joinHousehold, licenceRoute, PAYMENT_START_MS, paymentwallPingback, redeemLicence, voucherHash, voucherReceiptHash } from '../src/server/licence';
+import { checkLicence, createHousehold, joinHousehold, licenceRoute, PAYMENT_START_MS, paymentwallPingback, purchaseLicence, redeemLicence, startPayment, voucherHash, voucherReceiptHash } from '../src/server/licence';
 import { LicenceSetupError } from '../src/server/licence-setup';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
 import type { PriceBookDeps } from '../src/server/price-book';
 import { homeSaleOn, PRICE_BOOK_CACHE_MS, priceBook, resetPriceBook } from '../src/server/price-book';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import type { SaleDeps, SalePrices } from '../src/server/sale';
 import { createOrder, ORDER_BODY_MAX_BYTES, ORDER_UNPAID_KEPT_MS, orderState, qrHousehold, qrReadAllowed, SALE_LIMITS, resetSalePrices, saleModel, saleRoute, salePricesFrom } from '../src/server/sale';
 import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
@@ -70,7 +71,7 @@ function orderRequest(body: unknown, country: string | null = null, address?: st
   addresses += 1;
   const headers: Record<string, string> = { 'x-forwarded-for': address ?? `198.51.100.${addresses % 250}`, 'content-type': 'application/json' };
   if (country !== null) headers['x-vercel-ip-country'] = country;
-  return new Request('https://lablo.example/v1/licence/order', { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
+  return new Request('https://lablo.example/v1/licence/order', { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify({ terms: TERMS_VERSION, ...(body as object) }) });
 }
 
 function stateRequest(id: string, address?: string): Request {
@@ -261,7 +262,7 @@ describe('an order (POST /v1/licence/order)', () => {
     expect(sign).toBe(widgetSignature(params, SECRET));
 
     const row = await orderRow(answer.order);
-    expect(row).toStrictEqual({ id: answer.order, kind: 'home', codeHash: voucherHash(answer.code), refHash: null, createdAt: new Date(T0), paidAt: null, refundedAt: null, lockedTo: 'US', adminSealedCode: expect.any(String), adminSealKeyId: DEV_SEAL_ID, amount: '24.99', currency: 'USD', usd: null, country: 'US' });
+    expect(row).toStrictEqual({ id: answer.order, kind: 'home', codeHash: voucherHash(answer.code), refHash: null, createdAt: new Date(T0), paidAt: null, refundedAt: null, lockedTo: 'US', adminSealedCode: expect.any(String), adminSealKeyId: DEV_SEAL_ID, amount: '24.99', currency: 'USD', usd: null, country: 'US', termsVersion: TERMS_VERSION, agreedAt: new Date(T0), region: null });
     // Step 94d1: the code sealed for the admin panel, here with the dev key (the test database is local).
     expect(devOpened(row!.adminSealedCode)).toBe(answer.code);
     // No voucher until the payment: the code is unknown to a TV.
@@ -1268,6 +1269,97 @@ describe('what was charged (step 94e4, review line 8)', () => {
     expect(await client.paymentStart.findMany({ select: { householdId: true, tvIdHash: true, createdAt: true, amount: true, currency: true, country: true } })).toStrictEqual([
       { householdId: homes[0]!.householdId, tvIdHash: tvHash, createdAt: new Date(T0), amount: '92.00', currency: 'AED', country: 'AE' },
     ]);
+  });
+});
+
+describe('the terms beside the pay button', () => {
+  const agreed = (version = TERMS_VERSION, at = T0 - 5000) => ({ version, lang: 'en', at });
+  const kept = { termsVersion: true, agreedAt: true, country: true, region: true } as const;
+  const licenceRow = () => client.licence.findFirstOrThrow({ select: kept });
+  const fromState = (request: Request, region: string): Request => {
+    request.headers.set('x-vercel-ip-country-region', region);
+    return request;
+  };
+  const start = (tv: LicenceKeys, home: HouseholdKeys, more: object, country = 'US', region = 'CA') =>
+    startPayment(licenceDeps(), fromState(tvPost('payment', { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth, ...more }, country), region));
+
+  it('an order, or a TV’s QR, without the terms now published is refused before anything is paid or written', async () => {
+    const { tv, home } = await seatedHome();
+    expect((await start(tv, home, {})).status).toBe(204);
+    for (const household of [undefined, home.householdId]) {
+      for (const terms of [undefined, '2026-01-01', '2999-01-01']) {
+        const response = await order({ product: 'home', lang: 'en', household, terms });
+        expect([response.status, await response.json()], `${String(household)} ${String(terms)}`).toStrictEqual([403, { error: 'agree_first' }]);
+      }
+    }
+    expect(await client.webOrder.count()).toBe(0);
+    expect(await client.paymentStart.findFirstOrThrow({ select: { amount: true, termsVersion: true } })).toStrictEqual({ amount: null, termsVersion: null });
+  });
+
+  it('a website code’s reaches the licence of the TV that types it, with the time of the order', async () => {
+    const response = await saleRoute('order', (got) => createOrder(got, fromState(orderRequest({ product: 'one', lang: 'en' }, 'US'), 'NY')), () => saleDeps());
+    const { order: id, code } = (await response.json()) as Made;
+    expect(await client.webOrder.findUniqueOrThrow({ where: { id }, select: kept })).toStrictEqual({ termsVersion: TERMS_VERSION, agreedAt: new Date(T0), country: 'US', region: 'NY' });
+    expect(await send(fields(id, 'one', 'terms-web'))).toStrictEqual(OK);
+    clock = T0 + 3_600_000;
+    expect(await redeem(newTv(), code)).toBe(200);
+    expect(await licenceRow()).toMatchObject({ termsVersion: TERMS_VERSION, agreedAt: new Date(T0) });
+  });
+
+  it('keeps no state or province outside the US and Canada', async () => {
+    await saleRoute('order', (got) => createOrder(got, fromState(orderRequest({ product: 'one', lang: 'en' }, 'SA'), '01')), () => saleDeps());
+    expect(await client.webOrder.findFirstOrThrow({ select: { country: true, region: true } })).toStrictEqual({ country: 'SA', region: null });
+  });
+
+  it('what the TV’s payment start says reaches an LG’s licence; a version never published, or a start that says nothing, leaves none', async () => {
+    const { tv, home } = await seatedHome();
+    expect((await start(tv, home, { agreed: agreed() })).status).toBe(204);
+    expect(await send(fields(home.householdId, 'home', 'terms-lg'))).toStrictEqual(OK);
+    expect(await licenceRow()).toStrictEqual({ termsVersion: TERMS_VERSION, agreedAt: new Date(T0 - 5000), country: 'US', region: 'CA' });
+    for (const more of [{ agreed: agreed('2020-01-01') }, {}]) {
+      expect((await start(tv, home, { agreed: agreed() })).status).toBe(204);
+      expect((await start(tv, home, more)).status).toBe(204);
+      expect(await client.paymentStart.findFirstOrThrow({ select: { termsVersion: true, agreedAt: true } })).toStrictEqual({ termsVersion: null, agreedAt: null });
+    }
+    // A TV's clock that runs ahead: the server's own time.
+    expect((await start(tv, home, { agreed: agreed(TERMS_VERSION, T0 + 86_400_000) })).status).toBe(204);
+    expect((await client.paymentStart.findFirstOrThrow()).agreedAt).toStrictEqual(new Date(T0));
+  });
+
+  it('the phone’s yes on a TV’s QR reaches the licence', async () => {
+    const { tv, home } = await seatedHome();
+    expect((await start(tv, home, {})).status).toBe(204);
+    expect((await order({ product: 'home', lang: 'en', household: home.householdId })).status).toBe(201);
+    expect(await send(fields(home.householdId, 'home', 'terms-qr'))).toStrictEqual(OK);
+    expect(await licenceRow()).toStrictEqual({ termsVersion: TERMS_VERSION, agreedAt: new Date(T0), country: 'US', region: 'CA' });
+  });
+
+  it('a purchase that a store’s own checkout took is kept with or without a version', async () => {
+    const { tv, home } = await seatedHome();
+    const buy = (receipt: string, more: object) =>
+      purchaseLicence(licenceDeps(), tvPost('purchase', { tvId: tv.tvId, secret: tv.secret, ...APP, householdId: home.householdId, auth: home.auth, country: 'US', store: 'fake', product: 'one', receipt, ...more }, 'US'));
+    expect((await buy('terms-1', { agreed: agreed() })).status).toBe(200);
+    expect((await buy('terms-2', {})).status).toBe(200);
+    expect(await client.licence.findMany({ orderBy: { id: 'asc' }, select: { termsVersion: true, agreedAt: true } })).toStrictEqual([
+      { termsVersion: TERMS_VERSION, agreedAt: new Date(T0 - 5000) },
+      { termsVersion: null, agreedAt: null },
+    ]);
+  });
+
+  it('with no company to buy from, on Vercel, no TV starts a payment and the prices are none', async () => {
+    const { tv, home } = await seatedHome();
+    vi.stubEnv('LABLO_WEB_PRICES', JSON.stringify({ US: { currency: 'USD', one: '12.99', home: '24.99' } }));
+    const book = { db: () => client, now: () => clock, envPrices: () => PRICES, envSaleOn: () => true };
+    try {
+      expect([await priceBook({ fresh: true, deps: book }), await homeSaleOn(book)]).toStrictEqual([PRICES, true]);
+      vi.stubEnv('VERCEL', '1');
+      expect([await priceBook({ fresh: true, deps: book }), await homeSaleOn(book)]).toStrictEqual([null, false]);
+      const response = await start(tv, home, { agreed: agreed() });
+      expect([response.status, await response.json()]).toStrictEqual([403, { error: 'not_offered' }]);
+      expect(await client.paymentStart.count()).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

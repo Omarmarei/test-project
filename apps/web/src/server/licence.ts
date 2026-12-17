@@ -83,9 +83,10 @@ import {
 import { RETENTION_DAYS } from '@lablo/protocol/legal-common';
 import { refundRule } from '@lablo/protocol/refunds';
 import type { PrismaClient } from '../generated/prisma/client';
-import { recordAgreements } from './agreements';
+import { paidTerms, recordAgreements } from './agreements';
 import { codeMailLater } from './buyer-mail';
-import { requestCountry } from './config';
+import { saleCompany } from './company';
+import { requestCountry, requestRegion } from './config';
 import { db } from './db';
 import { errorKind } from './health';
 import type { ApiError, BodyResult } from './http';
@@ -860,13 +861,13 @@ async function useVoucher(
       ), seated AS (
         SELECT "householdId" FROM "Seat" WHERE "tvIdHash" = ${tvIdHash}
       )
-      INSERT INTO "Licence" ("householdId", "tvIdHash", "kind", "until", "store", "receiptHash", "voucherHash", "coveredTvIdHash", "createdAt")
+      INSERT INTO "Licence" ("householdId", "tvIdHash", "kind", "until", "store", "receiptHash", "voucherHash", "coveredTvIdHash", "createdAt", "termsVersion", "agreedAt")
       SELECT (SELECT "householdId" FROM seated),
              CASE WHEN EXISTS (SELECT 1 FROM seated) THEN NULL ELSE ${tvIdHash} END,
              used."kind",
              CASE WHEN used."kind" = 'pass' THEN ${passEnd}::timestamp(3) ELSE NULL END,
-             'voucher', ${receiptHash}, used."codeHash", ${tvIdHash}, ${at}::timestamp(3)
-      FROM used
+             'voucher', ${receiptHash}, used."codeHash", ${tvIdHash}, ${at}::timestamp(3), bought."termsVersion", bought."agreedAt"
+      FROM used LEFT JOIN "WebOrder" AS bought ON bought."codeHash" = used."codeHash"
       RETURNING "id"`;
     if (rows.length > 0) return 'given';
   } catch (error) {
@@ -1198,7 +1199,9 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
   // price is that country's, and the daily re-read asks for the same list. Else the request's geo
   // country (step 94e4).
   const paid = { ...(price ?? NO_PRICE), country: samsung === null ? requestCountry(request.headers) : country };
-  const made = await client.licence.createMany({ data: [{ householdId: ownerId, kind: product, until: null, store, receiptHash, coveredTvIdHash: tv.tvIdHash, createdAt: new Date(now), ...paid }], skipDuplicates: true });
+  const at = { createdAt: new Date(now), ...paidTerms(body.value.agreed, now) };
+  const region = paid.country === requestCountry(request.headers) ? requestRegion(request.headers) : null;
+  const made = await client.licence.createMany({ data: [{ householdId: ownerId, kind: product, until: null, store, receiptHash, coveredTvIdHash: tv.tvIdHash, ...at, ...paid, region }], skipDuplicates: true });
   const kept = await client.licence.findUnique({ where: { store_receiptHash: { store, receiptHash } }, select: { householdId: true } });
   if (kept?.householdId !== ownerId) return apiError(409, 'conflict', TV_CORS);
   if (samsung !== null && unapplied) await samsung.apply(householdId, country, receipt);
@@ -1229,7 +1232,7 @@ export async function samsungList(deps: LicenceDeps, request: Request): Promise<
   // start a purchase.
   if (ask.list === 'products') {
     if (await refusalOf(deps.db(), tvIdHash)) return blockedAnswer();
-    return offeredIn(deps.offer, ask.country) ? json(samsung.productsKey(ask.country), 200, TV_CORS) : apiError(403, 'not_offered', TV_CORS);
+    return saleCompany() !== null && offeredIn(deps.offer, ask.country) ? json(samsung.productsKey(ask.country), 200, TV_CORS) : apiError(403, 'not_offered', TV_CORS);
   }
   const home = await deps.db().household.findUnique({ where: { id: ask.householdId }, select: { authHash: true } });
   if (home === null) return refusedBy('unknown');
@@ -1273,12 +1276,16 @@ export async function startPayment(deps: LicenceDeps, request: Request): Promise
   // priced by it, step 98c2); a start clears an earlier QR's price, as LG's form signs none.
   const country = requestCountry(request.headers);
   const store = await client.trial.findUnique({ where: { tvIdHash }, select: { storeCountry: true } });
-  if (!offeredIn(deps.offer, country) || !offeredIn(deps.offer, store?.storeCountry)) return apiError(403, 'not_offered', TV_CORS);
+  if (saleCompany() === null || !offeredIn(deps.offer, country) || !offeredIn(deps.offer, store?.storeCountry)) return apiError(403, 'not_offered', TV_CORS);
+  const { termsVersion, agreedAt } = paidTerms(body.value.agreed, at.getTime());
+  const region = requestRegion(request.headers);
   // One statement, so two starts at once leave one row: the later write's.
   await client.$executeRaw`
-    INSERT INTO "PaymentStart" ("householdId", "tvIdHash", "createdAt", "country") VALUES (${householdId}, ${tvIdHash}, ${at}::timestamp(3), ${country})
+    INSERT INTO "PaymentStart" ("householdId", "tvIdHash", "createdAt", "country", "region", "termsVersion", "agreedAt")
+    VALUES (${householdId}, ${tvIdHash}, ${at}::timestamp(3), ${country}, ${region}, ${termsVersion}, ${agreedAt}::timestamp(3))
     ON CONFLICT ("householdId") DO UPDATE SET "tvIdHash" = EXCLUDED."tvIdHash", "createdAt" = EXCLUDED."createdAt",
-      "country" = EXCLUDED."country", "amount" = NULL, "currency" = NULL`;
+      "country" = EXCLUDED."country", "region" = EXCLUDED."region", "termsVersion" = EXCLUDED."termsVersion", "agreedAt" = EXCLUDED."agreedAt",
+      "amount" = NULL, "currency" = NULL`;
   return new Response(null, { status: 204, headers: { ...TV_CORS, 'cache-control': 'no-store' } });
 }
 
@@ -1287,13 +1294,17 @@ interface PaymentStartRead {
   readonly tvIdHash: string;
   readonly price: PaidPrice | null;
   readonly country: string | null;
+  readonly region: string | null;
+  /** What the buyer agreed to on the TV, or on the phone that its QR opened. */
+  readonly termsVersion: string | null;
+  readonly agreedAt: Date | null;
 }
 
 /** A household's payment start at `now` (`null`: none, or `PAYMENT_START_MS` old or more). */
 async function paymentStartAt(client: PrismaClient, householdId: string, now: number): Promise<PaymentStartRead | null> {
-  const start = await client.paymentStart.findUnique({ where: { householdId }, select: { tvIdHash: true, createdAt: true, amount: true, currency: true, country: true } });
+  const start = await client.paymentStart.findUnique({ where: { householdId }, select: { tvIdHash: true, createdAt: true, amount: true, currency: true, country: true, region: true, termsVersion: true, agreedAt: true } });
   if (start === null || now - start.createdAt.getTime() >= PAYMENT_START_MS) return null;
-  return { tvIdHash: start.tvIdHash, price: paidPrice(start.amount, start.currency), country: start.country };
+  return { tvIdHash: start.tvIdHash, price: paidPrice(start.amount, start.currency), country: start.country, region: start.region, termsVersion: start.termsVersion, agreedAt: start.agreedAt };
 }
 
 /** The country of the household's TV that checked last, of those whose country is known (`recordCheck`); null with none. */
@@ -1529,11 +1540,14 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
     // what was paid where the row has none; a ref another household holds is left alone.
     // `xmax = 0` is true for a row this statement inserted, false for one it updated (step 94f6a).
     const written = await client.$queryRaw<{ inserted: boolean }[]>`
-      INSERT INTO "Licence" ("householdId", "kind", "until", "store", "receiptHash", "coveredTvIdHash", "createdAt", "amount", "currency", "usd", "country", "channel")
-      VALUES (${householdId}, ${product}, NULL, 'paymentwall', ${receiptHash}, ${coveredTvIdHash}, ${at}::timestamp(3), ${price?.amount ?? null}, ${price?.currency ?? null}, ${usd}::numeric, ${country}, ${channel})
+      INSERT INTO "Licence" ("householdId", "kind", "until", "store", "receiptHash", "coveredTvIdHash", "createdAt", "amount", "currency", "usd", "country", "channel", "region", "termsVersion", "agreedAt")
+      VALUES (${householdId}, ${product}, NULL, 'paymentwall', ${receiptHash}, ${coveredTvIdHash}, ${at}::timestamp(3), ${price?.amount ?? null}, ${price?.currency ?? null}, ${usd}::numeric, ${country}, ${channel}, ${start?.region ?? null}, ${start?.termsVersion ?? null}, ${start?.agreedAt ?? null}::timestamp(3))
       ON CONFLICT ("store", "receiptHash") DO UPDATE SET
         "usd" = COALESCE("Licence"."usd", EXCLUDED."usd"),
         "country" = COALESCE("Licence"."country", EXCLUDED."country"),
+        "region" = CASE WHEN "Licence"."country" IS NULL THEN EXCLUDED."region" ELSE "Licence"."region" END,
+        "termsVersion" = CASE WHEN "Licence"."termsVersion" IS NULL THEN EXCLUDED."termsVersion" ELSE "Licence"."termsVersion" END,
+        "agreedAt" = CASE WHEN "Licence"."termsVersion" IS NULL THEN EXCLUDED."agreedAt" ELSE "Licence"."agreedAt" END,
         "channel" = COALESCE("Licence"."channel", EXCLUDED."channel"),
         "amount" = CASE WHEN "Licence"."amount" IS NULL THEN EXCLUDED."amount" ELSE "Licence"."amount" END,
         "currency" = CASE WHEN "Licence"."amount" IS NULL THEN EXCLUDED."currency" ELSE "Licence"."currency" END

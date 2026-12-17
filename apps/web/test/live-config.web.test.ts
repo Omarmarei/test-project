@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { LicenceKeys } from '@lablo/crypto';
 import { fromBase64Url, licenceKeys, sha256, signKeyPairFromSeed, toBase64Url, utf8, verifyLicenceToken, verifySignature } from '@lablo/crypto';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import type { LicenceTokenDoc } from '@lablo/protocol';
 import { configResponseSchema, LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema, licenceTokenResponseSchema } from '@lablo/protocol';
 import pg from 'pg';
@@ -129,7 +130,7 @@ describe('a config release', () => {
     vi.stubEnv('PAYMENTWALL_SECRET_KEY', 'test-secret-offer');
     resetSalePrices();
     const order = async (country: string): Promise<[number, unknown]> => {
-      const response = await orderRouteModule.POST(new Request('http://localhost:3100/v1/licence/order', { method: 'POST', headers: { 'x-forwarded-for': '203.0.113.7', 'content-type': 'application/json', 'x-vercel-ip-country': country }, body: JSON.stringify({ product: 'one', lang: 'en' }) }) as never);
+      const response = await orderRouteModule.POST(new Request('http://localhost:3100/v1/licence/order', { method: 'POST', headers: { 'x-forwarded-for': '203.0.113.7', 'content-type': 'application/json', 'x-vercel-ip-country': country }, body: JSON.stringify({ product: 'one', lang: 'en', terms: TERMS_VERSION }) }) as never);
       const body = (await response.json()) as { error?: string };
       return [response.status, body.error ?? null];
     };

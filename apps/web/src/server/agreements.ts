@@ -18,6 +18,15 @@ const LATEST_MS = Date.UTC(2999, 11, 31);
 type Agreed = Pick<LicenceCheckRequest, 'agreed' | 'abroad' | 'storeCountry'>;
 
 /** Keeps what `body` says this TV agreed to; nothing to keep asks the database nothing. `country`: the request's. `published`: for tests. */
+/**
+ * What a payment's request says the buyer agreed to, as its row keeps it: the version, where it was
+ * ever published, and when, never later than now (a TV's clock may be wrong). Else neither.
+ */
+export function paidTerms(agreed: LicenceCheckRequest['agreed'], now: number): { readonly termsVersion: string | null; readonly agreedAt: Date | null } {
+  if (agreed === undefined || !AGREEMENT_VERSIONS.terms.includes(agreed.version)) return { termsVersion: null, agreedAt: null };
+  return { termsVersion: agreed.version, agreedAt: new Date(Math.min(agreed.at, now)) };
+}
+
 export async function recordAgreements(client: Pick<PrismaClient, 'termsAgreement'>, tvIdHash: string, body: Agreed, country: string | null, now: number, published = AGREEMENT_VERSIONS): Promise<void> {
   const said = [
     { kind: 'terms', agreement: body.agreed, versions: published.terms },
