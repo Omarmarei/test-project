@@ -14,7 +14,7 @@ It is in the app's own US Spanish (`apps/tv/src/i18n/es.ts`): "televisor", "list
 > Vea su propio servicio IPTV en su televisor. Configúrelo con su teléfono.
 
 ## Tagline (one line, for banners)
-> Su lista. Su televisor. Nada de por medio.
+> Su lista. Su televisor. Directo de su proveedor.
 
 ## Long description
 
@@ -38,13 +38,13 @@ It is in the app's own US Spanish (`apps/tv/src/i18n/es.ts`): "televisor", "list
 - Idioma del audio y subtítulos donde su televisor lo admita, archivos de subtítulos de su proveedor, tamaño de imagen y temporizador de apagado
 - Una verificación que le indica si un problema está en su proveedor o en la aplicación, y mide la velocidad de su conexión
 
-**Su privacidad y seguridad.** Sin anuncios y sin registro. Su lista y sus datos de acceso llegan a nuestros servidores solo cifrados, y nuestros servidores no pueden leerlos. Una copia de seguridad cifrada recupera sus fuentes, favoritos y ajustes tras una reinstalación. Un PIN bloquea canales, y algunos grupos empiezan bloqueados.
+**Su privacidad y seguridad.** Sin anuncios y sin registro. Su lista y sus datos de acceso llegan a nuestros servidores solo cifrados, y nuestros servidores no pueden leerlos. Si la permite, una copia de seguridad cifrada recupera sus fuentes, favoritos y ajustes tras una reinstalación; se borra tras 180 días sin actualizarse. Un PIN bloquea canales, y algunos grupos empiezan bloqueados.
 
 **Accesibilidad.** Texto más grande, subtítulos, y las flechas del control remoto o su puntero.
 
 **Sus televisores sincronizados.** Los televisores con un mismo código Lablo mantienen los mismos favoritos, listas, cambios de canales y ajustes, enviados cifrados. Sus datos de acceso y enlaces solo viajan si usted lo elige.
 
-**Seis semanas para probarlo todo.** Cada televisor puede tener todo Lablo durante 6 semanas, una sola vez. La prueba necesita su permiso para usar el ID del televisor, y los días que quedan aparecen en pantalla. Para seguir viendo después, compre una licencia: una licencia One para un televisor o una licencia Home para todos sus televisores, cada una con un solo pago. No hay suscripción y nada se renueva automáticamente. Una licencia Home sirve para hasta 5 de sus televisores, unidos con un código Lablo, sin crear una cuenta. El reembolso depende de su país: vea los términos.
+**Seis semanas para probarlo todo.** Cada televisor puede tener todo Lablo durante 6 semanas, una sola vez. La prueba necesita su permiso para usar el ID del televisor, y los días que quedan aparecen en pantalla. Para seguir viendo después, compre una licencia: una licencia One para un televisor o una licencia Home para todos sus televisores, cada una con un solo pago. Una licencia le permite usar Lablo mientras lo ofrezcamos para su televisor; no le da su propiedad. No hay suscripción y nada se renueva automáticamente. Una licencia Home sirve para hasta 5 de sus televisores, unidos con un código Lablo, sin crear una cuenta. El reembolso depende de su país: vea los términos.
 
 ### Importante
 Lablo no ofrece, vende, aloja ni enlaza canales, programas, listas de reproducción ni suscripciones, y no está afiliado a ningún proveedor de contenido. Usted es responsable de tener derecho a ver lo que agrega. Soporte y avisos: info@lablo.net

@@ -122,7 +122,9 @@ config is a normal change: sign, verify, commit.
 - **`blocklist`:** `hashes` are `b64url(SHA-256(salt + host))` of the blocked hosts; the TV hashes a
   source's host and each parent domain, so blocking `example.com` blocks `tv.example.com` too. The
   doc never names a domain. **Keep the plain list of blocked hosts offline** (with the orders behind
-  them): the repo has only hashes, so the list can't be rebuilt from it. **Never change the salt**:
+  them): the repo has only hashes, so the list can't be rebuilt from it. The panel's takedown
+  register keeps the host each notice names in the main database (only the panel reads it:
+  [admin.md](admin.md), "Takedowns"), which is the record of why a host is blocked. **Never change the salt**:
   every hash would have to be made again from that plain list.
 - **Hosts** (`blocklistHost`): lowercase ASCII, one trailing dot dropped, `[...]` around an IPv6
   address; a port, path or login is refused. Give a non-ASCII name in its `xn--` (punycode) form.

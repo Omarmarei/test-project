@@ -11,7 +11,7 @@ Used by both stores (LG Seller Lounge, Samsung Seller Office). Draft written in 
 > Play your own IPTV service on your TV. Set up with your phone.
 
 ## Tagline (one line, for banners)
-> Your playlist. Your TV. Nothing in between.
+> Your playlist. Your TV. Straight from your provider.
 
 ## Long description
 
@@ -35,13 +35,13 @@ Used by both stores (LG Seller Lounge, Samsung Seller Office). Draft written in 
 - Audio and subtitle choice where your TV supports it, subtitle files from your provider, picture size and a sleep timer
 - A check that tells you if a problem is your provider or the app, and measures your connection's speed
 
-**Private and safe.** No ads and no sign-up. Your playlist and login reach our servers only encrypted, and our servers cannot read them. An encrypted backup brings your sources, favourites and settings back after a reinstall. A PIN locks channels, and some groups start locked.
+**Private and safe.** No ads and no sign-up. Your playlist and login reach our servers only encrypted, and our servers cannot read them. If you allow it, an encrypted backup brings your sources, favourites and settings back after a reinstall; it is deleted after 180 days without an update. A PIN locks channels, and some groups start locked.
 
 **Accessibility.** Larger text, captions, and the remote's arrow keys or its pointer.
 
 **Your TVs in sync.** TVs on one Lablo code keep the same favourites, lists, channel changes and settings, sent encrypted. Logins and links go only if you choose.
 
-**Six weeks to try it all.** Each TV can have the whole of Lablo for 6 weeks, once. The trial needs your OK to use the TV's ID, and the days left show on screen. To keep watching after that, buy a licence: a One licence for one TV or a Home licence for all your TVs, each paid once. There is no subscription, and nothing renews by itself. A Home licence covers up to 5 of your TVs, joined with a Lablo code, no account needed. Refunds depend on your country: see the terms.
+**Six weeks to try it all.** Each TV can have the whole of Lablo for 6 weeks, once. The trial needs your OK to use the TV's ID, and the days left show on screen. To keep watching after that, buy a licence: a One licence for one TV or a Home licence for all your TVs, each paid once. A licence lets you use Lablo while we offer it for your TV; it isn't ownership. There is no subscription, and nothing renews by itself. A Home licence covers up to 5 of your TVs, joined with a Lablo code, no account needed. Refunds depend on your country: see the terms.
 
 ### Important
 Lablo does not provide, sell, host or link to any channels, programmes, playlists or subscriptions, and it is not affiliated with any content provider. You are responsible for having the right to watch what you add. Support and notices: info@lablo.net
@@ -56,8 +56,8 @@ Lablo does not provide, sell, host or link to any channels, programmes, playlist
 
 ## Phase 2's features and the length (step 85d)
 - **Every feature of the first store build has a line** (PLAN-2 decision 8: all of phase 2 ships in it): start over, pause and rewind (the guide's paragraph); the phone remote and the family helpers (the phone's paragraph); the preview, My teams and reminders, prayer times and Ramadan, profiles and the kids profile, themes and layouts, and the connection speed (bullets); sync (its own paragraph, with the paid one). The words are the app's own (the catalogs: `player.startOver`, `playerSettings.preview`, `follows.*`, `prayer.*`, `ramadan.*`, `viewers.*`, `appearance.*`, `connection.speed.*`, `licence.sync`, `remote.*`, `settings.helpers`). No team, league or broadcaster name, in any language.
-- **4,000 characters at most.** Samsung's description field takes "up to 4000 characters" per language (Seller Office, "Entering application information", read 2026-12-07). LG's form gives no number in its public guide: check it at step 47. Counted as the form gets it (no `**` marks, the "Important" note included, the lock's two paragraphs in), the four are: English 3,228, Arabic 3,021, French 3,948, Spanish 3,824. `test/store-listings.test.ts` fails a listing over 4,000. French runs longest, and the Voice Guide adds 36 to it on Samsung: a native reviewer's change there must not make it longer.
-- **Samsung's form gets the Voice Guide, LG's doesn't** (the LG app has none). In the accessibility paragraph, after the captions, add for Samsung only: "a Voice Guide where the TV supports it,", «ومرشد صوتي حيث يدعمه التلفاز،», « guide vocal si la télé le permet, », "guía de voz donde el televisor lo admita,". No maker's own name for a remote in either form.
+- **4,000 characters at most.** Samsung's description field takes "up to 4000 characters" per language (Seller Office, "Entering application information", read 2026-12-07). LG's form gives no number in its public guide: check it at step 47. Counted as the form gets it (no `**` marks, the "Important" note included, the lock's two paragraphs in), French runs longest, a few characters under 4,000 since the licence sentence and the backup's end went in (legal run, store step), and `test/store-listings.test.ts` fails a listing over 4,000: a native reviewer's change there must not make it longer.
+- **Samsung's form gets the Voice Guide; LG's only once it is heard on an LG.** LG's manifest asks for Audio Guidance (`accessibility.supportsAudioGuidance` in `platforms/webos/appinfo.json`, which the build checks), but nobody has heard it read our screens on an LG yet (`docs/runbooks/tv-session.md`). Until then LG's form leaves the words out. In the accessibility paragraph, after the captions, add for Samsung only: "a Voice Guide where the TV supports it,", «ومرشد صوتي حيث يدعمه التلفاز،», « guide vocal si la télé le permet, », "guía de voz donde el televisor lo admita,". No maker's own name for a remote in either form.
 - **Paste without the Markdown.** The forms take plain text: drop the `**` marks, keep the line breaks and the "- " bullets.
 - **What must be live before submission** (step 34): the phone remote and the family helpers need the relay at the build's `__RELAY_BASE__` (nothing in the app hides the "Phone remote" row); the speed line needs the signed config's `speedTest` file (the row shows only when the config names one); sync needs the licence server. A reviewer who can't test a feature fails the app (Samsung), so if one of these isn't live, cut its line before submitting.
 

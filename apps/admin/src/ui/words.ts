@@ -733,7 +733,7 @@ export const WORDS = {
     kitHeading: 'Store reviewer kit',
     kitHelp:
       'For a store submission: a lock code and a full-app (Home) code, 5 uses each, each made as its own batch. In the form’s “Voucher Code” field say which is which, and that the lock code goes first. Close the batches once the review is over.',
-    kitLock: 'Make the lock code (shows the locked state)',
+    kitLock: 'Make the lock code (ends the TV’s trial, to show the locked state)',
     kitHome: 'Make the full-app code (Home)',
     sealHeading: 'Seal key',
     sealHelp:

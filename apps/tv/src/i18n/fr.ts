@@ -1207,7 +1207,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'licence.blockedWrite': "Si vous pensez qu'il s'agit d'une erreur, écrivez à {email} avec le numéro de cette télé. Nous répondons sous {days} jours ouvrés.",
   'settings.tvId': 'Numéro de la télé',
   'licence.tvIdLine': 'Numéro de cette télé : {id}',
-  'licence.exemptLine': "Lablo n'exige aucune licence ici pour l'instant.",
+  'licence.exemptLine': "Lablo n'exige aucune licence ici pour l'instant. Il ne se verrouille que si cette télé passe {days} jours sans joindre notre serveur.",
   'licence.unknownLine': "Lablo n'a pas encore vérifié votre licence.",
   'licence.seats': 'Télés de votre code Lablo : {n} sur {max}',
   'licence.check': 'Vérifier',
@@ -1282,7 +1282,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'licence.removing': 'Retrait…',
   'licence.removeFailed': "Lablo n'a pas pu la retirer. Réessayez plus tard.",
 
-  'licence.removeCapped': "Lablo permet 5 retraits d'un même code Lablo en 30 jours. Vous pourrez retirer une télé de nouveau le {date}, ou envoyer un rapport au soutien technique à partir des Paramètres.",
+  'licence.removeCapped': "Lablo permet 5 retraits d'un même code Lablo en 30 jours. Vous pourrez retirer une télé de nouveau le {date}, ou nous écrire avec le numéro de cette télé, affiché dans les Paramètres.",
   'licence.removeCappedTitle': 'Impossible de retirer une télé avant le {date}',
 
   'licence.linkTitle': 'Ajouter cette télé à votre code Lablo',

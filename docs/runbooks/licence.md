@@ -120,7 +120,8 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 ### Reissues (a website buyer's lost code, step 78w3b)
 - **Who it's for:** a buyer on the website (`/buy`) who paid but no longer has the code (another
   browser or device, storage cleared, 30 days past, "I've saved it" tapped), and no TV has used
-  it. The server keeps only the code's hash, so it can't show the code again: it replaces it.
+  it. The server keeps the code's hash, and the code sealed to the panel's key (`sealedCode`, since
+  step 94d): only the panel can show it again; the website and this CLI can't, so they replace it.
 - **A buyer who gave an email does it alone** (decision 16, steps 87e1 and 87e2): the code mail
   holds the code, and "Lost your code?" (`/buy/lost`, linked from the buy page) mails a one-time
   link, good for 24 hours, whose page button makes the same reissue (below) and shows and mails
@@ -160,11 +161,12 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 
 ### A buyer's email (decision 16, step 87e1)
 - **What the server keeps:** an address a buyer typed on the buy page (with its order), or one a
-  household confirmed from its TV's QR (Settings › Licence › "Get reminders by email"), in
-  `BuyerMail`, apart from the licence's tables. How long: [ADR-019](../adr/ADR-019-buyer-email.md)
+  household confirmed from its TV's QR before the pass reminders were dropped (step 87g2's "Get
+  reminders by email"; no TV offers it now), in `BuyerMail`, apart from the licence's tables. How long: [ADR-019](../adr/ADR-019-buyer-email.md)
   §H (the privacy policy quotes the same numbers).
-- **Every mail carries a stop link** that deletes every row of its address at once. Point a buyer
-  there first.
+- **Every mail about a purchase carries a stop link** that deletes its address from every purchase
+  at once. Email updates are a list of their own, with their own stop link; the panel's "Forget
+  this address" clears both. Point a buyer there first.
 - **`pnpm licence forget-email`** is for a deletion request that comes to support:
   1. It asks `Email address: ` (never on the command line, so the shell's history doesn't keep
      it) and prints how many buyer rows have it, never the address. `No buyer rows with this
@@ -198,7 +200,8 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 - **The cap:** a household's TVs may remove 5 TVs in any 30 days (each removal frees a slot 30
   days after it was made). Every removal from a TV counts, its own seat's too; joins don't. Past
   it, the TV says "Lablo allows 5 removals from a Lablo code in 30 days. You can remove a TV again
-  on <date>, or send a report to support from Settings."
+  on <date>, or write to us with this TV's number, shown in Settings." (A support report alone
+  names no TV, so the line asks for the TV's number.)
 - **Every household block** (`lookup`, `seat-remove`, `removals-reset`) ends with
   `removals in the last 30 days: <n> of 5`, and `, one more from <date>` once all 5 are used.
 - **`removals-reset`** forgets them all: the dry run prints `Dry run: would forget <n> removals.`;
@@ -214,7 +217,7 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   licence has that `ref`: `website order <id>: <kind>, made <date>, paid <date>` (or `not paid`),
   `, refunded <date>` once refunded; then `its code’s voucher: uses <n> of <max>` (`, reissued
   <date>` after a reissue; `, closed by the refund`; `none (no payment came)` when a refund came
-  first), then the licences its code gave. The code itself is never shown (the server has only its hash). Neither found: `No licence
+  first), then the licences its code gave. The code itself is never shown here (the CLI has only its hash; the panel can show a sealed one). Neither found: `No licence
   or website order found.`
 - **`lookup --code` / `--household <id>`:** the household, its seats, its licences and
   `counts now:` (`home`, `one`, `a pass until <date>` with the passes stacked, or `nothing`), as
@@ -323,7 +326,10 @@ once. **The question about data abroad:** `ABROAD_VERSION` with `AGREEMENT_VERSI
 `ABROAD_COUNTRIES`.
 
 ## What support does
-1. **"I want a refund" (Samsung):** Samsung's ticket decides it. Once Samsung has refunded, the
+1. **"I want a refund" (Samsung):** Samsung's ticket decides Samsung's refund. Our terms also
+   promise the refund of the buyer's country (`REFUND_RULES`, terms "Refunds"), asked of the store
+   or of us: if Samsung refuses one that our terms give, it goes to Omar (no command pays it back
+   yet), never a plain "ask Samsung". Once Samsung has refunded, the
    daily job ends the licence by itself (a sale of the last 120 days), and the TVs lock at their next
    check. An older one: `pnpm licence refund --store samsung --ref <InvoiceID>` (the dry run first),
    then `--yes` with Omar's word.
@@ -362,15 +368,18 @@ once. **The question about data abroad:** `ABROAD_VERSION` with `AGREEMENT_VERSI
 7. **"I moved country and my TV still counts down (or is locked)"** (step 78x3): by design. Once a
    TV's trial began under a rule that locks, the rules are matched with the country it began in
    (`Trial.lockCountry`), so a VPN can't end the lock; a real move can't either. A licence works
-   anywhere: the user buys one (in the store or on the website). Support changes no row: there is
+   in any country, except a website code, which works only in the country it was bought in (see
+   below): the user buys one (in the store or on the website). Support changes no row: there is
    no command to move a trial's country, and a hand edit would open the loophole for that TV.
-8. **A request to delete a household's data** (if counsel's text offers one): the CLI deletes
-   seats only. By hand, in one transaction and with Omar's word: the household's licences, then
-   its seats, then the household (every foreign key refuses a delete out of order). A TV's
-   `Trial` row stays: deleting it would start that TV's trial again (counsel's text says so). A
-   household's confirmed email goes first: `pnpm licence forget-email` (its `BuyerMail` row
-   refuses the household's delete).
-9. **"Delete my email"** (decision 16): the stop link in any of our mails does it at once. If the
+8. **A request to delete a household's data:** the panel's erase does it (the household's page,
+   `apps/web/admin/compliance.ts`; `docs/design/admin-panel.md`): its licences, seats and data
+   (sync copies, the payment start) go, its payment issues lose their household and TV, and its
+   TVs' records are cleared as a TV's own erase does ("Your data", legal run Task 11). A frozen
+   household is refused. Its email goes with the panel's "Forget this address". Nothing by hand. A TV's `Trial` row keeps only
+   what stops a second free trial; the privacy policy says so.
+9. **"Delete my email"** (decision 16): the stop link in a mail about a purchase deletes it from
+   every purchase at once, and an email update's stop link from that list; the panel's "Forget
+   this address" does both. If the
    buyer can't use it: `pnpm licence forget-email` (the dry run first, then `--yes`; "A buyer's
    email" above). It deletes the address only; the codes and licences stay.
 10. **"My TV offers an upgrade"** (step 90c2): by design. Every TV of a code that holds a One and

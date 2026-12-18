@@ -1,6 +1,13 @@
 # ADR-016: The licence: a trial per TV, a signed token, a household of 5 TVs, and the store hosts the server may call
 
 - **Status:** Accepted. Built on Omar's phase 2 decisions 1–4 and 7 (2026-11-28, docs/PLAN-2.md §2). **Amended by [ADR-019](ADR-019-buyer-email.md)** (decision 16, 2026-12-08): a buyer may give an optional email, kept apart from these tables; the Lablo code stays the only identity. **Amended by decision 20** (Omar, 2026-12-10, RELAY step 90): One and Home replace the pass and lifetime ("Amendment: One and Home" at the end; the sections above keep the first design's words).
+- **Amended by the legal run (2026-12-17 to 2026-12-18, PRs #79 to #94; the live terms in `packages/protocol/src/legal-en.ts` win over any older line below):**
+  - **The trial:** each TV gets the whole app free once, for `trialDays` (42) from its first contact with our server (or from the day a lock rule starts, if later), with a countdown. A TV that refused the use of its device ID has none until it is allowed on the TV. Not "from its own install".
+  - **No lock rule:** no countdown, but a TV that goes `trialDays` without reaching our server locks (`licence-state.ts`). Not "no lock".
+  - **A licensed TV** locks only after 60 days without the internet (`LICENCE_OFFLINE_DAYS`), never because our server is down.
+  - **The products:** One covers one TV, Home all the TVs on a Lablo code (up to 5); both are paid once. The 1-year pass and "lifetime" are old names: a pass is only a voucher kind now. A household's licence doesn't license every TV in it: a One covers one.
+  - **The server keeps more than §G's list** (steps 94 and 98, and the legal run): each TV's countries, a block's or freeze's reason, prices and amounts, the agreement to the terms, warnings and stopped codes. The privacy policy lists them.
+  - **Outbound hosts:** besides Samsung's DPI API, the server sends mail through Resend and alerts through ntfy (`resend-sender.ts`, `ntfy-alert.ts`), and Paymentwall calls us.
 - **Date:** 2026-11-30 (relay step 70a)
 - **Amends:** [ADR-005](ADR-005-servers-never-touch-provider-urls.md)'s list of what the backend handles, and its rule against outbound calls: the backend now also runs the licence service, and it may call fixed store hosts.
 - **Implemented in:**

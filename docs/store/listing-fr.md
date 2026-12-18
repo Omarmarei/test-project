@@ -15,17 +15,17 @@ It is in the app's own Quebec French (`apps/tv/src/i18n/fr.ts`): « télé », N
 > Regardez votre propre service IPTV sur la télé. Configuration par téléphone.
 
 ## Tagline (one line, for banners)
-> Votre liste. Votre télé. Rien entre les deux.
+> Votre liste. Votre télé. En direct de votre fournisseur.
 
 ## Long description
 
-**Lablo ne fournit aucun contenu.** Lablo est un lecteur. Vous ajoutez votre propre liste de lecture (un lien M3U ou des identifiants Xtream) d'un service que vous avez le droit de regarder, et Lablo la lit, dans les formats que votre télé prend en charge. L'application ne contient aucune chaîne, aucune liste de lecture et aucun abonnement. Essayez tout Lablo pendant 6 semaines, une seule fois, puis achetez une licence.
+**Lablo ne fournit aucun contenu.** Lablo est un lecteur. Vous ajoutez votre propre liste de lecture (un lien M3U ou des identifiants Xtream) d'un service que vous avez le droit de regarder, et Lablo la lit dans les formats de votre télé. L'application ne contient aucune chaîne, aucune liste de lecture et aucun abonnement. Essayez tout Lablo pendant 6 semaines, une seule fois, puis achetez une licence.
 
-**Un vrai guide télé.** Lablo s'ouvre d'habitude sur la dernière chaîne regardée et convient aux très grandes listes. Parcourez jusqu'à sept jours d'émissions, selon votre fournisseur, et, quand il offre le rattrapage, regardez les émissions passées, recommencez celle en cours, ou mettez le direct en pause et reculez.
+**Un vrai guide télé.** Lablo s'ouvre sur la dernière chaîne regardée et gère les très grandes listes. Parcourez jusqu'à sept jours d'émissions, selon votre fournisseur, et, quand il offre le rattrapage, regardez les émissions passées, recommencez celle en cours, ou mettez le direct en pause et reculez.
 
-**Configuration avec votre téléphone.** Balayez le code à l'écran et tapez votre liste sur votre téléphone, ou sur la télé. Votre téléphone peut aussi servir de télécommande et de clavier, et l'aide des proches, une fois autorisée sur la télé, permet d'ajouter une source et de modifier les favoris et certains paramètres sur la télé d'un parent, de n'importe où, pendant que Lablo est ouvert.
+**Configuration avec votre téléphone.** Balayez le code à l'écran et tapez votre liste sur votre téléphone, ou sur la télé. Votre téléphone sert aussi de télécommande et de clavier, et l'aide des proches, autorisée sur la télé, peut ajouter une source et modifier les favoris et certains paramètres de n'importe où, pendant que Lablo est ouvert.
 
-**En français, en anglais, en arabe et en espagnol.** Choisissez la langue de Lablo, peu importe celle de la télé. En arabe, l'écran se lit de droite à gauche et la télécommande suit.
+**En français, en anglais, en arabe et en espagnol.** Choisissez la langue de Lablo, quelle que soit la télé. En arabe, l'écran se lit de droite à gauche et la télécommande suit.
 
 **Télé en direct, films et séries.**
 - Une seule recherche dans les chaînes, les films et les séries, en caractères arabes et latins
@@ -39,13 +39,13 @@ It is in the app's own Quebec French (`apps/tv/src/i18n/fr.ts`): « télé », N
 - Langue audio et sous-titres si votre télé le permet, fichiers de sous-titres de votre fournisseur, format de l'image et minuterie de veille
 - Une vérification qui dit si un problème vient du fournisseur ou de l'application, et mesure la vitesse de la connexion
 
-**Vie privée et sécurité.** Aucune publicité, aucune inscription. Votre liste de lecture et vos identifiants n'arrivent à nos serveurs que chiffrés, et nos serveurs ne peuvent pas les lire. Une sauvegarde chiffrée ramène vos sources, favoris et paramètres après une réinstallation. Un NIP verrouille des chaînes, et certains groupes sont verrouillés dès le départ.
+**Vie privée et sécurité.** Aucune publicité, aucune inscription. Votre liste et vos identifiants n'arrivent à nos serveurs que chiffrés, illisibles pour nous. Si vous l'autorisez, une sauvegarde chiffrée ramène vos sources, favoris et paramètres après une réinstallation, et elle est effacée après 180 jours sans mise à jour. Un NIP verrouille des chaînes, et certains groupes sont verrouillés dès le départ.
 
 **Accessibilité.** Texte plus grand, sous-titres, et les flèches de la télécommande ou son pointeur.
 
 **Vos télés synchronisées.** Les télés d'un même code Lablo gardent les mêmes favoris, listes, modifications de chaînes et paramètres, transmis chiffrés. Vos identifiants et liens ne passent que si vous le choisissez.
 
-**Six semaines pour tout essayer.** Chaque télé peut avoir tout Lablo pendant 6 semaines, une seule fois. L'essai demande votre accord pour utiliser l'ID de la télé, et les jours qui restent s'affichent à l'écran. Pour continuer à regarder ensuite, achetez une licence : une licence One pour une télé ou une licence Home pour toutes vos télés, chacune payée une seule fois. Il n'y a aucun abonnement, et rien ne se renouvelle automatiquement. Une licence Home couvre jusqu'à 5 de vos télés, réunies par un code Lablo, sans créer de compte. Le remboursement dépend de votre pays : voir les conditions.
+**Six semaines pour tout essayer.** Chaque télé peut avoir tout Lablo pendant 6 semaines, une seule fois. L'essai demande votre accord pour utiliser l'ID de la télé, et les jours qui restent s'affichent à l'écran. Ensuite, achetez une licence : une licence One pour une télé ou une licence Home pour toutes vos télés, chacune payée une seule fois. Une licence vous permet d'utiliser Lablo tant que nous l'offrons pour votre télé, sans en faire votre propriété. Il n'y a aucun abonnement, et rien ne se renouvelle automatiquement. Une licence Home couvre jusqu'à 5 de vos télés, réunies par un code Lablo, sans créer de compte. Le remboursement dépend de votre pays : voir les conditions.
 
 ### Important
 Lablo ne fournit, ne vend, n'héberge et ne propose de lien vers aucune chaîne, aucune émission, aucune liste de lecture ni aucun abonnement, et n'est affilié à aucun fournisseur de contenu. Vous êtes responsable d'avoir le droit de regarder ce que vous ajoutez. Soutien et avis : info@lablo.net

@@ -55,7 +55,7 @@ export const EN_LICENCE = {
   'licence.blockedMisuse': 'Lablo has blocked this TV because of misuse, as our terms describe it.',
   'licence.blockedWrite': "If you think this is a mistake, write to {email} with this TV's number. We answer within {days} working days.",
   'licence.tvIdLine': "This TV's number: {id}",
-  'licence.exemptLine': 'Lablo needs no licence here for now.',
+  'licence.exemptLine': 'Lablo needs no licence here for now. It locks only if this TV goes {days} days without reaching our server.',
   'licence.unknownLine': "Lablo hasn't checked your licence yet.",
   'licence.seats': 'TVs on your Lablo code: {n} of {max}',
   'licence.check': 'Check now',
@@ -133,7 +133,7 @@ export const EN_LICENCE = {
   'licence.removing': 'Removing…',
   'licence.removeFailed': "Lablo couldn't remove it. Try again later.",
   // Step 78x4: the household removed as many TVs as the server allows; {date} is when one more is.
-  'licence.removeCapped': 'Lablo allows 5 removals from a Lablo code in 30 days. You can remove a TV again on {date}, or send a report to support from Settings.',
+  'licence.removeCapped': "Lablo allows 5 removals from a Lablo code in 30 days. You can remove a TV again on {date}, or write to us with this TV's number, shown in Settings.",
   'licence.removeCappedTitle': "You can't remove a TV until {date}",
   // The link screen (RELAY step 73b2a): a phone sends the Lablo code to this TV.
   'licence.linkTitle': 'Add this TV to your Lablo code',
