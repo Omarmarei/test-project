@@ -379,7 +379,13 @@ jobs:
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           (yes || true) | "$SDKMANAGER" --licenses > /dev/null
           "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" emulator platform-tools "system-images;android-28;android-tv;x86" > "$RUNNER_TEMP/sdk.log"
+          # One AVD folder for both tools: avdmanager follows the runner's XDG_CONFIG_HOME, the
+          # emulator looks in ~/.android/avd (PR #100's first run: "Unknown AVD name").
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n lablo-tv28 -k "system-images;android-28;android-tv;x86" -d tv_1080p
+          test -f "$ANDROID_AVD_HOME/lablo-tv28.ini"
 
       - name: KVM for the emulator
         run: |
@@ -406,8 +412,9 @@ jobs:
       - name: Start the emulator behind the guard
         run: |
           nohup emulator -avd lablo-tv28 -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -dns-server 127.0.0.1 > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          timeout 300 adb wait-for-device
+          EMULATOR=$!
           for i in $(seq 150); do
+            if ! kill -0 "$EMULATOR" 2>/dev/null; then echo "The emulator stopped:"; cat "$RUNNER_TEMP/emulator.log"; exit 1; fi
             if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then exit 0; fi
             sleep 2
           done
