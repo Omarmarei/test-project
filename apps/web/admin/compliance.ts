@@ -5,7 +5,8 @@
  *   a redeem take) to the end: its sync blobs through the site's blob store (R2 in production), then
  *   its `SyncSlot`s, its buyer rows (its own and those of the website orders whose codes gave its
  *   licences: left behind, the sweep would no longer see them as used and keep them 365 days), its
- *   `BuyerReminder`s, its `PaymentStart`, its licences, its seats, and the household. `Trial`,
+ *   `BuyerReminder`s, its `PaymentStart`, its licences, its seats, and the household; its seated
+ *   TVs' records are cleared as a TV's own erase clears them (`src/server/erase.ts`). `Trial`,
  *   `WebOrder` and `Voucher` rows stay, and so do its `PaymentIssue`s without its id or its TVs'
  *   (step 94c3b). With the lock held to the end, a push in between can't leave a blob no row
  *   names. A frozen household is refused: unfreeze it first.
@@ -18,16 +19,17 @@
 import type { PrismaClient } from '../src/generated/prisma/client';
 import type { BlobStore } from '../src/server/blob-store';
 import { MemoryBlobStore } from '../src/server/blob-store';
+import { clearTvRecordsIn, eraseHouseholdDataIn, householdDataScope, tvRecordScope } from '../src/server/erase';
 import { recipientHash } from '../src/server/mail-token';
 import { R2BlobStore } from '../src/server/r2-blob-store';
 import { r2ConfigFrom } from '../src/server/services';
-import { syncBlobKey } from '../src/server/sync';
 import type { MainTx } from './licence-admin';
 import { CountChanged } from './licence-admin';
 
 export type { BlobStore } from '../src/server/blob-store';
 export { MemoryBlobStore } from '../src/server/blob-store';
 export { recipientHash } from '../src/server/mail-token';
+export { BlobDeleteFailed } from '../src/server/erase';
 export { normalEmail } from '../src/subscribe/email';
 
 type Client = PrismaClient | MainTx;
@@ -54,7 +56,9 @@ export function blobStoreFrom(env: Env): BlobStore | null {
 
 /**
  * What an erase deletes, by table, and the sync blobs (one per slot). `paymentIssues` are not
- * deleted: they lose their household and TV (step 94c3b) and keep the payment's record.
+ * deleted: they lose their household and TV (step 94c3b) and keep the payment's record. Its seated
+ * TVs' records are cleared as a TV's own erase clears them (`clearTvRecordsIn`, legal run Task 11):
+ * `tvRecords` rows emptied, `tvCountries` rows deleted.
  */
 // A type alias, not an interface: the panel keeps it as a `Record<string, number>` (step 94b2).
 export type EraseCounts = {
@@ -64,6 +68,8 @@ export type EraseCounts = {
   readonly reminders: number;
   readonly paymentStarts: number;
   readonly paymentIssues: number;
+  readonly tvRecords: number;
+  readonly tvCountries: number;
   readonly licences: number;
   readonly seats: number;
   readonly households: number;
@@ -74,25 +80,6 @@ export type EraseNotes = {
   readonly paidLicences: number;
   readonly recentPayments: number;
 };
-
-/** A blob deletion failed: nothing was written (the transaction rolled back), and `gone` blobs went before it. */
-export class BlobDeleteFailed extends Error {
-  constructor(readonly gone: number) {
-    super(`a sync blob could not be deleted after ${gone}`);
-    this.name = 'BlobDeleteFailed';
-  }
-}
-
-/** The website orders whose codes gave the household's licences. */
-async function ordersOf(client: Client, householdId: string): Promise<string[]> {
-  const licences = await client.licence.findMany({ where: { householdId, voucherHash: { not: null } }, select: { voucherHash: true } });
-  const codeHashes = [...new Set(licences.flatMap((row) => (row.voucherHash === null ? [] : [row.voucherHash])))];
-  if (codeHashes.length === 0) return [];
-  return (await client.webOrder.findMany({ where: { codeHash: { in: codeHashes } }, select: { id: true } })).map((row) => row.id);
-}
-
-/** The household's buyer rows and its orders'. */
-const buyerRowsOf = (householdId: string, orderIds: readonly string[]) => ({ OR: [{ householdId }, ...(orderIds.length === 0 ? [] : [{ orderId: { in: [...orderIds] } }])] });
 
 /** Its seated TVs. */
 async function seatedTvs(client: Client, householdId: string): Promise<string[]> {
@@ -115,15 +102,13 @@ export const paymentIssuesOf = (householdId: string, tvIdHashes: readonly string
 export async function eraseScope(client: Client, householdId: string, now: number): Promise<{ readonly counts: EraseCounts; readonly notes: EraseNotes; readonly frozen: boolean } | null> {
   const household = await client.household.findUnique({ where: { id: householdId }, select: { frozenAt: true } });
   if (household === null) return null;
-  const orderIds = await ordersOf(client, householdId);
-  const syncSlots = await client.syncSlot.count({ where: { householdId } });
+  const tvIdHashes = await seatedTvs(client, householdId);
+  const data = await householdDataScope(client, householdId);
+  const tvs = await tvRecordScope(client, tvIdHashes);
   const counts: EraseCounts = {
-    blobs: syncSlots,
-    syncSlots,
-    buyerRows: await client.buyerMail.count({ where: buyerRowsOf(householdId, orderIds) }),
-    reminders: await client.buyerReminder.count({ where: { owner: householdId } }),
-    paymentStarts: await client.paymentStart.count({ where: { householdId } }),
-    paymentIssues: await client.paymentIssue.count({ where: paymentIssuesOf(householdId, await seatedTvs(client, householdId)) }),
+    ...data,
+    paymentIssues: await client.paymentIssue.count({ where: paymentIssuesOf(householdId, tvIdHashes) }),
+    ...tvs,
     licences: await client.licence.count({ where: { householdId } }),
     seats: await client.seat.count({ where: { householdId } }),
     households: 1,
@@ -132,7 +117,24 @@ export async function eraseScope(client: Client, householdId: string, now: numbe
     paidLicences: await client.licence.count({ where: { householdId, refundedAt: null } }),
     recentPayments: await client.paymentStart.count({ where: { householdId, createdAt: { gt: new Date(now - ERASE_PAYMENT_WINDOW_MS) } } }),
   };
-  return { counts, notes, frozen: household.frozenAt !== null };
+  return { counts: orderedCounts(counts), notes, frozen: household.frozenAt !== null };
+}
+
+/** The counts in the panel's order (its receipt lists them so). */
+function orderedCounts(c: EraseCounts): EraseCounts {
+  return {
+    blobs: c.blobs,
+    syncSlots: c.syncSlots,
+    buyerRows: c.buyerRows,
+    reminders: c.reminders,
+    paymentStarts: c.paymentStarts,
+    paymentIssues: c.paymentIssues,
+    tvRecords: c.tvRecords,
+    tvCountries: c.tvCountries,
+    licences: c.licences,
+    seats: c.seats,
+    households: c.households,
+  };
 }
 
 /** The preview's counts by name (a name it lacks counts as -1, so it never matches), or null for no check (a CLI). */
@@ -148,9 +150,10 @@ function check(expected: Expected, what: string, found: number): number {
 /**
  * Erases the household inside the caller's transaction (give it `ERASE_TIMEOUT_MS`): its lock, every
  * count checked against the preview's before anything goes, its blobs, then its rows in the spec's
- * order. A blob that can't be deleted throws `BlobDeleteFailed`, so no row is deleted. A household
- * frozen since the preview throws `CountChanged` ('frozen', 0, 1): unfreeze first (step 94c3b).
- * Its payment issues and its TVs' keep their rows without the household or the TV.
+ * order (`eraseHouseholdDataIn`, shared with a TV's own erase). A blob that can't be deleted throws
+ * `BlobDeleteFailed`, so no row is deleted. A household frozen since the preview throws
+ * `CountChanged` ('frozen', 0, 1): unfreeze first (step 94c3b). Its payment issues and its TVs'
+ * keep their rows without the household or the TV; its TVs' records are cleared.
  */
 export async function eraseHouseholdIn(tx: MainTx, householdId: string, blobs: Pick<BlobStore, 'delete'>, now: number, expected: Expected): Promise<EraseCounts> {
   const locked = await tx.$queryRaw<{ frozen: boolean }[]>`SELECT "frozenAt" IS NOT NULL AS "frozen" FROM "Household" WHERE "id" = ${householdId} FOR UPDATE`;
@@ -158,29 +161,20 @@ export async function eraseHouseholdIn(tx: MainTx, householdId: string, blobs: P
   if (locked[0]?.frozen === true) throw new CountChanged('frozen', 0, 1);
   const scope = await eraseScope(tx, householdId, now);
   for (const [what, n] of Object.entries(scope?.counts ?? {})) check(expected, what, n);
-  const slots = await tx.syncSlot.findMany({ where: { householdId }, orderBy: { slot: 'asc' }, select: { slot: true, blob: true } });
-  let gone = 0;
-  for (const row of slots) {
-    try {
-      await blobs.delete(syncBlobKey(householdId, row.slot, row.blob));
-    } catch {
-      throw new BlobDeleteFailed(gone);
-    }
-    gone += 1;
-  }
-  const orderIds = await ordersOf(tx, householdId);
   const tvIdHashes = await seatedTvs(tx, householdId);
-  return {
-    blobs: check(expected, 'blobs', gone),
-    syncSlots: check(expected, 'syncSlots', (await tx.syncSlot.deleteMany({ where: { householdId } })).count),
-    buyerRows: check(expected, 'buyerRows', (await tx.buyerMail.deleteMany({ where: buyerRowsOf(householdId, orderIds) })).count),
-    reminders: check(expected, 'reminders', (await tx.buyerReminder.deleteMany({ where: { owner: householdId } })).count),
-    paymentStarts: check(expected, 'paymentStarts', (await tx.paymentStart.deleteMany({ where: { householdId } })).count),
-    paymentIssues: check(expected, 'paymentIssues', (await tx.paymentIssue.updateMany({ where: paymentIssuesOf(householdId, tvIdHashes), data: { householdId: null, tvIdHash: null } })).count),
+  const data = await eraseHouseholdDataIn(tx, householdId, blobs);
+  for (const [what, n] of Object.entries(data)) check(expected, what, n);
+  const paymentIssues = check(expected, 'paymentIssues', (await tx.paymentIssue.updateMany({ where: paymentIssuesOf(householdId, tvIdHashes), data: { householdId: null, tvIdHash: null } })).count);
+  const tvs = await clearTvRecordsIn(tx, tvIdHashes);
+  for (const [what, n] of Object.entries(tvs)) check(expected, what, n);
+  return orderedCounts({
+    ...data,
+    paymentIssues,
+    ...tvs,
     licences: check(expected, 'licences', (await tx.licence.deleteMany({ where: { householdId } })).count),
     seats: check(expected, 'seats', (await tx.seat.deleteMany({ where: { householdId } })).count),
     households: check(expected, 'households', (await tx.household.deleteMany({ where: { id: householdId } })).count),
-  };
+  });
 }
 
 // --- Forget an email -----------------------------------------------------------------------------

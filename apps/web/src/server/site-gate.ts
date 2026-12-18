@@ -10,12 +10,15 @@
  * - the two stop links in mails already sent, with their token: stopping always works;
  * - a buyer's copy of the contract (`/receipt/<token>`, a token of the right shape): a buyer can
  *   always read what they paid for;
+ * - what our server keeps about a device (`/data/<token>`, a token of the right shape, legal run
+ *   Task 11): its TV's "Your data" page shows it as a QR;
  * - everything, for a browser that opened the private preview link (`?preview=<key>`) once. Only the
  *   key's hash is here: the key is 192 random bits.
  *
  * Pure: `proxy.ts` is its one caller.
  */
 import { createHash } from 'node:crypto';
+import { isDataPath } from '../data/token';
 import type { Lang } from '../phone/lang';
 import { dirOf, pickLang } from '../phone/lang';
 import { isReceiptPath } from '../receipt/token';
@@ -78,6 +81,7 @@ export function closedAnswer(request: GateRequest, hash: string): Response | nul
   if (isPreviewKey(request.cookie, hash)) return null;
   if (STOP_PATHS.includes(path) && (query.get('t') ?? '') !== '') return null;
   if (isReceiptPath(path)) return null;
+  if (isDataPath(path)) return null;
   if (path === SIGN_UP_PATH) return Response.json({ error: 'not-found' }, { status: 404, headers: CLOSED_HEADERS });
   const html = constructionPage(pickLang(query.get('lang') ?? undefined, request.acceptLanguage));
   // Every other path is "not here": a search engine drops what it had of the old pages.

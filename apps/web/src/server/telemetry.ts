@@ -19,7 +19,7 @@
  * table holds more than `TELEMETRY_KEEP_BYTES` (`trimTelemetry`).
  */
 import type { TelemetryEvent } from '@lablo/protocol';
-import { readTelemetryEvents, scrubText, TELEMETRY_BODY_MAX_BYTES, telemetryBatchSchema } from '@lablo/protocol';
+import { readTelemetryEvents, scrubText, TELEMETRY_BODY_MAX_BYTES, telemetryBatchSchema, telemetryEraseRequestSchema } from '@lablo/protocol';
 import type { Prisma, PrismaClient } from '../generated/prisma/client';
 import type { Amount } from './day-room';
 import { DayRoom } from './day-room';
@@ -144,6 +144,22 @@ export async function postTelemetry(deps: TelemetryDeps, request: Request): Prom
     deps.room.add(caller, { rows: data.length, bytes: data.reduce((bytes, row) => bytes + Buffer.byteLength(JSON.stringify(row.data)), 0) });
   }
   return json({ state: 'stored', stored: events.length, dropped }, 200, TV_CORS);
+}
+
+/** The erase's body: one install number. */
+const TELEMETRY_ERASE_MAX_BYTES = 256;
+
+/**
+ * `POST /v1/telemetry/erase` ("Your data", legal run Task 11): every report of the install goes.
+ * Counted with the reports themselves; the answer is the same whether any were kept.
+ */
+export async function eraseTelemetry(deps: TelemetryDeps, request: Request): Promise<Response> {
+  const decision = await deps.limiter.limit(rateKey(TELEMETRY_LIMIT.scope, callerKey(request.headers), deps.rateSecret), TELEMETRY_LIMIT.rule);
+  if (!decision.ok) return apiError(429, 'rate_limited', { ...TV_CORS, 'retry-after': retryAfterSeconds(decision) });
+  const body = await readBody(request, TELEMETRY_ERASE_MAX_BYTES, telemetryEraseRequestSchema, TV_CORS);
+  if (!body.ok) return body.response;
+  await deps.db().telemetryEvent.deleteMany({ where: { installId: body.value.installId } });
+  return new Response(null, { status: 204, headers: { ...TV_CORS, 'cache-control': 'no-store' } });
 }
 
 /** A day's room over the table itself. */

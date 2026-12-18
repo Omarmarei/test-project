@@ -116,6 +116,8 @@ import { AGREEMENT_LANGS, LICENCE_PLATFORMS, LICENCE_PRODUCTS, PURCHASE_STORES, 
 import type { PairStatus } from '@lablo/protocol/pairing';
 import { pairCode, pairProgressResponseSchema, pairTvKeyResponseSchema } from '@lablo/protocol/pairing';
 import { LICENCE_QUIET_DAYS, RULE_DAY_MS, versionParts } from '@lablo/protocol/rules';
+import type { TvEraseKept } from '@lablo/protocol/tv-data';
+import { TV_DATA_TOKEN, tvEraseResponseSchema } from '@lablo/protocol/tv-data';
 import { tvIdLabel } from '@lablo/protocol/tv-id';
 import { BACKUP_MASTER_KEY, readMasterRecord, secretCheck } from './backup-master';
 import type { DeriveMaster } from './backup-service';
@@ -282,6 +284,40 @@ export interface LicencePaymentStartRequest {
  * (`refused` too when no TV key or household is kept: nothing sent).
  */
 export type LicencePaymentStartResult = { ok: true } | { ok: false; failure: LicenceFailure };
+
+/** "Your data"'s request (legal run, Task 11): always this TV's, with the kept household's proof when there is one. */
+export interface LicenceDataRequest {
+  /** The API's origin, `http(s)://host[:port]`, no path. */
+  base: string;
+}
+
+/** What the server keeps about this TV (`/v1/tv/data`), counted: the page a phone opens has the rest. */
+export interface LicenceHeldCount {
+  /** Its own record: it checked at least once. */
+  tv: boolean;
+  countries: number;
+  seat: boolean;
+  licences: number;
+  agreements: number;
+  /** The household's, for a TV with a Lablo code: its TVs, the synced copies and the mails kept. */
+  household: { tvs: number; syncCopies: number; mails: number } | null;
+}
+
+/**
+ * What the server keeps, and the page's path and token (`/data/<token>`, null while the server
+ * can't sign one), or why not. `held` null: no TV key is kept, so the server knows nothing of
+ * this TV (nothing sent).
+ */
+export type LicenceDataResult = { ok: true; held: LicenceHeldCount | null; page: string | null } | { ok: false; failure: LicenceFailure };
+
+/** What an erase kept (`TV_ERASE_KEPT`; none sent when no TV key is kept), or why not (`blocked`: write to us). */
+export type LicenceEraseResult = { ok: true; kept: TvEraseKept[] } | { ok: false; failure: LicenceFailure };
+
+/** `/v1/tv/data`'s answer may list many countries and licences: more room than the licence's answers. */
+export const TV_DATA_ANSWER_MAX_BYTES = 64 * 1024;
+
+/** The page's path as the server makes it. */
+const TV_DATA_PAGE = new RegExp('^/data/' + TV_DATA_TOKEN.source.slice(1));
 
 /**
  * What Samsung's list needs (step 76a1): the product list's for the TV's country, or the kept
@@ -542,6 +578,34 @@ function parseJson(text: string): unknown {
 function refusalOf(value: unknown): LicenceFailure {
   const error = typeof value === 'object' && value !== null ? (value as { error?: unknown }).error : undefined;
   return error === 'blocked' ? 'blocked' : error === 'not_offered' ? 'not-offered' : error === 'agree_first' ? 'agree' : 'status';
+}
+
+/**
+ * `/v1/tv/data`'s answer (`TvDataResponse`) counted, or `null` when it isn't one. Read by hand, not
+ * by a schema: the TV shows counts only, and the page shows the rest.
+ */
+function readTvData(value: unknown): { held: LicenceHeldCount; page: string | null } | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { held, page } = value as { held?: unknown; page?: unknown };
+  if (page !== null && (typeof page !== 'string' || TV_DATA_PAGE.exec(page) === null)) return null;
+  if (typeof held !== 'object' || held === null) return null;
+  const { tv, countries, seat, licences, agreements, household } = held as Record<string, unknown>;
+  if (!isRecordOrNull(tv) || !isRecordOrNull(seat) || !isRecordOrNull(household) || !Array.isArray(countries) || !Array.isArray(licences) || !Array.isArray(agreements)) return null;
+  let home: LicenceHeldCount['household'] = null;
+  if (household !== null) {
+    const { tvs, syncCopies, mails } = household as Record<string, unknown>;
+    if (!isCount(tvs) || !isCount(syncCopies) || !isCount(mails)) return null;
+    home = { tvs, syncCopies, mails };
+  }
+  return { held: { tv: tv !== null, countries: countries.length, seat: seat !== null, licences: licences.length, agreements: agreements.length, household: home }, page };
+}
+
+function isRecordOrNull(value: unknown): value is Record<string, unknown> | null {
+  return value === null || (typeof value === 'object' && !Array.isArray(value));
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && value >= 0 && value % 1 === 0;
 }
 
 /**
@@ -919,6 +983,46 @@ export class LicenceService {
     return { ok: false, failure: answer.status === 404 ? 'unknown' : answer.status === 410 ? 'replaced' : answer.failure };
   }
 
+  /** What the server keeps about this TV, counted, and the page's address (legal run, Task 11); see `LicenceDataResult`. */
+  async data(request: LicenceDataRequest): Promise<LicenceDataResult> {
+    const body = await this.tvDataBody(request);
+    if (body === null) return { ok: true, held: null, page: null };
+    const answer = await this.post(request.base + '/v1/tv/data', body, TV_DATA_ANSWER_MAX_BYTES);
+    if (answer.failure !== null) return { ok: false, failure: answer.failure };
+    const read = readTvData(parseJson(answer.text));
+    return read === null ? { ok: false, failure: 'status' } : { ok: true, held: read.held, page: read.page };
+  }
+
+  /** Erases what the server keeps about this TV (legal run, Task 11); answers what stays. See `LicenceEraseResult`. */
+  async erase(request: LicenceDataRequest): Promise<LicenceEraseResult> {
+    const body = await this.tvDataBody(request);
+    if (body === null) return { ok: true, kept: [] };
+    const answer = await this.post(request.base + '/v1/tv/erase', body);
+    if (answer.failure !== null) return { ok: false, failure: answer.failure };
+    const erased = tvEraseResponseSchema.safeParse(parseJson(answer.text));
+    return erased.success ? { ok: true, kept: erased.data.kept } : { ok: false, failure: 'status' };
+  }
+
+  /** "Your data"'s body: the TV's two fields, and the kept household's two when it has one. `null`: no TV key kept. */
+  private async tvDataBody(request: LicenceDataRequest): Promise<string | null> {
+    if (ORIGIN.exec(request.base) === null) throw new TypeError("Your data's base is the API's http(s) origin");
+    const db = await this.options.openDb();
+    try {
+      const master = readLicenceMaster(await kvValue(db, LICENCE_MASTER_KEY));
+      if (master === null) return null;
+      const keys = licenceKeys(master);
+      let body = '{"tvId":"' + keys.tvId + '","secret":"' + keys.secret + '"';
+      const named = await this.named(db, null);
+      if (named !== null) {
+        const household = householdKeys(named);
+        body += ',"householdId":"' + household.householdId + '","auth":"' + household.auth + '"';
+      }
+      return body + '}';
+    } finally {
+      db.close();
+    }
+  }
+
   /**
    * The TV's and the household's four fields, `{"tvId":…,"auth":"…"` with no closing brace, and the
    * household's keys: the kept code's household, or a typed code's. `null`: no TV key or household
@@ -1127,12 +1231,12 @@ export class LicenceService {
   }
 
   /** A JSON post's answer text, as `call`. */
-  private post(url: string, body: string): Promise<Answer> {
-    return this.call(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+  private post(url: string, body: string, max = LICENCE_ANSWER_MAX_BYTES): Promise<Answer> {
+    return this.call(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body }, max);
   }
 
   /** The answer text within `LICENCE_TIMEOUT_MS` (Chromium 53 can't abort a fetch: a late answer is cancelled when it comes). */
-  private call(url: string, request: ByteRequest): Promise<Answer> {
+  private call(url: string, request: ByteRequest, max = LICENCE_ANSWER_MAX_BYTES): Promise<Answer> {
     return new Promise<Answer>((resolve) => {
       let settled = false;
       let response: ByteResponse | null = null;
@@ -1142,7 +1246,7 @@ export class LicenceService {
         if (response !== null) response.cancel();
         resolve({ failure: 'timeout', status: 0 });
       });
-      void this.exchange(url, request, (opened) => {
+      void this.exchange(url, request, max, (opened) => {
         response = opened;
         if (settled) opened.cancel();
       }).then((answer) => {
@@ -1153,7 +1257,7 @@ export class LicenceService {
     });
   }
 
-  private async exchange(url: string, request: ByteRequest, opened: (response: ByteResponse) => void): Promise<Answer> {
+  private async exchange(url: string, request: ByteRequest, max: number, opened: (response: ByteResponse) => void): Promise<Answer> {
     let response: ByteResponse;
     try {
       response = await this.options.transport.get(url, request);
@@ -1175,7 +1279,7 @@ export class LicenceService {
         const chunk = await response.read();
         if (chunk === null) break;
         length += chunk.length;
-        if (length > LICENCE_ANSWER_MAX_BYTES) {
+        if (length > max) {
           response.cancel();
           return { failure: status === 409 ? 'conflict' : status === 403 ? 'status' : 'too-large', status };
         }
@@ -1223,7 +1327,7 @@ async function kvValue(db: IDBDatabase, key: string): Promise<unknown> {
  * The licence worker's RPC methods (licence.worker.ts): `run` (a check, a create, a join, a
  * purchase, a voucher or the money asked back), `used` (a licence's first use, where it counts), with the cached state as the `cached` event first; `code` (step 73a);
  * `seats` and `remove` (step 73b1); `link` and `linkProgress` (step 73b2b1); `householdId` (step 74a2);
- * `samsungList` (step 76a1); `paymentStart` (step 90b1).
+ * `samsungList` (step 76a1); `paymentStart` (step 90b1); `data` and `erase` ("Your data", legal run, Task 11).
  */
 export function licenceHandlers(options: LicenceServiceOptions) {
   const service = new LicenceService(options);
@@ -1238,5 +1342,7 @@ export function licenceHandlers(options: LicenceServiceOptions) {
     linkProgress: (request: LicenceLinkRequest): Promise<LicenceLinkProgress> => service.linkProgress(request),
     samsungList: (request: LicenceSamsungRequest): Promise<LicenceSamsungResult> => service.samsungList(request),
     paymentStart: (request: LicencePaymentStartRequest): Promise<LicencePaymentStartResult> => service.paymentStart(request),
+    data: (request: LicenceDataRequest): Promise<LicenceDataResult> => service.data(request),
+    erase: (request: LicenceDataRequest): Promise<LicenceEraseResult> => service.erase(request),
   };
 }

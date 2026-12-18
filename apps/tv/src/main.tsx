@@ -35,6 +35,7 @@ import { createRefreshScheduler } from './data/refresh-scheduler';
 import { createStorageState } from './data/storage-state';
 import type { CityPickerHost } from './lazy/cities-file';
 import { createCityPickerHost, loadCities, loadCitiesFile } from './lazy/cities-file';
+import { loadYourData } from './lazy/your-data-file';
 import { createLicenceFileHost } from './lazy/licence-file';
 import { loadOnboarding } from './lazy/onboarding-file';
 import { loadPrayerWhenOn } from './lazy/prayer-file';
@@ -1342,6 +1343,9 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     remote: { open: () => remotePage.open() },
     // "Family helpers" (step 79a2): the phones kept as helpers, each call through a relay worker of its own; a removal reaches the listener (79b3a).
     helpers: linkedHelpers(dataEngine(), helperLink, () => backup.changed()),
+    // Settings › "Your data" (legal run, Task 11): raw parts; settings.js builds the rest.
+    yourData: { engine: dataEngine(), base: configRequest.base, lang: tvLang, backup: backupCall },
+    loadYourData,
     // Settings › "Who's watching?" (step 81c3): the row only with more than one viewer.
     viewers: switchViewer && { open: switchViewer },
     // Settings › "Viewers" (step 81d1).

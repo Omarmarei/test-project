@@ -16,6 +16,7 @@ import { REMINDER_SCREENS } from './reminders-page';
 import { RemindersPageScreen } from './RemindersPage';
 import { HELPER_SCREENS } from './helpers-page';
 import { HelpersPageScreen } from './HelpersPage';
+import { YOUR_DATA_SCREENS } from './your-data-screens';
 import { FOLLOW_SCREENS } from './follows-page';
 import { FollowsPageScreen } from './FollowsPage';
 import { CHANNEL_MENU, GROUP_CHANNELS, GROUP_SCREENS } from './groups-state';
@@ -459,6 +460,7 @@ export function itemText(t: Translate, id: SettingsItem): { name: string; hint: 
   if (id === 'report') return { name: t('settings.report'), hint: t('settings.reportHint') };
   if (id === 'connection') return { name: t('settings.connection'), hint: t('settings.connectionHint') };
   if (id === 'about') return { name: t('settings.about'), hint: t('settings.aboutHint') };
+  if (id === 'yourData') return { name: t('settings.yourData'), hint: t('settings.yourDataHint') };
   if (id === 'help') return { name: t('settings.help'), hint: t('settings.helpHint') };
   if (id === 'groups') return { name: t('settings.groups'), hint: t('settings.groupsHint') };
   if (id === 'channels') return { name: t('settings.channels'), hint: t('settings.channelsHint') };
@@ -941,6 +943,7 @@ export function SettingsScreen({ settings, i18n, binding, focus }: Props) {
   const mapping = settings.mapping;
   const onGuides = focus.screen === 'guides' || focus.screen === 'guide-menu' || focus.screen === 'guide-offset' || focus.screen === 'guide-matches' || focus.screen === 'guide-add';
   const backup = settings.backup;
+  const yourData = settings.yourData.value;
   const groups = settings.groups;
   const onChannels = focus.screen === GROUP_CHANNELS || focus.screen === CHANNEL_MENU;
   // "Channels" (step 36c), and "Edit channel" over it (opened over the player, main paints it there).
@@ -980,6 +983,7 @@ export function SettingsScreen({ settings, i18n, binding, focus }: Props) {
       {settings.reminders !== null && REMINDER_SCREENS.indexOf(focus.screen) !== -1 && <RemindersPageScreen i18n={i18n} binding={binding} focus={focus} page={settings.reminders} />}
       {settings.follows !== null && FOLLOW_SCREENS.indexOf(focus.screen) !== -1 && <FollowsPageScreen i18n={i18n} binding={binding} focus={focus} page={settings.follows} />}
       {settings.helpers !== null && HELPER_SCREENS.indexOf(focus.screen) !== -1 && <HelpersPageScreen i18n={i18n} binding={binding} focus={focus} page={settings.helpers} />}
+      {yourData !== null && YOUR_DATA_SCREENS.indexOf(focus.screen) !== -1 && <yourData.Screen i18n={i18n} binding={binding} focus={focus} page={yourData.page} />}
       {parental !== null && PARENTAL_SCREENS.indexOf(focus.screen) !== -1 && <ParentalPageScreen i18n={i18n} binding={binding} focus={focus} page={parental} />}
       {parental !== null && focus.screen === CHECK_SCREEN && checking !== null && <LoginDialog i18n={i18n} binding={binding} form={parental.check.form} source={checking} />}
       {settings.prayer !== null && (focus.screen === PRAYER_SCREEN || focus.screen === PRAYER_REMOVE_SCREEN) && (

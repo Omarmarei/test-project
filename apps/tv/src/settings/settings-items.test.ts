@@ -13,8 +13,8 @@ describe('the settings sections', () => {
     const joined: SettingsItem[] = [];
     for (const section of SETTINGS_SECTIONS) joined.push(...section.items);
     expect(SETTINGS_ITEMS).toEqual(joined);
-    expect(SETTINGS_ITEMS).toHaveLength(22);
-    expect(new Set(SETTINGS_ITEMS).size).toBe(22);
+    expect(SETTINGS_ITEMS).toHaveLength(23);
+    expect(new Set(SETTINGS_ITEMS).size).toBe(23);
   });
 
   it('puts "Who\'s watching?" under the profiles and Language on the first screen of Watching', () => {
@@ -22,7 +22,7 @@ describe('the settings sections', () => {
     expect(order.indexOf('viewers')).toBe(order.indexOf('viewerList') + 1);
     expect(settingsOrder(plain, false).indexOf('language')).toBe(6);
     expect(settingsOrder(plain, false).slice(4, 7)).toEqual(['player', 'appearance', 'language']);
-    expect(settingsOrder(plain, false)).toHaveLength(20);
+    expect(settingsOrder(plain, false)).toHaveLength(21);
   });
 
   it('shows "Licence" on top in the trial or the lock, and in This TV otherwise (T3)', () => {
@@ -30,7 +30,8 @@ describe('the settings sections', () => {
     expect(top[0]).toBe('licence');
     expect(top.slice(1)).toEqual(SETTINGS_ITEMS.filter((item) => item !== 'licence'));
     const bought = settingsOrder(all, false);
-    expect(bought.slice(-3)).toEqual(['telemetry', 'licence', 'about']);
+    // "Your data" (legal run, Task 11) between "Licence" and "About".
+    expect(bought.slice(-4)).toEqual(['telemetry', 'licence', 'yourData', 'about']);
     // Not shown: nothing moves up.
     expect(settingsOrder(plain, true)).toEqual(settingsOrder(plain, false));
   });

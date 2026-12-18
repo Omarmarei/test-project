@@ -478,7 +478,7 @@ const RESEND: WriteSpec<{ readonly orderId: string }, { readonly orderId: string
  */
 const ERASE: WriteSpec<{ readonly householdId: string }, { readonly householdId: string; readonly counts: Counts; readonly notes: Counts; readonly frozen: boolean }> = {
   action: 'household.erase',
-  keys: ['blobs', 'syncSlots', 'buyerRows', 'reminders', 'paymentStarts', 'paymentIssues', 'licences', 'seats', 'households'],
+  keys: ['blobs', 'syncSlots', 'buyerRows', 'reminders', 'paymentStarts', 'paymentIssues', 'tvRecords', 'tvCountries', 'licences', 'seats', 'households'],
   parse: (target) => (typeof target.householdId === 'string' && DESK_KEY.test(target.householdId) ? { householdId: target.householdId } : null),
   resolve: async (db, { householdId }, now) => {
     const scope = await eraseScope(db, householdId, now);

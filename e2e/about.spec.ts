@@ -77,7 +77,7 @@ for (const { locale, tag } of [
       for (const dir of dirs) expect(dir).toBe('ltr');
     };
 
-    await test.step('the row is the last one, under "Usage and crash reports" in "This TV" (step 96d), with its name and line', async () => {
+    await test.step('the row is the last one, under "Your data" in "This TV" (step 96d; legal run, Task 11), with its name and line', async () => {
       await openSettings(remote, next);
       await toSettingsRow(remote, 'about');
       if (words !== null) {
@@ -85,7 +85,7 @@ for (const { locale, tag } of [
         expect(stripIsolates((await page.locator('[data-testid=settings-about] .settings__hint').textContent()) ?? '')).toBe(words['settings.aboutHint']);
       }
       await expect(page.getByTestId('settings-section-tv')).toHaveCount(1);
-      await remote.go('UP', settingsRow('telemetry'));
+      await remote.go('UP', settingsRow('yourData'));
       await remote.go('DOWN', settingsRow('about'));
     });
 

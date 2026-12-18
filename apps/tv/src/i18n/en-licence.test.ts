@@ -56,8 +56,9 @@ const holder = (file: string): string =>
       ? 'remote.js'
       : file.indexOf('startup/') === 0
         ? 'startup.js'
-        : file.indexOf('settings/') === 0
-          ? 'settings.js'
+        : file.indexOf('settings/') === 0 || file.indexOf('your-data/') === 0
+          ? // yourdata.js (legal run, Task 11) opens only from Settings, once en-settings.js is in: its words are Settings'.
+            'settings.js'
           : 'elsewhere';
 
 /** Each key and the sources that read it (its quoted literal: the screens call `t('licence.make')`), sorted: a folder's own order is another on Linux (CI) than on Windows. */

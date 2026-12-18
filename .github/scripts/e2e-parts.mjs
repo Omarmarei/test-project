@@ -149,6 +149,7 @@ export const PARTS = {
       'e2e/two-sources.spec.ts',
       'e2e/viewer-prefs.spec.ts',
       'e2e/who.spec.ts',
+      'e2e/your-data.spec.ts',
     ],
   },
   'e2e 4/4': {
@@ -194,6 +195,7 @@ export const PARTS = {
     config: 'web',
     files: [
       'apps/web/e2e/backup.spec.ts',
+      'apps/web/e2e/data.spec.ts',
       'apps/web/e2e/diag.spec.ts',
       'apps/web/e2e/licence.spec.ts',
       'apps/web/e2e/lost-code.spec.ts',

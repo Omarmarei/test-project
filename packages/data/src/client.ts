@@ -201,7 +201,7 @@ export type BackupHandlers = ReturnType<typeof backupHandlers>;
 export type BackupClient = RpcClient<BackupHandlers, BackupEvents>;
 
 // Telemetry (RELAY step 33b1): the request and the answer.
-export type { DiagParts, DiagSendRequest, DiagSendResult, TelemetrySendRequest, TelemetrySendResult } from './telemetry-service';
+export type { DiagParts, DiagSendRequest, DiagSendResult, TelemetryEraseResult, TelemetrySendRequest, TelemetrySendResult } from './telemetry-service';
 
 /** The telemetry worker's RPC methods (telemetry.worker.ts, RELAY step 33b1). */
 export type TelemetryHandlers = ReturnType<typeof telemetryHandlers>;
@@ -254,7 +254,11 @@ export function createBackupClient(port: RpcPort & { onerror?: ((event: ErrorEve
 // The licence (RELAY step 72a): the run's request and its answer, which main reads as a small state.
 export type {
   LicenceAgreed,
+  LicenceDataRequest,
+  LicenceDataResult,
+  LicenceEraseResult,
   LicenceFailure,
+  LicenceHeldCount,
   LicenceLinkFailure,
   LicenceLinkProgress,
   LicenceLinkRequest,

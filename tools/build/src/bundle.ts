@@ -312,11 +312,13 @@ export interface LazyCopy {
  * entries with one `as` share one copy), and settings.js's Backup page its own of the grouping.
  * The legal documents' page and what it reads (apps/tv/src/legal/, protocol's legal-common.ts) and the QR
  * encoder: settings.js and remote.js hold them; onboarding.js gets its own copies for the agreement.
+ * "Your data"'s QR (legal run, Task 11): yourdata.js gets its own copy of the encoder, which remote.js holds.
  * The day's prayer times and core's maths (step 96a, imported as `@lablo/core/prayer-times`):
  * prayer.js holds them; settings.js's "Prayer times" page gets its own copies.
  */
 export const LAZY_COPIES: readonly LazyCopy[] = [
   { module: 'packages/core/src/qr.ts', from: 'apps/tv/src/licence/screens/', as: 'qr.licence.ts' },
+  { module: 'packages/core/src/qr.ts', from: 'apps/tv/src/your-data/', as: 'qr.yourdata.ts' },
   { module: 'packages/protocol/src/refunds.ts', from: 'apps/tv/src/licence/screens/', as: 'refunds.licence.ts' },
   { module: 'packages/data/src/viewers.ts', from: 'apps/tv/src/startup/', as: 'viewers.startup.ts' },
   { module: 'packages/data/src/parental.ts', from: 'packages/data/src/viewers.startup.ts', as: 'parental.startup.ts' },

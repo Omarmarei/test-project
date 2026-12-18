@@ -97,10 +97,13 @@ const OTHER_KEY = blobKey(OTHER, 'favs', 'blobOther1');
  * Payments refused by a block or a freeze (step 94c3a), by their reference's hash: HOUSE's own, its
  * TV 2's own purchase (no household), and one TV 2 made for the household beside it.
  */
+/** What a check records on a TV's row (legal run Task 11). */
+const CHECKED = { country: 'EG', storeCountry: 'EG', lastAppVersion: '1.1.0', lastCheckAt: ago(1), vpnSeenAt: ago(2), failedCodes: 2, failedTryAt: ago(3) };
+
 const ISSUES = { house: sha('pi-house'), tvOwn: sha('pi-tv2-own'), other: sha('pi-tv2-other') };
 
-/** Everything an erase of HOUSE deletes (its payment issues are kept, unlinked: step 94c3b). */
-const ERASED = { blobs: 2, syncSlots: 2, buyerRows: 2, reminders: 1, paymentStarts: 1, paymentIssues: 2, licences: 2, seats: 2, households: 1 };
+/** Everything an erase of HOUSE deletes (its payment issues are kept, unlinked: step 94c3b; its TVs' records are cleared, legal run Task 11). */
+const ERASED = { blobs: 2, syncSlots: 2, buyerRows: 2, reminders: 1, paymentStarts: 1, paymentIssues: 2, tvRecords: 2, tvCountries: 3, licences: 2, seats: 2, households: 1 };
 
 beforeAll(async () => {
   adminOwner = new pg.Client({ connectionString: adminUrl });
@@ -146,7 +149,9 @@ async function seed(): Promise<void> {
   await owner.subscriber.deleteMany({ where: { id: { in: Object.values(SUBSCRIBERS) } } });
 
   for (const id of houses) await owner.household.create({ data: { id, authHash: 'auth', createdAt: ago(30) } });
-  for (const tvIdHash of [TV_1, TV_2]) await owner.trial.create({ data: { tvIdHash, secretHash: 'secret', platform: 'webos', firstSeen: ago(40) } });
+  // What a check records (legal run Task 11: the erase clears it), and what keeps a trial from starting again (it stays).
+  for (const tvIdHash of [TV_1, TV_2]) await owner.trial.create({ data: { tvIdHash, secretHash: 'secret', platform: 'webos', firstSeen: ago(40), lockFrom: ago(40), lockCountry: 'EG', ...CHECKED } });
+  await owner.tvCountry.createMany({ data: [{ tvIdHash: TV_1, country: 'EG' }, { tvIdHash: TV_2, country: 'EG' }, { tvIdHash: TV_2, country: 'SA', checks: 3 }] });
   await owner.seat.create({ data: { id: 'seat-k1', householdId: HOUSE, tvIdHash: TV_1, labelNonce: 'n', labelCt: 'c', addedAt: ago(29) } });
   await owner.seat.create({ data: { id: 'seat-k2', householdId: HOUSE, tvIdHash: TV_2, labelNonce: 'n', labelCt: 'c', addedAt: ago(10) } });
   for (const [id, code] of [
@@ -245,6 +250,8 @@ async function houseLeft(): Promise<Record<string, number>> {
     reminders: await owner.buyerReminder.count({ where: { owner: HOUSE } }),
     paymentStarts: await owner.paymentStart.count({ where: { householdId: HOUSE } }),
     paymentIssues: await owner.paymentIssue.count({ where: { OR: [{ householdId: HOUSE }, { householdId: null, tvIdHash: { in: [TV_1, TV_2] } }] } }),
+    tvRecords: await owner.trial.count({ where: { tvIdHash: { in: [TV_1, TV_2] }, OR: [{ country: { not: null } }, { storeCountry: { not: null } }, { lastAppVersion: { not: null } }, { lastCheckAt: { not: null } }, { vpnSeenAt: { not: null } }, { failedCodes: { not: 0 } }, { failedTryAt: { not: null } }] } }),
+    tvCountries: await owner.tvCountry.count({ where: { tvIdHash: { in: [TV_1, TV_2] } } }),
     licences: await owner.licence.count({ where: { householdId: HOUSE } }),
     seats: await owner.seat.count({ where: { householdId: HOUSE } }),
     households: await owner.household.count({ where: { id: HOUSE } }),
@@ -275,6 +282,11 @@ describe('erase a household (step 94b4)', () => {
     expect(await houseLeft()).toStrictEqual(NONE);
     expect(store().keys()).toStrictEqual([OTHER_KEY]);
     expect(await owner.trial.count({ where: { tvIdHash: { in: [TV_1, TV_2] } } })).toBe(2);
+    // Its TVs keep what keeps their trials from starting again (legal run Task 11).
+    expect(await owner.trial.findMany({ where: { tvIdHash: { in: [TV_1, TV_2] } }, select: { lockFrom: true, lockCountry: true } })).toStrictEqual([
+      { lockFrom: ago(40), lockCountry: 'EG' },
+      { lockFrom: ago(40), lockCountry: 'EG' },
+    ]);
     expect(await owner.webOrder.count({ where: { id: ORDER } })).toBe(1);
     expect(await owner.voucher.findUnique({ where: { codeHash: sha(ORDER_CODE) }, select: { uses: true } })).toStrictEqual({ uses: 1 });
     expect(await owner.syncSlot.count({ where: { householdId: OTHER } })).toBe(1);
