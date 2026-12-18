@@ -303,6 +303,7 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
   'helper.tvs.body': 'Les télés qui font confiance à ce téléphone. Lablo doit être ouvert sur une télé pour que vous puissiez vous y connecter.',
   'helper.tvs.tizen': 'Télé Samsung',
   'helper.tvs.webos': 'Télé LG',
+  'helper.tvs.android': 'Appareil Android',
   'helper.tvs.added': 'Ajoutée le {day}',
   'helper.tvs.connect': 'Se connecter',
   'helper.tvs.rename': 'Renommer',

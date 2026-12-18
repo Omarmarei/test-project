@@ -13,7 +13,7 @@
  */
 import type * as z from 'zod/mini';
 import { backupEnvelopeSchema, lookupIdSchema } from './backup';
-import { configDocSchema, configResponseSchema } from './config';
+import { configDocSchema, configResponseSchema, tvConfigDocSchema } from './config';
 import {
   householdSeatRequestSchema,
   licenceCheckRequestSchema,
@@ -63,6 +63,7 @@ export interface SampleResult {
 
 export const SAMPLE_SCHEMAS: Readonly<Record<SampleSchema, z.ZodMiniType>> = {
   configDoc: configDocSchema,
+  tvConfigDoc: tvConfigDocSchema,
   configResponse: configResponseSchema,
   pairCreateRequest: pairCreateRequestSchema,
   pairCreateResponse: pairCreateResponseSchema,

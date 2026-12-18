@@ -453,7 +453,7 @@ function checkRequest(request: LicenceRunRequest): void {
   const { base, platform, appVersion, appId, secret, policy, counted, household } = request;
   // (`exec` reads anything that isn't text as text, which never matches.)
   if (ORIGIN.exec(base) === null) throw new TypeError("A licence run's base is the API's http(s) origin");
-  if (LICENCE_PLATFORMS.indexOf(platform) === -1) throw new TypeError("A licence run's platform is tizen, webos or browser");
+  if (LICENCE_PLATFORMS.indexOf(platform) === -1) throw new TypeError("A licence run's platform is tizen, webos, android or browser");
   if (typeof appVersion !== 'string' || versionParts(appVersion) === null) throw new TypeError("A licence run's version is major.minor.patch");
   if (typeof appId !== 'string' || appId === '') throw new TypeError('A licence run needs the app id');
   if (secret !== null && (typeof secret !== 'string' || secret === '')) throw new TypeError("A licence run's secret is a device ID or null");

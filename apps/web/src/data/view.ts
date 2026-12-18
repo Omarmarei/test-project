@@ -26,7 +26,7 @@ export interface DataSection {
   readonly rows: readonly DataRow[];
 }
 
-const PLATFORMS: Readonly<Record<string, string>> = { tizen: 'Samsung', webos: 'LG', browser: 'Browser' };
+const PLATFORMS: Readonly<Record<string, string>> = { tizen: 'Samsung', webos: 'LG', android: 'Android', browser: 'Browser' };
 const STORES: Readonly<Record<string, string>> = { samsung: 'Samsung', paymentwall: 'Paymentwall', fake: 'Test' };
 const LANGUAGES: Readonly<Record<string, string>> = { en: 'English', ar: 'العربية', fr: 'Français', es: 'Español' };
 const PRODUCTS: Readonly<Record<string, MessageKey>> = { one: 'buy.one', home: 'buy.home', upgrade: 'buy.upgrade', pass: 'receipt.pass' };

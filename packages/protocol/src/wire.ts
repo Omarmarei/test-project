@@ -62,9 +62,17 @@ export const pairCode = z.string().check(z.regex(/^[0-9A-HJKMNP-TV-Z]{8}$/));
 /** Milliseconds since 1970 (UTC), as `Date.now()` gives them. */
 export const epochMs = z.int().check(z.gte(0));
 
-export const PLATFORMS = ['tizen', 'webos'] as const;
+/** The platforms Lablo ships on: Samsung's, LG's and Android (decision 22, step 100a). */
+export const PLATFORMS = ['tizen', 'webos', 'android'] as const;
 export type Platform = (typeof PLATFORMS)[number];
 export const platform = z.enum(PLATFORMS);
+/**
+ * Any platform's name, one Lablo ships on or one a later app brings (step 100a): the TV's own
+ * reading of the signed config (`tvConfigDocSchema`), where a rule naming another platform matches
+ * no TV and the rest of the doc still applies. Whoever writes or serves a config keeps `platform`,
+ * so a typo is still refused.
+ */
+export const platformName = z.string().check(z.regex(/^[a-z]{1,16}$/));
 
 /** The app's version: `major.minor.patch`, each at most three digits. */
 export const appVersion = z.string().check(z.regex(/^\d{1,3}\.\d{1,3}\.\d{1,3}$/));

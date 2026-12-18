@@ -11,14 +11,14 @@
  * TV code (a worker bundle): no `split`, array destructuring or object spread (Babel's helpers and
  * by-name polyfills).
  */
-import type { ConfigDoc, KillMode } from '@lablo/protocol';
+import type { KillMode, TvConfigDoc } from '@lablo/protocol';
 import { compareVersions, licenceRuleFor, matchesRule } from '@lablo/protocol/rules';
 
 // The version reading moved to `@lablo/protocol/rules` in step 70a; data's callers keep these names.
 export { compareVersions, versionParts } from '@lablo/protocol/rules';
 
 /** The platforms a build reports; `browser` is the desktop dev app. */
-export type ConfigPlatform = 'tizen' | 'webos' | 'browser';
+export type ConfigPlatform = 'tizen' | 'webos' | 'android' | 'browser';
 
 /** What the policy depends on besides the doc. */
 export interface PolicyInput {
@@ -56,9 +56,9 @@ export interface ConfigPolicy {
   /** The platform's `minVersion`, `null` when the doc sets none. */
   minVersion: string | null;
   /** Feature flags (what is missing is the app's default). */
-  flags: ConfigDoc['flags'];
+  flags: TvConfigDoc['flags'];
   /** Tuning (what is missing is the app's default). */
-  tunables: ConfigDoc['tunables'];
+  tunables: TvConfigDoc['tunables'];
   /** Lablo's test stream's link (step 40b: Settings › "Check the connection"), `null` when the doc names none. */
   testStream: string | null;
   /** Lablo's speed test file and its size (step 64a: Settings › "Check the connection"), `null` when the doc names none. */
@@ -110,7 +110,7 @@ export function neverOnlinePolicy(): PolicyLicence {
   return { lockFrom: 0, trialDays: NEVER_ONLINE_TRIAL_DAYS, graceDays: NEVER_ONLINE_GRACE_DAYS, tokenKeys: [], web: false, neverOnline: true };
 }
 
-type KillRule = ConfigDoc['kill'][number];
+type KillRule = TvConfigDoc['kill'][number];
 
 /** Each mode's place on the ladder. */
 export const KILL_STRENGTH: Readonly<Record<KillMode, number>> = {
@@ -152,7 +152,7 @@ function policyMessage(message: NonNullable<KillRule['message']>): PolicyMessage
 }
 
 /** The doc's licence policy for this TV, `null` without a `licence` block. */
-function policyLicence(licence: ConfigDoc['licence'], input: PolicyInput): PolicyLicence | null {
+function policyLicence(licence: TvConfigDoc['licence'], input: PolicyInput): PolicyLicence | null {
   if (licence === undefined) return null;
   const rule = licenceRuleFor(licence.rules, input);
   const web = licence.web === undefined ? null : licenceRuleFor(licence.web, input);
@@ -165,8 +165,8 @@ function policyLicence(licence: ConfigDoc['licence'], input: PolicyInput): Polic
   };
 }
 
-/** The doc's policy for this TV (`doc` is verified and parsed by `configDocSchema`). */
-export function configPolicy(doc: ConfigDoc, input: PolicyInput): ConfigPolicy {
+/** The doc's policy for this TV (`doc` is verified and parsed by `tvConfigDocSchema`). */
+export function configPolicy(doc: TvConfigDoc, input: PolicyInput): ConfigPolicy {
   let kill: KillRule | null = null;
   const notices: PolicyRule[] = [];
   for (let i = 0; i < doc.kill.length; i++) {

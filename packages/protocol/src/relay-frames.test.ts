@@ -95,7 +95,7 @@ describe('the relay bodies (ADR-017, step 77b2)', () => {
     expect(RELAY_PAGE_ROWS_MAX).toBe(200);
     expect(RELAY_ACK_REASONS).toEqual(['refused', 'locked', 'missing', 'busy', 'bad', 'full']);
     expect(RELAY_HELPER_NAME_MAX).toBe(30);
-    expect(RELAY_TV_PLATFORMS).toEqual(['tizen', 'webos']);
+    expect(RELAY_TV_PLATFORMS).toEqual(['tizen', 'webos', 'android']);
     expect(RELAY_FIELD_INPUTS).toEqual(['none', 'text', 'url', 'password', 'tel']);
     expect(RELAY_CONTENT_KINDS).toEqual(['live', 'movie', 'series']);
     expect(RELAY_FAVOURITE_OPS).toEqual(['add', 'remove', 'move', 'newList', 'rename', 'removeList', 'moveList']);
@@ -203,7 +203,7 @@ describe('the relay bodies (ADR-017, step 77b2)', () => {
     expect(tv(trust)).toBe(false);
     const trusted = { k: 'trusted', re: 3, key: KEY32, tv: 'tizen', door: 'A'.repeat(21) + 'Q' };
     for (const platform of RELAY_TV_PLATFORMS) expect([platform, tv({ ...trusted, tv: platform })]).toEqual([platform, true]);
-    for (const platform of ['tv', 'android', '', undefined]) expect([platform, tv({ ...trusted, tv: platform })]).toEqual([platform, false]);
+    for (const platform of ['tv', 'zetaos', '', undefined]) expect([platform, tv({ ...trusted, tv: platform })]).toEqual([platform, false]);
     for (const key of ['A'.repeat(42) + 'B', undefined]) expect([key, tv({ ...trusted, key })]).toEqual([key, false]);
     expect(tv({ ...trusted, re: 0 })).toBe(false);
     expect(phone(trusted)).toBe(false);

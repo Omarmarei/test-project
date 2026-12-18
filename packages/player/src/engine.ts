@@ -193,7 +193,8 @@ export interface EngineBuffer {
 }
 
 export interface PlayerEngine {
-  readonly kind: 'avplay' | 'html5' | 'mse';
+  /** `exo`: Android's native player (Media3's ExoPlayer, PLAN-3 step 101e). */
+  readonly kind: 'avplay' | 'html5' | 'mse' | 'exo';
   readonly caps: EngineCaps;
   /**
    * Opens `source` and starts playing it. Resolves once the engine has taken the source and

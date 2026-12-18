@@ -766,7 +766,7 @@ describe('LicenceService', () => {
     const bad: Partial<Record<keyof LicenceRunRequest, unknown>>[] = [
       { base: 'ftp://host' },
       { base: BASE + '/' },
-      { platform: 'android' },
+      { platform: 'zetaos' },
       { appVersion: '1.1' },
       { appVersion: '1.1.0"' },
       { appId: '' },

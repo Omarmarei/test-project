@@ -71,6 +71,11 @@ describe('the store page rate opens', () => {
     expect(ratePage({ tizen: 'https://store.example/t', webos: null }, 'webos')).toBeNull();
     expect(ratePage({ tizen: null, webos: null }, 'tizen')).toBeNull();
   });
+
+  // Step 100a: an Android device's store page comes with step 100b; none before it.
+  it('is none for an Android device until its store page exists', () => {
+    expect(ratePage({ tizen: 'https://store.example/t', webos: 'https://store.example/w' }, 'android')).toBeNull();
+  });
 });
 
 describe('shareLink', () => {

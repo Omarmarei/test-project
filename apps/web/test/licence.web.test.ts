@@ -359,7 +359,7 @@ describe('who may check as a TV', () => {
       { ...good, secret: undefined },
       { ...good, tvId: tv.tvId.slice(1) },
       { ...good, secret: `${tv.secret}A` },
-      { ...good, platform: 'android' },
+      { ...good, platform: 'zetaos' },
       { ...good, platform: 'http://panel.example:8080' },
       { ...good, appVersion: '1.1' },
       { ...good, appVersion: 'marker@example.com' },

@@ -4,7 +4,8 @@
  * embeds.
  *
  * - **An answer** is taken only when it is `configResponseSchema`'s shape, its signature is good
- *   for one of the keys, the signed text is a doc `configDocSchema` accepts, it hasn't expired
+ *   for one of the keys, the signed text is a doc `tvConfigDocSchema` accepts (a rule may name a
+ *   platform this build doesn't know: it matches no TV here, step 100a), it hasn't expired
  *   (`now > expiresAt` refuses it: an old signed doc replayed), and it isn't older (`issuedAt`)
  *   than the cached copy. A TV clock running behind refuses nothing: an `issuedAt` in the TV's
  *   future is fine.
@@ -14,8 +15,8 @@
  *   kill rule can't lapse while the TV is offline.
  */
 import { fromBase64Url, utf8, verifySignature } from '@lablo/crypto';
-import type { ConfigDoc } from '@lablo/protocol';
-import { configDocSchema, configResponseSchema } from '@lablo/protocol';
+import type { TvConfigDoc } from '@lablo/protocol';
+import { configResponseSchema, tvConfigDocSchema } from '@lablo/protocol';
 
 /** Why an answer wasn't taken. */
 export type ConfigRefusal = 'not-json' | 'bad-response' | 'bad-signature' | 'bad-doc' | 'expired' | 'older';
@@ -35,7 +36,7 @@ export interface CachedConfig {
 /** A copy that checked out, with its parsed doc. */
 export interface VerifiedConfig {
   cached: CachedConfig;
-  doc: ConfigDoc;
+  doc: TvConfigDoc;
 }
 
 export type ConfigCheck = { ok: true; config: VerifiedConfig } | { ok: false; refusal: ConfigRefusal };
@@ -50,10 +51,10 @@ function parseJson(text: string): unknown {
 }
 
 /** The doc of a signed text, or why not: the signature against `keys`, then the doc's JSON and schema. */
-function signedDoc(doc: string, sig: string, keys: readonly Uint8Array[]): ConfigDoc | 'bad-signature' | 'bad-doc' {
+function signedDoc(doc: string, sig: string, keys: readonly Uint8Array[]): TvConfigDoc | 'bad-signature' | 'bad-doc' {
   const signature = fromBase64Url(sig);
   if (signature === null || !verifySignature(utf8(doc), signature, keys)) return 'bad-signature';
-  const parsed = configDocSchema.safeParse(parseJson(doc));
+  const parsed = tvConfigDocSchema.safeParse(parseJson(doc));
   return parsed.success ? parsed.data : 'bad-doc';
 }
 

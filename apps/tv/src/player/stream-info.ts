@@ -150,7 +150,7 @@ export function createStreamInfo(options: StreamInfoOptions): StreamInfoPanel {
 
 /** The container's name on the panel ('' for a URL that names none). */
 const CONTAINER_NAMES: Readonly<Record<Container, string>> = { ts: 'MPEG-TS', hls: 'HLS', mp4: 'MP4', mkv: 'MKV', other: '' };
-const ENGINE_NAMES: Readonly<Record<PlayerEngine['kind'], string>> = { avplay: 'AVPlay', html5: 'HTML5', mse: 'MSE' };
+const ENGINE_NAMES: Readonly<Record<PlayerEngine['kind'], string>> = { avplay: 'AVPlay', html5: 'HTML5', mse: 'MSE', exo: 'ExoPlayer' };
 
 export function containerName(container: Container | null): string {
   return container === null ? '' : CONTAINER_NAMES[container];

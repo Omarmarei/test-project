@@ -68,7 +68,7 @@ export const RELAY_TRUST_ASK_MS = 120000;
  */
 export const RELAY_ADD_ASK_MS = 300000;
 /** The TV's platform in its `trusted` answer: the phone names the TV by it (step 79a1). */
-export const RELAY_TV_PLATFORMS = ['tizen', 'webos'] as const;
+export const RELAY_TV_PLATFORMS = ['tizen', 'webos', 'android'] as const;
 export type RelayTvPlatform = (typeof RELAY_TV_PLATFORMS)[number];
 
 /** The remote's keys: platform-api's `INTENTS`, in their order. */

@@ -62,10 +62,17 @@ async function run(port: RpcPort): Promise<{ cached: ConfigResult[]; result: Con
   return { cached, result };
 }
 
+let bundled: Promise<string> | null = null;
+
+/** The worker as the Samsung build bundles it, built once for the file's tests. */
+function workerCode(): Promise<string> {
+  bundled ??= bundleIife({ input: join(import.meta.dirname, '..', 'packages', 'data', 'src', 'config.worker.ts'), platform: 'tizen', label: 'config.worker.js' }).then((b) => b.code);
+  return bundled;
+}
+
 describe('the bundled config worker', () => {
   it('builds to gated Chromium 68 code within the worker budget, and checks, keeps and re-reads a dev-signed config without globalThis or code generation', async () => {
-    const input = join(import.meta.dirname, '..', 'packages', 'data', 'src', 'config.worker.ts');
-    const { code } = await bundleIife({ input, platform: 'tizen', label: 'config.worker.js' });
+    const code = await workerCode();
     const budget = checkBudget('config.worker.js', 'worker', code);
     console.log(formatBudget(budget));
     expect(budget.ok).toBe(true);
@@ -127,5 +134,37 @@ describe('the bundled config worker', () => {
     // Third: a doc signed by another key is refused, and the cached copy stays in force.
     const forged = startWorker(code, factory, () => new Response(configAnswer(configDocFields({ issuedAt: now, expiresAt: now + 1000 }), configSigner('not the dev key')), { status: 200 }));
     expect((await run(forged.port)).result).toMatchObject({ status: 'cached', failure: 'bad-signature', policy: { kill: { id: 'stop' } } });
+  }, 120_000);
+
+  // Step 100a: a rule for a platform this build doesn't know (one a later app brings) matches no
+  // TV here. Before it, such a rule made the TV refuse the whole doc ('bad-doc'), kill rules and
+  // blocklist included.
+  it('takes a doc with rules for platforms it does not know: they match no TV here, and the rule for everyone applies', async () => {
+    const code = await workerCode();
+    const now = Date.now();
+    const doc = configDocFields({
+      issuedAt: now - 60_000,
+      expiresAt: now + 86_400_000,
+      minVersion: { tizen: '0.0.1', zetaos: '9.0.0' },
+      kill: [
+        { id: 'zeta-only', match: { platform: 'zetaos' }, mode: 'disable-app' },
+        { id: 'everyone', match: {}, mode: 'block-new-sources' },
+      ],
+      licence: {
+        rules: [{ id: 'zeta-lock', match: { platform: 'zetaos' }, lock: true, from: now - 86_400_000 }],
+        web: [{ id: 'zeta-web', match: { platform: 'zetaos' }, on: true }],
+        trialDays: 42,
+        graceDays: 60,
+        tokenKeys: KEYS,
+      },
+    });
+    const worker = startWorker(code, freshFactory(), () => new Response(configAnswer(doc, configSigner(), 'AE'), { status: 200 }));
+    const { result } = await run(worker.port);
+    expect(result).toMatchObject({
+      status: 'fresh',
+      failure: null,
+      stored: true,
+      policy: { kill: { id: 'everyone', mode: 'block-new-sources', message: null }, updateRequired: false, minVersion: '0.0.1' },
+    });
   }, 120_000);
 });

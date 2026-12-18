@@ -18,6 +18,7 @@ export {
   MAC_BYTES,
   nonce24,
   platform,
+  platformName,
   PLATFORMS,
   signature64,
   text,
@@ -45,9 +46,10 @@ export {
   SPEED_TEST_MIN_BYTES,
   speedTest,
   tunables,
+  tvConfigDocSchema,
   versionRange,
 } from './config';
-export type { ConfigDoc, ConfigResponse, KillMode, LicencePolicy, SignedConfig } from './config';
+export type { ConfigDoc, ConfigResponse, KillMode, LicencePolicy, SignedConfig, TvConfigDoc } from './config';
 
 export {
   BLOCK_REASONS,
