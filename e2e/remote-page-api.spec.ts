@@ -1054,6 +1054,9 @@ async function lineupLists(page: Page, lang: Lang): Promise<void> {
   await tab(page, 'lineup').click();
   const lists = shelfOf(page, 'lists').getByTestId('lineup-row');
   await expect(lists).toHaveCount(3);
+  // Home reads its shelves one at a time (lists, then sources): hold the TV only once both are
+  // answered, or the held read is the sources' and the list's waits behind it (PR #100's CI).
+  await expect(shelfOf(page, 'sources').getByTestId('lineup-row')).toHaveCount(2);
   // The list's read held on the TV: the line says the phone is reading it until the page comes.
   tv.lining = null;
   await lists.nth(0).click();
