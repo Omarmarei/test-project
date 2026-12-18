@@ -151,6 +151,7 @@ describe('the voucher: its text', () => {
     expect(voucherNotice(answer(null))).toBeNull();
     expect(voucherNotice(answer('unknown'))).toBe('unknown');
     expect(voucherNotice(answer('used'))).toBe('used');
+    expect(voucherNotice(answer('stopped'))).toBe('stopped');
     expect(voucherNotice(answer('country'))).toBe('country');
     expect(voucherNotice(answer('expired'))).toBe('expired');
     // A TV blocked before it knew (step 94c4): the check that follows shows the blocked lock.
@@ -417,6 +418,8 @@ describe('the voucher screen as drawn', () => {
     expect(propsOf(byTestId(draw({ problem: 'length' }), 'licence-voucher-field')[0])['error']).toBe(voucherProblemText(en.t, 'length'));
     expect(textOf(byTestId(draw({ notice: 'unknown' }), 'licence-voucher-notice'))).toBe('No voucher has this code. Check it and try again.');
     expect(textOf(byTestId(draw({ notice: 'used' }), 'licence-voucher-notice'))).toBe('This voucher has been used already.');
+    // A code we stopped (terms 9.3): it says so, with the address to write to.
+    expect(textOf(byTestId(draw({ notice: 'stopped' }), 'licence-voucher-notice'))).toBe('Lablo has stopped this code. If you got it in good faith, write to info@lablo.net and tell us where it came from: we will help.');
     expect(textOf(byTestId(draw({ notice: 'country' }), 'licence-voucher-notice'))).toBe('This code works only on a TV in the country where it was bought.');
     expect(textOf(byTestId(draw({ notice: 'expired' }), 'licence-voucher-notice'))).toBe('This code has expired.');
     expect(textOf(byTestId(draw({ notice: 'failed' }), 'licence-voucher-notice'))).toBe("Lablo couldn't redeem it. Try again later.");

@@ -1,3 +1,4 @@
+import { LEGAL_CONTACT } from '@lablo/protocol/legal-common';
 import type { RefundLine, WarrantyLine } from '@lablo/protocol/refunds';
 import { refundLine, warrantyLine } from '@lablo/protocol/refunds';
 import type { ComponentChildren } from 'preact';
@@ -257,6 +258,7 @@ export function voucherProblemText(t: Translate, problem: VoucherProblem | null)
 const VOUCHER_NOTICES: Readonly<Record<VoucherNotice, MessageKey>> = {
   unknown: 'licence.voucherUnknown',
   used: 'licence.voucherUsed',
+  stopped: 'licence.voucherStopped',
   country: 'licence.voucherCountry',
   expired: 'licence.voucherExpired',
   blocked: 'licence.blocked',
@@ -323,7 +325,7 @@ export function VoucherScreenView({
         </div>
         {notice !== null && (
           <p class="licence__p licence__check licence__check--warn" role="alert" data-testid="licence-voucher-notice" data-notice={notice}>
-            {t(VOUCHER_NOTICES[notice])}
+            {t(VOUCHER_NOTICES[notice], { email: LEGAL_CONTACT })}
           </p>
         )}
       </div>

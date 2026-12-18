@@ -285,8 +285,8 @@ export class LicenceStandIn {
   refund: LicenceStandInNext | null = null;
   /** The receipts taken, and the household each paid for (step 74a3). */
   readonly receipts = new Map<string, string>();
-  /** The vouchers the test gave: each one's licence (`lock`: a reviewer's, none; step 74b), `null` once used (step 74a3). */
-  readonly vouchers = new Map<string, StandInLicence | 'lock' | null>();
+  /** The vouchers the test gave: each one's licence (`lock`: a reviewer's, none; step 74b), `null` once used (step 74a3), `stopped` once the panel closed it (terms 9.3). */
+  readonly vouchers = new Map<string, StandInLicence | 'lock' | 'stopped' | null>();
   /** The TVs' own licences, by `tvId` (a voucher's, step 74a3). */
   readonly tvLicences = new Map<string, StandInLicence>();
   /** The households by id (step 73b1). */
@@ -504,6 +504,7 @@ export class LicenceStandIn {
     const licence = this.vouchers.get(code);
     if (licence === undefined) return [404, '{"error":"not_found"}'];
     if (licence === null) return [409, '{"error":"conflict"}'];
+    if (licence === 'stopped') return [409, '{"error":"stopped"}'];
     this.vouchers.set(code, null);
     if (licence !== 'lock') this.tvLicences.set(tvId, licence);
     return this.token(tvId, this.forTv(tvId, next));

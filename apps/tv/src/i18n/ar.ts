@@ -914,6 +914,7 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'licence.redeeming': 'جارٍ استخدام قسيمتك…',
   'licence.voucherUnknown': 'لا توجد قسيمة بهذا الرمز. تحقّق منه وحاول مرة أخرى.',
   'licence.voucherUsed': 'استُخدمت هذه القسيمة من قبل.',
+  'licence.voucherStopped': 'أوقف لابلو هذا الرمز. إذا حصلت عليه بحسن نية، فاكتب إلى {email} وأخبرنا من أين جاء، وسنساعدك.',
   'licence.voucherCountry': 'يعمل هذا الرمز فقط على تلفاز في البلد الذي اشتُري فيه.',
   'licence.voucherExpired': 'انتهت صلاحية هذا الرمز.',
   'licence.voucherFailed': 'تعذّر على لابلو استخدام القسيمة. حاول مرة أخرى لاحقًا.',

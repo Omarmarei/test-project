@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import { deriveHouseholdKey, householdKeys, toBase64Url } from '@lablo/crypto';
+import { LEGAL_CONTACT } from '@lablo/protocol/legal-common';
 import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
@@ -48,6 +49,8 @@ const CODE = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 const VOUCHER = 'K7Q2M9XW4HTB';
 const USED = 'M3RB7KXH2QDA';
 const STRANGER = 'AAAABBBBCCCC';
+/** One the panel closed (terms 9.3): `stopped`, not `used`. */
+const STOPPED = 'Q4WT8NMB3KZR';
 
 let app: MockServer;
 let host: string;
@@ -235,7 +238,7 @@ for (const { locale, tag } of [
     expect(errors).toEqual([]);
   });
 
-  test(`a locked TV redeems a voucher from the lock card: too short, unknown, used, then good (${locale})`, async ({ page }) => {
+  test(`a locked TV redeems a voucher from the lock card: too short, unknown, used, stopped, then good (${locale})`, async ({ page }) => {
     test.setTimeout(180_000);
     const errors = trackErrors(page);
     const remote = new RemoteDriver(page);
@@ -278,22 +281,25 @@ for (const { locale, tag } of [
       expect(config.licence.requests.filter((r) => r.path === LICENCE_REDEEM_PATH)).toEqual([]);
     });
 
-    await test.step('one no one has, then one used: each its notice, the focus on the field', async () => {
+    await test.step('one no one has, then one used, then one we stopped (terms 9.3): each its notice, the focus on the field', async () => {
       config.licence.redeem = { state: 'locked' };
       config.licence.voucher(VOUCHER, { kind: 'home' });
       config.licence.vouchers.set(USED, null);
+      config.licence.vouchers.set(STOPPED, 'stopped');
       for (const [typed, notice, key] of [
         [STRANGER, 'unknown', 'licence.voucherUnknown'],
         [USED, 'used', 'licence.voucherUsed'],
+        [STOPPED, 'stopped', 'licence.voucherStopped'],
       ] as const) {
         await typeVoucher(remote, screen, typed);
         await remote.press('OK');
         await expect(voucher).toHaveAttribute('data-notice', notice, { timeout: 30_000 });
-        expect(await text(page, 'licence-voucher-notice')).toBe(words[key]);
+        expect(await text(page, 'licence-voucher-notice')).toBe(words[key].replace('{email}', LEGAL_CONTACT));
         await remote.expectFocus('licence-voucher/field/0');
+        if (notice === 'used') await page.screenshot({ path: path.join(SHOTS, `licence-voucher-${tag}-used.png`) });
       }
-      await page.screenshot({ path: path.join(SHOTS, `licence-voucher-${tag}-used.png`) });
-      expect(config.licence.requests.filter((r) => r.path === LICENCE_REDEEM_PATH).map((r) => r.status)).toEqual([404, 409]);
+      await page.screenshot({ path: path.join(SHOTS, `licence-voucher-${tag}-stopped.png`) });
+      expect(config.licence.requests.filter((r) => r.path === LICENCE_REDEEM_PATH).map((r) => r.status)).toEqual([404, 409, 409]);
     });
 
     await test.step('the good one (a Home), typed in lower case with dashes: a Lablo code made for it shows, then the live list is back, licensed with no end', async () => {
@@ -311,8 +317,8 @@ for (const { locale, tag } of [
       await expect.poll(() => focus(page), { timeout: 30_000 }).toMatch(/^live\//);
       expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, reason: null, seats: 1, household: true });
       const redeems = config.licence.requests.filter((r) => r.path === LICENCE_REDEEM_PATH);
-      expect(redeems.map((r) => r.status)).toEqual([404, 409, 200]);
-      const body = redeems[2]!.body as Record<string, unknown>;
+      expect(redeems.map((r) => r.status)).toEqual([404, 409, 409, 200]);
+      const body = redeems[3]!.body as Record<string, unknown>;
       expect(Object.keys(body).sort()).toEqual(['appVersion', 'code', 'platform', 'secret', 'tvId']);
       expect(body.code).toBe(VOUCHER);
       await expect(page.getByTestId('licence-lock-screen')).toHaveCount(0);

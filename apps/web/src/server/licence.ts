@@ -871,12 +871,15 @@ async function useVoucher(
   now: number,
   country: string | null,
   where: string | null,
-): Promise<'given' | { readonly ended: Date; readonly country: string | null } | 'unknown' | 'used' | 'elsewhere' | 'expired'> {
-  const found = await client.voucher.findUnique({ where: { codeHash }, select: { kind: true, redeemBy: true } });
+): Promise<'given' | { readonly ended: Date; readonly country: string | null } | 'unknown' | 'used' | 'elsewhere' | 'expired' | 'stopped'> {
+  const found = await client.voucher.findUnique({ where: { codeHash }, select: { kind: true, redeemBy: true, closedAt: true, batch: { select: { closedAt: true } } } });
   if (found === null) return 'unknown';
+  // The panel closed the code or its batch (terms 9.3, legal Task 13): `stopped`, never `used`.
+  const stopped = found.closedAt !== null || (found.batch !== null && found.batch.closedAt !== null);
   const expired = found.redeemBy !== null && now >= found.redeemBy.getTime();
-  if (found.kind === 'lock') return expired ? 'expired' : endTrial(client, tvIdHash, codeHash, now, country);
+  if (found.kind === 'lock') return stopped ? 'stopped' : expired ? 'expired' : endTrial(client, tvIdHash, codeHash, now, country);
   const receiptHash = voucherReceiptHash(codeHash, tvIdHash);
+  if (stopped) return (await client.licence.count({ where: { store: 'voucher', receiptHash } })) > 0 ? 'given' : 'stopped';
   if (expired) return (await client.licence.count({ where: { store: 'voucher', receiptHash } })) > 0 ? 'given' : 'expired';
   // An order's `lockedTo` is written with it and never changes, so reading it apart is safe.
   const order = await client.webOrder.findUnique({ where: { codeHash }, select: { lockedTo: true } });
@@ -952,7 +955,8 @@ async function countRefusedRedeem(client: PrismaClient, tvIdHash: string, codeHa
 
 /**
  * `POST /v1/licence/redeem`: a voucher's licence for the TV (or its household), then its token.
- * 404 for an unknown voucher, 409 for one used up, 403 (`other_country`, step 90e) for a website
+ * 404 for an unknown voucher, 409 for one used up (`stopped` for one the panel closed, or of a closed
+ * batch, unless this TV holds its licence already), 403 (`other_country`, step 90e) for a website
  * code locked to a country other than the TV's licence country (`ruleInputOf`'s: its trial's
  * country once its trial began, else the request's), 410 (`expired`, step 94d1) for one past its
  * redeem-by date; the same TV again gets its token.
@@ -969,9 +973,11 @@ export async function redeemLicence(deps: LicenceDeps, request: Request): Promis
   const input = ruleInput(request, body.value);
   const codeHash = voucherHash(body.value.code);
   const used = await useVoucher(deps.db(), tv.tvIdHash, codeHash, now, input.country, ruleInputOf(tv, input).country);
-  if (used === 'unknown' || used === 'used' || used === 'elsewhere' || used === 'expired') await countRefusedRedeem(deps.db(), tv.tvIdHash, used === 'unknown' ? null : codeHash, now);
+  if (used === 'unknown' || used === 'used' || used === 'elsewhere' || used === 'expired' || used === 'stopped') await countRefusedRedeem(deps.db(), tv.tvIdHash, used === 'unknown' ? null : codeHash, now);
   if (used === 'unknown') return apiError(404, 'not_found', TV_CORS);
   if (used === 'used') return apiError(409, 'conflict', TV_CORS);
+  // A 409 still: an app from before reads it as a code used up.
+  if (used === 'stopped') return apiError(409, 'stopped', TV_CORS);
   if (used === 'elsewhere') return apiError(403, 'other_country', TV_CORS);
   if (used === 'expired') return apiError(410, 'expired', TV_CORS);
   // A lock voucher moved the lock-on date the TV's row was read with, and may have written its country.
