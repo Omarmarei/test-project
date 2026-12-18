@@ -375,8 +375,9 @@ once. **The question about data abroad:** `ABROAD_VERSION` with `AGREEMENT_VERSI
    `apps/web/admin/compliance.ts`; `docs/design/admin-panel.md`): its licences, seats and data
    (sync copies, the payment start) go, its payment issues lose their household and TV, and its
    TVs' records are cleared as a TV's own erase does ("Your data", legal run Task 11). A frozen
-   household is refused. Its email goes with the panel's "Forget this address". Nothing by hand. A TV's `Trial` row keeps only
-   what stops a second free trial; the privacy policy says so.
+   household is refused. Its email goes with the panel's "Forget this address". Nothing by hand. A TV's `Trial` row stays,
+   emptied of its countries, version and the like (`TV_RECORD_CLEARED`, `apps/web/src/server/erase.ts`),
+   so that a second free trial can't start; the privacy policy says so.
 9. **"Delete my email"** (decision 16): the stop link in a mail about a purchase deletes it from
    every purchase at once, and an email update's stop link from that list; the panel's "Forget
    this address" does both. If the
