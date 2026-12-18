@@ -4,6 +4,7 @@ import { SAMPLE_SCHEMAS, SAMPLES } from './check-samples';
 import { licenceTokenDocSchema3da5dda5 } from './fixtures/licence-token-doc-3da5dda5';
 import {
   base64UrlLength,
+  RECEIPT_TOKEN,
   codeLicenceSchema,
   householdSeatRequestSchema,
   LICENCE_DEV_SEED_LABEL,
@@ -209,6 +210,16 @@ describe('the token', () => {
       const sample = valid('licenceTokenDoc').find((s) => s.name === 'licence.token-' + kind)!.input;
       expect(licenceTokenDocSchema.parse(sample)).toMatchObject({ state: 'licensed', licence: { kind } });
     }
+  });
+
+  it('carries a licensed TV’s copy of the contract (`receipt`), of its shape only; another state drops it', () => {
+    const one = valid('licenceTokenDoc').find((s) => s.name === 'licence.token-one')!.input as Record<string, unknown>;
+    const signature = 'Ab_-'.repeat(10) + 'xyz';
+    for (const receipt of [`42.${signature}`, `o${'0123456789abcdef'.repeat(2)}.${signature}`]) expect(licenceTokenDocSchema.parse({ ...one, receipt })).toMatchObject({ receipt });
+    for (const receipt of ['', '42', `0.${signature}`, `42.${signature}=`, `o${'A'.repeat(32)}.${signature}`, `b${'0'.repeat(32)}.${signature}`, 42]) expect(licenceTokenDocSchema.safeParse({ ...one, receipt }).success, String(receipt)).toBe(false);
+    const trial = valid('licenceTokenDoc').find((s) => s.name === 'licence.token-trial')!.input as Record<string, unknown>;
+    expect(licenceTokenDocSchema.parse({ ...trial, receipt: `42.${signature}` })).not.toHaveProperty('receipt');
+    expect(RECEIPT_TOKEN.test(`42.${signature}`)).toBe(true);
   });
 
   it('carries what the TV’s code holds (`codeLicence`, decision 20) on every state, or none', () => {

@@ -363,6 +363,8 @@ export interface LicenceResult {
   canAllow?: true;
   /** The money back for a licence this TV bought: until when it may be asked for, or that it was. Absent: nothing to ask for, or the licence was used where that counts. */
   refund?: TokenRefund;
+  /** The buyer's copy of the contract for a licence this TV bought (the token's `receipt`): the site's `/receipt/<it>`. Absent: none. */
+  receipt?: string;
   /** When this TV may leave its Lablo code for a new one (the server's time): a `conflict` of a new code's run alone. */
   until?: number;
 }
@@ -778,6 +780,7 @@ export class LicenceService {
     if (tvId !== null) result.tvId = tvId;
     const refund = refundOf(token, starts.used, result.status.now);
     if (refund !== null) result.refund = refund;
+    if (token !== null && token.state === 'licensed' && token.receipt !== undefined) result.receipt = token.receipt;
     if (seedNoTrial && !household && mayAllow(policy, result.status)) result.canAllow = true;
     return result;
   }

@@ -96,6 +96,8 @@ import { licenceSetup, LicenceSetupError } from './licence-setup';
 import { liveConfig } from './live-config';
 import type { MailSetup } from './mail';
 import { mailSetup } from './mail';
+import type { ReceiptOf } from './receipts';
+import { receiptTokenFor } from './receipts';
 import { alertFrom } from './ntfy-alert';
 import type { EventPush, PaymentEvent } from './payment-alerts';
 import { PaymentAlerts } from './payment-alerts';
@@ -599,8 +601,10 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
   const base = { v: 1 as const, tvIdHash: tv.tvIdHash, seats, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, ...(codeLicence === null ? {} : { codeLicence }) };
   let doc: LicenceTokenDoc;
   if (step.state === 'licensed') {
-    const refund = await refundOf(deps, tv, householdId, input, now);
-    doc = { ...base, state: 'licensed', licence: step.licence, ...(refund === null ? {} : { refund }) };
+    const paid = await paidLicencesOf(client, tv.tvIdHash, householdId);
+    const refund = refundOf(deps, tv, paid, input, now);
+    const receipt = receiptOfPaid(deps, paid);
+    doc = { ...base, state: 'licensed', licence: step.licence, ...(refund === null ? {} : { refund }), ...(receipt === null ? {} : { receipt }) };
   } else if (step.state === 'exempt') {
     doc = { ...base, state: 'exempt' };
   } else {
@@ -637,6 +641,8 @@ interface PaidLicence {
   readonly typed: boolean;
   /** The money was asked for already. */
   readonly asked: boolean;
+  /** Whose copy of the contract it has (`receipts.ts`): the licence's id, or for a code's, its order's. */
+  readonly receiptId: string;
 }
 
 /**
@@ -655,7 +661,8 @@ function paidLicencesOf(client: PrismaClient, tvIdHash: string, householdId: str
         CASE WHEN l."store" = 'voucher' THEN o."country" ELSE l."country" END AS "country",
         CASE WHEN l."store" = 'voucher' THEN o."amount" ELSE l."amount" END AS "amount",
         CASE WHEN l."store" = 'voucher' THEN o."currency" ELSE l."currency" END AS "currency",
-        l."store" = 'voucher' AS "typed"
+        l."store" = 'voucher' AS "typed",
+        CASE WHEN l."store" = 'voucher' THEN o."id" ELSE l."id"::text END AS "receiptId"
       FROM "Licence" AS l LEFT JOIN "WebOrder" AS o ON o."codeHash" = l."voucherHash"
       WHERE l."refundedAt" IS NULL
         AND (l."tvIdHash" = ${tvIdHash} OR l."householdId" = ${householdId}::text)
@@ -677,9 +684,8 @@ function refundWindow(row: PaidLicence): { readonly until: number; readonly used
  * where a licence that was used isn't paid back: from then on (the trial's end, or the purchase if
  * that is later) playing something uses it, which only the TV knows.
  */
-async function refundOf(deps: LicenceDeps, tv: KnownTv, householdId: string | null, input: RuleInput, now: number): Promise<TokenRefund | null> {
-  const client = deps.db();
-  const rows = (await paidLicencesOf(client, tv.tvIdHash, householdId)).flatMap((row) => {
+function refundOf(deps: LicenceDeps, tv: KnownTv, paid: readonly PaidLicence[], input: RuleInput, now: number): TokenRefund | null {
+  const rows = paid.flatMap((row) => {
     const window = refundWindow(row);
     return window === null || window.until <= now ? [] : [{ row, window }];
   });
@@ -693,6 +699,18 @@ async function refundOf(deps: LicenceDeps, tv: KnownTv, householdId: string | nu
   // With no rule that locks the TV there was no trial to end: it counts from the purchase.
   const trialEnds = rule === null || !rule.lock ? 0 : lockFromAt(tv, rule.from) + (tv.noTrial ? 0 : (deps.policy?.trialDays ?? 0)) * RULE_DAY_MS;
   return { state: 'open', until: last.window.until, usedFrom: Math.max(trialEnds, last.row.at.getTime()) };
+}
+
+/**
+ * The token's `receipt` (legal run Task 10 step 3): the copy of the latest paid licence this TV may
+ * ask the money back for (`paidLicencesOf`), which its Licence page shows as a QR. None while no
+ * company sells, or without the mail's secret to sign it with.
+ */
+function receiptOfPaid(deps: LicenceDeps, paid: readonly PaidLicence[]): string | null {
+  const last = paid[paid.length - 1];
+  if (last === undefined) return null;
+  const of: ReceiptOf = last.receiptId.startsWith('o') ? { order: last.receiptId } : { licence: BigInt(last.receiptId) };
+  return receiptTokenFor(of, { mail: deps.mail ?? mailSetup, company: () => saleCompany() });
 }
 
 /**

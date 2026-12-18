@@ -365,7 +365,7 @@ test('the QR from a TV its One covers: the phone buys the upgrade; the TV waits 
         expect(await text(page, 'licence-heading')).toBe(ENGLISH['licence.home']);
         expect(await text(page, 'licence-bought-line')).toBe(ENGLISH['licence.thanks']);
         expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, kind: 'home', code: { kind: 'home' } });
-        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-renew', 'licence-check', 'licence-close']);
+        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-renew', 'licence-copy', 'licence-check', 'licence-close']);
       });
       expect(posts('/v1/licence/purchase')).toEqual([]);
     });

@@ -7,8 +7,9 @@ import { AllowScreenOn } from './AllowScreen';
 import { LICENCE_BUY_SCREEN } from './buy';
 import { BuyScreenOn, PhoneScreenOn, VoucherScreenOn } from './BuyScreens';
 import { CodeScreen } from './CodeScreen';
+import { CopyScreen } from './CopyScreen';
 import { LICENCE_CODE_SCREEN } from './household';
-import { LICENCE_SCREEN } from './licence-page';
+import { LICENCE_COPY_SCREEN, LICENCE_SCREEN } from './licence-page';
 import { LicenceScreen } from './LicencePage';
 import type { LicenceFile } from './licence';
 import { LICENCE_LINK_SCREEN } from './link';
@@ -34,6 +35,7 @@ export function LicenceScreens({ file, i18n, binding, focus }: { file: Pick<Lice
   const seats = file.page.seats;
   if (focus.screen === LICENCE_SCREEN) return <LicenceScreen page={file.page} i18n={i18n} binding={binding} focus={focus} />;
   if (focus.screen === LICENCE_CODE_SCREEN) return <CodeScreen page={file.page} i18n={i18n} binding={binding} focus={focus} />;
+  if (focus.screen === LICENCE_COPY_SCREEN) return <CopyScreen page={file.page} i18n={i18n} binding={binding} focus={focus} />;
   if (file.page.link !== null && focus.screen === LICENCE_LINK_SCREEN) return <LinkScreen link={file.page.link} i18n={i18n} binding={binding} focus={focus} />;
   if (seats !== null && focus.screen === LICENCE_JOIN_SCREEN) return <JoinScreen seats={seats} editor={file.editor} i18n={i18n} binding={binding} focus={focus} />;
   if (seats !== null && (focus.screen === LICENCE_TVS_SCREEN || focus.screen === LICENCE_REMOVE_SCREEN)) return <TvsScreen seats={seats} i18n={i18n} binding={binding} focus={focus} />;

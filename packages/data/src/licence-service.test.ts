@@ -2234,6 +2234,17 @@ describe('LicenceService: the money asked back', () => {
     expect(await late.service.run(REQUEST)).not.toHaveProperty('refund');
   });
 
+  it('passes on the buyer’s copy of the contract (`receipt`) of a licensed token, kept or fresh; a token of another state has none', async () => {
+    const receipt = `42.${'Ab_-'.repeat(10)}xyz`;
+    const t = setup({ respond: inTurn(licensed(undefined, { receipt }), { status: 503 }) });
+    expect((await t.service.run(REQUEST)).receipt).toBe(receipt);
+    // The kept token's, while the server doesn't answer.
+    expect((await t.service.run(REQUEST)).receipt).toBe(receipt);
+    expect(await setup({ respond: () => licensed() }).service.run(REQUEST)).not.toHaveProperty('receipt');
+    const trial = setup({ respond: () => ({ body: answer({ receipt }) }) });
+    expect(await trial.service.run(REQUEST)).not.toHaveProperty('receipt');
+  });
+
   it('asks with the check’s four fields in place of the check, and takes the token, which says `asked`', async () => {
     const t = setup({ respond: () => licensed({ state: 'asked' }) });
     const result = await t.service.run({ ...REQUEST, refund: true });

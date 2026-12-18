@@ -57,6 +57,8 @@ interface LabloLicenceView {
   readonly tvId?: string;
   /** The money back for a licence this TV bought. */
   readonly refund?: { readonly state: 'open'; readonly until: number; readonly usedFrom?: number } | { readonly state: 'asked' };
+  /** The buyer's copy of the contract's token. */
+  readonly receipt?: string;
 }
 
 /** A test alert's words (`TestWords` in src/test-hook.ts): both languages, French and Spanish if given (step 84f). */

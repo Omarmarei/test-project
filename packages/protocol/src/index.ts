@@ -61,6 +61,7 @@ export {
   LICENCE_STORES,
   LICENCE_TOKEN_MAX_CHARS,
   LICENCE_TOKEN_MAX_DAYS,
+  RECEIPT_TOKEN,
   licenceCheckRequestSchema,
   licenceRedeemRequestSchema,
   licenceRefundRequestSchema,

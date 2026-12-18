@@ -29,13 +29,15 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import type { WebProduct } from '@lablo/protocol';
+import type { Company } from '@lablo/protocol/legal-common';
 import type { PrismaClient } from '../generated/prisma/client';
 import { LOST_LINK_HOURS, LOST_TOKEN } from '../lost/flow';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { LOCALES } from '../phone/lang';
 import type { BuyerLinks, BuyerMailDeps } from './buyer-mail';
-import { BUYER_MAIL_LIMITS, BUYER_UNUSED_KEPT_MS, buyerLinks, buyerStopToken, CODE_MAIL_WORDS, codeMail } from './buyer-mail';
+import { BUYER_MAIL_LIMITS, BUYER_UNUSED_KEPT_MS, buyerLinks, buyerStopToken, CODE_MAIL_WORDS, codeMail, companyLines } from './buyer-mail';
+import { saleCompany } from './company';
 import { errorKind } from './health';
 import { apiError, callerKey, json, otherSiteRefused, readBody } from './http';
 import { newVoucherCode } from './licence';
@@ -135,7 +137,7 @@ export type LostItem = { readonly product: WebProduct; readonly paidAt: number }
 );
 
 /** The lost-code mail to `to`, about `items` (the newest paid first). */
-export function lostMail(to: string, lang: Lang, items: readonly LostItem[], links: BuyerLinks): Mail {
+export function lostMail(to: string, lang: Lang, items: readonly LostItem[], links: BuyerLinks, company: Company | null = null): Mail {
   const words = LOST_WORDS[lang];
   const shared = CODE_MAIL_WORDS[lang];
   const lines = [shared.hello, '', words.found, ''];
@@ -146,7 +148,7 @@ export function lostMail(to: string, lang: Lang, items: readonly LostItem[], lin
     else lines.push(words.closed);
     lines.push('');
   }
-  lines.push(words.notYou, '', shared.stop, links.stop, '', shared.sign, '');
+  lines.push(words.notYou, '', shared.stop, links.stop, '', ...companyLines(company), shared.sign, '');
   return {
     to,
     subject: words.subject,
@@ -226,7 +228,7 @@ export async function mailLostCodes(deps: Pick<LostDeps, 'db' | 'limiter' | 'rat
       }
     }
     const links = buyerLinks(origin, ask.lang, buyerStopToken(rows[0]!.id, deps.mail.secret));
-    await deps.mail.sender.send(lostMail(ask.email, ask.lang, items, links));
+    await deps.mail.sender.send(lostMail(ask.email, ask.lang, items, links, saleCompany()));
     return 'sent';
   } catch (error) {
     console.error(`buyer mail: the lost-code mail failed (${errorKind(error)})`);
@@ -289,7 +291,7 @@ export async function postLostNew(deps: LostDeps, request: Request): Promise<Res
   deps.later(async () => {
     try {
       const links = buyerLinks(origin, row.lang, buyerStopToken(row.id, mail.secret));
-      await mail.sender.send(codeMail(row.email, row.lang, { code, product: row.kind, gift: row.gift, replaced: true }, links));
+      await mail.sender.send(codeMail(row.email, row.lang, { code, product: row.kind, gift: row.gift, replaced: true }, links, saleCompany()));
     } catch (error) {
       console.warn(`buyer mail: the new code's mail failed (${errorKind(error)}); the page showed the code`);
     }

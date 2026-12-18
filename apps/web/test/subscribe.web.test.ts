@@ -11,6 +11,7 @@ import { createDb } from '../src/server/db';
 import { devMail, devMailRefuse } from '../src/server/dev-mail';
 import type { Mail, MailSender, MailSetup } from '../src/server/mail';
 import { createMailSetup, mailSetup, MemoryMailSender, OUTBOX_MAX, resetMailSetup } from '../src/server/mail';
+import { companyLine, TEST_COMPANY } from '../src/server/company';
 import { MAIL_DAY_CAP } from '../src/server/mail-meter';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
@@ -265,7 +266,8 @@ describe('POST /v1/subscribe', () => {
     const links = linksOf(mail);
     expect(links.confirm).toMatch(new RegExp(`^https://site\\.example/subscribe/confirm\\?t=[A-Za-z0-9_-]{43}&lang=${lang}$`));
     expect(links.stop).toBe(`${ORIGIN}/subscribe/stop?t=${stopToken(row!.id as string, SECRET)}&lang=${lang}`);
-    expect(mail.text).toBe([words.hello, '', words.ask, links.confirm, '', words.notYou, '', words.stop, links.stop, '', words.sign, ''].join('\n'));
+    // Off Vercel the stand-in company sells, so the seller's line stands before the signature (legal run Task 10 step 3).
+    expect(mail.text).toBe([words.hello, '', words.ask, links.confirm, '', words.notYou, '', words.stop, links.stop, '', companyLine(TEST_COMPANY), '', words.sign, ''].join('\n'));
     // Each language's mail is its own: no other language's sentence in it.
     for (const other of LANGS.filter((each) => each !== lang)) expect(mail.text).not.toContain(CONFIRM_MAIL_WORDS[other].ask);
   });
