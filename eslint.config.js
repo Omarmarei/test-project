@@ -338,6 +338,12 @@ export default defineConfig(
       'apps/admin/src/generated/**',
       // wrangler dev's bundles and local state (apps/relay).
       '**/.wrangler/**',
+      // Gradle's output and caches in the Android shell (step 100c): copies of the sources, never edited.
+      'platforms/android/**/build/**',
+      'platforms/android/.gradle/**',
+      'platforms/android/.kotlin/**',
+      // A built web bundle copied into the shell before a build (gitignored, like dist/).
+      'platforms/android/app/src/main/assets/web/**',
     ],
   },
   js.configs.recommended,
