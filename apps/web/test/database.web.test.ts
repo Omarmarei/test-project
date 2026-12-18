@@ -175,13 +175,13 @@ describe('the tables', () => {
     const columns = (table: string): string[] => rows.filter((row) => row.table_name === table).map((row) => row.column_name).sort();
     // `noTrial` from step 78x1a: a TV that said "Not now" to its ID. `lockCountry` from step 78x3: the country its trial began in.
     // Step 94c1 (the admin panel's TVs): the block, the latest check, its countries, the VPN date and the failed codes.
-    // `blockedWhy` (legal Task 13): why it is blocked, from the terms' closed list.
-    const tvs = ['blockedAt', 'blockedWhy', 'lastCheckAt', 'lastAppVersion', 'country', 'storeCountry', 'vpnSeenAt', 'failedCodes', 'failedTryAt'];
+    // `blockedWhy` (legal Task 13): why it is blocked, from the terms' closed list; `warnWhy` and `warnUntil`: a warning (terms 20.3).
+    const tvs = ['blockedAt', 'blockedWhy', 'warnWhy', 'warnUntil', 'lastCheckAt', 'lastAppVersion', 'country', 'storeCountry', 'vpnSeenAt', 'failedCodes', 'failedTryAt'];
     expect(columns('Trial')).toStrictEqual(['tvIdHash', 'secretHash', 'platform', 'firstSeen', 'lockFrom', 'lockCountry', 'noTrial', ...tvs].sort());
     // `seatRemovals` from step 78x4: the times of its last 30 days' removals. `syncFloor` from step 80e3: the revision its sync slots start above.
     // `frozenAt`, `refusedJoins` and `lastRefusedJoinAt` from step 94c1: the freeze and the full household's refused joins.
-    // `movedTo`: the household its licences moved to when its code was replaced. `frozenWhy` (legal Task 13): why it is frozen.
-    expect(columns('Household')).toStrictEqual(['id', 'authHash', 'createdAt', 'seatRemovals', 'syncFloor', 'frozenAt', 'frozenWhy', 'refusedJoins', 'lastRefusedJoinAt', 'movedTo'].sort());
+    // `movedTo`: the household its licences moved to when its code was replaced. `frozenWhy` (legal Task 13): why it is frozen; `warnWhy` and `warnUntil`: a warning (terms 20.3).
+    expect(columns('Household')).toStrictEqual(['id', 'authHash', 'createdAt', 'seatRemovals', 'syncFloor', 'frozenAt', 'frozenWhy', 'warnWhy', 'warnUntil', 'refusedJoins', 'lastRefusedJoinAt', 'movedTo'].sort());
     expect(columns('PaymentIssue')).toStrictEqual(['id', 'kind', 'store', 'refHash', 'householdId', 'tvIdHash', 'at', 'amount', 'currency'].sort());
     expect(columns('TvCountry')).toStrictEqual(['tvIdHash', 'country', 'firstSeen', 'lastSeen', 'checks'].sort());
     expect(columns('TermsAgreement')).toStrictEqual(['tvIdHash', 'kind', 'version', 'lang', 'agreedAt', 'receivedAt', 'country', 'storeCountry'].sort());
@@ -642,6 +642,24 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
       expect(await refusal(HOME, ['why-3', now, 'order'])).toStrictEqual({});
     } finally {
       await raw.query(`DELETE FROM "Household" WHERE "id" LIKE 'why-%'`);
+    }
+  });
+
+  it('keep a warning on a TV or a household as a reason from the terms’ closed list with its date, both or neither (terms 20.3, legal Task 13)', async () => {
+    const WARN = 'UPDATE "Trial" SET "warnWhy" = $1, "warnUntil" = $2 WHERE "tvIdHash" = $3';
+    const until = new Date();
+    for (const why of ['business', 'Misuse', '']) expect(await refusal(WARN, [why, until, hash('t')]), why).toStrictEqual({ code: '23514', constraint: 'Trial_warn' });
+    expect(await refusal(WARN, ['misuse', null, hash('t')])).toStrictEqual({ code: '23514', constraint: 'Trial_warn' });
+    expect(await refusal(WARN, [null, until, hash('t')])).toStrictEqual({ code: '23514', constraint: 'Trial_warn' });
+    for (const why of ['order', 'notice', 'security', 'misuse']) expect(await refusal(WARN, [why, until, hash('t')]), why).toStrictEqual({});
+    expect(await refusal(WARN, [null, null, hash('t')])).toStrictEqual({});
+    const HOME = 'INSERT INTO "Household" ("id", "authHash", "warnWhy", "warnUntil") VALUES ($1, \'x\', $2, $3)';
+    try {
+      expect(await refusal(HOME, ['warn-1', 'notice', null])).toStrictEqual({ code: '23514', constraint: 'Household_warn' });
+      expect(await refusal(HOME, ['warn-2', 'seller', until])).toStrictEqual({ code: '23514', constraint: 'Household_warn' });
+      expect(await refusal(HOME, ['warn-3', 'security', until])).toStrictEqual({});
+    } finally {
+      await raw.query(`DELETE FROM "Household" WHERE "id" LIKE 'warn-%'`);
     }
   });
 

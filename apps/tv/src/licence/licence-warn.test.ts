@@ -188,6 +188,13 @@ describe('a notice (legal Task 13: a licence from a stopped code, terms 9.3)', (
     expect(trialWarning(view('trial', { ends: endsIn(3), notice: { kind: 'stopping', until: endsIn(9) } }), NOW, { ends: endsIn(3), bucket: 3 })).toEqual({ days: 9, bucket: 9, page: true });
   });
 
+  it('a warning (terms 20.3) is due the same way, in any state', () => {
+    const warned = (state: 'licensed' | 'trial' | 'locked' | 'exempt'): LicenceView => view(state, { ...(state === 'licensed' ? { kind: 'home' } : {}), notice: { kind: 'warn', why: 'misuse', until: endsIn(14) } });
+    for (const state of ['licensed', 'trial', 'locked', 'exempt'] as const) expect(trialWarning(warned(state), NOW, null), state).toEqual({ days: 14, bucket: 14, page: true });
+    expect(trialWarning(warned('locked'), NOW, { ends: endsIn(14), bucket: 14 })).toBeNull();
+    expect(trialWarning(warned('locked'), NOW + DAY, { ends: endsIn(14), bucket: 14 })).toEqual({ days: 13, bucket: 13, page: true });
+  });
+
   it('opens the Licence page in place of a card, marks the day, and takes the start’s tip', async () => {
     const t = harness();
     t.licence.value = stopping(12);

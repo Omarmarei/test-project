@@ -6,9 +6,11 @@
  * Each write is the panel's preview-and-do: a scope read for the preview, then one UPDATE in the
  * caller's transaction that throws `CountChanged` (rolling back) when what it changed differs from
  * the preview's counts. `lablo_admin` may change only `Trial.blockedAt` and `Household.frozenAt`
- * (migration `20261212130000_lablo_admin_tvs`).
+ * (migration `20261212130000_lablo_admin_tvs`), their reasons, and the warnings (terms 20.3,
+ * `20261229100000_licence_warn`).
  */
-import type { BlockReason } from '@lablo/protocol';
+import type { BlockReason, LicenceWarn } from '@lablo/protocol';
+import { BLOCK_REASONS } from '@lablo/protocol';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import type { MainTx } from './licence-admin';
 import { CountChanged } from './licence-admin';
@@ -89,4 +91,52 @@ export async function setHouseholdFrozenIn(tx: MainTx, householdId: string, froz
   const tvs = counted('tvs', expected?.tvs, await tx.seat.count({ where: { householdId } }));
   const done = await tx.household.updateMany({ where: { id: householdId, frozenAt: frozen ? null : { not: null } }, data: { frozenAt: frozen ? new Date(now) : null, frozenWhy: frozen ? why : null } });
   return { households: counted('households', expected?.households, done.count), tvs };
+}
+
+// --- Warn a TV or a household (terms 20.3, legal Task 13) -----------------------------------------
+
+/** What a warning is on: one TV, or a household (every TV seated in it). */
+export type WarnTarget = { readonly tvIdHash: string } | { readonly householdId: string };
+
+/** A TV or a household as a warning's preview finds it. */
+export interface WarnScope {
+  /** Its warning now, running or past (cleared only by the panel). */
+  readonly warn: LicenceWarn | null;
+  /** The TVs it reaches: 1 for a TV, its seated TVs for a household. */
+  readonly tvs: number;
+  /** Blocked or frozen: its TVs answer blocked, and a blocked TV is never warned. */
+  readonly blocked: boolean;
+}
+
+/** The warning kept in a row, or null (the CHECK keeps both columns or neither). */
+function warnOfRow(row: { readonly warnWhy: string | null; readonly warnUntil: Date | null }): LicenceWarn | null {
+  const why = BLOCK_REASONS.find((one) => one === row.warnWhy);
+  return why === undefined || row.warnUntil === null ? null : { why, until: row.warnUntil.getTime() };
+}
+
+/** The target's warning and reach now; null when no row has the hash or the id. */
+export async function warnScope(client: Client, target: WarnTarget): Promise<WarnScope | null> {
+  if ('tvIdHash' in target) {
+    const trial = await client.trial.findUnique({ where: { tvIdHash: target.tvIdHash }, select: { warnWhy: true, warnUntil: true, blockedAt: true, seat: { select: { household: { select: { frozenAt: true } } } } } });
+    if (trial === null) return null;
+    return { warn: warnOfRow(trial), tvs: 1, blocked: trial.blockedAt !== null || (trial.seat?.household.frozenAt ?? null) !== null };
+  }
+  const household = await client.household.findUnique({ where: { id: target.householdId }, select: { warnWhy: true, warnUntil: true, frozenAt: true } });
+  if (household === null) return null;
+  return { warn: warnOfRow(household), tvs: await client.seat.count({ where: { householdId: target.householdId } }), blocked: household.frozenAt !== null };
+}
+
+/**
+ * Writes the warning (`warn`) on the TV or the household, or clears it (`null`), in the caller's
+ * transaction: one UPDATE of its row. A new warning replaces the one before. Answers how many rows
+ * changed; throws `CountChanged` ('warnings') when that differs from `expected`.
+ */
+export async function setWarnIn(tx: MainTx, target: WarnTarget, warn: LicenceWarn | null, expected: number | null): Promise<number> {
+  const data = { warnWhy: warn?.why ?? null, warnUntil: warn === null ? null : new Date(warn.until) };
+  // A clear changes only a row that has one, so a second clear counts 0.
+  const done =
+    'tvIdHash' in target
+      ? await tx.trial.updateMany({ where: { tvIdHash: target.tvIdHash, ...(warn === null ? { warnWhy: { not: null } } : {}) }, data })
+      : await tx.household.updateMany({ where: { id: target.householdId, ...(warn === null ? { warnWhy: { not: null } } : {}) }, data });
+  return counted('warnings', expected, done.count);
 }

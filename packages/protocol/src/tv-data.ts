@@ -40,6 +40,9 @@ export interface TvHeldRow {
   readonly blockedAt: At;
   /** Why it is blocked (legal Task 13: `BLOCK_REASONS`), or null. */
   readonly blockedWhy: string | null;
+  /** A warning on it (terms 20.3, legal Task 13): its reason (`BLOCK_REASONS`) and the date it runs to, both or neither. */
+  readonly warnWhy: string | null;
+  readonly warnUntil: At;
   readonly lastCheckAt: At;
   readonly lastAppVersion: string | null;
   readonly country: string | null;

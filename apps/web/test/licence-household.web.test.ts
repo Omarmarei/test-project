@@ -6,7 +6,7 @@ import { LICENCE_DEV_SEED_LABEL, STOP_NOTICE_DAYS, licenceTokenDocSchema, licenc
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { leaks } from '../../../e2e/no-plaintext';
-import { setHouseholdFrozenIn, setTvBlockedIn } from '../admin/blocking';
+import { setHouseholdFrozenIn, setTvBlockedIn, setWarnIn } from '../admin/blocking';
 import { stopVoucherIn } from '../admin/licence-admin';
 import * as checkRouteModule from '../src/app/v1/licence/check/route';
 import * as householdRouteModule from '../src/app/v1/licence/household/route';
@@ -442,7 +442,7 @@ describe('a household', () => {
     const sealed = label(home, 'Living room');
     const doc = tokenDoc(await call(createHousehold, 'household', { ...tvBody(tv), ...homeBody(home), label: sealed }));
     expect(doc).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'exempt', seats: 1, serverNow: T0, expiresAt: T0 + WEEK });
-    expect(await client.household.findMany()).toStrictEqual([{ id: home.householdId, authHash: tokenHash(home.auth), createdAt: new Date(T0), seatRemovals: [], syncFloor: 0, frozenAt: null, frozenWhy: null, refusedJoins: 0, lastRefusedJoinAt: null, movedTo: null }]);
+    expect(await client.household.findMany()).toStrictEqual([{ id: home.householdId, authHash: tokenHash(home.auth), createdAt: new Date(T0), seatRemovals: [], syncFloor: 0, frozenAt: null, frozenWhy: null, warnWhy: null, warnUntil: null, refusedJoins: 0, lastRefusedJoinAt: null, movedTo: null }]);
     const rows = await seatRows();
     expect(rows).toStrictEqual([{ id: rows[0]!.id, householdId: home.householdId, tvIdHash: tv.tvIdHash, labelNonce: sealed.nonce, labelCt: sealed.ct, addedAt: new Date(T0), seenAt: new Date(T0) }]);
     expect(rows[0]!.id).toMatch(/^[A-Za-z0-9_-]{21}[AQgw]$/);
@@ -1236,6 +1236,41 @@ describe('block and freeze (step 94c3a)', () => {
     expect(await client.$transaction((tx) => setTvBlockedIn(tx, tv.tvIdHash, false, clock, 1))).toBe(1);
     expect(await client.$transaction((tx) => setTvBlockedIn(tx, tv.tvIdHash, true, clock, 1, 'misuse'))).toBe(1);
     expect(await why(tv)).toBe('misuse');
+  });
+
+  it('sends a warning (`warn`, terms 20.3) while it runs: the TV’s own first, else its household’s, in any state but a block; cleared, none', async () => {
+    const { tv, two, home, code } = await household();
+    expect(tokenDoc(await redeem(tv, code))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
+    const warnOf = async (one: LicenceKeys) => (tokenDoc(await check(one)) as { warn?: unknown }).warn;
+    const until = clock + 14 * DAY;
+    expect(await client.$transaction((tx) => setWarnIn(tx, { householdId: home.householdId }, { why: 'notice', until }, 1))).toBe(1);
+    expect(tokenDoc(await check(two))).toMatchObject({ state: 'licensed', licence: { kind: 'home' }, warn: { why: 'notice', until } });
+    expect(await warnOf(tv)).toStrictEqual({ why: 'notice', until });
+    // The TV's own warning wins over its household's; the other TV keeps the household's.
+    expect(await client.$transaction((tx) => setWarnIn(tx, { tvIdHash: tv.tvIdHash }, { why: 'misuse', until: until - DAY }, 1))).toBe(1);
+    expect(await warnOf(tv)).toStrictEqual({ why: 'misuse', until: until - DAY });
+    expect(await warnOf(two)).toStrictEqual({ why: 'notice', until });
+    // Past its own date the TV gets the household's again; past both, none.
+    clock = until - DAY;
+    expect(await warnOf(tv)).toStrictEqual({ why: 'notice', until });
+    clock = until;
+    expect(await warnOf(tv)).toBeUndefined();
+    expect(await warnOf(two)).toBeUndefined();
+    // A blocked TV is told its block, never a warning.
+    expect(await client.$transaction((tx) => setWarnIn(tx, { tvIdHash: tv.tvIdHash }, { why: 'security', until: clock + DAY }, 1))).toBe(1);
+    expect(await client.$transaction((tx) => setTvBlockedIn(tx, tv.tvIdHash, true, clock, 1, 'misuse'))).toBe(1);
+    expect(tokenDoc(await check(tv))).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, seats: 0, serverNow: clock, expiresAt: clock + WEEK, state: 'locked', blocked: true, why: 'misuse' });
+    expect(await client.$transaction((tx) => setTvBlockedIn(tx, tv.tvIdHash, false, clock, 1))).toBe(1);
+    expect(await warnOf(tv)).toStrictEqual({ why: 'security', until: clock + DAY });
+    // Cleared: none, and a second clear changes nothing.
+    expect(await client.$transaction((tx) => setWarnIn(tx, { tvIdHash: tv.tvIdHash }, null, 1))).toBe(1);
+    expect(await client.$transaction((tx) => setWarnIn(tx, { tvIdHash: tv.tvIdHash }, null, null))).toBe(0);
+    expect(await warnOf(tv)).toBeUndefined();
+    // A TV with no Lablo code, in its trial, gets its own.
+    const alone = newTv();
+    tokenDoc(await check(alone, locked()));
+    expect(await client.$transaction((tx) => setWarnIn(tx, { tvIdHash: alone.tvIdHash }, { why: 'order', until: clock + DAY }, 1))).toBe(1);
+    expect(tokenDoc(await check(alone, locked()))).toMatchObject({ state: 'trial', warn: { why: 'order', until: clock + DAY } });
   });
 
   it('answers every TV of a frozen household `blocked`, refuses a TV that names it (a new one gets no row), and gives the old answers back once unfrozen', async () => {

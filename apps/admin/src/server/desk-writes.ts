@@ -16,8 +16,8 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { BlockReason, LicenceProduct } from '@lablo/protocol';
-import { BLOCK_REASONS, LICENCE_PRODUCTS } from '@lablo/protocol';
-import type { BatchPlan, CountryFlags, MoveCounts, MoveFrom, MoveRefusal, DeskMailOutcome, EnvPriceDrafts, FloorFound, LicenceRef, MailSetup, MainDb, MainTx, PortalTaskFound, PriceChangeFound, PriceCopyFound, PriceEndFound, PricePlan, PriceRefusal, ReceiptStore, WebOrderFound } from '@lablo/web/admin';
+import { BLOCK_REASONS, LICENCE_PRODUCTS, WARN_DAYS_MAX } from '@lablo/protocol';
+import type { BatchPlan, CountryFlags, MoveCounts, MoveFrom, MoveRefusal, DeskMailOutcome, EnvPriceDrafts, FloorFound, LicenceRef, MailSetup, MainDb, MainTx, PortalTaskFound, PriceChangeFound, PriceCopyFound, PriceEndFound, PricePlan, PriceRefusal, ReceiptStore, WarnScope, WarnTarget, WebOrderFound } from '@lablo/web/admin';
 import {
   portalDoneIn,
   portalDoneScope,
@@ -47,6 +47,7 @@ import {
   VOUCHER_KINDS,
   BlobDeleteFailed,
   blockScope,
+  warnScope,
   CountChanged,
   ERASE_TIMEOUT_MS,
   eraseHouseholdIn,
@@ -57,6 +58,7 @@ import {
   freezeScope,
   setHouseholdFrozenIn,
   setTvBlockedIn,
+  setWarnIn,
   normalEmail,
   recipientHash,
   findLicences,
@@ -600,6 +602,63 @@ const freezeWrite = (frozen: boolean): WriteSpec<{ readonly householdId: string;
   run: inTx((tx, found, expected, now) => setHouseholdFrozenIn(tx, found.householdId, frozen, now, { households: expected.households ?? -1, tvs: expected.tvs ?? -1 }, found.why)),
 });
 
+// --- Warn a TV or a household (terms 20.3, legal Task 13) ----------------------------------------------
+
+/** A day in ms: a warning runs whole days from the write. */
+const WARN_DAY_MS = 86_400_000;
+
+/** A warning's target: a TV's hash or a household's id, not both. */
+function warnTargetOf(target: Readonly<Record<string, unknown>>): WarnTarget | null {
+  const { tvIdHash, householdId } = target;
+  if ((tvIdHash === undefined) === (householdId === undefined)) return null;
+  if (typeof tvIdHash === 'string' && DESK_KEY.test(tvIdHash)) return { tvIdHash };
+  return typeof householdId === 'string' && DESK_KEY.test(householdId) ? { householdId } : null;
+}
+
+/** The audit's name for a warning's target: ids and hashes only. */
+const warnAuditOf = (target: WarnTarget): string => ('tvIdHash' in target ? `tv ${target.tvIdHash}` : `household ${target.householdId}`);
+
+/**
+ * Warns a TV, or every TV of a household, before its licence may end for a breach (terms 20.2 and
+ * 20.3): the reason from the terms' closed list and 1 to `WARN_DAYS_MAX` days to put things right,
+ * from the write. Each check carries it while it runs, and the TV opens its Licence page with the
+ * words once a day. A new warning replaces the one before. The preview says how many TVs it reaches
+ * and warns when they answer blocked (a blocked TV is told its block, not the warning).
+ */
+const WARN: WriteSpec<{ readonly target: WarnTarget; readonly why: BlockReason; readonly days: number }, WarnScope & { readonly target: WarnTarget; readonly why: BlockReason; readonly days: number }> = {
+  action: 'warn.set',
+  keys: ['warnings'],
+  parse: (target) => {
+    const on = warnTargetOf(target);
+    const why = BLOCK_REASONS.find((one) => one === target.why);
+    const days = wholeIn(target.days, WARN_DAYS_MAX);
+    return on === null || why === undefined || days === null ? null : { target: on, why, days };
+  },
+  resolve: async (db, { target, why, days }) => {
+    const scope = await warnScope(db, target);
+    return scope === null ? null : { ...scope, target, why, days };
+  },
+  notes: (found): Counts => ({ ...('householdId' in found.target ? { warnedTvs: found.tvs } : {}), ...(found.blocked ? { warnBlocked: 1 } : {}) }),
+  auditTarget: (found) => `${warnAuditOf(found.target)} ${found.why} ${found.days} days`,
+  count: () => Promise.resolve({ warnings: 1 }),
+  run: inTx(async (tx, found, expected, now) => ({ warnings: await setWarnIn(tx, found.target, { why: found.why, until: now + found.days * WARN_DAY_MS }, expected.warnings ?? -1) })),
+};
+
+/** Ends a warning early (put right, or a mistake): the TV's next check carries none. */
+const UNWARN: WriteSpec<WarnTarget, WarnScope & { readonly target: WarnTarget }> = {
+  action: 'warn.clear',
+  keys: ['warnings'],
+  parse: warnTargetOf,
+  resolve: async (db, target) => {
+    const scope = await warnScope(db, target);
+    return scope === null ? null : { ...scope, target };
+  },
+  refuse: (found) => (found.warn === null ? 'already' : null),
+  auditTarget: (found) => warnAuditOf(found.target),
+  count: () => Promise.resolve({ warnings: 1 }),
+  run: inTx(async (tx, found, expected) => ({ warnings: await setWarnIn(tx, found.target, null, expected.warnings ?? -1) })),
+};
+
 // --- Move licences to another household -----------------------------------------------------------------
 
 /**
@@ -818,6 +877,8 @@ export const DESK_WRITES = {
   unblock: blockWrite(false),
   freeze: freezeWrite(true),
   unfreeze: freezeWrite(false),
+  warn: WARN,
+  unwarn: UNWARN,
   move: MOVE,
   make: MAKE,
   batchClose: BATCH_CLOSE,

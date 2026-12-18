@@ -58,10 +58,14 @@ import {
   unblockPreviewAction,
   unfreezeAction,
   unfreezePreviewAction,
+  unwarnAction,
+  unwarnPreviewAction,
   voucherCloseAction,
   voucherClosePreviewAction,
   voucherStopAction,
   voucherStopPreviewAction,
+  warnAction,
+  warnPreviewAction,
 } from '../app/actions';
 import type { Counts, DeskWrite as WriteName, DoAnswer, PreviewAnswer } from '../server/desk-writes';
 import type { Refused } from '../server/refusal';
@@ -84,6 +88,8 @@ const CALLS: Readonly<Record<WriteName, { readonly preview: Call<PreviewAnswer>;
   unblock: { preview: unblockPreviewAction, write: unblockAction },
   freeze: { preview: freezePreviewAction, write: freezeAction },
   unfreeze: { preview: unfreezePreviewAction, write: unfreezeAction },
+  warn: { preview: warnPreviewAction, write: warnAction },
+  unwarn: { preview: unwarnPreviewAction, write: unwarnAction },
   move: { preview: licenceMovePreviewAction, write: licenceMoveAction },
   make: { preview: batchMakePreviewAction, write: batchMakeAction },
   batchClose: { preview: batchClosePreviewAction, write: batchCloseAction },

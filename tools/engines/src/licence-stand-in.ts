@@ -153,6 +153,8 @@ interface StandInToken {
   readonly refund?: TokenRefund;
   /** A `licensed` token's `stopping` (terms 9.3, legal Task 13): the licence came from a stopped code and ends then. */
   readonly stopping?: number;
+  /** The token's `warn` (terms 20.3, legal Task 13), in any state: a warning with its reason, until its date. */
+  readonly warn?: { readonly why: BlockReason; readonly until: number };
 }
 
 /** What the next checks get: a token's state, or a status. */
@@ -569,7 +571,7 @@ export class LicenceStandIn {
     if (next === null) return [503, '{"error":"unavailable"}'];
     if ('status' in next) return [next.status, '{"error":"stand-in"}'];
     const serverNow = next.at ?? this.now();
-    const base = { v: 1, tvIdHash: tokenHash(tvId), state: next.state, seats: next.seats ?? 0, serverNow, expiresAt: serverNow + (next.holdMs ?? HOLD_MS), ...(next.codeLicence === undefined ? {} : { codeLicence: next.codeLicence }) };
+    const base = { v: 1, tvIdHash: tokenHash(tvId), state: next.state, seats: next.seats ?? 0, serverNow, expiresAt: serverNow + (next.holdMs ?? HOLD_MS), ...(next.codeLicence === undefined ? {} : { codeLicence: next.codeLicence }), ...(next.warn === undefined ? {} : { warn: next.warn }) };
     const doc = next.state === 'trial' ? { ...base, trialEnds: next.trialEnds } : next.state === 'licensed' ? { ...base, licence: next.licence, ...(next.refund === undefined ? {} : { refund: next.refund }), ...(next.stopping === undefined ? {} : { stopping: next.stopping }) } : next.state === 'locked' && next.blocked === true ? { ...base, blocked: true, ...(next.why === undefined ? {} : { why: next.why }) } : base;
     return [200, JSON.stringify(signLicenceToken(JSON.stringify(doc), DEV_KEYS.secretKey))];
   }

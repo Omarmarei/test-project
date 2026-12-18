@@ -38,6 +38,9 @@ const WRITE_COUNT_WORDS: Readonly<Record<string, Readonly<Record<string, readonl
   unblock: { tvs: ['TV unblocked', 'TVs unblocked'] },
   freeze: { households: ['household frozen', 'households frozen'], tvs: ['TV seated in it answering blocked', 'TVs seated in it answering blocked'] },
   unfreeze: { households: ['household unfrozen', 'households unfrozen'], tvs: ['TV seated in it answering as before', 'TVs seated in it answering as before'] },
+  // A warning (terms 20.3, legal Task 13).
+  warn: { warnings: ['warning written', 'warnings written'] },
+  unwarn: { warnings: ['warning ended', 'warnings ended'] },
   // Licences moved to another household.
   move: { licences: ['licence moved', 'licences moved'], seats: ['TV off the old code', 'TVs off the old code'] },
   // A new batch (step 94d2).
@@ -416,6 +419,8 @@ export const WORDS = {
     tvColumns: ['TV number', 'Platform', 'Added', 'Last seen', 'First seen', 'Locked from', 'Lock country', 'No trial', 'Covered by', 'Blocked', 'Last check', 'App version', 'Country'],
     frozen: (at: string): string => `Frozen ${at}: every TV in it answers “blocked”, and no TV can join it.`,
     notFrozen: 'Not frozen.',
+    /** Terms 20.3 (legal Task 13): the warning on the household. */
+    warnHeading: 'Warning',
     freezeHeading: 'Freeze',
     issuesHeading: 'Payment issues (refused, asked back, or cancelled at Samsung)',
     noIssues: 'None.',
@@ -483,6 +488,8 @@ export const WORDS = {
     checks: ['Blocked', 'Last check', 'App version', 'Country', 'Store country', 'VPN address seen'],
     householdFrozen: (at: string): string => `Its household was frozen ${at}: it answers “blocked” until the household is unfrozen.`,
     blockHeading: 'Block',
+    /** Terms 20.3 (legal Task 13): the warning on the TV. */
+    warnHeading: 'Warning',
     agreementsHeading: 'What it agreed to',
     noAgreements: 'Nothing yet: a TV sends it with its first licence check after setup.',
     agreementColumns: ['Text', 'Version', 'Language', 'Agreed (the TV’s clock)', 'Received', 'Country by address', 'Country by store'],
@@ -988,9 +995,18 @@ export const WORDS = {
     unblock: 'Unblock this TV (its next check answers as before)',
     freeze: 'Freeze this household (every TV in it answers “blocked”; no TV can join)',
     unfreeze: 'Unfreeze this household (its TVs answer as before at their next check)',
+    /** Terms 20.2 and 20.3 (legal Task 13): the warning before a licence ends for a breach. */
+    warnTv: 'Warn this TV (its Licence page opens with the reason and the date once a day, from its next check: within 12 hours of use)',
+    warnHousehold: 'Warn every TV of this household (each Licence page opens with the reason and the date once a day, from its next check)',
+    warnDays: 'Days to put it right (1 to 60)',
+    unwarn: 'End the warning (its TVs are no longer told at their next check)',
+    noWarning: 'No warning.',
+    warning: (why: string, until: string, running: boolean): string => `Warned (${why}) until ${until}${running ? '' : ', now past'}.`,
     notes: (notes: Readonly<Record<string, number>>): string[] => [
       ...((notes.paidLicences ?? 0) > 0 ? [`${notes.paidLicences} of its licences aren’t refunded: erasing deletes their licence rows (the store, kind and dates); a website sale’s order and its code stay.`] : []),
       ...((notes.recentPayments ?? 0) > 0 ? ['A payment was started in the last 7 days. If it is paid after the erase, Paymentwall’s message finds no household and is sent again every 30 minutes.'] : []),
+      ...(notes.warnedTvs !== undefined ? [`It reaches the ${notes.warnedTvs} ${notes.warnedTvs === 1 ? 'TV' : 'TVs'} seated in it now, and any that join while it runs.`] : []),
+      ...((notes.warnBlocked ?? 0) > 0 ? ['It is blocked or frozen: its TVs are told the block, not the warning, until it is lifted.'] : []),
       ...((notes.frozenHousehold ?? 0) > 0 ? ['Its household is frozen: this TV answers “blocked” until the household is unfrozen, whatever its own block says.'] : []),
       ...((notes.lostKey ?? 0) > 0
         ? [`${notes.lostKey} ${notes.lostKey === 1 ? 'code that still redeems is' : 'codes that still redeem are'} sealed with a key the panel doesn’t hold: ${notes.lostKey === 1 ? 'it stays' : 'they stay'} as before, still redeem${notes.lostKey === 1 ? 's' : ''}, and can’t be shown.`]

@@ -62,7 +62,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { sha256, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
 import type { CodeLicence, Licence, LicencePolicy, LicenceProduct, LicenceTokenDoc, LicenceTokenResponse, OfferedCountries, RuleInput, Seat, SeatRemoveRefusal, TokenRefund } from '@lablo/protocol';
-import type { BlockReason } from '@lablo/protocol';
+import type { BlockReason, LicenceWarn } from '@lablo/protocol';
 import {
   BLOCK_REASONS,
   STOP_NOTICE_DAYS,
@@ -592,8 +592,26 @@ export function trialStateAt(lockFrom: number, noTrial: boolean, trialDays: numb
  * A TV `refusalOf` refuses (step 94c3a) is `locked` with `blocked: true`, whatever it holds, and
  * its trial's lock-on date isn't written; `why` (legal Task 13, `blockWhyOf`) when the block has one.
  * A licence from a code the panel stopped counts until its end and carries `stopping` (terms 9.3,
- * `stoppingOf`; the first such answer starts its 30 days).
+ * `stoppingOf`; the first such answer starts its 30 days). A warning (terms 20.3, `warnOf`) rides
+ * in any other answer while it runs.
  */
+/**
+ * The warning on a TV while it runs (terms 20.3, legal Task 13), for its token: its own
+ * (`Trial.warnWhy`, `warnUntil`) first, else its household's; null when neither runs past `now`.
+ */
+export async function warnOf(client: Pick<PrismaClient, '$queryRaw'>, tvIdHash: string, householdId: string | null, now: number): Promise<LicenceWarn | null> {
+  const at = new Date(now);
+  const rows = await client.$queryRaw<{ why: string; until: Date }[]>`
+    SELECT "why", "until" FROM (
+      SELECT 0 AS "rank", "warnWhy" AS "why", "warnUntil" AS "until" FROM "Trial" WHERE "tvIdHash" = ${tvIdHash}::text AND "warnUntil" > ${at}
+      UNION ALL
+      SELECT 1 AS "rank", "warnWhy" AS "why", "warnUntil" AS "until" FROM "Household" WHERE "id" = ${householdId}::text AND "warnUntil" > ${at}
+    ) AS "warns" ORDER BY "rank" LIMIT 1`;
+  const row = rows[0];
+  const why = row === undefined ? undefined : BLOCK_REASONS.find((reason) => reason === row.why);
+  return row === undefined || why === undefined ? null : { why, until: row.until.getTime() };
+}
+
 export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput, now: number): Promise<LicenceTokenResponse> {
   const client = deps.db();
   const seated = await client.seat.updateManyAndReturn({ where: { tvIdHash: tv.tvIdHash }, data: { seenAt: new Date(now) }, select: { householdId: true } });
@@ -624,7 +642,9 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
     const doc: LicenceTokenDoc = { v: 1, tvIdHash: tv.tvIdHash, seats: 0, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, state: 'locked', blocked: true, ...(why === null ? {} : { why }) };
     return signLicenceToken(JSON.stringify(doc), deps.signer.secretKey);
   }
-  const base = { v: 1 as const, tvIdHash: tv.tvIdHash, seats, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, ...(codeLicence === null ? {} : { codeLicence }) };
+  // Terms 20.3: a warning on this TV or its household rides in every state but a block.
+  const warn = await warnOf(client, tv.tvIdHash, householdId, now);
+  const base = { v: 1 as const, tvIdHash: tv.tvIdHash, seats, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, ...(codeLicence === null ? {} : { codeLicence }), ...(warn === null ? {} : { warn }) };
   let doc: LicenceTokenDoc;
   if (step.state === 'licensed') {
     const paid = await paidLicencesOf(client, tv.tvIdHash, householdId);

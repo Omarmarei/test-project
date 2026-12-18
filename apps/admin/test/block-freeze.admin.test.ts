@@ -335,3 +335,67 @@ describe('block and freeze, every write (step 94c3b)', () => {
     expect(await auditRows()).toStrictEqual([]);
   });
 });
+
+describe('warn a TV or a household (terms 20.3, legal Task 13)', () => {
+  const warnOf = async (tvIdHash: string) => owner.trial.findUniqueOrThrow({ where: { tvIdHash }, select: { warnWhy: true, warnUntil: true } });
+  const houseWarn = async () => owner.household.findUniqueOrThrow({ where: { id: HOUSE }, select: { warnWhy: true, warnUntil: true } });
+
+  it('writes the reason and the days from the clock on a TV, audited start then ok; a new one replaces it; the end clears it', async () => {
+    const target = { tvIdHash: TV_3, why: 'notice', days: '14' };
+    expect(await actions.warnPreviewAction({ target })).toStrictEqual({ ok: true, counts: { warnings: 1 }, alone: [], notes: {} });
+    expect(await auditRows()).toStrictEqual([]);
+    clock += 60_000;
+    expect(await actions.warnAction({ target, counts: { warnings: 1 }, reason: REASON })).toStrictEqual({ ok: true, counts: { warnings: 1 }, alone: [] });
+    expect(await warnOf(TV_3)).toStrictEqual({ warnWhy: 'notice', warnUntil: new Date(clock + 14 * DAY) });
+    await expectAudited('warn.set', `tv ${TV_3} notice 14 days`, { warnings: 1 }, 'ok', { counts: { warnings: 1 } });
+
+    mark = await lastAudit();
+    expect(await actions.warnAction({ target: { ...target, why: 'misuse', days: '1' }, counts: { warnings: 1 }, reason: REASON })).toStrictEqual({ ok: true, counts: { warnings: 1 }, alone: [] });
+    expect(await warnOf(TV_3)).toStrictEqual({ warnWhy: 'misuse', warnUntil: new Date(clock + DAY) });
+
+    mark = await lastAudit();
+    expect(await actions.unwarnPreviewAction({ target: { tvIdHash: TV_3 } })).toStrictEqual({ ok: true, counts: { warnings: 1 }, alone: [] });
+    expect(await actions.unwarnAction({ target: { tvIdHash: TV_3 }, counts: { warnings: 1 }, reason: REASON })).toStrictEqual({ ok: true, counts: { warnings: 1 }, alone: [] });
+    expect(await warnOf(TV_3)).toStrictEqual({ warnWhy: null, warnUntil: null });
+    await expectAudited('warn.clear', `tv ${TV_3}`, { warnings: 1 }, 'ok', { counts: { warnings: 1 } });
+    // Nothing to end now: refused, nothing audited.
+    mark = await lastAudit();
+    expect(await actions.unwarnPreviewAction({ target: { tvIdHash: TV_3 } })).toStrictEqual({ ok: false, reason: 'already' });
+    expect(await auditRows()).toStrictEqual([]);
+  });
+
+  it('on a household says how many TVs it reaches, and that a frozen one’s TVs are told the freeze instead', async () => {
+    const target = { householdId: HOUSE, why: 'security', days: '30' };
+    expect(await actions.warnPreviewAction({ target })).toStrictEqual({ ok: true, counts: { warnings: 1 }, alone: [], notes: { warnedTvs: 2 } });
+    expect(await actions.warnAction({ target, counts: { warnings: 1 }, reason: REASON })).toStrictEqual({ ok: true, counts: { warnings: 1 }, alone: [] });
+    expect(await houseWarn()).toStrictEqual({ warnWhy: 'security', warnUntil: new Date(clock + 30 * DAY) });
+    // The TVs' own rows are untouched: the check reads the household's.
+    expect(await warnOf(TV_1)).toStrictEqual({ warnWhy: null, warnUntil: null });
+    await owner.household.update({ where: { id: HOUSE }, data: { frozenAt: ago(1) } });
+    expect(await actions.warnPreviewAction({ target })).toStrictEqual({ ok: true, counts: { warnings: 1 }, alone: [], notes: { warnedTvs: 2, warnBlocked: 1 } });
+    await owner.trial.update({ where: { tvIdHash: TV_3 }, data: { blockedAt: ago(1) } });
+    expect(await actions.warnPreviewAction({ target: { tvIdHash: TV_3, why: 'misuse', days: '7' } })).toStrictEqual({ ok: true, counts: { warnings: 1 }, alone: [], notes: { warnBlocked: 1 } });
+  });
+
+  it('refuses a reason off the terms’ list, days outside 1 to 60, both targets or none, and a TV that isn’t there', async () => {
+    for (const bad of [
+      { tvIdHash: TV_3, why: 'business', days: '7' },
+      { tvIdHash: TV_3, why: 'misuse', days: '0' },
+      { tvIdHash: TV_3, why: 'misuse', days: '61' },
+      { tvIdHash: TV_3, why: 'misuse', days: 7 },
+      { tvIdHash: TV_3, householdId: HOUSE, why: 'misuse', days: '7' },
+      { why: 'misuse', days: '7' },
+    ]) {
+      expect((await actions.warnPreviewAction({ target: bad })).ok, JSON.stringify(bad)).toBe(false);
+    }
+    expect(await actions.warnPreviewAction({ target: { tvIdHash: `q9${'Z'.repeat(41)}`, why: 'misuse', days: '7' } })).toMatchObject({ ok: false });
+    expect(await actions.warnPreviewAction({ target: { tvIdHash: TV_3, why: 'misuse', days: '60' } })).toMatchObject({ ok: true });
+    expect(await warnOf(TV_3)).toStrictEqual({ warnWhy: null, warnUntil: null });
+  });
+
+  it('a write without a fresh step-up is refused and writes nothing', async () => {
+    clock += STEP_UP_MS + 1;
+    expect(await actions.warnAction({ target: { tvIdHash: TV_3, why: 'misuse', days: '7' }, counts: { warnings: 1 }, reason: REASON })).toMatchObject({ ok: false });
+    expect(await warnOf(TV_3)).toStrictEqual({ warnWhy: null, warnUntil: null });
+  });
+});

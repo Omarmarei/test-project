@@ -659,7 +659,7 @@ test('a TV blocked and unblocked, a household frozen, and the abuse watch with o
    * One desk write on the page: the preview's counts, a reason, "Do it". The write refreshes the
    * page, which swaps the form for its opposite (`then`: Block for Unblock, Freeze for Unfreeze).
    */
-  async function write(name: 'block' | 'unblock' | 'freeze', then: 'block' | 'unblock' | 'unfreeze', label: string, counts: Readonly<Record<string, number>>, reason: string): Promise<void> {
+  async function write(name: 'block' | 'unblock' | 'freeze' | 'unwarn', then: 'block' | 'unblock' | 'unfreeze' | 'warn', label: string, counts: Readonly<Record<string, number>>, reason: string): Promise<void> {
     const form = page.getByTestId(name);
     await form.getByRole('button', { name: label }).click();
     await expect(page.getByTestId(`${name}-counts`)).toHaveText(WORDS.deskWrite.counts(counts, false, name));
@@ -685,6 +685,24 @@ test('a TV blocked and unblocked, a household frozen, and the abuse watch with o
   expect(await mainRows(blocked)).toStrictEqual([{ blocked: false }]);
   await page.reload();
   await expect(checksRow.first()).toHaveText(WORDS.desk.dash);
+
+  // A warning (terms 20.3, legal Task 13): a reason and the days to put it right, then its end.
+  await expect(page.getByTestId('tv-warning')).toHaveText(WORDS.deskWrite.noWarning);
+  await expect(page.getByTestId('unwarn')).toHaveCount(0);
+  await page.getByTestId('warn-why').selectOption('notice');
+  await page.getByTestId('warn-days').fill('7');
+  const warnForm = page.getByTestId('warn');
+  await warnForm.getByRole('button', { name: WORDS.deskWrite.warnTv }).click();
+  await expect(page.getByTestId('warn-counts')).toHaveText(WORDS.deskWrite.counts({ warnings: 1 }, false, 'warn'));
+  await warnForm.getByRole('textbox').fill('A notice names a source used on this TV');
+  await warnForm.getByRole('button', { name: WORDS.deskWrite.confirm }).click();
+  await expect(page.getByTestId('unwarn')).toBeVisible();
+  await expect(page.getByTestId('tv-warning')).toHaveText(new RegExp(`^Warned \\(${WORDS.deskWrite.whys.notice ?? ''}\\) until .* UTC\\.$`));
+  expect(await mainRows(`SELECT "warnWhy", ("warnUntil" - now() BETWEEN interval '6 days 23 hours' AND interval '7 days') AS "days" FROM "Trial" WHERE "tvIdHash" = '${WATCH_TV}'`)).toStrictEqual([{ warnWhy: 'notice', days: true }]);
+  await shot(page, info, '15b-tv-warned');
+  await write('unwarn', 'warn', WORDS.deskWrite.unwarn, { warnings: 1 }, 'Put right');
+  await expect(page.getByTestId('tv-warning')).toHaveText(WORDS.deskWrite.noWarning);
+  expect(await mainRows(`SELECT "warnWhy" FROM "Trial" WHERE "tvIdHash" = '${WATCH_TV}'`)).toStrictEqual([{ warnWhy: null }]);
 
   // The household's page: Freeze counts it and its seated TV; its TV's page then says it is frozen.
   await page.goto(`/household/${WATCH_HOUSEHOLD}`);

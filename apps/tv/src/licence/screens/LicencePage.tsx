@@ -77,6 +77,25 @@ const BLOCKED_WHY: Readonly<Record<NonNullable<LicenceView['why']>, MessageKey>>
   misuse: 'licence.blockedMisuse',
 };
 
+/** Each reason for a warning in words (terms 20.3; legal Task 13). */
+const WARN_WHY: Readonly<Record<NonNullable<LicenceView['why']>, MessageKey>> = {
+  order: 'licence.warnOrder',
+  notice: 'licence.warnNotice',
+  security: 'licence.warnSecurity',
+  misuse: 'licence.warnMisuse',
+};
+
+/**
+ * A warning on the TV or its household (terms 20.3: the reason and the time to put it right), or
+ * null: the reason, the date, what may follow and where to write. It takes the place of the
+ * state's own line while it runs.
+ */
+export function warnLine(i18n: AppI18n, view: LicenceView): string | null {
+  const notice = view.notice;
+  if (notice === undefined || notice.kind !== 'warn') return null;
+  return `${i18n.t(WARN_WHY[notice.why])} ${i18n.t('licence.warnUntil', { date: i18n.date(new Date(notice.until), 'full'), email: LEGAL_CONTACT })}`;
+}
+
 /** Why the TV is blocked (the token's `why`), or that it is, for a block without a reason. */
 export function blockedLine(i18n: AppI18n, why: LicenceView['why']): string {
   return i18n.t(why === undefined ? 'licence.blocked' : BLOCKED_WHY[why]);
@@ -102,8 +121,18 @@ function lockedLine(i18n: AppI18n, view: LicenceView): string {
   return i18n.t(view.before === true && reason === 'over' ? 'licence.trialBefore' : 'licence.over');
 }
 
-/** The state in words at `clock` (the TV's: the days count on the trusted clock, as the chip's). */
+/**
+ * The state in words at `clock` (the TV's: the days count on the trusted clock, as the chip's). A
+ * warning (`warnLine`) takes the line's place, after a locked TV's own line.
+ */
 export function licenceText(i18n: AppI18n, view: LicenceView | null, clock: number): LicenceText {
+  const text = stateText(i18n, view, clock);
+  const warned = view === null ? null : warnLine(i18n, view);
+  if (warned === null) return text;
+  return { ...text, line: view?.state === 'locked' ? `${text.line} ${warned}` : warned };
+}
+
+function stateText(i18n: AppI18n, view: LicenceView | null, clock: number): LicenceText {
   const { t } = i18n;
   if (view === null) return { heading: t('licence.unknown'), line: t('licence.unknownLine'), seats: null, elsewhere: null };
   const seats = view.seats > 0 ? t('licence.seats', { n: view.seats, max: LICENCE_SEAT_LIMIT }) : null;
@@ -112,7 +141,7 @@ export function licenceText(i18n: AppI18n, view: LicenceView | null, clock: numb
   if (view.state === 'licensed') {
     // Legal Task 13: a licence from a code the panel stopped (terms 9.3) says when it ends and where to write.
     const stop = view.notice;
-    const line = stop === undefined ? null : t('licence.stopping', { date: i18n.date(new Date(stop.until), 'full'), email: LEGAL_CONTACT });
+    const line = stop?.kind !== 'stopping' ? null : t('licence.stopping', { date: i18n.date(new Date(stop.until), 'full'), email: LEGAL_CONTACT });
     // Decision 20 (step 90b3): a One or a Home, paid once; a pass voucher ends.
     if (view.ends === null) return view.kind === 'one' ? { heading: t('licence.one'), line: line ?? t('licence.oneLine'), seats, elsewhere } : { heading: t('licence.home'), line: line ?? t('licence.homeLine'), seats, elsewhere };
     const days = licenceDaysLeft(view, clock);

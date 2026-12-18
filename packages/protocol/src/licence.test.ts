@@ -184,6 +184,18 @@ describe('the token', () => {
     expect(licenceTokenDocSchema3da5dda5.parse({ ...doc, why: 'notice' })).not.toHaveProperty('why');
   });
 
+  it('keeps a warning (`warn`: a reason and a date) in any state (terms 20.3, legal Task 13); a build from before drops it', () => {
+    const doc = JSON.parse(blockedDoc) as Record<string, unknown>;
+    const { blocked: _blocked, why: _why, ...plain } = doc;
+    const warn = { why: 'misuse', until: 1_900_000_000_000 };
+    for (const state of [{ state: 'locked' }, { state: 'exempt' }, { state: 'licensed', licence: { kind: 'one' } }, { state: 'trial', trialEnds: 1_900_000_000_000 }]) {
+      expect(licenceTokenDocSchema.parse({ ...plain, ...state, warn }), state.state).toMatchObject({ ...state, warn });
+    }
+    expect(licenceTokenDocSchema.parse(plain)).not.toHaveProperty('warn');
+    for (const bad of [{ why: 'business', until: 1 }, { why: 'misuse' }, { until: 1 }, { why: 'misuse', until: -1 }]) expect(licenceTokenDocSchema.safeParse({ ...plain, warn: bad }).success, JSON.stringify(bad)).toBe(false);
+    expect(licenceTokenDocSchema3da5dda5.parse({ ...plain, warn })).not.toHaveProperty('warn');
+  });
+
   it('reads as plain `locked` on a build from before step 94c3a (a frozen copy of its schema): the TV locks', () => {
     const old = licenceTokenDocSchema3da5dda5.parse(JSON.parse(blockedDoc));
     expect(old).toStrictEqual({ v: 1, tvIdHash: 'x'.repeat(42) + 'w', seats: 0, serverNow: 1_000, expiresAt: 2_000, state: 'locked' });

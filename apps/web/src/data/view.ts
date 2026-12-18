@@ -30,12 +30,19 @@ const PLATFORMS: Readonly<Record<string, string>> = { tizen: 'Samsung', webos: '
 const STORES: Readonly<Record<string, string>> = { samsung: 'Samsung', paymentwall: 'Paymentwall', fake: 'Test' };
 const LANGUAGES: Readonly<Record<string, string>> = { en: 'English', ar: 'العربية', fr: 'Français', es: 'Español' };
 const PRODUCTS: Readonly<Record<string, MessageKey>> = { one: 'buy.one', home: 'buy.home', upgrade: 'buy.upgrade', pass: 'receipt.pass' };
+/** A block's or a warning's reason in words (legal Task 13: `BLOCK_REASONS`). */
+const WHYS: Readonly<Record<string, MessageKey>> = { order: 'data.whyOrder', notice: 'data.whyNotice', security: 'data.whySecurity', misuse: 'data.whyMisuse' };
 
 /** The sections in `lang`; empty when nothing is kept. */
 export function dataSections(lang: Lang, held: TvHeld): readonly DataSection[] {
   const day = (at: number): string => receiptDate(lang, at);
   const row = (id: string, label: MessageKey, value: string, dir?: 'ltr'): DataRow => ({ id, label: t(lang, label), value, ...(dir === undefined ? {} : { dir }) });
   const country = (code: string): string => countryName(lang, code);
+  // A date with its reason beside it, when one is kept (a block from before the reasons has none).
+  const withWhy = (date: string, why: string | null): string => {
+    const key = why === null ? undefined : WHYS[why];
+    return key === undefined ? date : t(lang, 'data.whyValue', { date, why: t(lang, key) });
+  };
   const sections: DataSection[] = [];
   const tv = held.tv;
   if (tv !== null) {
@@ -43,7 +50,8 @@ export function dataSections(lang: Lang, held: TvHeld): readonly DataSection[] {
     if (tv.lockFrom !== null) rows.push(row('trial', 'data.trial', day(tv.lockFrom)));
     if (tv.lockCountry !== null) rows.push(row('trialCountry', 'data.trialCountry', country(tv.lockCountry)));
     if (tv.noTrial) rows.push(row('noTrial', 'data.noTrial', t(lang, 'data.noTrialValue')));
-    if (tv.blockedAt !== null) rows.push(row('blocked', 'data.blocked', day(tv.blockedAt)));
+    if (tv.blockedAt !== null) rows.push(row('blocked', 'data.blocked', withWhy(day(tv.blockedAt), tv.blockedWhy)));
+    if (tv.warnUntil !== null) rows.push(row('warned', 'data.warned', withWhy(day(tv.warnUntil), tv.warnWhy)));
     if (tv.lastCheckAt !== null) rows.push(row('lastCheck', 'data.lastCheck', day(tv.lastCheckAt)));
     if (tv.lastAppVersion !== null) rows.push(row('appVersion', 'data.appVersion', tv.lastAppVersion, 'ltr'));
     if (tv.country !== null) rows.push(row('country', 'data.country', country(tv.country)));

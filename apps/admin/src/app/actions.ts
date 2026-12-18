@@ -112,6 +112,16 @@ export const unfreezePreviewAction = guardedAction('session', 'household.unfreez
 
 export const unfreezeAction = guardedAction('write', 'household.unfreeze', ({ deps, session }, input) => doWrite('unfreeze', deps, session, panelMainDb(), input));
 
+// A warning on a TV or a household before a licence may end for a breach (terms 20.3, legal Task 13).
+
+export const warnPreviewAction = guardedAction('session', 'warn.set.preview', (_context, input) => previewWrite('warn', panelMainDb(), input));
+
+export const warnAction = guardedAction('write', 'warn.set', ({ deps, session }, input) => doWrite('warn', deps, session, panelMainDb(), input));
+
+export const unwarnPreviewAction = guardedAction('session', 'warn.clear.preview', (_context, input) => previewWrite('unwarn', panelMainDb(), input));
+
+export const unwarnAction = guardedAction('write', 'warn.clear', ({ deps, session }, input) => doWrite('unwarn', deps, session, panelMainDb(), input));
+
 export const licenceMovePreviewAction = guardedAction('session', 'licence.move.preview', (_context, input) => previewWrite('move', panelMainDb(), input));
 
 export const licenceMoveAction = guardedAction('write', 'licence.move', ({ deps, session }, input) => doWrite('move', deps, session, panelMainDb(), input));

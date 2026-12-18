@@ -244,6 +244,18 @@ describe('the Licence page’s words', () => {
     expect(licenceText(en, view('licensed', { kind: 'home' }), T0).line).not.toBe(words);
   });
 
+  it('says a warning’s reason, its date, what may follow and where to write (terms 20.3, legal Task 13), in any state; a locked TV keeps its own line first', () => {
+    const until = T0 + 14 * 86_400_000;
+    const date = en.date(new Date(until), 'full');
+    const after = `Please put this right by ${date}. If it goes on, we may block this TV or end its licence. If you think this is a mistake, write to ${LEGAL_CONTACT} with this TV's number.`;
+    const warn = (why: 'order' | 'notice' | 'security' | 'misuse') => ({ kind: 'warn', why, until }) as const;
+    expect(licenceText(en, view('licensed', { kind: 'home', notice: warn('misuse') }), T0)).toEqual({ heading: 'Home licence', line: `We have seen misuse on this TV, as our terms describe it. ${after}`, seats: null, elsewhere: null });
+    expect(licenceText(en, view('trial', { ends: T0 + 30 * 86_400_000, notice: warn('notice') }), T0).line).toBe(`We have a notice, or facts we hold, that a source used on this TV offers content without the right to do so. ${after}`);
+    expect(licenceText(en, view('exempt', { notice: warn('security') }), T0).line).toBe(`A use of Lablo on this TV puts the security of its users, of Lablo or of others at risk. ${after}`);
+    expect(licenceText(en, view('locked', { reason: 'over', notice: warn('order') }), T0).line).toBe(`Your free trial has ended. An official order or a law obliges us to ask you to stop a use of Lablo on this TV. ${after}`);
+    expect(licenceText(ar, view('licensed', { kind: 'one', notice: warn('misuse') }), T0).line).toBe(`${AR['licence.warnMisuse']} ${AR['licence.warnUntil'].replace('{date}', ar.date(new Date(until), 'full')).replace('{email}', LEGAL_CONTACT)}`);
+  });
+
   it('says that our server is down, in place of the failed check’s line, on a TV with a licence only; never with a lock', () => {
     const page = (shown: LicenceView, check: LicenceCheck = 'idle') => LicencePageView({ i18n: en, view: shown, check, clock: T0, button: () => idle });
     const words = "Lablo's server isn't answering. There is nothing to do: your licence goes on.";

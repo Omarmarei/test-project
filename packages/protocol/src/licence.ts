@@ -100,6 +100,16 @@ export type BlockReason = (typeof BLOCK_REASONS)[number];
  * that already works goes on for 30 days from then, and then ends").
  */
 export const STOP_NOTICE_DAYS = 30;
+
+/**
+ * The longest time a warning gives to put things right (terms 20.3: "a reasonable time"): the
+ * panel's warning on a TV or a household runs 1 to this many days.
+ */
+export const WARN_DAYS_MAX = 60;
+
+/** A warning on the TV (terms 20.3, legal Task 13): its reason and the date it runs to. */
+export const licenceWarnSchema = z.object({ why: z.enum(BLOCK_REASONS), until: epochMs });
+export type LicenceWarn = z.infer<typeof licenceWarnSchema>;
 export type LicenceState = (typeof LICENCE_STATES)[number];
 
 /** The languages a TV asks in (./legal-common.ts's `LegalLang`). */
@@ -336,6 +346,8 @@ const tokenFields = {
   expiresAt: epochMs,
   /** What the TV's code holds (decision 20, RELAY step 90b1), whether or not it covers this TV. */
   codeLicence: z.optional(codeLicenceSchema),
+  /** A warning on this TV or its household while it runs (terms 20.3, legal Task 13); a build that doesn't know it drops it. */
+  warn: z.optional(licenceWarnSchema),
 };
 
 const MAX_TOKEN_MS = LICENCE_TOKEN_MAX_DAYS * 86400000;
@@ -351,7 +363,9 @@ const MAX_TOKEN_MS = LICENCE_TOKEN_MAX_DAYS * 86400000;
  * (terms 9.3, legal Task 13) on a licence: it came from a code the panel stopped (a seller's code
  * sold against the terms), and this TV's licence ends then (`STOP_NOTICE_DAYS` after the first
  * check that said so); the token's `expiresAt` is no later, so a build that doesn't know the field
- * checks again then and is locked.
+ * checks again then and is locked. **`warn`** (terms 20.3, legal Task 13), in any state: the panel
+ * warned this TV or its household, with the reason and the date it runs to; sent only while it
+ * runs, never to a blocked TV.
  */
 export const licenceTokenDocSchema = z
   .discriminatedUnion('state', [

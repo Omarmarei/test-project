@@ -7,6 +7,7 @@ import { BlockReasonWrite } from '../../../ui/BlockReasonWrite';
 import { DeskWrite } from '../../../ui/DeskWrite';
 import { kilobytes, when } from '../../../ui/format';
 import { LicenceMove } from '../../../ui/LicenceMove';
+import { WarnWrite } from '../../../ui/WarnWrite';
 import { WORDS } from '../../../ui/words';
 
 /**
@@ -19,7 +20,8 @@ import { WORDS } from '../../../ui/words';
 export default async function HouseholdPage({ params }: { readonly params: Promise<{ readonly id: string }> }) {
   await requirePageSession();
   const { id } = await params;
-  const desk = DESK_KEY.test(id) ? await householdDesk(panelMainDb(), id, Date.now()) : null;
+  const now = Date.now();
+  const desk = DESK_KEY.test(id) ? await householdDesk(panelMainDb(), id, now) : null;
   if (desk === null) notFound();
   const words = WORDS.household;
   return (
@@ -137,6 +139,11 @@ export default async function HouseholdPage({ params }: { readonly params: Promi
       ) : (
         <DeskWrite write="unfreeze" target={{ householdId: desk.id }} label={WORDS.deskWrite.unfreeze} testId="unfreeze" />
       )}
+
+      <h2>{words.warnHeading}</h2>
+      <p data-testid="household-warning">{desk.warnUntil === null ? WORDS.deskWrite.noWarning : WORDS.deskWrite.warning(WORDS.deskWrite.whys[desk.warnWhy ?? ''] ?? '', when(desk.warnUntil), desk.warnUntil.getTime() > now)}</p>
+      <WarnWrite target={{ householdId: desk.id }} label={WORDS.deskWrite.warnHousehold} testId="warn" />
+      {desk.warnUntil === null ? null : <DeskWrite write="unwarn" target={{ householdId: desk.id }} label={WORDS.deskWrite.unwarn} testId="unwarn" />}
 
       <h2>{words.timelineHeading}</h2>
       <DeskTable testId="timeline" columns={words.timelineColumns} rows={desk.timeline.map((entry) => [when(entry.at), entry.detail === '' ? words.timeline[entry.what] : `${words.timeline[entry.what]}: ${entry.detail}`])} />

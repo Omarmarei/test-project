@@ -62,6 +62,11 @@ const POLICIES: Readonly<Record<string, 'public' | 'session' | 'write'>> = {
   freezeAction: 'write',
   unfreezePreviewAction: 'session',
   unfreezeAction: 'write',
+  // Terms 20.3 (legal Task 13): a warning on a TV or a household, and its end.
+  warnPreviewAction: 'session',
+  warnAction: 'write',
+  unwarnPreviewAction: 'session',
+  unwarnAction: 'write',
   licenceMovePreviewAction: 'session',
   licenceMoveAction: 'write',
   // Voucher batches (step 94d2): make and close as the desk's writes; showing a code is a reveal.

@@ -725,6 +725,43 @@ for (const { locale, tag } of [
     expect(errors).toEqual([]);
   });
 
+  test(`a warning on a TV in its trial (terms 20.3, legal Task 13): the Licence page opens by itself with the reason, the date and where to write, until the date (${locale})`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const words = tag === 'ar' ? AR : ENGLISH;
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const tv = await installTvClock(page);
+    const t0 = Date.now();
+    const warn = { why: 'misuse' as const, until: t0 + 14 * DAY };
+    config.serve(lockingConfig(t0));
+    const warned = () => ({ state: 'trial' as const, trialEnds: t0 + 42 * DAY, at: tv.now(), holdMs: 7 * DAY, warn });
+    config.licence.next = warned();
+    const parts = words['licence.warnUntil'].split(/\{date\}|\{email\}/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const line = new RegExp(`^${words['licence.warnMisuse'].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ${parts[0]}.+${parts[1]}info@lablo\\.net${parts[2]}$`);
+
+    await test.step('the first start that hears it: the Licence page opens by itself, in the trial, with the reason, the date and the address', async () => {
+      await start(remote);
+      await expect.poll(() => licence(page).then((v) => v?.notice ?? null), { timeout: 20_000 }).toEqual({ kind: 'warn', why: 'misuse', until: warn.until });
+      await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'trial', { timeout: 15_000 });
+      expect(await text(page, 'licence-line')).toMatch(line);
+      await page.screenshot({ path: path.join(SHOTS, `licence-time-${tag}-warn.png`) });
+      await remote.press('BACK');
+      await expect.poll(() => focus(page)).toMatch(/^live\//);
+    });
+
+    await test.step('past its date: no notice, and the page stays shut', async () => {
+      await appIdle(page);
+      await onDay(tv, t0, 15);
+      config.licence.next = warned();
+      await page.goto(`/?locale=${locale}&api=${encodeURIComponent(config.origin)}`);
+      await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
+      await page.waitForTimeout(2_000);
+      expect((await licence(page))?.notice).toBeUndefined();
+      await expect(page.getByTestId('licence')).toHaveCount(0);
+    });
+    expect(errors).toEqual([]);
+  });
+
   test.describe('in Ramadan', () => {
     // Makkah's Iftar countdown is worked out on the TV's own day.
     test.use({ timezoneId: 'Asia/Riyadh' });

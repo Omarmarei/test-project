@@ -327,6 +327,9 @@ export interface DeskHousehold {
   readonly createdAt: Date;
   /** Frozen (step 94c3a): every TV seated in it answers blocked. */
   readonly frozenAt: Date | null;
+  /** Its warning (terms 20.3, legal Task 13): the reason and the date it runs to, both or neither; kept after the date until the panel ends it. */
+  readonly warnWhy: string | null;
+  readonly warnUntil: Date | null;
   /** The household its licences moved to: its code was replaced (moving.ts); null while it wasn't. */
   readonly movedTo: string | null;
   readonly tvs: readonly DeskTv[];
@@ -362,7 +365,7 @@ function licenceLabel(row: LicenceRow): string {
 
 /** The household page's data at `now` (step 94b1); null when no row has the id. */
 export async function householdDesk(client: PrismaClient, householdId: string, now: number): Promise<DeskHousehold | null> {
-  const household = await client.household.findUnique({ where: { id: householdId }, select: { id: true, createdAt: true, seatRemovals: true, syncFloor: true, frozenAt: true, movedTo: true } });
+  const household = await client.household.findUnique({ where: { id: householdId }, select: { id: true, createdAt: true, seatRemovals: true, syncFloor: true, frozenAt: true, warnWhy: true, warnUntil: true, movedTo: true } });
   if (household === null) return null;
   const seats = await client.$queryRaw<{ id: string; tvIdHash: string; addedAt: Date; seenAt: Date }[]>`
     SELECT "id", "tvIdHash", "addedAt", "seenAt" FROM "Seat" WHERE "householdId" = ${householdId} ORDER BY "addedAt", "id" COLLATE "C"`;
@@ -433,6 +436,8 @@ export async function householdDesk(client: PrismaClient, householdId: string, n
     id: household.id,
     createdAt: household.createdAt,
     frozenAt: household.frozenAt,
+    warnWhy: household.warnWhy,
+    warnUntil: household.warnUntil,
     movedTo: household.movedTo,
     tvs,
     paymentIssues,
@@ -480,6 +485,9 @@ export interface DeskTvAlone extends DeskTvChecks {
   readonly householdId: string | null;
   /** When its household was frozen (it answers blocked then, whatever its own block), or null. */
   readonly householdFrozenAt: Date | null;
+  /** Its warning (terms 20.3, legal Task 13): the reason and the date it runs to, both or neither; kept after the date until the panel ends it. */
+  readonly warnWhy: string | null;
+  readonly warnUntil: Date | null;
   /** The countries of its checks, the latest first. */
   readonly countries: readonly DeskTvCountry[];
   /** What it agreed to, the latest first. */
@@ -496,7 +504,7 @@ export interface DeskTvAlone extends DeskTvChecks {
 export async function tvDesk(client: PrismaClient, tvIdHash: string, now: number): Promise<DeskTvAlone | null> {
   const trial = await client.trial.findUnique({
     where: { tvIdHash },
-    select: { tvIdHash: true, platform: true, firstSeen: true, lockFrom: true, lockCountry: true, noTrial: true, ...TV_CHECK_FIELDS, seat: { select: { householdId: true, household: { select: { frozenAt: true } } } } },
+    select: { tvIdHash: true, platform: true, firstSeen: true, lockFrom: true, lockCountry: true, noTrial: true, warnWhy: true, warnUntil: true, ...TV_CHECK_FIELDS, seat: { select: { householdId: true, household: { select: { frozenAt: true } } } } },
   });
   if (trial === null) return null;
   const licences = await client.licence.findMany({ where: { householdId: null, tvIdHash }, orderBy: { id: 'asc' }, select: DESK_LICENCE_FIELDS });
@@ -506,6 +514,8 @@ export async function tvDesk(client: PrismaClient, tvIdHash: string, now: number
   return {
     ...checksOf(trial),
     householdFrozenAt: trial.seat?.household.frozenAt ?? null,
+    warnWhy: trial.warnWhy,
+    warnUntil: trial.warnUntil,
     countries,
     agreements,
     paymentIssues,

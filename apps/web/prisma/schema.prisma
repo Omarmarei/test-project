@@ -147,6 +147,11 @@ model Trial {
   /// Why (legal Task 13, CHECK `Trial_blockedWhy`): `order`, `notice`, `security` or `misuse`; none for a
   /// block made before the reason was kept. `lablo_admin` writes it with `blockedAt`.
   blockedWhy String?
+  /// A warning (terms 20.3, legal Task 13, CHECK `Trial_warn`): its reason (as `blockedWhy`) and the
+  /// date it runs to, both or neither. The check carries it to the TV while the date is ahead.
+  /// `lablo_admin` writes both.
+  warnWhy    String?
+  warnUntil  DateTime?
   /// The latest licence check, and the app version it sent (step 94c2).
   lastCheckAt DateTime?
   lastAppVersion String?
@@ -227,6 +232,10 @@ model Household {
   frozenAt  DateTime?
   /// Why (legal Task 13, CHECK `Household_frozenWhy`): as `Trial.blockedWhy`.
   frozenWhy String?
+  /// A warning to every TV seated in it (terms 20.3, legal Task 13, CHECK `Household_warn`): as
+  /// `Trial.warnWhy` and `Trial.warnUntil`; a TV's own warning comes first.
+  warnWhy   String?
+  warnUntil DateTime?
   /// Joins refused because the household was full, and when the latest was (step 94c's abuse
   /// flag: a code shared too widely).
   refusedJoins Int    @default(0)

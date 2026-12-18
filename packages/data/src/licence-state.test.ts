@@ -118,6 +118,23 @@ describe('licenceStatus', () => {
       expect(at(21 * DAY, home)).not.toHaveProperty('notice');
     });
 
+    it('a warning (terms 20.3): the notice in any state until its date, changing then; a stop comes first, and a blocked TV gets none', () => {
+      const warn = { why: 'misuse' as const, until: 25 * DAY };
+      expect(at(21 * DAY, { ...home, warn })).toEqual({ ...view('licensed', null, null, 2, 21 * DAY, 25 * DAY, { kind: 'home' }), notice: { kind: 'warn', why: 'misuse', until: 25 * DAY } });
+      expect(at(21 * DAY, { ...trial(50 * DAY), warn })).toMatchObject({ state: 'trial', changesAt: 25 * DAY, notice: { kind: 'warn', why: 'misuse', until: 25 * DAY } });
+      expect(at(21 * DAY, { ...locked, warn })).toMatchObject({ state: 'locked', reason: 'over', notice: { kind: 'warn' } });
+      expect(at(21 * DAY, { ...base, state: 'exempt', warn })).toMatchObject({ state: 'exempt', notice: { kind: 'warn' } });
+      // An earlier change stays the earlier one.
+      expect(at(21 * DAY, { ...trial(23 * DAY), warn })).toMatchObject({ changesAt: 23 * DAY });
+      // From its date, none.
+      expect(at(25 * DAY, { ...home, warn })).toEqual(view('licensed', null, null, 2, 25 * DAY, PAID_HOLDS, { kind: 'home' }));
+      // A stop says the licence ends: it comes first.
+      expect(at(21 * DAY, { ...home, stopping: 26 * DAY, warn })).toMatchObject({ notice: { kind: 'stopping', until: 26 * DAY } });
+      expect(at(21 * DAY, { ...locked, blocked: true, warn })).not.toHaveProperty('notice');
+      // A licence past its days without our server keeps it too.
+      expect(at(PAID_HOLDS + DAY, { ...home, warn: { why: 'order', until: PAID_HOLDS + 2 * DAY } })).toMatchObject({ state: 'licensed', overdue: true, notice: { kind: 'warn', why: 'order' } });
+    });
+
     it("the code's holding (step 90b3) in every state while the token holds, and none past the hold or with none", () => {
       const ones = { kind: 'one', ones: 2 } as const;
       expect(at(21 * DAY, { ...trial(50 * DAY), codeLicence: ones })).toEqual(view('trial', 50 * DAY, null, 2, 21 * DAY, HOLDS, { code: ones }));
