@@ -53,7 +53,7 @@ pnpm build:android:test                      # the test copy alone: dist/package
 pnpm mock                                    # the provider the walk sets up against, on :8080
 pnpm android:dns serve                       # the DNS guard on 127.0.0.1:53, before the emulator
 emulator -avd lablo-tv28 -no-window -gpu host -no-audio -no-snapshot-save -dns-server 127.0.0.1
-pnpm android:dns check emulator-5554 --control example.com
+pnpm android:dns check emulator-5554 --control example.com --wait 180   # waits for the device's network first
 pnpm android:walk emulator-5554 dist/packages/lablo-android-1.1.0-test.apk
 ```
 

@@ -437,9 +437,20 @@ jobs:
           tail -50 "$RUNNER_TEMP/emulator.log"
           exit 1
 
-      - run: pnpm android:dns check emulator-5554 --control example.com
+      # A device just booted has no network yet, when every name is unknown: the check waits for
+      # the control name first, so the production names are read through a working resolver.
+      - run: pnpm android:dns check emulator-5554 --control example.com --wait 180
 
       - run: pnpm android:walk emulator-5554 dist/packages/lablo-android-*-test.apk
+
+      # The guard prints what it answered when it stops ("dns guard stops: {…}").
+      - name: The device's network and the guard's counts
+        if: failure()
+        run: |
+          adb -s emulator-5554 shell getprop | grep -iE 'dns|net\.' || true
+          adb -s emulator-5554 shell ip addr || true
+          pkill -TERM -f 'android-dns.ts' || true
+          sleep 2
 
       - name: Upload the walk's report, screenshots and logs
         if: failure()
