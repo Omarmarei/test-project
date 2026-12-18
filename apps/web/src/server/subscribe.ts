@@ -20,11 +20,13 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { EMAIL_CONFIRM_HOURS } from '@lablo/protocol/legal';
+import type { Company } from '@lablo/protocol/legal-common';
 import type { PrismaClient } from '../generated/prisma/client';
 import type { Lang } from '../phone/lang';
 import { isLang } from '../phone/lang';
 import { EMAIL_MAX, normalEmail } from '../subscribe/email';
 import { CONFIRM_TOKEN, STOP_TOKEN } from '../subscribe/flow';
+import { companyLine, saleCompany } from './company';
 import { db } from './db';
 import { errorKind } from './health';
 import type { BodySchema } from './http';
@@ -172,9 +174,10 @@ export function subscriberLinks(origin: string, lang: Lang, confirmToken: string
 }
 
 /** The confirmation mail to `to`. */
-export function confirmMail(to: string, lang: Lang, links: SubscriberLinks): Mail {
+export function confirmMail(to: string, lang: Lang, links: SubscriberLinks, company: Company | null = null): Mail {
   const words = CONFIRM_MAIL_WORDS[lang];
-  const text = [words.hello, '', words.ask, links.confirm, '', words.notYou, '', words.stop, links.stop, '', words.sign, ''].join('\n');
+  const seller = company === null ? [] : [companyLine(company), ''];
+  const text = [words.hello, '', words.ask, links.confirm, '', words.notYou, '', words.stop, links.stop, '', ...seller, words.sign, ''].join('\n');
   return {
     to,
     subject: words.subject,
@@ -237,7 +240,7 @@ export async function mailConfirmation(deps: SubscribeDeps, { email, lang }: Sub
       if (isRace(error)) return;
       throw error;
     }
-    await deps.mail.sender.send(confirmMail(email, lang, subscriberLinks(origin, lang, token, stopToken(id, deps.mail.secret))));
+    await deps.mail.sender.send(confirmMail(email, lang, subscriberLinks(origin, lang, token, stopToken(id, deps.mail.secret)), saleCompany()));
   } catch (error) {
     console.error(`subscribe: the confirmation mail failed (${errorKind(error)})`);
   }

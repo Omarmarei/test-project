@@ -101,12 +101,14 @@ export interface LicenceView {
   readonly reach?: ServerReach;
   /** The money back (`LicenceResult.refund`); absent: nothing to ask for. */
   readonly refund?: LicenceResult['refund'];
+  /** The buyer's copy of the contract (`LicenceResult.receipt`): the Licence page shows its QR. */
+  readonly receipt?: string;
 }
 
 /** An answer as main shows it at `at` (the TV's clock): its state, and its trusted time as `ahead`. */
 export function licenceViewOf(result: LicenceResult, at: number): LicenceView {
   const s = result.status;
-  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, household: result.household, ahead: s.now - at, kind: s.kind, code: s.code, tvId: result.tvId, canAllow: result.canAllow, overdue: s.overdue, reach: result.reach, refund: result.refund };
+  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, household: result.household, ahead: s.now - at, kind: s.kind, code: s.code, tvId: result.tvId, canAllow: result.canAllow, overdue: s.overdue, reach: result.reach, refund: result.refund, receipt: result.receipt };
 }
 
 /**

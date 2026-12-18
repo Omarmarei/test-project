@@ -481,7 +481,7 @@ test('the upgrade with the fake store: a trial TV on a One code buys a One, then
 
     await test.step('B covered: "Upgrade to Home" on the Licence page; the upgrade alone on the Buy screen', async () => {
       // The focus back on the button it bought from, the first (step 96k2).
-      expect(await testIds(b.page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-renew', 'licence-check', 'licence-close']);
+      expect(await testIds(b.page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-renew', 'licence-copy', 'licence-check', 'licence-close']);
       await b.remote.expectFocus('licence/actions/0');
       expect(await text(b.page, 'licence-buy')).toBe(b.words['licence.upgrade']);
       await b.page.screenshot({ path: path.join(shots, 'licence-upgrade-en-page.png') });

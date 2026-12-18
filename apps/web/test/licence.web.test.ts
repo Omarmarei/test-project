@@ -936,7 +936,8 @@ describe('a licence', () => {
     await check(tv, {}, d);
     await licence({ tv }, 'home');
     clock = T0 + 100 * DAY;
-    expect(await state(tv, {}, d)).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'licensed', seats: 0, serverNow: clock, expiresAt: clock + WEEK, licence: { kind: 'home' } });
+    // A store's licence carries its copy of the contract (`receipt`, legal run Task 10 step 3).
+    expect(await state(tv, {}, d)).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'licensed', seats: 0, serverNow: clock, expiresAt: clock + WEEK, licence: { kind: 'home' }, receipt: expect.stringMatching(/^[1-9][0-9]*\.[A-Za-z0-9_-]{43}$/) });
     // No policy at all: still licensed, so a voucher's answer shows it worked.
     expect(await state(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
     // A One of its own too, years later.
@@ -944,7 +945,7 @@ describe('a licence', () => {
     await check(other, {}, d);
     await licence({ tv: other }, 'one');
     clock += 3 * YEAR;
-    expect(await state(other, {}, d)).toStrictEqual({ v: 1, tvIdHash: other.tvIdHash, state: 'licensed', seats: 0, serverNow: clock, expiresAt: clock + WEEK, licence: { kind: 'one' } });
+    expect(await state(other, {}, d)).toStrictEqual({ v: 1, tvIdHash: other.tvIdHash, state: 'licensed', seats: 0, serverNow: clock, expiresAt: clock + WEEK, licence: { kind: 'one' }, receipt: expect.stringMatching(/^[1-9][0-9]*\.[A-Za-z0-9_-]{43}$/) });
   });
 
   it('that is a pass holds until its end, then the TV is back to its trial or locked', async () => {

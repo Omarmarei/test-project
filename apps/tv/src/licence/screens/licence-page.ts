@@ -1,5 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { batch, signal } from '@preact/signals';
+import type { QrMatrix } from '@lablo/core/qr';
+import { encodeQr } from '@lablo/core/qr';
 import type { LicenceAgreed, LicenceResult } from '@lablo/data/client';
 import type { LifecycleEvent, StoreProduct } from '@lablo/platform-api';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
@@ -11,6 +13,7 @@ import type { HouseholdHost, HouseholdMaking } from './household';
 import { LICENCE_CODE_SCREEN, householdActions, seatLabel } from './household';
 import type { LinkScreen } from './link';
 import { createLink } from './link';
+import { pageLang } from './phone';
 import type { Seats } from './seats';
 import { createSeats } from './seats';
 import type { Share } from './share';
@@ -48,8 +51,17 @@ import { createSure } from './sure';
 
 export const LICENCE_SCREEN = 'licence';
 
+/** "Your copy of the contract": its QR over the page. */
+export const LICENCE_COPY_SCREEN = 'licence-copy';
+
+/** The copy's address and its QR code. */
+export interface CopyCode {
+  readonly link: string;
+  readonly qr: QrMatrix;
+}
+
 /** The page's buttons, in order (the household's when it has one: `licenceActions`). */
-export const LICENCE_ACTIONS = ['buy', 'allow', 'make', 'add', 'join', 'show', 'tvs', 'renew', 'refund', 'check', 'close'] as const;
+export const LICENCE_ACTIONS = ['buy', 'allow', 'make', 'add', 'join', 'show', 'tvs', 'renew', 'refund', 'copy', 'check', 'close'] as const;
 export type LicenceAction = (typeof LICENCE_ACTIONS)[number];
 
 /** The TVs a licence holds (`LICENCE_SEATS_MAX` in `@lablo/protocol/licence`, which licence.js doesn't load: a test pins them equal). */
@@ -125,7 +137,7 @@ export function createLicenceCheck(licence: LicenceSource): LicenceChecker {
  * the server refuses them all. "Allow this TV's ID" (`allow`, step 96y) while the TV may, with no
  * "Make a Lablo code" then: a code is for a licence, and a TV that keeps one can't allow its ID.
  */
-export function licenceActions(view: LicenceView | null, household: boolean, buy = false, allow = false): LicenceAction[] {
+export function licenceActions(view: LicenceView | null, household: boolean, buy = false, allow = false, copy = false): LicenceAction[] {
   const blocked = view !== null && view.reason === 'blocked';
   const actions: LicenceAction[] = [];
   if (buy && !blocked && buyable(view)) actions.push('buy');
@@ -136,6 +148,7 @@ export function licenceActions(view: LicenceView | null, household: boolean, buy
     for (let i = 0; i < own.length; i++) if (blocked ? own[i] === 'show' || own[i] === 'tvs' : !(allowing && own[i] === 'make')) actions.push(own[i]!);
   }
   if (view !== null && view.refund !== undefined && view.refund.state === 'open') actions.push('refund');
+  if (copy && view !== null && view.receipt !== undefined) actions.push('copy');
   actions.push('check', 'close');
   return actions;
 }
@@ -164,6 +177,10 @@ export interface LicencePage {
   readonly sure: SureScreen | null;
   /** A purchase or a voucher worked since the page opened: it thanks. */
   readonly bought: ReadonlySignal<boolean>;
+  /** "Your copy of the contract"'s address and QR while its screen shows (`null`: none). */
+  readonly copy: ReadonlySignal<CopyCode | null>;
+  /** Whether the page can show the copy (a host with the site's base): "Your copy of the contract" when the view has one. */
+  readonly copyable: boolean;
   /** Opens the page on "Check now". */
   open(): void;
 }
@@ -336,7 +353,32 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
           seeTvs: () => seats?.tvs.open(null),
         });
 
-  const actions = (): LicenceAction[] => licenceActions(licence.view.peek(), host !== undefined, buy !== null, options.allow !== undefined);
+  const actions = (): LicenceAction[] => licenceActions(licence.view.peek(), host !== undefined, buy !== null, options.allow !== undefined, host?.base !== undefined);
+
+  /** "Your copy of the contract" (legal run Task 10 step 3): the site's copy of what this TV bought, as a QR. */
+  const copy = signal<CopyCode | null>(null);
+  const showCopy = (): void => {
+    const token = licence.view.peek()?.receipt;
+    if (token === undefined || host?.base === undefined) return;
+    const link = host.base + '/receipt/' + token + (host.lang === undefined ? '' : '?lang=' + pageLang(host.lang()));
+    const qr = encodeQr(link);
+    if (qr === null) return;
+    copy.value = { link, qr };
+    const done = (): void => {
+      copy.value = null;
+      nav.pop();
+    };
+    nav.push({
+      id: LICENCE_COPY_SCREEN,
+      zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: 1 }],
+      onIntent: (intent) => {
+        if (intent !== 'BACK') return false;
+        done();
+        return true;
+      },
+      onSelect: done,
+    });
+  };
   const zone = (): ZoneSpec => ({ kind: 'list', id: 'actions', axis: 'horizontal', count: actions().length });
 
   /** `then` after the parental PIN when one is set, at once when none is. */
@@ -384,6 +426,8 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
     buy,
     bought,
     sure,
+    copy,
+    copyable: host?.base !== undefined,
     open() {
       // A check from an earlier opening still running shows as such; a finished one's line is gone.
       checker.opened();
@@ -410,6 +454,7 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
           else if (action === 'buy') buy?.open();
           else if (action === 'allow') options.allow?.();
           else if (action === 'renew' || action === 'refund') behindPin(() => sure?.open(action));
+          else if (action === 'copy') showCopy();
           else nav.pop();
         },
       });

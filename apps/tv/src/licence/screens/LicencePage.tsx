@@ -31,6 +31,7 @@ const BUTTONS: Readonly<Record<LicenceAction, readonly [MessageKey, string, 'pri
   tvs: ['licence.tvs', 'licence-tvs', undefined],
   renew: ['licence.renew', 'licence-renew', undefined],
   refund: ['licence.refund', 'licence-refund', undefined],
+  copy: ['licence.copy', 'licence-copy', undefined],
   check: ['licence.check', 'licence-check', undefined],
   close: ['action.close', 'licence-close', undefined],
 };
@@ -116,6 +117,7 @@ export function LicencePageView({
   buy = false,
   allow = false,
   bought = false,
+  copy = false,
 }: {
   i18n: AppI18n;
   view: LicenceView | null;
@@ -129,6 +131,8 @@ export function LicencePageView({
   /** "Allow this TV's ID" can open (step 96y). */
   allow?: boolean;
   bought?: boolean;
+  /** "Your copy of the contract" can show (`LicencePage.copyable`). */
+  copy?: boolean;
 }) {
   const { t } = i18n;
   const text = licenceText(i18n, view, clock);
@@ -138,7 +142,7 @@ export function LicencePageView({
   // A blocked TV with no code has none of the code's buttons (step 94c4): no line about what one is for.
   const codeless = view !== null && view.reason === 'blocked' && view.seats === 0;
   const home = household && !codeless ? householdLine(i18n, view, making, adding) : null;
-  const actions = licenceActions(view, household, buy, allow);
+  const actions = licenceActions(view, household, buy, allow, copy);
   return (
     <div class="licence__page" data-testid="licence" data-state={view === null ? 'unknown' : view.state} data-reason={view === null || view.reason === null ? '' : view.reason} data-check={check}>
       <header class="licence__header">
@@ -237,7 +241,7 @@ export function LicenceScreen({ page, i18n, binding, focus }: { page: LicencePag
       data-pointer={String(focus.pointer)}
       data-dir={focus.dir}
     >
-      <LicencePageView i18n={i18n} view={page.view.value} check={page.check.value} clock={Date.now()} button={(i) => buttons.item(i)} household={page.household} making={page.making.value} adding={page.adding.value} buy={page.buy !== null} allow={page.allow} bought={page.bought.value} />
+      <LicencePageView i18n={i18n} view={page.view.value} check={page.check.value} clock={Date.now()} button={(i) => buttons.item(i)} household={page.household} making={page.making.value} adding={page.adding.value} buy={page.buy !== null} allow={page.allow} bought={page.bought.value} copy={page.copyable} />
     </main>
   );
 }

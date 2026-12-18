@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { LicenceKeys } from '@lablo/crypto';
 import { licenceKeys, signKeyPairFromSeed, toBase64Url } from '@lablo/crypto';
+import type { Company } from '@lablo/protocol/legal-common';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { leaks } from '../../../e2e/no-plaintext';
@@ -11,7 +12,9 @@ import type { PrismaClient } from '../src/generated/prisma/client';
 import { t } from '../src/phone/catalog';
 import type { CodeMailDeps } from '../src/server/buyer-mail';
 import { buyerStopTokenId, CODE_MAIL_CLAIM_MS, CODE_MAIL_RETRY_MS, CODE_MAIL_WORDS, deliverCodeMail, expireCodeMails } from '../src/server/buyer-mail';
+import { companyLine, TEST_COMPANY } from '../src/server/company';
 import { createDb } from '../src/server/db';
+import { copyFor, loadReceipt, receiptOfLicence, receiptOfToken, receiptToken } from '../src/server/receipts';
 import type { LicenceDeps } from '../src/server/licence';
 import type { PaymentEvent } from '../src/server/payment-alerts';
 import { licenceRoute, paymentwallPingback, redeemLicence, voucherHash } from '../src/server/licence';
@@ -329,6 +332,57 @@ describe('the code mail after the paid pingback', () => {
     expect(await pingback(answer.order, 'b87b1-second')).toStrictEqual(OK);
     expect(pending).toStrictEqual([]);
     expect(logged).toStrictEqual([REFUSED_LOG, 'warn: licence: paymentwall order paid twice (refund the second payment in Paymentwall)']);
+  });
+});
+
+describe('the buyer’s copy (legal run Task 10 step 3)', () => {
+  const copyDeps = (company: () => Company | null = () => TEST_COMPANY) => ({ db: () => client, mail: mailSetup, company });
+
+  it('the code mail links the order’s copy, which a TV’s licence from its code shows too, and a refund marks', async () => {
+    const answer = await made({ product: 'home', lang: 'es', email: BUYER });
+    expect(await pingback(answer.order, 'receipt-copy', '0', 'home')).toStrictEqual(OK);
+    await settle();
+    const lines = sender.sentTo(BUYER)[0]!.text.split('\n');
+    const link = lines[lines.indexOf(t('es', 'receipt.mailLine')) + 1]!;
+    expect(link.startsWith(`${ORIGIN}/receipt/`)).toBe(true);
+    expect(link.endsWith('?lang=es')).toBe(true);
+    expect(lines).toContain(companyLine(TEST_COMPANY));
+    const token = new URL(link).pathname.slice('/receipt/'.length);
+    expect(receiptOfToken(token, MAIL_SECRET)).toStrictEqual({ order: answer.order });
+    const copy = await copyFor(token, copyDeps());
+    expect(copy).toStrictEqual({
+      company: TEST_COMPANY,
+      receipt: { number: `L-${answer.order}`, at: T0, product: 'home', price: { amount: '24.99', currency: 'USD' }, country: 'US', termsVersion: TERMS_VERSION, refundedAt: null },
+    });
+    // No company: no copy, whatever the token. A token for another secret: none either.
+    expect(await copyFor(token, copyDeps(() => null))).toBeNull();
+    expect(await copyFor(receiptToken({ order: answer.order }, 'another-mail-secret-of-32-chars!!'), copyDeps())).toBeNull();
+
+    // The TV that types the code shows the order's copy.
+    const tv = newTv();
+    expect(await redeem(tv, answer.code)).toBe(200);
+    const licence = await client.licence.findFirstOrThrow({ where: { store: 'voucher' } });
+    expect(await receiptOfLicence(client, licence)).toStrictEqual({ order: answer.order });
+    expect(await loadReceipt(client, { licence: licence.id })).toBeNull();
+
+    clock = T0 + DAY;
+    expect(await pingback(answer.order, 'receipt-copy', '2', 'home')).toStrictEqual(OK);
+    expect((await copyFor(token, copyDeps()))!.receipt.refundedAt).toBe(T0 + DAY);
+  });
+
+  it('an unpaid order, a batch’s code and a licence that isn’t there have none; a store’s licence has its own', async () => {
+    const unpaid = await made();
+    expect(await loadReceipt(client, { order: unpaid.order })).toBeNull();
+    expect(await copyFor(receiptToken({ order: unpaid.order }, MAIL_SECRET), copyDeps())).toBeNull();
+    expect(await loadReceipt(client, { licence: 999_999n })).toBeNull();
+    await makeVouchers(client, ['K7Q3M9T2W4ZX'], { id: 'batch-receipt', kind: 'one', maxUses: 1, name: 'No payment' }, clock);
+    expect(await redeem(newTv(), 'K7Q3M9T2W4ZX')).toBe(200);
+    const batch = await client.licence.findFirstOrThrow({ where: { store: 'voucher' } });
+    expect(await receiptOfLicence(client, batch)).toBeNull();
+    const owner = batch.householdId === null ? { tvIdHash: batch.tvIdHash } : { householdId: batch.householdId };
+    const bought = await client.licence.create({ data: { ...owner, kind: 'one', store: 'fake', receiptHash: 'receipt-fake-1', amount: '185.00', currency: 'SAR', country: 'SA', termsVersion: TERMS_VERSION, agreedAt: new Date(T0), createdAt: new Date(Date.UTC(2027, 5, 1)) } });
+    expect(await receiptOfLicence(client, bought)).toStrictEqual({ licence: bought.id });
+    expect(await loadReceipt(client, { licence: bought.id })).toStrictEqual({ number: `L-${bought.id}`, at: Date.UTC(2027, 5, 1), product: 'one', price: { amount: '185.00', currency: 'SAR' }, country: 'SA', termsVersion: TERMS_VERSION, refundedAt: null });
   });
 });
 

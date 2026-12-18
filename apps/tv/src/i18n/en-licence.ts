@@ -188,6 +188,9 @@ export const EN_LICENCE = {
   'licence.refundUnknown': 'Refunds depend on your country: see the terms.',
   // "Ask for your money back" on the Licence page, while the country's days run (screens/sure.ts).
   'licence.refund': 'Ask for your money back',
+  'licence.copy': 'Your copy',
+  'licence.copyTitle': 'Your copy of the contract',
+  'licence.copyBody': 'It shows what you bought, from whom, for how much, the terms of use and your refund. Keep it or print it.',
   'licence.refundTitle': 'Ask for your money back?',
   'licence.refundBody': 'We pay back what you paid, the way you paid it. Your licence then ends on every TV it covers.',
   'licence.refundUntil': 'You can ask until {date}.',

@@ -89,6 +89,13 @@ describe('the closed site’s answers', () => {
     expect(ask('/subscribe/confirm?t=abc')!.status).toBe(404);
   });
 
+  it('lets a buyer’s copy through with a token of its shape, and nothing else under /receipt', () => {
+    const signature = 'A'.repeat(43);
+    for (const token of [`12.${signature}`, `o${'0a'.repeat(16)}.${signature}`]) expect(ask(`/receipt/${token}?lang=ar`), token).toBeNull();
+    for (const token of ['', 'abc', `0.${signature}`, `12.${signature}x`, `o${'0A'.repeat(16)}.${signature}`, `12.${signature}/x`]) expect(ask(`/receipt/${token}`)!.status, token).toBe(404);
+    expect(ask('/receipt')!.status).toBe(404);
+  });
+
   it('opens the site to the preview link’s browser, and to no other key', () => {
     const opened = ask(`/terms?lang=ar&preview=${KEY}`)!;
     expect(opened.status).toBe(307);

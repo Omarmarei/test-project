@@ -270,14 +270,14 @@ for (const { locale, tag } of [
         expect(await text(page, 'licence-heading')).toBe(words['licence.one']);
         expect(await text(page, 'licence-line')).toBe(words['licence.oneLine']);
         expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
-        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-renew', 'licence-check', 'licence-close']);
+        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-renew', 'licence-copy', 'licence-check', 'licence-close']);
         expect(await text(page, 'licence-buy')).toBe(words['licence.upgrade']);
         expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
         // Step 96k2: the focus follows its button. "Buy a licence" went while the wait's checks said exempt, so the
         // focus took "Show the Lablo code" at the first place and moved with it when "Upgrade to Home" came first; "Close" is last.
         await remote.expectFocus('licence/actions/1');
         expect(await text(page, 'licence-show')).toBe(words['licence.show']);
-        for (let i = 2; i <= 5; i++) await remote.go(next, `licence/actions/${i}`);
+        for (let i = 2; i <= 6; i++) await remote.go(next, `licence/actions/${i}`);
         await goSettingsRow(remote, 'OK', 'licence');
       });
 
@@ -401,7 +401,7 @@ test("the upgrade on Paymentwall (step 90c2): a TV its One covers buys it; the s
       await expect.poll(() => focus(page), { timeout: 30_000 }).toMatch(/^licence\/actions\//);
       expect(await text(page, 'licence-heading')).toBe(ENGLISH['licence.home']);
       expect(await text(page, 'licence-bought-line')).toBe(ENGLISH['licence.thanks']);
-      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-renew', 'licence-check', 'licence-close']);
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-renew', 'licence-copy', 'licence-check', 'licence-close']);
       expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, kind: 'home', code: { kind: 'home' } });
     });
     expect(posts('/v1/licence/purchase')).toEqual([]);

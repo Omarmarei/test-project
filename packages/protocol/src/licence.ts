@@ -302,6 +302,13 @@ export const tokenRefundSchema = z.discriminatedUnion('state', [
 ]);
 export type TokenRefund = z.infer<typeof tokenRefundSchema>;
 
+/**
+ * A buyer's copy of the contract (the site's `/receipt/<token>`, legal run Task 10 step 3): a
+ * licence's id or a website order's (`o` and 32 hex characters), a dot, and the server's signature.
+ * The site's own check reads the same shape.
+ */
+export const RECEIPT_TOKEN = /^([1-9][0-9]{0,18}|o[0-9a-f]{32})\.([A-Za-z0-9_-]{43})$/;
+
 const tokenFields = {
   v: z.literal(1),
   /** b64url(SHA-256(tvId)): the TV checks the token is its own. */
@@ -328,7 +335,7 @@ const MAX_TOKEN_MS = LICENCE_TOKEN_MAX_DAYS * 86400000;
 export const licenceTokenDocSchema = z
   .discriminatedUnion('state', [
     z.object({ ...tokenFields, state: z.literal('trial'), trialEnds: epochMs }),
-    z.object({ ...tokenFields, state: z.literal('licensed'), licence: licenceSchema, refund: z.optional(tokenRefundSchema) }),
+    z.object({ ...tokenFields, state: z.literal('licensed'), licence: licenceSchema, refund: z.optional(tokenRefundSchema), receipt: z.optional(z.string().check(z.regex(RECEIPT_TOKEN))) }),
     z.object({ ...tokenFields, state: z.literal('locked'), blocked: z.optional(z.literal(true)) }),
     z.object({ ...tokenFields, state: z.literal('exempt') }),
   ])
