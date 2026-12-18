@@ -1,19 +1,18 @@
-# Lablo IPTV: relay leg 674, Android (RELAY Phase 29): PR #98's notice, then 101a
+# Lablo IPTV: relay leg 675, Android (RELAY Phase 29): PR #99's notice, then 101b
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. All work there, never in the main checkout.
 
 ## State
-- **PR #98 is open and armed** (100c: the Android proof shell, `pnpm android:dns`, the Lab's spikes, ADR-020; head `1ac75cc4`, 20 checks, `--private-after --deploy-status --health-url`). It carries every commit since main's `f2fe7a49`: the 100a, 100b and 100d ticks, leg 672's shell, and leg 673's `1ac75cc4`. The repo is **public** until the watcher merges it and makes it private. This handover's commit is local only: don't push it until #98 has merged.
-- **Leg 673 finished 100c** (ticked in RELAY.md, with the six items' results; details in `docs/spikes/results.md`, "Android: the shell's probe", and `docs/adr/ADR-020-android-shell.md`). Local gates were green: lint, typecheck, 25,359 unit tests, `build:tv`, and 12 of 12 mutants of the DNS guard killed.
-- Omar asked in leg 673's tab how Claude Duet could help. Answered in chat (a morning brief of his checklist's open questions; watching vendor and lawyer emails; run it on the account the relay doesn't use). No action for the relay.
+- **PR #99 is open and armed** (101a: Android in `tools/build`, `pnpm build:android`; head `dc1948cb`, 20 checks because `package.json` changed, `--private-after --deploy-status --health-url`). The repo is **public** until the watcher merges it and makes it private. This handover's commit is local only: don't push it until #99 has merged.
+- **Leg 674:** PR #98 merged (`5a3f2cad`), live check green, noted under 100c. **101a done and ticked** (RELAY.md, grep `101a. The build`): 22/22 mutants killed (`mutants-101a.py` in the run folder), lint, typecheck, 25,389 unit tests, `build:tv` green; `pnpm build:android` built the unsigned release `.aab`/`.apk` and the debug `-test.apk`/`-lab.apk`; the test copy runs on the API 28 emulator's WebView 66 (language screen, D-pad moves focus). Runbook: `docs/runbooks/android-build.md`. Lessons: memory `iptv-android-build-101a.md`.
 
 ## Do now
-1. **When PR #98's notice arrives:**
-   - **Merged:** `git -C "<wt>" fetch` and `git -C "<wt>" merge origin/main` (main has the merge commit; the branch has this handover). Live check: `/v1/health` is 200 and Vercel is green on the merge commit; nothing user-facing changed. Then add "PR #98 merged (`<sha>`)" to 100c's note and a progress-log row, and commit.
-   - **Failed:** read the failed job's log and fix. Then run the secrets scan (range form), flip the repo public, push, and run `RELAY pr` again with `--min-checks 20`.
-2. **101a, the build** (RELAY: grep `101a. The build`; PLAN-3 line 84): `android` in `tools/build`: the target, the CSS and syntax gates at Chromium 66, content policy, foreign markers, budgets, `appIdFor`, and `pnpm build:android`. Ask an Explore agent where `tools/build` lists `tizen` and `webos` (file paths and line ranges), then read only those.
-   - **From 100c for 101a:** the Android page needs `<meta name="viewport" content="width=1920">` (the webOS page lacks it; the Lab ran 981 px wide). Store builds keep WebView's default mixed-content mode (never allow); the proof's `MIXED_CONTENT_ALWAYS_ALLOW` is for lab and test copies only (ADR-020, decision 3). The shell loads the bundle from `app/src/main/assets/web/` (gitignored and lint-ignored).
-   - Until #98 merges, 101a stays uncommitted.
+1. **When PR #99's notice arrives:**
+   - **Merged:** `git -C "<wt>" fetch` and `git -C "<wt>" merge origin/main`. Live check: `/v1/health` is 200 and Vercel is green on the merge commit; nothing user-facing changed (the build tool and the Android shell only). Then add "PR #99 merged (`<sha>`)" to 101a's note and a progress-log row, and commit.
+   - **Failed:** read the failed job's log and fix (the `engines` job runs: `tools/build` changed; the CSS gate's messages now say Chromium 66). Then the secrets scan (range form), flip public, push, and `RELAY pr` again with `--min-checks 20`.
+2. **101b, CI** (RELAY: grep `101b. CI`; PLAN-3 line 85): job `android` (Gradle build, Kotlin tests, Android lint) and job `android-emulator` (API 28 TV image, opens the test copy, one walk against the mock provider). The walk lives in `tools/engines` beside `src/cdp.ts` (tools may not import each other; Playwright needs WebView 105+, so drive DevTools directly: the debug build enables WebView DevTools). Both jobs go into `.github/scripts/changes.mjs`, `gate`'s `needs`, and CLAUDE.md's check count (20 becomes 22). Ask an Explore agent for file paths and line ranges: the CI workflow's job list and `gate`, `changes.mjs`'s job map, the tests that pin them (`test/ci-*.test.ts`), and how `tools/engines` starts Chrome and talks CDP. Read only those.
+   - **From 101a for 101b:** `pnpm build:android --target dev` writes `dist/packages/lablo-android-<v>-test.apk` (needs `JAVA_HOME` and `ANDROID_SDK_ROOT`). CI starts the DNS guard before the emulator (ADR-020, decision 6); `pnpm android:dns serve` binds UDP 127.0.0.1:53, so check whether the runner needs `sudo` for it. The phone half (API 36) runs only in CI (Omar's point 7 unanswered → b). CI's actions are named by commit sha, never by tag.
+   - Until #99 merges, 101b stays uncommitted.
 
-## For Omar, still open (nothing blocks 101a)
-- `omar-checklist.md` §2, Android item, point 3: the look (A/B/C); unanswered at 102e → A. Point 7 (room on D:) went unanswered, so (b) was taken: the phone emulator runs only in CI (101b). D-U-N-S waits for the register number.
+## For Omar, still open (nothing blocks 101b)
+- `omar-checklist.md` §2, Android item, point 3: the look (A/B/C); unanswered at 102e → A. D-U-N-S waits for the register number.
 - TVs: wait for him to say they are on. Vercel's firewall rule. Cloudflare Workers Paid when a store publishes; Neon Launch before the beta. Prices in the panel, and `PAYMENTWALL_TEST_UNTIL`, before a test sale. Mutation scope question (leg 637) unanswered. Older items: `next-670.md` beside this file.
