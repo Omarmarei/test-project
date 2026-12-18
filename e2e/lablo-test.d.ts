@@ -29,6 +29,8 @@ interface LabloLicenceView {
   readonly reach?: 'checking' | 'answered' | 'no-internet' | 'us-down';
   /** Why a blocked TV is blocked (legal Task 13). */
   readonly why?: 'order' | 'notice' | 'security' | 'misuse';
+  /** Locked `over` while this install's own trial would still run: a used TV (terms 12.5). */
+  readonly before?: true;
   /** The TV ID support asks for (step 94c4). */
   readonly tvId?: string;
   /** The money back for a licence this TV bought. */

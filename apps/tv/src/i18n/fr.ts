@@ -1182,6 +1182,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'licence.upgradeHere': 'Passez à Home pour regarder aussi sur cette télé.',
   'licence.oneOwned': 'Ce compte Samsung a déjà acheté une licence One (1 télé).',
   'licence.over': 'Votre essai gratuit a pris fin.',
+  'licence.trialBefore': 'Cette télé a déjà eu son essai gratuit, peut-être avec un ancien propriétaire.',
   'licence.passOver': 'Votre passe a pris fin.',
   'licence.unchecked': "Lablo n'a pas pu vérifier votre licence depuis trop longtemps. Connectez la télé à Internet, puis choisissez Vérifier.",
   'licence.overdue': "Cette télé n'a pas eu Internet depuis plus de 60 jours. Connectez-la, puis choisissez Vérifier : votre licence est toujours à vous.",
@@ -1317,6 +1318,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'licence.addTvJoinFailed': "La nouvelle télé n'a pas pu être ajoutée. Vérifiez sa connexion Internet, puis affichez-y un nouveau code de liaison.",
 
   'lock.over': 'Votre essai gratuit a pris fin. Achetez une licence pour continuer à regarder, ou ajoutez cette télé à une licence que vous possédez.',
+  'lock.trialBefore': 'Cette télé a déjà eu son essai gratuit, peut-être avec un ancien propriétaire. Achetez une licence pour regarder, ou ajoutez cette télé à une licence que vous possédez.',
 
   'lock.blockedTitle': 'Cette télé est bloquée',
   'lock.noTrial': "Vous avez choisi de ne pas utiliser l'ID de cette télé lors de la configuration. Elle n'a donc pas d'essai gratuit. Achetez une licence pour regarder, ou ajoutez cette télé à une licence que vous possédez.",

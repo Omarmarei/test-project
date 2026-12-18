@@ -103,15 +103,17 @@ for (const { locale, tag } of [
     await settled(live);
     await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
 
-    await test.step('the server says the trial ended: the card over the live list, on Buy; why, and what stays open', async () => {
+    await test.step('the server says the trial ended: the card over the live list, on Buy; why (a used TV: this install had days left, terms 12.5), and what stays open', async () => {
       config.licence.next = { state: 'locked' };
       await expect.poll(() => checkNow(page).then((v) => v?.state ?? null), { timeout: 15_000 }).toBe('locked');
+      // Its own first start was minutes ago: the server ended a trial that went before.
+      expect(await licence(page).then((v) => [v?.reason, v?.before])).toEqual(['over', true]);
       await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
       const card = page.getByTestId('licence-lock');
       await expect(card).toHaveAttribute('data-reason', 'over');
       await expect(page.getByTestId('licence-lock-screen')).toHaveAttribute('data-language', tag);
       expect(await text(page, 'licence-lock-title')).toBe(words['licence.locked']);
-      expect(await text(page, 'licence-lock-line')).toBe(words['lock.over']);
+      expect(await text(page, 'licence-lock-line')).toBe(words['lock.trialBefore']);
       expect(await text(page, 'licence-lock-open')).toBe(words['lock.open']);
       expect([await text(page, 'lock-buy'), await text(page, 'lock-have'), await text(page, 'lock-check'), await text(page, 'lock-settings')]).toEqual([words['lock.buy'], words['lock.have'], words['licence.check'], words['settings.open']]);
       // Nothing of the live screen under it.
@@ -134,12 +136,18 @@ for (const { locale, tag } of [
       await remote.go('BACK', 'licence-lock/actions/1');
     });
 
-    await test.step('Settings opens over the card, "Licence" among its rows; "Check the connection" opens; Back returns to the card', async () => {
+    await test.step('Settings opens over the card, "Licence" among its rows and says the trial went before; "Check the connection" opens; Back returns to the card', async () => {
       await remote.go(next, 'licence-lock/actions/2');
       await remote.go(next, 'licence-lock/actions/3');
       await remote.go('OK', SETTINGS_FIRST);
       await expect(page.locator('.settings__items')).toHaveAttribute('data-count', String(SETTINGS_ROWS.length));
-      await toSettingsRow(remote, 'connection');
+      await toSettingsRow(remote, 'licence');
+      await remote.press('OK');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toMatch(/^licence\/actions\//);
+      await expect(page.getByTestId('licence')).toHaveAttribute('data-reason', 'over');
+      expect(await text(page, 'licence-line')).toBe(words['licence.trialBefore']);
+      await goSettingsRow(remote, 'BACK', 'licence');
+      await fromSettingsRow(remote, 'licence', 'connection');
       await remote.press('OK');
       await expect.poll(() => focus(page)).toMatch(/^connection-check\//);
       await goSettingsRow(remote, 'BACK', 'connection');

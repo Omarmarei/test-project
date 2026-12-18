@@ -407,7 +407,8 @@ test('a TV on a code whose One covers another TV: the Licence page, the Buy scre
       await b.remote.press('BACK');
       await expect.poll(() => focus(b.page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
       await expect(b.page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'over');
-      expect(await text(b.page, 'licence-lock-line')).toBe(b.words['lock.over']);
+      // Its first start was minutes ago: the trial the server ended went before this install (terms 12.5).
+      expect(await text(b.page, 'licence-lock-line')).toBe(b.words['lock.trialBefore']);
       expect(await text(b.page, 'licence-lock-elsewhere')).toBe(b.words['licence.oneElsewhere']);
       // How to watch here, and "Buy" says "Upgrade to Home" (step 96m3, T7).
       expect(await text(b.page, 'licence-lock-upgrade')).toBe(b.words['licence.upgradeHere']);

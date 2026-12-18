@@ -99,6 +99,8 @@ export interface LicenceView {
   readonly overdue?: boolean;
   /** Why a `blocked` TV is blocked (`LicenceStatus.why`, legal Task 13); absent: not said. */
   readonly why?: LicenceStatus['why'];
+  /** Locked `over` with this install's own trial still running: the trial went before (`LicenceStatus.before`, terms 12.5). */
+  readonly before?: true;
   /** What the last check reached (`LicenceResult.reach`); absent: not said. */
   readonly reach?: ServerReach;
   /** The money back (`LicenceResult.refund`); absent: nothing to ask for. */
@@ -110,7 +112,7 @@ export interface LicenceView {
 /** An answer as main shows it at `at` (the TV's clock): its state, and its trusted time as `ahead`. */
 export function licenceViewOf(result: LicenceResult, at: number): LicenceView {
   const s = result.status;
-  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, household: result.household, ahead: s.now - at, kind: s.kind, code: s.code, tvId: result.tvId, canAllow: result.canAllow, overdue: s.overdue, why: s.why, reach: result.reach, refund: result.refund, receipt: result.receipt };
+  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, household: result.household, ahead: s.now - at, kind: s.kind, code: s.code, tvId: result.tvId, canAllow: result.canAllow, overdue: s.overdue, why: s.why, before: s.before, reach: result.reach, refund: result.refund, receipt: result.receipt };
 }
 
 /**

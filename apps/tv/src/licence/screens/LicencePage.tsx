@@ -90,12 +90,16 @@ export function blockedWriteLine(i18n: AppI18n): string {
 /**
  * Why it is locked: not checked for too long (a licence: no internet for more than 60 days), no free trial on this TV (step 78x1b), else the
  * trial ended (decision 20, step 90b3: a pass voucher runs past the trial, and a licence refunded
- * or moved leaves the TV its own trial, so a TV locked `over` is always past its trial).
+ * or moved leaves the TV its own trial, so a TV locked `over` is always past its trial: its own, or
+ * one before this install, `before`, terms 12.5).
  */
-function lockedLine(i18n: AppI18n, reason: LicenceView['reason'], overdue: boolean, why: LicenceView['why']): string {
+function lockedLine(i18n: AppI18n, view: LicenceView): string {
+  const { reason } = view;
   if (reason === 'no-trial') return i18n.t('licence.noTrial');
-  if (reason === 'blocked') return `${blockedLine(i18n, why)} ${blockedWriteLine(i18n)}`;
-  return reason === 'unchecked' ? i18n.t(overdue ? 'licence.overdue' : 'licence.unchecked') : i18n.t('licence.over');
+  if (reason === 'blocked') return `${blockedLine(i18n, view.why)} ${blockedWriteLine(i18n)}`;
+  if (reason === 'unchecked') return i18n.t(view.overdue === true ? 'licence.overdue' : 'licence.unchecked');
+  // A used TV: the server ended a trial this install would still run (terms 12.5).
+  return i18n.t(view.before === true && reason === 'over' ? 'licence.trialBefore' : 'licence.over');
 }
 
 /** The state in words at `clock` (the TV's: the days count on the trusted clock, as the chip's). */
@@ -111,7 +115,7 @@ export function licenceText(i18n: AppI18n, view: LicenceView | null, clock: numb
     const days = licenceDaysLeft(view, clock);
     return { heading: t('licence.pass'), line: days > PASS_NOTICE_DAYS ? t('licence.until', { date: i18n.date(new Date(view.ends), 'full') }) : leftLine(i18n, view, clock, view.ends, 'licence.passOver'), seats, elsewhere };
   }
-  if (view.state === 'locked') return { heading: t('licence.locked'), line: lockedLine(i18n, view.reason, view.overdue === true, view.why), seats, elsewhere };
+  if (view.state === 'locked') return { heading: t('licence.locked'), line: lockedLine(i18n, view), seats, elsewhere };
   return { heading: t('licence.exempt'), line: t('licence.exemptLine'), seats, elsewhere };
 }
 

@@ -98,6 +98,11 @@ export interface LicenceStatus {
   overdue?: true;
   /** Why a `blocked` TV is blocked (legal Task 13: the token's `why`); absent when the token gives none. */
   why?: BlockReason;
+  /**
+   * A TV our server locks `over` while this install's own trial would still run (terms 12.5, legal
+   * Task 13): its free trial went before, perhaps with an earlier owner. Absent otherwise.
+   */
+  before?: true;
 }
 
 /** The kinds of licence that cover a TV (protocol's token `licence`). */
@@ -207,6 +212,16 @@ function notLocking(answered: number, contact: number | null | undefined, policy
   return now < until ? status('exempt', null, null, seats, now, until) : status('locked', null, 'unchecked', seats, now, null);
 }
 
+/**
+ * `found` marked `before` (terms 12.5) when the server's trial or lock ended it `over` while this
+ * install's own trial days, from its first start, would still run by more than a day (the server
+ * counts its trial from the first check, a little after the first start). A pass that ended is no trial.
+ */
+function withBefore(found: LicenceStatus, token: LicenceTokenDoc, first: number, policy: PolicyLicence): LicenceStatus {
+  if (found.reason === 'over' && token.state !== 'licensed' && found.now - first < (policy.trialDays - 1) * RULE_DAY_MS) found.before = true;
+  return found;
+}
+
 /** The licence's state for the app; see the module's comment. */
 export function licenceStatus(input: LicenceStatusInput): LicenceStatus {
   const { policy, token, now } = input;
@@ -215,7 +230,7 @@ export function licenceStatus(input: LicenceStatusInput): LicenceStatus {
   const noTrial = input.trial === false && policy.neverOnline !== true;
   if (token !== null) {
     const holds = holdOf(token, policy, input.contact);
-    if (now < holds) return fromToken(token, now, holds, noTrial ? 'no-trial' : 'over');
+    if (now < holds) return withBefore(fromToken(token, now, holds, noTrial ? 'no-trial' : 'over'), token, input.first, policy);
     if (token.state === 'licensed') return overdue(token, now, input.reach);
     // The server's lock (a `trial` or `locked` token) outlives a config whose country has it off (step 78x3).
     if (policy.lockFrom === null && token.state !== 'trial' && token.state !== 'locked') return notLocking(token.serverNow, input.contact, policy, token.seats, now);

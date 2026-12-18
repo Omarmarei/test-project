@@ -404,6 +404,20 @@ describe('the lock card’s words', () => {
     expect(AR['licence.blockedWrite'].replace('{email}', '').replace('{days}', '')).not.toMatch(/[A-Za-z]/);
     expect(BLOCK_ANSWER_DAYS).toBe(5);
   });
+
+  it('says a used TV had its trial before (`before`, terms 12.5), only on a card locked `over`', () => {
+    expect(lockLine(en, 'over', false, undefined, true)).toBe(ENGLISH['lock.trialBefore']);
+    expect(lockLine(ar, 'over', false, undefined, true)).toBe(AR['lock.trialBefore']);
+    expect(ENGLISH['lock.trialBefore']).toBe('This TV had its free trial before, perhaps with an earlier owner. Buy a licence to watch, or add this TV to a licence you have.');
+    for (const reason of ['unchecked', 'no-trial', 'blocked', null] as const) expect(lockLine(en, reason, false, undefined, true), String(reason)).not.toBe(ENGLISH['lock.trialBefore']);
+    for (const catalog of [ENGLISH, AR, FR, ES]) {
+      expect(catalog['lock.trialBefore']).not.toBe(catalog['lock.over']);
+      expect(catalog['licence.trialBefore']).not.toBe(catalog['licence.over']);
+    }
+    expect(AR['lock.trialBefore']).not.toMatch(/[A-Za-z]/);
+    const v = LockCardView({ i18n: en, reason: 'over', check: 'idle', exit: false, button: () => idle, exitButton: () => idle, before: true });
+    expect(textOf(byTestId(v, 'licence-lock-line'))).toBe(ENGLISH['lock.trialBefore']);
+  });
 });
 
 describe('the lock card as drawn', () => {

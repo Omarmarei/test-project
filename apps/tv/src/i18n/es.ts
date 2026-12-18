@@ -1221,6 +1221,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'licence.upgradeHere': 'Pase a Home para ver también en este televisor.',
   'licence.oneOwned': 'Esta cuenta de Samsung ya compró una licencia One (1 televisor).',
   'licence.over': 'Su prueba gratuita terminó.',
+  'licence.trialBefore': 'Este televisor ya tuvo su prueba gratuita, quizá con un dueño anterior.',
   'licence.passOver': 'Su pase terminó.',
   'licence.unchecked': 'Hace demasiado tiempo que Lablo no puede verificar su licencia. Conecte el televisor a internet y luego elija Verificar ahora.',
   'licence.overdue': 'Este televisor lleva más de 60 días sin internet. Conéctelo y luego elija Verificar ahora: su licencia sigue siendo suya.',
@@ -1356,6 +1357,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'licence.addTvJoinFailed': 'El televisor nuevo no pudo unirse. Verifique su conexión a internet y luego muestre un código de vinculación nuevo en él.',
 
   'lock.over': 'Su prueba gratuita terminó. Compre una licencia para seguir viendo, o agregue este televisor a una licencia que ya tenga.',
+  'lock.trialBefore': 'Este televisor ya tuvo su prueba gratuita, quizá con un dueño anterior. Compre una licencia para ver, o agregue este televisor a una licencia que ya tenga.',
 
   'lock.blockedTitle': 'Este televisor está bloqueado',
   'lock.noTrial': 'Usted eligió no usar el ID de este televisor durante la configuración, así que no tiene prueba gratuita. Compre una licencia para ver, o agregue este televisor a una licencia que ya tenga.',

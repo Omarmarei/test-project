@@ -30,6 +30,7 @@ export const EN_LICENCE = {
   // The Buy screen when the store account holds a One for the household already, so the shelf has none (step 90b3b).
   'licence.oneOwned': 'This Samsung account has bought a One licence (1 TV) already.',
   'licence.over': 'Your free trial has ended.',
+  'licence.trialBefore': 'This TV had its free trial before, perhaps with an earlier owner.',
   'licence.passOver': 'Your pass has ended.',
   'licence.unchecked': "Lablo couldn't check your licence for too long. Connect the TV to the internet, then choose Check now.",
   // A licence past its 60 days without our server (`LICENCE_OFFLINE_DAYS`): locked only while the TV has no internet; else the Licence page says so.
@@ -169,6 +170,7 @@ export const EN_LICENCE = {
   'licence.addTvJoinFailed': "The new TV couldn't join. Check its internet connection, then show a new link code on it.",
   // The lock card (RELAY step 72c).
   'lock.over': 'Your free trial has ended. Buy a licence to keep watching, or add this TV to a licence you have.',
+  'lock.trialBefore': 'This TV had its free trial before, perhaps with an earlier owner. Buy a licence to watch, or add this TV to a licence you have.',
   'lock.blockedTitle': 'This TV is blocked',
   // Steps 78x1b and 96y (T5), counsel's drafts; the second only with the card's "Allow this TV's ID".
   'lock.noTrialChange': "To start a free trial, if this TV hasn't had one, choose Allow this TV's ID.",

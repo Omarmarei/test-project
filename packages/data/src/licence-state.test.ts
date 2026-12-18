@@ -34,7 +34,7 @@ const ALONE = 62 * DAY;
 
 const at = (now: number, token: LicenceTokenDoc | null, policy: PolicyLicence | null = ON, first = FIRST): LicenceStatus => licenceStatus({ policy, token, first, now });
 /** `more`: the licence's kind and the code's holding (step 90b3), absent unless given. */
-const view = (state: LicenceStatus['state'], ends: number | null, reason: LicenceStatus['reason'], seats: number, now: number, changesAt: number | null, more: Pick<LicenceStatus, 'kind' | 'code' | 'overdue'> = {}): LicenceStatus => ({
+const view = (state: LicenceStatus['state'], ends: number | null, reason: LicenceStatus['reason'], seats: number, now: number, changesAt: number | null, more: Pick<LicenceStatus, 'kind' | 'code' | 'overdue' | 'before'> = {}): LicenceStatus => ({
   state,
   ends,
   reason,
@@ -84,7 +84,8 @@ describe('licenceStatus', () => {
     });
 
     it("a trial past its end is locked (it's over), until the hold ends", () => {
-      expect(at(31 * DAY, trial(31 * DAY))).toEqual(view('locked', null, 'over', 2, 31 * DAY, HOLDS));
+      // Day 31, 21 days after this install's first start: its trial went before (terms 12.5).
+      expect(at(31 * DAY, trial(31 * DAY))).toEqual(view('locked', null, 'over', 2, 31 * DAY, HOLDS, { before: true }));
       expect(at(31 * DAY - 1, trial(31 * DAY))).toEqual(view('trial', 31 * DAY, null, 2, 31 * DAY - 1, 31 * DAY));
     });
 
@@ -109,8 +110,8 @@ describe('licenceStatus', () => {
       const ones = { kind: 'one', ones: 2 } as const;
       expect(at(21 * DAY, { ...trial(50 * DAY), codeLicence: ones })).toEqual(view('trial', 50 * DAY, null, 2, 21 * DAY, HOLDS, { code: ones }));
       // Past the trial's end, before the server's lock: the code still holds its Ones.
-      expect(at(31 * DAY, { ...trial(31 * DAY), codeLicence: ones })).toEqual(view('locked', null, 'over', 2, 31 * DAY, HOLDS, { code: ones }));
-      expect(at(21 * DAY, { ...locked, codeLicence: ones })).toEqual(view('locked', null, 'over', 2, 21 * DAY, HOLDS, { code: ones }));
+      expect(at(31 * DAY, { ...trial(31 * DAY), codeLicence: ones })).toEqual(view('locked', null, 'over', 2, 31 * DAY, HOLDS, { code: ones, before: true }));
+      expect(at(21 * DAY, { ...locked, codeLicence: ones })).toEqual(view('locked', null, 'over', 2, 21 * DAY, HOLDS, { code: ones, before: true }));
       expect(at(33 * DAY, { ...pass(33 * DAY), codeLicence: { kind: 'pass', until: 33 * DAY } })).toEqual(view('locked', null, 'over', 2, 33 * DAY, PAID_HOLDS, { code: { kind: 'pass', until: 33 * DAY } }));
       expect(at(21 * DAY, { ...exempt, codeLicence: { kind: 'home' } })).toEqual(view('exempt', null, null, 2, 21 * DAY, FREE_HOLDS, { code: { kind: 'home' } }));
       expect(at(HOLDS, { ...locked, codeLicence: ones })).toEqual(view('locked', null, 'unchecked', 2, HOLDS, null));
@@ -119,7 +120,7 @@ describe('licenceStatus', () => {
     });
 
     it("locked and exempt as the server said, with the token's seats", () => {
-      expect(at(21 * DAY, locked)).toEqual(view('locked', null, 'over', 2, 21 * DAY, HOLDS));
+      expect(at(21 * DAY, locked)).toEqual(view('locked', null, 'over', 2, 21 * DAY, HOLDS, { before: true }));
       expect(at(21 * DAY, exempt)).toEqual(view('exempt', null, null, 2, 21 * DAY, FREE_HOLDS));
       // The token wins over the TV's own rule while it holds (the server matched today's rule).
       expect(at(21 * DAY, exempt, ON).state).toBe('exempt');
@@ -293,9 +294,9 @@ describe('licenceStatus', () => {
       expect(noTrial(21 * DAY, locked)).toEqual(view('locked', null, 'no-trial', 2, 21 * DAY, HOLDS));
       expect(noTrial(HOLDS - 1, locked)).toEqual(view('locked', null, 'no-trial', 2, HOLDS - 1, HOLDS));
       // Any other TV's `locked` token is `over`, as before.
-      expect(at(21 * DAY, locked)).toEqual(view('locked', null, 'over', 2, 21 * DAY, HOLDS));
-      expect(licenceStatus({ policy: ON, token: locked, first: FIRST, now: 21 * DAY, trial: true })).toEqual(view('locked', null, 'over', 2, 21 * DAY, HOLDS));
-      expect(noTrial(31 * DAY, trial(31 * DAY))).toEqual(view('locked', null, 'over', 2, 31 * DAY, HOLDS));
+      expect(at(21 * DAY, locked)).toEqual(view('locked', null, 'over', 2, 21 * DAY, HOLDS, { before: true }));
+      expect(licenceStatus({ policy: ON, token: locked, first: FIRST, now: 21 * DAY, trial: true })).toEqual(view('locked', null, 'over', 2, 21 * DAY, HOLDS, { before: true }));
+      expect(noTrial(31 * DAY, trial(31 * DAY))).toEqual(view('locked', null, 'over', 2, 31 * DAY, HOLDS, { before: true }));
       expect(noTrial(31 * DAY, pass(31 * DAY))).toEqual(view('locked', null, 'over', 2, 31 * DAY, PAID_HOLDS));
       expect(noTrial(HOLDS, locked)).toEqual(view('locked', null, 'unchecked', 2, HOLDS, null));
     });
@@ -341,8 +342,33 @@ describe('licenceStatus', () => {
       // Offline past the token's hold: still locked, where the rule locks and where it is off.
       expect(old(HOLDS, ON)).toMatchObject({ state: 'locked', reason: 'unchecked', changesAt: null });
       expect(old(400 * DAY, OFF)).toMatchObject({ state: 'locked', reason: 'unchecked', changesAt: null });
-      // The copy is today's code without the block: the same answers as today's for a plain lock.
-      for (const now of [21 * DAY, HOLDS, 400 * DAY]) for (const policy of [ON, OFF]) expect(old(now, policy)).toEqual(at(now, locked, policy));
+      // The copy is today's code without the block: the same answers as today's for a plain lock (a
+      // TV past its own trial's days, as the copy has no `before` either).
+      for (const now of [21 * DAY, HOLDS, 400 * DAY]) for (const policy of [ON, OFF]) expect(old(now, policy)).toEqual(at(now, locked, policy, now - 50 * DAY));
+    });
+  });
+
+  describe('a used TV (terms 12.5, legal Task 13): `before` when the server ends a trial this install would still run', () => {
+    // FIRST is day 10 and the trial 42 days: this install's own trial runs to day 52, `before` up to day 51.
+    it('a server trial or lock that ends it `over` while this install has more than a day of its own trial left', () => {
+      expect(at(31 * DAY, trial(31 * DAY))).toMatchObject({ reason: 'over', before: true });
+      expect(at(21 * DAY, locked)).toMatchObject({ reason: 'over', before: true });
+      expect(at(51 * DAY - 1, { ...locked, expiresAt: 60 * DAY })).toMatchObject({ reason: 'over', before: true });
+    });
+
+    it("none once this install's own trial is within a day of its end, nor where the trial ran on this install", () => {
+      expect(at(51 * DAY, { ...locked, expiresAt: 60 * DAY })).not.toHaveProperty('before');
+      expect(at(52 * DAY, { ...trial(52 * DAY), expiresAt: 60 * DAY })).not.toHaveProperty('before');
+      expect(at(21 * DAY, locked, ON, 21 * DAY - 41 * DAY)).not.toHaveProperty('before');
+    });
+
+    it('none for a pass that ended, a block, `no-trial`, a trial still running, or a lock past the hold', () => {
+      expect(at(33 * DAY, pass(33 * DAY))).not.toHaveProperty('before');
+      expect(at(21 * DAY, { ...locked, blocked: true })).not.toHaveProperty('before');
+      expect(licenceStatus({ policy: ON, token: locked, first: FIRST, now: 21 * DAY, trial: false })).not.toHaveProperty('before');
+      expect(at(21 * DAY, trial(50 * DAY))).not.toHaveProperty('before');
+      expect(at(HOLDS, locked)).not.toHaveProperty('before');
+      expect(at(11 * DAY, null)).not.toHaveProperty('before');
     });
   });
 

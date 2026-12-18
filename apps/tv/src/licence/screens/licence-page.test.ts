@@ -225,6 +225,10 @@ describe('the Licence page’s words', () => {
     // A TV with no free trial (step 78x1b).
     expect(licenceText(en, view('locked', { reason: 'no-trial' }), T0)).toEqual({ heading: 'Lablo is locked', line: "You chose not to use this TV's ID at setup, so it has no free trial.", seats: null, elsewhere: null });
     expect(licenceText(ar, view('locked', { reason: 'no-trial' }), T0).line).toBe('اخترت عدم استخدام معرّف هذا التلفاز عند الإعداد، فليست له فترة تجريبية مجانية.');
+    // A used TV: its trial went before (terms 12.5); only a lock `over` says so.
+    expect(licenceText(en, view('locked', { reason: 'over', before: true }), T0).line).toBe('This TV had its free trial before, perhaps with an earlier owner.');
+    expect(licenceText(ar, view('locked', { reason: 'over', before: true }), T0).line).toBe(AR['licence.trialBefore']);
+    expect(licenceText(en, view('locked', { reason: 'unchecked', before: true }), T0).line).toBe("Lablo couldn't check your licence for too long. Connect the TV to the internet, then choose Check now.");
   });
 
   it('says that our server is down, in place of the failed check’s line, on a TV with a licence only; never with a lock', () => {
