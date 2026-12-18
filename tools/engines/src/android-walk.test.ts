@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AndroidRun } from './android-walk';
-import { ANDROID_ENGINE_MAJOR, FIRST_CHAR_TRIES, LAST_STEP, androidWalkSteps, appUrl, devtoolsSocket, evaluateAndroidRun, forwardedPort, isPng, pidOf, typeWhenReady, typedLink, walkErrors, WALK_PAGE } from './android-walk';
+import { ANDROID_ENGINE_MAJOR, FIRST_CHAR_TRIES, LAST_STEP, androidWalkSteps, appUrl, devtoolsRefused, devtoolsSocket, evaluateAndroidRun, forwardedPort, isPng, pidOf, typeWhenReady, typedLink, walkErrors, WALK_PAGE } from './android-walk';
 import type { CdpClient } from './cdp';
 import type { StepRecord, WalkState } from './onboarding';
 
@@ -219,6 +219,20 @@ describe('typing in the walk (PR #100: the first character lost on CI)', () => {
     await typeWhenReady(field.client, 'xyz', 20);
     expect(field.typed).toEqual([...Array<string>(FIRST_CHAR_TRIES).fill('x'), 'y', 'z']);
     expect(field.value()).toBe('');
+  });
+
+  it("knows WebView gave up its DevTools server in the app's process, and only there (PR #100's CI)", () => {
+    const logcat = [
+      '12-18 21:30:14.350 E/chromium( 3410): [ERROR:devtools_http_handler.cc(292)] Cannot start http server for devtools. Stop devtools.',
+      '12-18 21:30:14.585 E/chromium( 2508): [ERROR:devtools_http_handler.cc(292)] Cannot start http server for devtools. Stop devtools.',
+    ].join('\n');
+    expect(devtoolsRefused(logcat, 3410)).toBe(true);
+    expect(devtoolsRefused(logcat, 2508)).toBe(true);
+    // Another process's failure, a pid that only ends like ours, or no failure at all: the walk fails as before.
+    expect(devtoolsRefused(logcat, 999)).toBe(false);
+    expect(devtoolsRefused(logcat, 410)).toBe(false);
+    expect(devtoolsRefused('12-18 21:30:14.239 I/chromium( 3410): [INFO:library_loader_hooks.cc(36)] Chromium logging enabled', 3410)).toBe(false);
+    expect(devtoolsRefused('', 3410)).toBe(false);
   });
 
   it('types nothing for an empty text', async () => {

@@ -158,6 +158,17 @@ export interface AndroidWalkOptions {
 /** Before a screenshot: the step's last animation ends. */
 const SETTLE_MS = 400;
 
+/**
+ * Whether WebView in process `pid` gave up its DevTools server (`adb logcat -v time`: `E/chromium( 3410):
+ * [ERROR:devtools_http_handler.cc(292)] Cannot start http server for devtools.`). That process never
+ * answers DevTools again; it happened at a first start on CI's emulator (PR #100), so the walk opens
+ * the app once more.
+ */
+export function devtoolsRefused(logcat: string, pid: number): boolean {
+  const line = new RegExp(`\\(\\s*${pid}\\): \\[ERROR:devtools_http_handler\\.cc\\(\\d+\\)\\] Cannot start http server for devtools`);
+  return logcat.split('\n').some((entry) => line.test(entry));
+}
+
 /** The focused field's text, as JSON (null when the focus isn't on a field). */
 export const FIELD_VALUE = 'JSON.stringify((function(){var e=document.activeElement;return e&&typeof e.value==="string"?e.value:null})())';
 

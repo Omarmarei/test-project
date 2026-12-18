@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { AndroidRun, MockSource } from './src/android-walk';
-import { ACTIVITY, TEST_APP_ID, WALK_PAGE, appUrl, devtoolsSocket, evaluateAndroidRun, forwardedPort, pidOf, runAndroidWalk, typedLink } from './src/android-walk';
+import { ACTIVITY, TEST_APP_ID, WALK_PAGE, appUrl, devtoolsRefused, devtoolsSocket, evaluateAndroidRun, forwardedPort, pidOf, runAndroidWalk, typedLink } from './src/android-walk';
 import type { CdpClient } from './src/cdp';
 import { connectToPage, waitForDevtools } from './src/cdp';
 import { delay } from './src/scenario';
@@ -97,13 +97,26 @@ async function main(): Promise<number> {
     source = (await answer.json()) as MockSource;
     console.log(`mock: ${source.live} live channels, ${source.items} entries`);
 
-    must(serial, 'opening the app', ['shell', 'am', 'start', '-n', `${TEST_APP_ID}/${ACTIVITY}`, '--es', 'page', `'${WALK_PAGE}'`]);
-    const pid = await until('the app process', () => pidOf(adb(serial, ['shell', 'pidof', TEST_APP_ID]).out), 30_000);
-    const socket = await until("the WebView's DevTools socket", () => devtoolsSocket(adb(serial, ['shell', 'cat', '/proc/net/unix']).out, pid), 30_000);
-    devPort = forwardedPort(must(serial, 'forwarding DevTools', ['forward', 'tcp:0', `localabstract:${socket}`]));
-    if (devPort === null) throw new Error('adb forward named no port');
-    const version = await waitForDevtools(devPort, 30_000);
-    console.log(`DevTools: ${version.Browser} on port ${devPort} (process ${pid})`);
+    let opened: { readonly pid: number; readonly browser: string } | null = null;
+    for (let attempt = 1; opened === null; attempt += 1) {
+      must(serial, 'opening the app', ['shell', 'am', 'start', '-n', `${TEST_APP_ID}/${ACTIVITY}`, '--es', 'page', `'${WALK_PAGE}'`]);
+      const pid = await until('the app process', () => pidOf(adb(serial, ['shell', 'pidof', TEST_APP_ID]).out), 30_000);
+      const socket = await until("the WebView's DevTools socket", () => devtoolsSocket(adb(serial, ['shell', 'cat', '/proc/net/unix']).out, pid), 30_000);
+      devPort = forwardedPort(must(serial, 'forwarding DevTools', ['forward', 'tcp:0', `localabstract:${socket}`]));
+      if (devPort === null) throw new Error('adb forward named no port');
+      try {
+        opened = { pid, browser: (await waitForDevtools(devPort, 30_000)).Browser };
+      } catch (error) {
+        // Only WebView's own "Cannot start http server for devtools", and only once: a new process brings it back.
+        if (attempt > 1 || !devtoolsRefused(adb(serial, ['logcat', '-d', '-v', 'time', 'chromium:E', '*:S']).out, pid)) throw error;
+        console.log(`DevTools never started in process ${pid} (WebView: "Cannot start http server for devtools"); the app's data cleared and the app opened again`);
+        adb(serial, ['forward', '--remove', `tcp:${devPort}`]);
+        devPort = null;
+        must(serial, "clearing the app's data", ['shell', 'pm', 'clear', TEST_APP_ID]);
+      }
+    }
+    if (devPort === null) throw new Error('DevTools has no forwarded port');
+    console.log(`DevTools: ${opened.browser} on port ${devPort} (process ${opened.pid})`);
 
     const client = await connect(devPort);
     try {
