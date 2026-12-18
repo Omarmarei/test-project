@@ -79,6 +79,8 @@ describe('the rows', () => {
           { version: '-', tvs: 1, share: 0.5, crashes: null, submission: null, belowMinimum: false },
         ],
       },
+      // Step 100b: Android's, empty until its app is out.
+      { platform: 'android', minVersion: null, rows: [] },
     ]);
   });
 
@@ -112,7 +114,9 @@ describe('“Set as minimum”', () => {
 
   it('fills nothing in from an address that names no platform or a wrong version', () => {
     expect(minVersionDefaults({})).toBeNull();
-    expect(minVersionDefaults({ minPlatform: 'android', minVersion: '1.2.0' })).toBeNull();
+    expect(minVersionDefaults({ minPlatform: 'zetaos', minVersion: '1.2.0' })).toBeNull();
+    // Step 100b: Android's minimum is set as the TVs' are.
+    expect(minVersionDefaults({ minPlatform: 'android', minVersion: '1.2.0' })).toStrictEqual({ forPlatform: 'android', version: '1.2.0' });
     expect(minVersionDefaults({ minPlatform: 'tizen', minVersion: '1.2' })).toBeNull();
     expect(minVersionDefaults({ minPlatform: 'tizen', minVersion: ['1.2.0', '1.3.0'] })).toBeNull();
     expect(minVersionDefaults({ minPlatform: 'tizen', minVersion: '<b>' })).toBeNull();

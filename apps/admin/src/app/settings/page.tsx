@@ -50,6 +50,7 @@ export default async function SettingsPage() {
           [words.sale, words.saleState[switches.sale] ?? switches.sale],
           [words.storeTizen, words.storeState[switches.storeTizen] ?? switches.storeTizen],
           [words.storeWebos, words.storeState[switches.storeWebos] ?? switches.storeWebos],
+          [words.storeAndroid, words.storeState[switches.storeAndroid] ?? switches.storeAndroid],
         ]}
       />
       <h2>{words.zoneHeading}</h2>

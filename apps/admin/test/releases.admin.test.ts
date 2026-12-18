@@ -128,7 +128,7 @@ describe('a store status', () => {
 
   it('refuses each field that is wrong, and stores nothing', async () => {
     const cases: [Record<string, unknown>, string][] = [
-      [{ platform: 'android' }, 'platform'],
+      [{ platform: 'zetaos' }, 'platform'],
       [{ platform: undefined }, 'platform'],
       [{ version: '1.2' }, 'version'],
       [{ version: '1.2.3.4' }, 'version'],
@@ -154,11 +154,13 @@ describe('a store status', () => {
   it('is held to its platforms, versions, statuses and note length by the table too', async () => {
     const row = (platform: string, version: string, state: string, note = '') =>
       adminOwner.query('INSERT INTO "StoreSubmission" ("platform", "version", "status", "note", "sessionHash") VALUES ($1, $2, $3, $4, $5)', [platform, version, state, note, 'h']);
-    await expect(row('android', '1.0.0', 'live')).rejects.toThrow(/StoreSubmission_platform/);
+    await expect(row('zetaos', '1.0.0', 'live')).rejects.toThrow(/StoreSubmission_platform/);
     await expect(row('tizen', '1.0', 'live')).rejects.toThrow(/StoreSubmission_version/);
     await expect(row('tizen', '1.0.0', 'published')).rejects.toThrow(/StoreSubmission_status/);
     await expect(row('tizen', '1.0.0', 'live', 'x'.repeat(501))).rejects.toThrow(/StoreSubmission_note/);
     await row('tizen', '1.0.0', 'live', 'x'.repeat(500));
+    // Step 100b: the table takes Android's submissions (migration 20261230100000_android_platform).
+    await row('android', '1.1.0', 'review');
     // The runtime role can't delete one.
     const runtime = await pool.connect();
     try {
@@ -180,7 +182,7 @@ describe('the release tracker’s rows', () => {
     await actions.setReleaseStatusAction(status({ version: '7.11.0', status: 'review' }));
     await actions.setReleaseStatusAction(status({ version: '7.7.2', status: 'live' }));
     const view = await releasesView(db, reader, false, START);
-    expect(view.platforms.map((one) => one.platform)).toStrictEqual(['tizen', 'webos']);
+    expect(view.platforms.map((one) => one.platform)).toStrictEqual(['tizen', 'webos', 'android']);
     const webos = view.platforms[1];
     const row = (version: string) => webos?.rows.find((one) => one.version === version);
     // Newest first by version (7.11 after 7.10, not before 7.2); the TV last checked 40 days ago isn't active.

@@ -1,5 +1,5 @@
 import type { RuleMatch } from '@lablo/protocol';
-import { offeredIn } from '@lablo/protocol';
+import { offeredIn, PLATFORMS } from '@lablo/protocol';
 import type { LiveConfig, ReleaseHistory, TvGroup } from '@lablo/web/admin';
 import { bundledConfig, tvsBelow, tvsMatching } from '@lablo/web/admin';
 import type { ReactNode } from 'react';
@@ -34,7 +34,7 @@ function offerText(doc: Doc): string {
 /** The facts of a config, the live one's or the draft's, as rows of a two-column table. */
 function factRows(doc: Doc): ReactNode[][] {
   const facts = words.facts;
-  const minVersion = (['tizen', 'webos'] as const).map((platform) => `${platform} ${doc.minVersion[platform] ?? '—'}`).join(', ');
+  const minVersion = PLATFORMS.map((platform) => `${platform} ${doc.minVersion[platform] ?? '—'}`).join(', ');
   const licence = doc.licence;
   return [
     [facts.kill, String(doc.kill.length)],
@@ -77,7 +77,7 @@ function DraftSections({ id, revision, draft, groups, minDefaults }: { readonly 
         <DeskTable
           testId="control-min-version-rows"
           columns={words.minVersionColumns}
-          rows={(['tizen', 'webos'] as const).map((platform) => {
+          rows={PLATFORMS.map((platform) => {
             const version = draft.minVersion[platform];
             return [platform, version ?? '—', version === undefined ? '—' : words.about(tvsBelow(groups, platform, version))];
           })}

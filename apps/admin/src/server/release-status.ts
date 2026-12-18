@@ -4,7 +4,8 @@
  * check of what the form sends. The database's CHECKs (`StoreSubmission_*`) hold the same.
  */
 
-export const STORE_PLATFORMS = ['tizen', 'webos'] as const;
+/** The stores' platforms: the TVs' and, from step 100b, Android's (CHECK `StoreSubmission_platform`). */
+export const STORE_PLATFORMS = ['tizen', 'webos', 'android'] as const;
 export type StorePlatform = (typeof STORE_PLATFORMS)[number];
 
 /** A submission's steps in a store's portal; `withdrawn` is one taken back (rows are never deleted). */

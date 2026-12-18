@@ -935,6 +935,8 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
       // Another product, channel or country is another price; a period that ends where it starts fits.
       expect(await refusal(PRICE, row({ id: 'pdb-3', product: 'home' }))).toStrictEqual({});
       expect(await refusal(PRICE, row({ id: 'pdb-4', channel: 'lg' }))).toStrictEqual({});
+      // Step 100b: Google Play is a channel (migration 20261230100000_google_channel).
+      expect(await refusal(PRICE, row({ id: 'pdb-4g', channel: 'google' }))).toStrictEqual({});
       expect(await refusal(PRICE, row({ id: 'pdb-5', country: '*' }))).toStrictEqual({});
       expect(await refusal(PRICE, row({ id: 'pdb-6', from: '2026-11-01T00:00:00.000Z', to: '2026-12-01T00:00:00.000Z' }))).toStrictEqual({});
       // A closed row makes room; a cancelled scheduled row (an empty period) overlaps nothing.
@@ -950,6 +952,7 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
       expect(await refusal(TASK, ['tdb-1', 'samsung', 'ZZ', 'pass', 'pdb-1'])).toStrictEqual({ code: '23514', constraint: 'PortalTask_product' });
       expect(await refusal(TASK, ['tdb-1', 'samsung', 'ZZ', 'one', 'pdb-missing'])).toStrictEqual({ code: '23503', constraint: 'PortalTask_priceId_fkey' });
       expect(await refusal(TASK, ['tdb-1', 'samsung', 'ZZ', 'one', 'pdb-1'])).toStrictEqual({});
+      expect(await refusal(TASK, ['tdb-2', 'google', 'ZZ', 'one', 'pdb-4g'])).toStrictEqual({});
       expect(await refusal('DELETE FROM "PriceBook" WHERE "id" = \'pdb-1\'')).toStrictEqual({ code: '23503', constraint: 'PortalTask_priceId_fkey' });
     } finally {
       await raw.query('DELETE FROM "PortalTask" WHERE "id" LIKE \'tdb-%\'');

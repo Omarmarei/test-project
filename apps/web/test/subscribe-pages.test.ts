@@ -174,7 +174,7 @@ describe('the sign-up form', () => {
 
   // Changed on purpose in step 89d: the new page's sections, the form last, after the questions (docs/design/site-redesign.md).
   it('sits at the end of the landing page, after the questions, with the privacy link in the page’s language', () => {
-    const root = parse(renderToStaticMarkup(createElement(HomePage, { lang: 'ar', stores: { tizen: null, webos: null }, prices: false })));
+    const root = parse(renderToStaticMarkup(createElement(HomePage, { lang: 'ar', stores: { tizen: null, webos: null, android: null }, prices: false })));
     const ids = root.querySelectorAll((e) => e.tag === 'section').map((e) => e.getAttribute('data-testid'));
     expect(ids).toEqual(['home-hero', 'home-what', 'home-features', 'home-how', 'home-privacy', 'home-questions', 'home-subscribe']);
     expect(byId(root, 'home-subscribe')!.getAttribute('id')).toBe('updates');

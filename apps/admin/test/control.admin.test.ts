@@ -258,6 +258,17 @@ describe('the draft', () => {
     expect(all.rows.some((row) => row.text.includes('provider.example'))).toBe(false);
   });
 
+  // Step 100b: Android's minimum and a rule for Android, saved as the TVs' are.
+  it('saves Android’s minimum and a rule for Android', async () => {
+    const { id } = (await actions.startDraftAction()) as { id: string };
+    expect(await actions.saveDraftAction({ id, revision: 0, edit: { kind: 'minVersion', platform: 'android', version: '1.1.0' } })).toStrictEqual({ ok: true, id, revision: 1 });
+    const rule = { id: 'android-news', match: { platform: 'android' }, mode: 'notice', message: { en: 'News.', ar: 'أخبار.' } };
+    expect(await actions.saveDraftAction({ id, revision: 1, edit: { kind: 'kill.add', place: 'last', rule } })).toStrictEqual({ ok: true, id, revision: 2 });
+    const draft = (await currentDraft(db))?.draft;
+    expect(draft?.minVersion.android).toBe('1.1.0');
+    expect(draft?.kill).toStrictEqual([rule]);
+  });
+
   it('refuses a bad input and writes nothing', async () => {
     const { id } = (await actions.startDraftAction()) as { id: string };
     const before = (await audits()).length;
@@ -273,6 +284,7 @@ describe('the draft', () => {
       { id, revision: 0, edit: { kind: 'block', hosts: Array.from({ length: 101 }, (_, i) => `h${i}.example`) } },
       { id, revision: 0, edit: { kind: 'lock.add', rule: lockRule, place: 'middle' } },
       { id, revision: 0, edit: { kind: 'minVersion', platform: 'browser', version: '1.0.0' } },
+      { id, revision: 0, edit: { kind: 'minVersion', platform: 'zetaos', version: '1.0.0' } },
     ]) {
       expect(await actions.saveDraftAction(input)).toStrictEqual({ ok: false, reason: 'bad-input' });
     }

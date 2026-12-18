@@ -50,6 +50,8 @@ export interface SettingsSwitches {
   readonly sale: 'book' | SwitchState;
   readonly storeTizen: SwitchState;
   readonly storeWebos: SwitchState;
+  /** Android's link (step 100b): Google Play's page, or the website's download. */
+  readonly storeAndroid: SwitchState;
 }
 
 function siteSwitch(site: SiteEnvRecord | null, name: SiteEnvName): SwitchState {
@@ -63,6 +65,7 @@ export function switchesOf(site: SiteEnvRecord | null, bookInCharge: boolean): S
     sale: bookInCharge ? 'book' : siteSwitch(site, 'LABLO_WEB_PRICES'),
     storeTizen: siteSwitch(site, 'LABLO_STORE_TIZEN'),
     storeWebos: siteSwitch(site, 'LABLO_STORE_WEBOS'),
+    storeAndroid: siteSwitch(site, 'LABLO_STORE_ANDROID'),
   };
 }
 

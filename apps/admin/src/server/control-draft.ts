@@ -14,8 +14,8 @@
  * form and keep the live values.
  */
 import { blocklistHash, blocklistHost } from '@lablo/crypto';
-import type { ConfigDoc } from '@lablo/protocol';
-import { configDocSchema, CONFIG_DOC_MAX_CHARS, killRule, licenceRule, licenceWebRule } from '@lablo/protocol';
+import type { ConfigDoc, Platform } from '@lablo/protocol';
+import { configDocSchema, CONFIG_DOC_MAX_CHARS, killRule, licenceRule, licenceWebRule, PLATFORMS } from '@lablo/protocol';
 
 /** A draft: the doc without its dates. */
 export type Draft = Omit<ConfigDoc, 'issuedAt' | 'expiresAt'>;
@@ -28,8 +28,13 @@ type WebRule = NonNullable<Licence['web']>[number];
 const CHECK_ISSUED_AT = Date.UTC(2026, 0, 1);
 const CHECK_EXPIRES_AT = Date.UTC(2027, 0, 1);
 
+/** One of the platforms Lablo ships on (`PLATFORMS`: the TVs' and, from step 100b, Android's). */
+export function isPlatform(value: unknown): value is Platform {
+  return (PLATFORMS as readonly unknown[]).indexOf(value) !== -1;
+}
+
 /** The tunables a form sets, each a number (`telemetrySampling` has a form of its own). */
-export const TUNABLE_NAMES = ['liveBufferSeconds', 'vodBufferSeconds', 'openTimeoutMs', 'stallTimeoutMs', 'epgDaysBack', 'epgDaysAhead'] as const;
+export const TUNABLE_NAMES =['liveBufferSeconds', 'vodBufferSeconds', 'openTimeoutMs', 'stallTimeoutMs', 'epgDaysBack', 'epgDaysAhead'] as const;
 export type TunableName = (typeof TUNABLE_NAMES)[number];
 
 /** A telemetry event kind, as the doc's `telemetrySampling` keys it. */
@@ -144,7 +149,7 @@ export type DraftEdit =
   | { readonly kind: 'kill.add'; readonly rule: unknown }
   | { readonly kind: 'kill.remove'; readonly id: string }
   /** The forced update: the lowest version a platform's TVs may run, `null` for none. */
-  | { readonly kind: 'minVersion'; readonly platform: 'tizen' | 'webos'; readonly version: string | null }
+  | { readonly kind: 'minVersion'; readonly platform: Platform; readonly version: string | null }
   | { readonly kind: 'block'; readonly hosts: readonly string[] }
   | { readonly kind: 'unblock'; readonly hosts: readonly string[] }
   | { readonly kind: 'grace'; readonly days: number }

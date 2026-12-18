@@ -27,6 +27,7 @@ const LABELS: readonly MessageKey[] = [
   'home.nav.licence',
   'home.store.tizen',
   'home.store.webos',
+  'home.store.android',
   'home.does.title',
   'home.licence.buy',
   'home.faq.title',
@@ -68,6 +69,7 @@ const DRAWN: readonly MessageKey[] = [
   'home.nav.label',
   'home.store.tizen',
   'home.store.webos',
+  'home.store.android',
   'home.does.title',
 ];
 
