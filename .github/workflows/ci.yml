@@ -411,15 +411,44 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # The walk plays the mock's live channels (step 101e), and placeholder bytes never play
+      # (Media3: ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED). So the generated media, as the media
+      # job takes it: main's copy, restored only (ffmpeg-debs.yml saves it after each merge, with
+      # the same key); ffmpeg and an encode only when that copy is missing or older than the plan.
+      - name: Restore the generated media
+        id: media
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/media
+          key: media-${{ hashFiles('apps/mock-provider/src/media-plan.ts', 'apps/mock-provider/src/media-gen.ts', 'apps/mock-provider/fixtures/catalog.yaml') }}
+          restore-keys: media-
+
+      - uses: ./.github/actions/ffmpeg-debs
+        if: steps.media.outputs.cache-hit != 'true'
+
+      - name: Install ffmpeg
+        if: steps.media.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          ffmpeg -hide_banner -version | head -n 1
+
+      - if: steps.media.outputs.cache-hit != 'true'
+        run: pnpm mock:media
+
       # The guard needs port 53 (the emulator's -dns-server takes no port); systemd-resolved
       # listens on 127.0.0.53, so 127.0.0.1:53 is free, and the guard forwards other names there.
+      # The mock must serve the generated files: on placeholder bytes the player's walk fails late.
       - name: The DNS guard and the mock provider
         run: |
           sudo sysctl -w net.ipv4.ip_unprivileged_port_start=53
           nohup pnpm android:dns serve > "$RUNNER_TEMP/dns.log" 2>&1 &
           nohup pnpm mock > "$RUNNER_TEMP/mock.log" 2>&1 &
           for i in $(seq 90); do
-            if grep -q 'dns guard on' "$RUNNER_TEMP/dns.log" && curl -fs -o /dev/null http://127.0.0.1:8080/__lab/source; then exit 0; fi
+            if grep -q 'dns guard on' "$RUNNER_TEMP/dns.log" && curl -fs -o /dev/null http://127.0.0.1:8080/__lab/source; then
+              if grep -q '^Media: files' "$RUNNER_TEMP/mock.log"; then exit 0; fi
+              echo "The mock serves no generated media:"
+              break
+            fi
             sleep 1
           done
           cat "$RUNNER_TEMP/dns.log" "$RUNNER_TEMP/mock.log"

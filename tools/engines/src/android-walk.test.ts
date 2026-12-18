@@ -1,26 +1,32 @@
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { ANDROID_NET_ROUTE } from '../../../tv-defines.config';
-import type { AndroidRun, RouteCase, RouteSeen } from './android-walk';
+import type { AndroidRun, PlayerIo, PlayerOptions, PlayerRun, PlayerSeen, PlayerStep, RouteCase, RouteSeen } from './android-walk';
 import {
   ANDROID_ENGINE_MAJOR,
   FIRST_CHAR_TRIES,
   LAST_STEP,
   NO_ANSWER,
+  PLAYER_PROBE,
   androidWalkSteps,
   appUrl,
   devtoolsRefused,
   devtoolsSocket,
   directSeen,
   evaluateAndroidRun,
+  firstFrames,
   fnvHex,
   forwardedPort,
   isPng,
+  openStreams,
   pidOf,
+  playerFailures,
   routeCases,
   routeFailures,
   routeProbe,
+  runPlayerChecks,
   runRouteChecks,
+  sampleConnections,
   setupRouteFailures,
   typeWhenReady,
   typedLink,
@@ -376,5 +382,203 @@ describe("the network route's walk (step 101d)", () => {
     ]);
     expect(direct).toEqual([M3U, `${M3U}&mock_fault=reset`]);
     expect(expressions[1]).toContain(JSON.stringify(ROUTE));
+  });
+});
+
+describe("the player's walk (step 101e)", () => {
+  const PID = 4242;
+  const OFF = { open: false, state: '', failure: '', playing: '', plays: 0 };
+
+  /** Runs the page's probe against a document holding `player` (null: none), as WebView would. */
+  const probe = (player: Record<string, string> | null): PlayerSeen =>
+    JSON.parse(
+      runInNewContext(PLAYER_PROBE, {
+        JSON,
+        Number,
+        document: { querySelector: (selector: string) => (selector === '[data-testid=player]' && player !== null ? { getAttribute: (name: string) => player[name] ?? null } : null) },
+      }) as string,
+    ) as PlayerSeen;
+
+  it("reads the full-screen player's state, failure, channel and plays from the page", () => {
+    expect(probe(null)).toEqual(OFF);
+    expect(probe({ 'data-state': 'failed', 'data-failure': 'PRV-HTTP-404', 'data-playing': '3', 'data-plays': '5' })).toEqual({ open: true, state: 'failed', failure: 'PRV-HTTP-404', playing: '3', plays: 5 });
+    expect(probe({ 'data-state': 'playing' })).toEqual({ open: true, state: 'playing', failure: '', playing: '', plays: 0 });
+  });
+
+  it("sums the provider's open streams over its accounts, and refuses an answer that is no snapshot", () => {
+    expect(openStreams({})).toBe(0);
+    expect(openStreams({ lablo: 1, other: 2 })).toBe(3);
+    expect(() => openStreams(null)).toThrow(/not an object/);
+    expect(() => openStreams('1')).toThrow(/not an object/);
+  });
+
+  it("counts the shell's first frames in the app's own process only", () => {
+    const log = [
+      `12-19 01:02:03.456 I/LabloPlayer( ${PID}): load token=7 container=ts live=true`,
+      `12-19 01:02:03.656 I/LabloPlayer( ${PID}): first frame token=7`,
+      `12-19 01:02:04.000 I/LabloPlayer(  ${PID + 1}): first frame token=1`,
+      `12-19 01:02:05.000 I/LabloPlayer(${PID}): first frame token=8`,
+      `12-19 01:02:06.000 I/LabloNet( ${PID}): first frame token=9`,
+    ].join('\n');
+    expect(firstFrames(log, PID)).toBe(2);
+    expect(firstFrames(log, PID + 1)).toBe(1);
+    expect(firstFrames('', PID)).toBe(0);
+  });
+
+  /**
+   * A page and a provider that behave as the app should: OK opens channel 1 full screen, DOWN zaps to
+   * the next number, a digit tunes that channel; each load holds one stream at the provider and logs a
+   * first frame, unless the scenario makes channel 3 answer 404. The page's `data-playing` is the
+   * channel's place in the list, not its number (here number + 1, as on the emulator: the digit 3 played
+   * place 4). The 404's stop closes the last stream a moment after the card shows, as on the device.
+   * A digit for the channel already on tunes nothing. `leak` keeps the last stream open at a zap;
+   * `framelessFrom` logs no first frame from that load on (1: none at all); `failOnSwitch` fails channel 3 at the scenario's switch
+   * when it is the one on (its next request answers 404), with no new play.
+   */
+  function fakeApp(options: { leak?: boolean; framelessFrom?: number; keyError?: string; failOnSwitch?: boolean } = {}) {
+    let loads = 0;
+    let seen: PlayerSeen = OFF;
+    let channel = 0;
+    let frames = 0;
+    let open = 0;
+    let scenario: string | null = null;
+    const keys: string[] = [];
+    const scenarios: Array<string | null> = [];
+    const shots: string[] = [];
+    const fail = (plays: number): void => {
+      seen = { open: true, state: 'failed', failure: 'PRV-HTTP-404', playing: '4', plays };
+      setTimeout(() => {
+        open = 0;
+      }, 60);
+    };
+    const tune = (number: number): void => {
+      if (number === channel && seen.open) return;
+      channel = number;
+      if (scenario === 'provider-errors' && number === 3) {
+        fail(seen.plays + 1);
+        return;
+      }
+      if (!options.leak) open = 0;
+      open += 1;
+      loads += 1;
+      if (loads < (options.framelessFrom ?? Number.POSITIVE_INFINITY)) frames += 1;
+      seen = { open: true, state: 'playing', failure: '', playing: String(number + 1), plays: seen.plays + 1 };
+    };
+    const client = {
+      send: async (method: string, params: { type?: string; key?: string; expression?: string }) => {
+        if (method === 'Input.dispatchKeyEvent') {
+          if (params.type !== 'rawKeyDown') return {};
+          const key = params.key ?? '';
+          keys.push(key);
+          if (options.keyError === key) throw new Error('the page went away');
+          // A load takes a while, as on the device, so the sampler sees it.
+          const next = key === 'Enter' ? 1 : key === 'ArrowDown' ? channel + 1 : /^\d$/.test(key) ? Number(key) : null;
+          if (next !== null) setTimeout(() => tune(next), 30);
+          return {};
+        }
+        expect(method).toBe('Runtime.evaluate');
+        expect(params.expression).toBe(PLAYER_PROBE);
+        return { result: { value: JSON.stringify(seen) } };
+      },
+    } as unknown as CdpClient;
+    const io: PlayerIo = {
+      connections: async () => open,
+      firstFrames: () => frames,
+      scenario: async (name) => {
+        scenarios.push(name);
+        scenario = name;
+        if (options.failOnSwitch === true && name === 'provider-errors' && channel === 3) fail(seen.plays);
+      },
+      capture: () => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]),
+      save: (name) => shots.push(name),
+    };
+    return { client, io, keys, scenarios, shots };
+  }
+
+  const OPTIONS: PlayerOptions = { playTimeoutMs: 400, closeTimeoutMs: 200, sampleMs: 5, zaps: 3 };
+
+  it('opens full screen, zaps three times, tunes the 404 channel, and switches the scenario off again', async () => {
+    const app = fakeApp();
+    const run = await runPlayerChecks(app.client, app.io, OPTIONS);
+    expect(app.keys).toEqual(['Enter', 'ArrowDown', 'ArrowDown', 'ArrowDown', '3']);
+    expect(app.scenarios).toEqual(['provider-errors', null]);
+    expect(run.steps.map((step) => [step.met, step.seen?.playing, step.frames])).toEqual([
+      [true, '2', 1],
+      [true, '3', 2],
+      [true, '4', 3],
+      [true, '5', 4],
+      [true, '4', 4],
+    ]);
+    expect(run.steps[4]?.seen?.failure).toBe('PRV-HTTP-404');
+    expect([run.planned, run.mostOpen, run.openAfterFailure, run.error, run.screenshotError]).toEqual([5, 1, 0, null, null]);
+    expect(run.samples).toBeGreaterThan(0);
+    expect(app.shots).toEqual(['player', 'player-failed']);
+    expect(playerFailures(run)).toEqual([]);
+  });
+
+  it('names a zap that left the last stream open at the provider', async () => {
+    const app = fakeApp({ leak: true });
+    const run = await runPlayerChecks(app.client, app.io, OPTIONS);
+    expect(run.mostOpen).toBeGreaterThan(1);
+    expect(playerFailures(run)).toContain(`the provider had ${run.mostOpen} of the app's streams open at once while the player zapped; a zap closes the last first`);
+  });
+
+  it('fails a load whose pictures never showed, though the page says it plays', async () => {
+    const app = fakeApp({ framelessFrom: 1 });
+    const run = await runPlayerChecks(app.client, app.io, OPTIONS);
+    expect(app.keys).toEqual(['Enter']);
+    expect(app.scenarios).toEqual([]);
+    expect(playerFailures(run)).toEqual(['the player, "OK opens the channel in full screen" did not land: saw play 1 (list place 2) playing, 0 first frame(s) logged']);
+  });
+
+  it("fails a zap whose pictures never showed: each load needs a first frame of its own", async () => {
+    const app = fakeApp({ framelessFrom: 2 });
+    const run = await runPlayerChecks(app.client, app.io, OPTIONS);
+    expect(app.keys).toEqual(['Enter', 'ArrowDown']);
+    expect(playerFailures(run)).toEqual(['the player, "DOWN zaps (1 of 3)" did not land: saw play 2 (list place 3) playing, 1 first frame(s) logged']);
+  });
+
+  it("waits for the digit's own play: the card of the channel already on, failed at the switch, is not it", async () => {
+    const app = fakeApp({ failOnSwitch: true });
+    const run = await runPlayerChecks(app.client, app.io, { ...OPTIONS, zaps: 2 });
+    expect(run.steps.map((step) => step.met)).toEqual([true, true, true, false]);
+    expect(run.steps[3]?.seen).toEqual({ open: true, state: 'failed', failure: 'PRV-HTTP-404', playing: '4', plays: 3 });
+    expect(app.scenarios).toEqual(['provider-errors', null]);
+    expect(playerFailures(run)).toEqual(['the player, "the digit 3 tunes a channel that answers 404" did not land: saw play 3 (list place 4) failed (PRV-HTTP-404), 0 first frame(s) logged']);
+  });
+
+  it('switches the scenario off when the page went away at the digit, and reports why', async () => {
+    const app = fakeApp({ keyError: '3' });
+    const run = await runPlayerChecks(app.client, app.io, OPTIONS);
+    expect(app.scenarios).toEqual(['provider-errors', null]);
+    expect(run.error).toBe('the page went away');
+    expect(playerFailures(run)).toEqual(["the player's walk stopped after 4 of 5 steps", "the player's walk: the page went away"]);
+  });
+
+  it('names an open stream after the error card, a count that saw nothing, an unread count and a lost screenshot', () => {
+    const met = (label: string): PlayerStep => ({ label, met: true, seen: { open: true, state: 'playing', failure: '', playing: '1', plays: 1 }, frames: 1, ms: 1 });
+    const base: PlayerRun = { steps: [met('a'), met('b')], planned: 2, mostOpen: 1, samples: 9, openAfterFailure: 0, screenshotError: null, error: null };
+    expect(playerFailures(base)).toEqual([]);
+    expect(playerFailures({ ...base, openAfterFailure: 1 })).toEqual(['the provider still had 1 stream(s) open after the error card']);
+    expect(playerFailures({ ...base, mostOpen: 0 })).toEqual(['the provider never had a stream open while the player played: the count proves nothing']);
+    expect(playerFailures({ ...base, samples: 0, mostOpen: 0 })).toEqual(["the mock's open streams were never read"]);
+    expect(playerFailures({ ...base, screenshotError: 'screencap failed' })).toEqual(['a player screenshot failed: screencap failed']);
+    expect(playerFailures({ ...base, steps: [{ ...met('a'), met: false, seen: null }] })).toEqual(['the player, "a" did not land: saw no page']);
+    expect(playerFailures({ ...base, steps: [{ ...met('a'), met: false, seen: { ...OFF } }] })).toEqual(['the player, "a" did not land: saw no full-screen player']);
+  });
+
+  it("reads the provider's streams until stopped, keeping the most at once and skipping a sample the mock didn't answer", async () => {
+    const answers = [1, 2, Number.NaN, 0];
+    let at = 0;
+    const sampler = sampleConnections(async () => {
+      const next = answers[Math.min(at, answers.length - 1)]!;
+      at += 1;
+      if (Number.isNaN(next)) throw new Error('fetch failed');
+      return next;
+    }, 1);
+    while (at < answers.length + 2) await new Promise((resolve) => setTimeout(resolve, 2));
+    const sampled = await sampler.stop();
+    expect(sampled.most).toBe(2);
+    expect(sampled.samples).toBe(at - 1);
   });
 });

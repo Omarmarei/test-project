@@ -4,25 +4,28 @@
  * copy, clears its data, lets the device reach the mock provider over `adb reverse`, opens the app,
  * finds its WebView's DevTools socket and forwards it, then walks setup to the live screen. From the
  * app's page it then asks each of the mock's faults through the shell's network route and compares
- * the answers with a TV's own fetch of the same address (step 101d, `routeCases`).
+ * the answers with a TV's own fetch of the same address (step 101d, `routeCases`). Last, the player
+ * (step 101e, `runPlayerChecks`): full screen, three zaps with never more than one stream open at
+ * the provider, and a channel that answers 404 (the mock's `provider-errors` scenario).
  *
  * It writes `report.json`, the steps' screenshots and the app's logcat to the out folder (default
  * `artifacts/android`) and fails unless every check passed. Needs adb on PATH, `pnpm mock` running
- * at `--mock` (default http://127.0.0.1:8080), and the emulator started behind `pnpm android:dns
+ * at `--mock` (default http://127.0.0.1:8080) with its media (`pnpm mock:media`: placeholder bytes
+ * never play), and the emulator started behind `pnpm android:dns
  * serve` (CI's `android-emulator` job does all of it; docs/runbooks/android-build.md by hand).
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { ANDROID_NET_ROUTE } from '../../tv-defines.config';
-import type { AndroidRun, MockSource, RouteCheck } from './src/android-walk';
-import { ACTIVITY, TEST_APP_ID, WALK_PAGE, appUrl, devtoolsRefused, devtoolsSocket, evaluateAndroidRun, forwardedPort, pidOf, routeCases, routeFailures, runAndroidWalk, runRouteChecks, setupRouteFailures, typedLink } from './src/android-walk';
+import type { AndroidRun, MockSource, PlayerRun, RouteCheck } from './src/android-walk';
+import { ACTIVITY, TEST_APP_ID, WALK_PAGE, appUrl, devtoolsRefused, devtoolsSocket, evaluateAndroidRun, firstFrames, forwardedPort, openStreams, pidOf, playerFailures, routeCases, routeFailures, runAndroidWalk, runPlayerChecks, runRouteChecks, setupRouteFailures, typedLink } from './src/android-walk';
 import type { CdpClient } from './src/cdp';
 import { connectToPage, waitForDevtools } from './src/cdp';
 import { delay } from './src/scenario';
 
 /** The app's own logcat tags (MainActivity.kt), its crashes, and the WebView's. */
-const LOG_TAGS = ['LabloConsole:*', 'LabloNet:*', 'LabloKeys:*', 'AndroidRuntime:*', 'chromium:*', '*:S'];
+const LOG_TAGS = ['LabloConsole:*', 'LabloNet:*', 'LabloKeys:*', 'LabloPlayer:*', 'AndroidRuntime:*', 'chromium:*', '*:S'];
 
 function option(args: readonly string[], name: string): string | undefined {
   const at = args.indexOf(name);
@@ -91,6 +94,7 @@ async function main(): Promise<number> {
   let run: AndroidRun | null = null;
   let source: MockSource | null = null;
   let route: RouteCheck[] = [];
+  let player: PlayerRun | null = null;
   const failures: string[] = [];
   try {
     must(serial, 'installing the test copy', ['install', '-r', apk], 180_000);
@@ -145,10 +149,30 @@ async function main(): Promise<number> {
       const listed = await fetch(source.m3u);
       await listed.arrayBuffer();
       route = await runRouteChecks(client, ANDROID_NET_ROUTE, routeCases(source.m3u, listed.headers.get('etag')));
+      // The player (step 101e), on the live screen setup ended on.
+      const pid = opened.pid;
+      player = await runPlayerChecks(
+        client,
+        {
+          connections: async () => {
+            const open = await fetch(`${mock}/__mock/connections`);
+            if (!open.ok) throw new Error(`the mock's /__mock/connections answered ${open.status}`);
+            return openStreams(await open.json());
+          },
+          firstFrames: () => firstFrames(adb(serial, ['logcat', '-d', '-v', 'time', 'LabloPlayer:I', '*:S']).out, pid),
+          scenario: async (name) => {
+            const switched = await fetch(`${mock}/__mock/scenario`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
+            if (!switched.ok) throw new Error(`the mock's scenario ${name ?? 'off'}: ${switched.status} ${await switched.text()}`);
+          },
+          capture: () => screencap(serial),
+          save: (name, png) => writeFileSync(path.join(out, `android-${name}.png`), png),
+        },
+        { playTimeoutMs: 30_000, closeTimeoutMs: 5_000, sampleMs: 100, zaps: 3 },
+      );
     } finally {
       client.close();
     }
-    failures.push(...evaluateAndroidRun(run, source), ...routeFailures(route));
+    failures.push(...evaluateAndroidRun(run, source), ...routeFailures(route), ...(player === null ? [] : playerFailures(player)));
   } catch (error) {
     // Node's fetch says only "fetch failed": the socket's own error is its cause.
     const cause = error instanceof Error && error.cause instanceof Error ? ` (${error.cause.message})` : '';
@@ -160,14 +184,16 @@ async function main(): Promise<number> {
     adb(serial, ['shell', 'am', 'force-stop', TEST_APP_ID]);
   }
 
-  writeFileSync(path.join(out, 'report.json'), `${JSON.stringify({ serial, apk, source, failures, run, route, durationMs: Date.now() - started }, null, 2)}\n`);
+  writeFileSync(path.join(out, 'report.json'), `${JSON.stringify({ serial, apk, source, failures, run, route, player, durationMs: Date.now() - started }, null, 2)}\n`);
   for (const step of run?.steps ?? []) console.log(`${step.met ? 'ok  ' : 'FAIL'} ${step.label} (${(step.ms / 1000).toFixed(1)} s)`);
   for (const check of route) console.log(`route: ${check.name}: ${check.routed.error ? 'no answer' : check.routed.status} (a TV's fetch: ${check.direct.error ? 'no answer' : check.direct.status})`);
+  for (const step of player?.steps ?? []) console.log(`${step.met ? 'ok  ' : 'FAIL'} player: ${step.label} (${(step.ms / 1000).toFixed(1)} s)`);
+  if (player !== null) console.log(`player: at most ${player.mostOpen} stream(s) open at the provider in ${player.samples} samples; after the error card ${player.openAfterFailure ?? 'not read'}`);
   if (failures.length > 0) {
     console.error(`android walk: ${failures.length} failure(s):\n${failures.map((failure) => `  - ${failure}`).join('\n')}`);
     return 1;
   }
-  console.log(`android walk: setup to the live screen on WebView 66 and ${route.length} route checks in ${((Date.now() - started) / 1000).toFixed(0)} s; report in ${path.relative(process.cwd(), out)}`);
+  console.log(`android walk: setup to the live screen on WebView 66, ${route.length} route checks and the player in ${((Date.now() - started) / 1000).toFixed(0)} s; report in ${path.relative(process.cwd(), out)}`);
   return 0;
 }
 

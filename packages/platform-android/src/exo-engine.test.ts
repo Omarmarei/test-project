@@ -217,7 +217,8 @@ describe('ExoEngine', () => {
     void engine.load(LIVE, 1).catch(() => undefined);
     void engine.stop();
     answer({ t: 1, e: 'firstFrame' });
-    void engine.load(LIVE, 2);
+    void engine.load(LIVE, 2).catch(() => undefined);
+    answer({ t: 1, e: 'playing' });
     answer({ t: 1, e: 'error', code: 'ERROR_CODE_UNSPECIFIED' });
     answer('not json');
     expect(seen).toEqual([]);
