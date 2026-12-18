@@ -57,7 +57,7 @@ function importClosure(entries: readonly string[], descend: (file: string) => bo
 
 describe('the changes job', () => {
   it('runs nothing but docs for docs (PR #197)', () => {
-    expect(jobs(['RELAY.md', 'docs/store/README.md', 'docs/store/beta.md'])).toEqual({ code: false, engines: false, media: false, web: false, relay: false, admin: false, tv: false });
+    expect(jobs(['RELAY.md', 'docs/store/README.md', 'docs/store/beta.md'])).toEqual({ code: false, engines: false, media: false, web: false, relay: false, admin: false, tv: false, android: false });
   });
 
   it('leaves media out of a change to the screens (PR #195, the keyboard)', () => {
@@ -76,8 +76,8 @@ describe('the changes job', () => {
       'packages/ui/src/focus/text-editor-own.test.ts',
       'packages/ui/src/focus/text-editor.ts',
     ];
-    expect(jobs(pr195)).toEqual({ code: true, engines: true, media: false, web: true, relay: false, admin: false, tv: true });
-    expect(jobs(['apps/tv/src/main.tsx', 'docs/architecture.md'])).toEqual({ code: true, engines: true, media: false, web: true, relay: false, admin: false, tv: true }); // PR #198
+    expect(jobs(pr195)).toEqual({ code: true, engines: true, media: false, web: true, relay: false, admin: false, tv: true, android: true });
+    expect(jobs(['apps/tv/src/main.tsx', 'docs/architecture.md'])).toEqual({ code: true, engines: true, media: false, web: true, relay: false, admin: false, tv: true, android: true }); // PR #198
   });
 
   it('runs media for the player (PR #196) and for the lab and the mock (PR #194)', () => {
@@ -96,34 +96,34 @@ describe('the changes job', () => {
       .sort();
     // A new package must be put in one list or the other.
     expect(packages).toEqual([...MEDIA_PACKAGES, ...NIGHTLY_PACKAGES].sort());
-    for (const p of MEDIA_PACKAGES) expect(jobs([`packages/${p}/src/x.ts`]), p).toMatchObject({ media: true, engines: true, web: true, tv: true });
-    for (const p of NIGHTLY_PACKAGES) expect(jobs([`packages/${p}/src/x.ts`]), p).toMatchObject({ media: false, engines: true, web: true, tv: true });
+    for (const p of MEDIA_PACKAGES) expect(jobs([`packages/${p}/src/x.ts`]), p).toMatchObject({ media: true, engines: true, web: true, tv: true, android: true });
+    for (const p of NIGHTLY_PACKAGES) expect(jobs([`packages/${p}/src/x.ts`]), p).toMatchObject({ media: false, engines: true, web: true, tv: true, android: true });
     // A package's own unit tests run in verify; web runs for them too (its filter takes tests), the TV e2e not (step 78ci).
-    expect(jobs(['packages/data/src/epg-store.test.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, admin: false, tv: false });
+    expect(jobs(['packages/data/src/epg-store.test.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, admin: false, tv: false, android: false });
   });
 
   it('runs media for a media test or spec alone, and nothing else', () => {
-    expect(jobs(['test/epg-declared-300mb.media.test.ts'])).toEqual({ code: true, engines: false, media: true, web: false, relay: false, admin: false, tv: false });
-    expect(jobs(['e2e/player-media.spec.ts'])).toEqual({ code: true, engines: false, media: true, web: false, relay: false, admin: false, tv: false });
+    expect(jobs(['test/epg-declared-300mb.media.test.ts'])).toEqual({ code: true, engines: false, media: true, web: false, relay: false, admin: false, tv: false, android: false });
+    expect(jobs(['e2e/player-media.spec.ts'])).toEqual({ code: true, engines: false, media: true, web: false, relay: false, admin: false, tv: false, android: false });
     expect(jobs(['vitest.media.config.ts']).media).toBe(true);
   });
 
   it('runs everything for the workspace, the lockfile and the workflow with its script', () => {
     for (const f of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.github/workflows/ci.yml', '.github/scripts/changes.mjs']) {
-      expect(jobs([f]), f).toEqual({ code: true, engines: true, media: true, web: true, relay: true, admin: true, tv: true });
+      expect(jobs([f]), f).toEqual({ code: true, engines: true, media: true, web: true, relay: true, admin: true, tv: true, android: true });
     }
   });
 
   it('runs the relay (and verify) for the relay, the relay for the packages it imports (step 77a), and the engines for its app', () => {
     // The vectors page's relay run (step 77c2b) runs the relay's app under wrangler dev in the engines job, and
     // e2e:web's remote page (step 77d2) in the web job.
-    expect(jobs(['apps/relay/src/room.ts'])).toEqual({ code: true, engines: true, media: false, web: true, relay: true, admin: false, tv: false });
-    expect(jobs(['apps/relay/wrangler.json', 'apps/relay/package.json'])).toEqual({ code: true, engines: true, media: false, web: true, relay: true, admin: false, tv: false });
+    expect(jobs(['apps/relay/src/room.ts'])).toEqual({ code: true, engines: true, media: false, web: true, relay: true, admin: false, tv: false, android: false });
+    expect(jobs(['apps/relay/wrangler.json', 'apps/relay/package.json'])).toEqual({ code: true, engines: true, media: false, web: true, relay: true, admin: false, tv: false, android: false });
     expect(jobs(['apps/relay/test/relay.relay.test.ts'])).toMatchObject({ engines: false, relay: true });
-    expect(jobs(['vitest.relay.config.ts'])).toEqual({ code: true, engines: false, media: false, web: false, relay: true, admin: false, tv: false });
+    expect(jobs(['vitest.relay.config.ts'])).toEqual({ code: true, engines: false, media: false, web: false, relay: true, admin: false, tv: false, android: false });
     // The load run (step 77e): its config, and its test file in the relay's app.
-    expect(jobs(['vitest.relay-load.config.ts'])).toEqual({ code: true, engines: false, media: false, web: false, relay: true, admin: false, tv: false });
-    expect(jobs(['apps/relay/test/relay.load.test.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: true, admin: false, tv: false });
+    expect(jobs(['vitest.relay-load.config.ts'])).toEqual({ code: true, engines: false, media: false, web: false, relay: true, admin: false, tv: false, android: false });
+    expect(jobs(['apps/relay/test/relay.load.test.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: true, admin: false, tv: false, android: false });
     expect(jobs(['vitest.relay-loads.config.ts']).relay).toBe(false);
     expect(jobs(['packages/protocol/src/relay.ts'])).toMatchObject({ relay: true, web: true });
     expect(jobs(['packages/crypto/src/hash.ts']).relay).toBe(true);
@@ -136,22 +136,22 @@ describe('the changes job', () => {
     expect(jobs(['packages/data/src/relay.worker.ts']).relay).toBe(true);
     expect(jobs(['test/relay-worker.relay.test.ts']).relay).toBe(true);
     // The phone's client (step 77d1) and its test against the relay.
-    expect(jobs(['apps/web/src/remote/phone-relay.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: true, admin: true, tv: false });
+    expect(jobs(['apps/web/src/remote/phone-relay.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: true, admin: true, tv: false, android: false });
     expect(jobs(['test/phone-relay.relay.test.ts']).relay).toBe(true);
     // The remote page (step 77d2): its files are the phone's client's folder; its e2e runs in the web job.
-    expect(jobs(['apps/web/src/remote/RemotePage.tsx'])).toEqual({ code: true, engines: false, media: false, web: true, relay: true, admin: true, tv: false });
-    expect(jobs(['e2e/remote-page-api.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, admin: false, tv: false });
+    expect(jobs(['apps/web/src/remote/RemotePage.tsx'])).toEqual({ code: true, engines: false, media: false, web: true, relay: true, admin: true, tv: false, android: false });
+    expect(jobs(['e2e/remote-page-api.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, admin: false, tv: false, android: false });
     expect(jobs(['e2e/remote-relay.ts']).web).toBe(true);
     expect(jobs(['e2e/remote-page.spec.ts', 'e2e/remote-page-api.spec.ts.snap']).web).toBe(false);
     // The TV's phone remote (step 78a1): its spec runs in the web job.
-    expect(jobs(['e2e/phone-remote-api.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, admin: false, tv: false });
+    expect(jobs(['e2e/phone-remote-api.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, admin: false, tv: false, android: false });
     expect(jobs(['e2e/phone-remote.spec.ts']).web).toBe(false);
     // Sync's routes over HTTP (step 80b2): the web job alone.
-    expect(jobs(['e2e/sync-api.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, admin: false, tv: false });
+    expect(jobs(['e2e/sync-api.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, admin: false, tv: false, android: false });
     // Its "no plaintext" run (step 78i), the shared search and the rows' reader: the web job (step 31e's spec too).
-    expect(jobs(['e2e/relay-no-plaintext.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, admin: false, tv: false });
+    expect(jobs(['e2e/relay-no-plaintext.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, admin: false, tv: false, android: false });
     // The helper's "no plaintext" run (step 79e2) and the wire's recorder both runs share: the web job alone.
-    for (const file of ['e2e/helper-no-plaintext.spec.ts', 'e2e/relay-wire.ts']) expect(jobs([file]), file).toEqual({ code: true, engines: false, media: false, web: true, relay: false, admin: false, tv: false });
+    for (const file of ['e2e/helper-no-plaintext.spec.ts', 'e2e/relay-wire.ts']) expect(jobs([file]), file).toEqual({ code: true, engines: false, media: false, web: true, relay: false, admin: false, tv: false, android: false });
     for (const file of ['e2e/no-plaintext.ts', 'e2e/no-plaintext.spec.ts', 'e2e/web-rows.ts']) expect(jobs([file]).web, file).toBe(true);
     expect(jobs(['e2e/relay-no-plaintext.ts', 'e2e/web-rows.spec.ts']).web).toBe(false);
     expect(jobs(['apps/web/src/phone/api.ts', 'apps/web/src/remoteness.ts', 'apps/web/test/phone-relay.test.ts']).relay).toBe(false);
@@ -162,7 +162,7 @@ describe('the changes job', () => {
   });
 
   it('runs only web for the backend', () => {
-    expect(jobs(['apps/web/src/app/page.tsx'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, admin: true, tv: false });
+    expect(jobs(['apps/web/src/app/page.tsx'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, admin: true, tv: false, android: false });
   });
 
   it('runs the TV e2e only for a change it can load (step 78ci)', () => {
@@ -183,7 +183,7 @@ describe('the changes job', () => {
       'docs/architecture.md',
       'docs/runbooks/web.md',
     ];
-    expect(jobs(pr306)).toEqual({ code: true, engines: false, media: false, web: true, relay: false, admin: true, tv: false });
+    expect(jobs(pr306)).toEqual({ code: true, engines: false, media: false, web: true, relay: false, admin: true, tv: false, android: false });
     const pr304 = [
       'apps/web/.env.example',
       'apps/web/admin/licence-cli.ts',
@@ -194,7 +194,7 @@ describe('the changes job', () => {
       'apps/web/test/web-db.ts',
       'playwright.web.config.ts',
     ];
-    expect(jobs(pr304)).toEqual({ code: true, engines: false, media: false, web: true, relay: false, admin: true, tv: false });
+    expect(jobs(pr304)).toEqual({ code: true, engines: false, media: false, web: true, relay: false, admin: true, tv: false, android: false });
     const pr302 = [
       'apps/web/e2e/support.ts',
       'apps/web/src/remote/RemotePage.tsx',
@@ -203,7 +203,7 @@ describe('the changes job', () => {
       'e2e/phone-remote-api.spec.ts',
       'e2e/remote-page-api.spec.ts',
     ];
-    expect(jobs(pr302)).toEqual({ code: true, engines: false, media: false, web: true, relay: true, admin: true, tv: false });
+    expect(jobs(pr302)).toEqual({ code: true, engines: false, media: false, web: true, relay: true, admin: true, tv: false, android: false });
     // One file the TV app builds from among them runs it (PR #301: the phone's line-up, and the frames both sides share).
     expect(jobs([...pr302, 'apps/tv/src/remote/phone-lineup.ts']).tv).toBe(true);
     expect(jobs([...pr302, 'packages/protocol/src/relay-frames.ts', 'test/relay-bodies.test.ts']).tv).toBe(true);
@@ -246,10 +246,10 @@ describe('the changes job', () => {
       expect(jobs([file]).tv, file).toBe(false);
     }
     // The retry report (step 95b): the three Playwright configs load it by path, not by an import the walks below see.
-    expect(jobs(['e2e/retry-summary-reporter.ts'])).toMatchObject({ web: true, admin: true, tv: true });
+    expect(jobs(['e2e/retry-summary-reporter.ts'])).toMatchObject({ web: true, admin: true, tv: true, android: false });
     // The admin panel (step 94a): its own job (94a5), never the TV e2e or web.
     for (const file of ['apps/admin/src/server/totp.ts', 'apps/admin/prisma/schema.prisma', 'apps/admin/e2e/walk.spec.ts', 'vitest.admin.config.ts', 'playwright.admin.config.ts']) {
-      expect(jobs([file]), file).toEqual({ code: true, engines: false, media: false, web: false, relay: false, admin: true, tv: false });
+      expect(jobs([file]), file).toEqual({ code: true, engines: false, media: false, web: false, relay: false, admin: true, tv: false, android: false });
     }
     for (const file of [
       'playwright.config.ts',
@@ -325,6 +325,40 @@ describe('the changes job', () => {
     expect([...loaded].filter((file) => !jobs([file]).admin)).toEqual([]);
   });
 
+  it('runs the Android jobs for the shell, the web app inside it, its build, the walk and the mock (step 101b)', () => {
+    for (const file of [
+      'platforms/android/app/src/main/kotlin/net/lablo/player/MainActivity.kt',
+      'platforms/android/app/src/test/kotlin/net/lablo/player/NetRulesTest.kt',
+      'platforms/android/app/build.gradle.kts',
+      'platforms/android/app/lint-baseline.xml',
+      'apps/tv/src/main.tsx',
+      'packages/ui/src/focus/binding.ts',
+      'tools/build/src/android-package.ts',
+      'tools/engines/src/android-walk.ts',
+      'tools/engines/android-dns.ts',
+      'tools/fonts/src/subset.ts',
+      'apps/mock-provider/src/lab-source.ts',
+      'tv-defines.config.ts',
+      'tv-css.config.ts',
+    ]) {
+      expect(jobs([file]).android, file).toBe(true);
+    }
+    // The backend, the relay, the panel, the other TVs' own folders, tests, specs and docs: neither job.
+    for (const file of [
+      'apps/web/src/app/page.tsx',
+      'apps/relay/src/room.ts',
+      'apps/admin/src/server/totp.ts',
+      'platforms/tizen/config.xml',
+      'tools/engines/src/android-walk.test.ts',
+      'test/ci-changes.test.ts',
+      'e2e/onboarding.spec.ts',
+      'docs/runbooks/android-build.md',
+      'platforms/android/README.md',
+    ]) {
+      expect(jobs([file]).android, file).toBe(false);
+    }
+  });
+
   it("gate, the one check main's ruleset requires, waits for every other job and fails on any failure or cancel", () => {
     const workflow = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
     const ids = [...(workflow.split(/^jobs:\n/m)[1] ?? '').matchAll(/^ {2}([\w-]+):$/gm)].map((m) => m[1]);
@@ -395,7 +429,7 @@ describe('the changes job', () => {
       const list = join(dir, 'changed.txt');
       writeFileSync(list, 'packages/ui/src/focus/text-editor.ts\r\nRELAY.md\n\n');
       const out = execFileSync(process.execPath, [join(root, '.github', 'scripts', 'changes.mjs'), list], { encoding: 'utf8' });
-      expect(out).toBe('code=true\nengines=true\nmedia=false\nweb=true\nrelay=false\nadmin=false\ntv=true\n');
+      expect(out).toBe('code=true\nengines=true\nmedia=false\nweb=true\nrelay=false\nadmin=false\ntv=true\nandroid=true\n');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

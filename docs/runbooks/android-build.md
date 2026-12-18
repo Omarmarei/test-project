@@ -45,11 +45,24 @@ The release key signs only on the owner's PC. It is never in a repository and ne
 
 ## On the emulator
 
+The walk CI's `android-emulator` job runs (RELAY step 101b), by hand. Each long-running line goes in its own terminal (or background task):
+
 ```bash
 source artifacts/672-android/env.sh
-pnpm build:android --target dev
-adb -s emulator-5554 install -r dist/packages/lablo-android-1.1.0-test.apk
-adb -s emulator-5554 shell am start -W -n net.lablo.player.dev/net.lablo.player.MainActivity
+pnpm build:android:test                      # the test copy alone: dist/packages/lablo-android-<v>-test.apk
+pnpm mock                                    # the provider the walk sets up against, on :8080
+pnpm android:dns serve                       # the DNS guard on 127.0.0.1:53, before the emulator
+emulator -avd lablo-tv28 -no-window -gpu host -no-audio -no-snapshot-save -dns-server 127.0.0.1
+pnpm android:dns check emulator-5554 --control example.com
+pnpm android:walk emulator-5554 dist/packages/lablo-android-1.1.0-test.apk
 ```
 
-Start the emulator behind the DNS guard (`pnpm android:dns serve`, then `emulator -avd lablo-tv28 -dns-server 127.0.0.1`). A debug build opens another page or query with `--es page "web/index.html?api=http://127.0.0.1:3100"` after `adb reverse tcp:3100 tcp:3100`, so the test copy reaches the local API (step 101b's walk).
+`android:walk` installs the copy, clears its data, runs `adb reverse tcp:8080`, opens `web/index.html?intro=on`, forwards the WebView's DevTools socket (`webview_devtools_remote_<pid>`), and walks setup by the remote's keys to the live screen: the steps are the old-engine onboarding walk's (`tools/engines/src/onboarding.ts`), cut after "Start watching". It fails on a step that doesn't land, an engine other than WebView 66, a screen cut or scrolling, the done screen's live count against the mock's `/__lab/source`, or a page error (WebView's own video poster, refused by the content policy, is the one allowed until 101e). It writes `report.json`, the screens (`adb exec-out screencap`: WebView 66's DevTools never answers `Page.captureScreenshot`) and the app's logcat to `artifacts/android/`.
+
+CI runs the same on the API 28 TV image under KVM with `-gpu swiftshader_indirect`; the guard binds port 53 after `sysctl net.ipv4.ip_unprivileged_port_start=53` and forwards to systemd-resolved's 127.0.0.53. A failed run uploads `android-emulator-report` (the walk's folder and the guard's, the mock's and the emulator's logs).
+
+By hand, `adb shell am start -n net.lablo.player.dev/net.lablo.player.MainActivity` opens the copy (no `-W`: it can hang). A debug build opens another page or query with `--es page "'web/index.html?api=http://127.0.0.1:3100'"` after `adb reverse tcp:3100 tcp:3100`, so the test copy reaches the local API.
+
+## Kotlin tests and Android lint
+
+From `platforms/android` (`.\gradlew.bat` on Windows, `./gradlew` in CI): `:app:testDebugUnitTest :app:lintDebug :app:lintRelease`. The tests run on the JVM (`app/src/test`: the network route's rules, `NetRules.kt`). Lint treats every warning as an error. Its baseline, `app/lint-baseline.xml`, holds only what later steps fix: GestureBackNavigation (101c), MissingOnRenderProcessGone (101h), MissingTvBanner and MissingApplicationIcon (101i). A step deletes its entries; nothing new goes in (`:app:updateLintBaseline` rewrites it, so read the diff). Off: the checks that compare with versions published since (`GradleDependency`, `NewerVersionAvailable`, `AndroidGradlePluginVersion`, `OldTargetApi`), which would fail an unchanged commit.

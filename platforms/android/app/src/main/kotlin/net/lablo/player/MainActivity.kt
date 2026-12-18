@@ -1,5 +1,6 @@
 package net.lablo.player
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.pm.ApplicationInfo
 import android.graphics.Color
@@ -27,7 +28,6 @@ import android.widget.FrameLayout
 import androidx.webkit.WebViewAssetLoader
 import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * The proof shell of RELAY step 100c (PLAN-3 §3): a full-screen WebView over a video surface.
@@ -49,6 +49,8 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private val debuggable by lazy { (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
 
+    // JavaScript runs our own pages only: the app's assets, never a provider's page (ADR-020).
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WebView.setWebContentsDebuggingEnabled(debuggable)
@@ -213,14 +215,13 @@ class MainActivity : Activity() {
                 text(200, "OK", "raw-304-refused: ${e.message}")
             }
         }
+        val url = NetRules.target(target) ?: return text(400, "Bad Request", "not an http or https address")
         return try {
-            val connection = URL(target).openConnection() as HttpURLConnection
+            val connection = url.openConnection() as HttpURLConnection
             connection.instanceFollowRedirects = true
             connection.connectTimeout = 10_000
             connection.readTimeout = 20_000
-            for ((name, value) in request.requestHeaders) {
-                if (FORWARDED.any { it.equals(name, ignoreCase = true) }) connection.setRequestProperty(name, value)
-            }
+            for ((name, value) in NetRules.forwarded(request.requestHeaders)) connection.setRequestProperty(name, value)
             val code = connection.responseCode
             if (code == 304) return notModified()
             val body = (if (code >= 400) connection.errorStream else connection.inputStream) ?: ByteArrayInputStream(ByteArray(0))
@@ -230,9 +231,7 @@ class MainActivity : Activity() {
             }
             headers["X-Lablo-Status"] = code.toString()
             headers["X-Lablo-Final-Url"] = connection.url.toString()
-            val mime = (connection.contentType ?: "application/octet-stream").substringBefore(';').trim()
-            val status = if (code in 300..399) 502 else code
-            WebResourceResponse(mime, null, status, connection.responseMessage?.ifEmpty { null } ?: "OK", headers, body)
+            WebResourceResponse(NetRules.mimeOf(connection.contentType), null, NetRules.pageStatus(code), connection.responseMessage?.ifEmpty { null } ?: "OK", headers, body)
         } catch (e: Exception) {
             text(502, "Bad Gateway", "net-error: ${e.javaClass.simpleName}")
         }
@@ -251,6 +250,5 @@ class MainActivity : Activity() {
         const val KEY_TAG = "LabloKeys"
         /** The video stand-in's colour, which a screenshot looks for in the page's clear hole. */
         val PROBE_COLOUR = Color.rgb(200, 30, 160)
-        val FORWARDED = listOf("If-None-Match", "If-Modified-Since", "Range", "Accept")
     }
 }
