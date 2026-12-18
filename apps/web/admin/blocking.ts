@@ -8,6 +8,7 @@
  * the preview's counts. `lablo_admin` may change only `Trial.blockedAt` and `Household.frozenAt`
  * (migration `20261212130000_lablo_admin_tvs`).
  */
+import type { BlockReason } from '@lablo/protocol';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import type { MainTx } from './licence-admin';
 import { CountChanged } from './licence-admin';
@@ -41,8 +42,9 @@ export async function blockScope(client: Client, tvIdHash: string): Promise<Bloc
  * row while it is in the other state. Answers how many rows changed (0 when it already was); throws
  * `CountChanged` ('tvs') when that differs from `expected`.
  */
-export async function setTvBlockedIn(tx: MainTx, tvIdHash: string, blocked: boolean, now: number, expected: number | null): Promise<number> {
-  const done = await tx.trial.updateMany({ where: { tvIdHash, blockedAt: blocked ? null : { not: null } }, data: { blockedAt: blocked ? new Date(now) : null } });
+export async function setTvBlockedIn(tx: MainTx, tvIdHash: string, blocked: boolean, now: number, expected: number | null, why: BlockReason | null = null): Promise<number> {
+  // Why (legal Task 13) is kept with the block and cleared with it.
+  const done = await tx.trial.updateMany({ where: { tvIdHash, blockedAt: blocked ? null : { not: null } }, data: { blockedAt: blocked ? new Date(now) : null, blockedWhy: blocked ? why : null } });
   return counted('tvs', expected, done.count);
 }
 
@@ -81,10 +83,10 @@ export async function freezeScope(client: Client, householdId: string): Promise<
  * TVs counted against `expected`'s, then one UPDATE while it is in the other state. A missing
  * household throws `CountChanged` ('households', 1, 0).
  */
-export async function setHouseholdFrozenIn(tx: MainTx, householdId: string, frozen: boolean, now: number, expected: FreezeCounts | null): Promise<FreezeCounts> {
+export async function setHouseholdFrozenIn(tx: MainTx, householdId: string, frozen: boolean, now: number, expected: FreezeCounts | null, why: BlockReason | null = null): Promise<FreezeCounts> {
   const locked = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Household" WHERE "id" = ${householdId} FOR UPDATE`;
   if (locked.length === 0) throw new CountChanged('households', expected?.households ?? 1, 0);
   const tvs = counted('tvs', expected?.tvs, await tx.seat.count({ where: { householdId } }));
-  const done = await tx.household.updateMany({ where: { id: householdId, frozenAt: frozen ? null : { not: null } }, data: { frozenAt: frozen ? new Date(now) : null } });
+  const done = await tx.household.updateMany({ where: { id: householdId, frozenAt: frozen ? null : { not: null } }, data: { frozenAt: frozen ? new Date(now) : null, frozenWhy: frozen ? why : null } });
   return { households: counted('households', expected?.households, done.count), tvs };
 }

@@ -96,6 +96,8 @@ const POLICIES: Readonly<Record<string, 'public' | 'session' | 'write'>> = {
   uploadReleaseAction: 'write',
   // Step 94g4: a takedown recorded in the main database, audited.
   addTakedownAction: 'write',
+  // Legal Task 13: what happens to a notice later (a decision, live, an objection, a lift), audited.
+  addTakedownEventAction: 'write',
   // Step 94h2: a version's store status, in the panel's own database, audited.
   setReleaseStatusAction: 'write',
   // Step 94h3: the website notice set and ended, in the main database, audited without its text.

@@ -50,6 +50,7 @@ export {
 export type { ConfigDoc, ConfigResponse, KillMode, LicencePolicy, SignedConfig } from './config';
 
 export {
+  BLOCK_REASONS,
   codeLicenceSchema,
   householdSeatRequestSchema,
   LICENCE_DEV_SEED_LABEL,
@@ -99,6 +100,7 @@ export type {
   LicenceProduct,
   LicenceRedeemRequest,
   LicenceState,
+  BlockReason,
   LicenceStore,
   LicenceTokenDoc,
   LicenceTokenResponse,

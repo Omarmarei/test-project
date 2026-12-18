@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { DESK_KEY, panelMainDb } from '../../../server/desk';
 import { requirePageSession } from '../../../server/guarded';
 import { BuyerTable, DeskTable, LicenceTable, Mono, PaymentIssueTable, codeText, licenceText, yesNo } from '../../../ui/DeskParts';
+import { BlockReasonWrite } from '../../../ui/BlockReasonWrite';
 import { DeskWrite } from '../../../ui/DeskWrite';
 import { kilobytes, when } from '../../../ui/format';
 import { LicenceMove } from '../../../ui/LicenceMove';
@@ -132,7 +133,7 @@ export default async function HouseholdPage({ params }: { readonly params: Promi
       <h2>{words.freezeHeading}</h2>
       <p data-testid="household-frozen">{desk.frozenAt === null ? words.notFrozen : words.frozen(when(desk.frozenAt))}</p>
       {desk.frozenAt === null ? (
-        <DeskWrite write="freeze" target={{ householdId: desk.id }} label={WORDS.deskWrite.freeze} testId="freeze" />
+        <BlockReasonWrite write="freeze" target={{ householdId: desk.id }} label={WORDS.deskWrite.freeze} testId="freeze" />
       ) : (
         <DeskWrite write="unfreeze" target={{ householdId: desk.id }} label={WORDS.deskWrite.unfreeze} testId="unfreeze" />
       )}

@@ -16,7 +16,7 @@ import { loginStart, loginWithCode, loginWithPasskey, setupFinish, setupStart } 
 import { closeRed } from '../server/home';
 import { closeFlag } from '../server/watch';
 import { discardDraft, panelOnVercel, rollbackDraft, saveDraft, startDraft, uploadRelease } from '../server/control';
-import { addTakedown } from '../server/takedowns';
+import { addTakedown, addTakedownEvent } from '../server/takedowns';
 import { setSubmission } from '../server/releases';
 import { endNotice, setNotice } from '../server/site-notice';
 import { setReportSettings } from '../server/settings';
@@ -179,6 +179,8 @@ export const uploadReleaseAction = guardedAction('write', 'control.upload', ({ d
 
 // The takedown register (step 94g4): a notice recorded in the main database, once its rule is in the draft or the live config.
 export const addTakedownAction = guardedAction('write', 'takedown.add', ({ deps, session }, input) => addTakedown(deps, session, panelMainDb(), panelOnVercel(), input));
+// What happens to a notice later (legal Task 13): a decision, the hour its block went live, an objection, a lifted block.
+export const addTakedownEventAction = guardedAction('write', 'takedown.event', ({ deps, session }, input) => addTakedownEvent(deps, session, panelMainDb(), panelOnVercel(), input));
 
 // The release tracker (step 94h2): a version's store status, in the panel's own database.
 export const setReleaseStatusAction = guardedAction('write', 'release.status', ({ deps, session }, input) => setSubmission(deps, session, input));

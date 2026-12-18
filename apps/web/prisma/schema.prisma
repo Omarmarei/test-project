@@ -144,6 +144,9 @@ model Trial {
   /// countries, blocking and abuse"): every licence route answers this TV `blocked` while it is
   /// set. `lablo_admin` may write this column and no other of the row.
   blockedAt  DateTime?
+  /// Why (legal Task 13, CHECK `Trial_blockedWhy`): `order`, `notice`, `security` or `misuse`; none for a
+  /// block made before the reason was kept. `lablo_admin` writes it with `blockedAt`.
+  blockedWhy String?
   /// The latest licence check, and the app version it sent (step 94c2).
   lastCheckAt DateTime?
   lastAppVersion String?
@@ -222,6 +225,8 @@ model Household {
   /// TV may join it. `lablo_admin` may write this column; erasing the household waits for an
   /// unfreeze.
   frozenAt  DateTime?
+  /// Why (legal Task 13, CHECK `Household_frozenWhy`): as `Trial.blockedWhy`.
+  frozenWhy String?
   /// Joins refused because the household was full, and when the latest was (step 94c's abuse
   /// flag: a code shared too widely).
   refusedJoins Int    @default(0)
@@ -572,19 +577,55 @@ model Takedown {
   /// `t` and 32 lowercase hex characters (CHECK `Takedown_id`).
   id         String   @id
   /// The host the notice names, as `blocklistHost` writes it: lower case, no trailing dot (CHECK `Takedown_host`).
-  host       String
+  /// None for a notice about a code or a seller that names no host (CHECK `Takedown_about`).
+  host       String?
   /// Who sent the notice and their reference for it, 1 to 200 characters, no control characters (CHECKs `Takedown_requester`, `Takedown_reference`).
   requester  String
   reference  String
   /// The day the notice is dated (CHECK `Takedown_day`: from 2026).
   receivedOn DateTime @db.Date
-  /// What was done (CHECK `Takedown_action`): `blocklist` (the host is blocked), `kill` (a kill rule) or `none`.
+  /// What was done (CHECK `Takedown_action`): `blocklist` (the host is blocked), `kill` (a kill rule), `none`,
+  /// or `pending` (not decided yet: the decision is a `decided` event).
   action     String
   /// The kill rule's id for `kill`, and only then (CHECK `Takedown_rule`).
   ruleId     String?
   createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  /// What the notice is about (legal Task 13, CHECK `Takedown_about`): `host`, a Lablo `code` or a `seller`, named in `named`.
+  about      String   @default("host")
+  /// What a notice names (CHECK `Takedown_named`): for a code, its household's ID (never the Lablo code); for a seller, its name (1 to 200 characters); none for a host.
+  named      String?
+  /// Where it came from (CHECK `Takedown_source`): a `notice`, an official `order`, or our own `finding` (with its `facts`, CHECK `Takedown_facts`).
+  source     String   @default("notice")
+  facts      String?
+  /// The address is known to infringe: the page never offers to lift its block (terms 11.8 (a)).
+  known      Boolean  @default(false)
+  events     TakedownEvent[]
 
   @@index([host])
+}
+
+/// What happens to a notice after it is recorded (legal Task 13), one row each: `received` (the hour
+/// it came), `decided` (with `action`, `ruleId` for a kill, and a `reason`, required for `none`),
+/// `live` (the hour its block took effect), `objection` (passed on, with a reason) and `removed` (a
+/// lifted block, with a reason). `by` is who did it, as typed in the panel. Rows are only ever added.
+model TakedownEvent {
+  /// `e` and 32 lowercase hex characters (CHECK `TakedownEvent_id`).
+  id         String   @id
+  takedownId String
+  takedown   Takedown @relation(fields: [takedownId], references: [id], onDelete: Restrict)
+  /// CHECK `TakedownEvent_kind`.
+  kind       String
+  at         DateTime @db.Timestamptz(3)
+  /// 1 to 80 characters (CHECK `TakedownEvent_by`).
+  by         String
+  /// 1 to 500 characters (CHECK `TakedownEvent_reason`).
+  reason     String?
+  /// For `decided` only (CHECKs `TakedownEvent_action`, `TakedownEvent_rule`).
+  action     String?
+  ruleId     String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([takedownId])
 }
 
 /// The website's notice banner (RELAY step 94h3; admin-panel.md §12): a line Omar sets in the panel,

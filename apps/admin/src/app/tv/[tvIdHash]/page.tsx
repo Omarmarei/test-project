@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { DESK_KEY, panelMainDb } from '../../../server/desk';
 import { requirePageSession } from '../../../server/guarded';
 import { DeskTable, LicenceTable, Mono, PaymentIssueTable, licenceText, yesNo } from '../../../ui/DeskParts';
+import { BlockReasonWrite } from '../../../ui/BlockReasonWrite';
 import { DeskWrite } from '../../../ui/DeskWrite';
 import { when } from '../../../ui/format';
 import { LicenceMove } from '../../../ui/LicenceMove';
@@ -59,7 +60,7 @@ export default async function TvPage({ params }: { readonly params: Promise<{ re
       <h2>{words.blockHeading}</h2>
       {desk.householdFrozenAt === null ? null : <p data-testid="tv-frozen">{words.householdFrozen(when(desk.householdFrozenAt))}</p>}
       {desk.blockedAt === null ? (
-        <DeskWrite write="block" target={{ tvIdHash: desk.tvIdHash }} label={WORDS.deskWrite.block} testId="block" />
+        <BlockReasonWrite write="block" target={{ tvIdHash: desk.tvIdHash }} label={WORDS.deskWrite.block} testId="block" />
       ) : (
         <DeskWrite write="unblock" target={{ tvIdHash: desk.tvIdHash }} label={WORDS.deskWrite.unblock} testId="unblock" />
       )}

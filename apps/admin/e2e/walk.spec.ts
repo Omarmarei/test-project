@@ -1345,7 +1345,7 @@ test('the control room’s publishing: the expiry warning, a rollback drafted fr
   }
 });
 
-test('the takedown register: a notice recorded once its host is blocked in the draft, a kill rule that isn’t there refused (step 94g4)', async ({ page, context }, info) => {
+test('the takedown register: a notice recorded once its host is blocked in the draft, with its hour, a kill rule that isn’t there refused, then the hour it went live (step 94g4, legal Task 13)', async ({ page, context }, info) => {
   if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
   const key = app;
   test.setTimeout(90_000);
@@ -1353,6 +1353,7 @@ test('the takedown register: a notice recorded once its host is blocked in the d
   await behindAccess(context);
   const words = WORDS.takedowns;
   await asOwner('DELETE FROM "ConfigDraft"');
+  await mainRows('DELETE FROM "TakedownEvent"');
   await mainRows('DELETE FROM "Takedown"');
   try {
     await page.goto('/login');
@@ -1378,15 +1379,19 @@ test('the takedown register: a notice recorded once its host is blocked in the d
     await form.getByTestId('takedown-requester').fill('Northwind Rights Agency');
     await form.getByTestId('takedown-reference').fill('NW-2026-0042');
     await form.getByTestId('takedown-receivedOn').fill('2026-12-12');
+    await form.getByTestId('takedown-receivedAt').fill('2026-12-12T10:30');
     await form.getByTestId('takedown-action').selectOption('blocklist');
+    await form.getByTestId('takedown-by').fill('Duty officer');
     await form.getByTestId('takedown-record').click();
     await expect(page.getByTestId('takedown-note')).toHaveText(words.recorded);
     const rows = page.getByTestId('takedowns').locator('tbody tr');
     await expect(rows).toHaveCount(1);
-    await expect(rows.nth(0).locator('td').nth(0)).toHaveText('2026-12-12');
+    // The hour it came, typed in Cairo time (UTC+2 in December), shown in UTC.
+    await expect(rows.nth(0).locator('td').nth(0)).toHaveText('2026-12-12 08:30 UTC');
     await expect(rows.nth(0).locator('td').nth(1)).toHaveText('nw.example.net');
-    await expect(rows.nth(0).locator('td').nth(4)).toHaveText(words.actions.blocklist ?? '');
-    await expect(rows.nth(0).locator('td').nth(6)).toHaveText(words.states.draft ?? '');
+    await expect(rows.nth(0).locator('td').nth(5)).toHaveText(words.actions.blocklist ?? '');
+    await expect(rows.nth(0).locator('td').nth(7)).toHaveText(words.states.draft ?? '');
+    await expect(rows.nth(0).getByTestId('takedown-clock')).toHaveText(/^Decided after \d+ h$/);
     await expect(page.getByTestId('takedowns-count')).toHaveText(words.count(1, 1));
     // The form was cleared: a kill rule the draft doesn't hold is refused, and nothing is stored.
     await expect(form.getByTestId('takedown-host')).toHaveValue('');
@@ -1394,20 +1399,40 @@ test('the takedown register: a notice recorded once its host is blocked in the d
     await form.getByTestId('takedown-requester').fill('Northwind Rights Agency');
     await form.getByTestId('takedown-reference').fill('NW-2026-0043');
     await form.getByTestId('takedown-receivedOn').fill('2026-12-12');
+    await form.getByTestId('takedown-receivedAt').fill('2026-12-12T11:00');
     await form.getByTestId('takedown-action').selectOption('kill');
     await form.getByTestId('takedown-ruleId').fill('nw-missing');
+    await form.getByTestId('takedown-by').fill('Duty officer');
     await form.getByTestId('takedown-record').click();
     await expect(page.getByTestId('takedown-note')).toHaveText(words.notLinked('kill'));
     await expect(rows).toHaveCount(1);
+    // What happened next, under the row: the block went live, which is then offered no more.
+    const next = page.getByTestId('takedown-next');
+    await expect(next).toHaveCount(1);
+    const later = next.getByTestId('takedown-event-form');
+    const kinds = later.locator('select[name="kind"] option');
+    await expect(kinds).toHaveText([words.kinds.live ?? '', words.kinds.objection ?? '', words.kinds.removed ?? '']);
+    await later.locator('select[name="kind"]').selectOption('live');
+    await later.locator('input[name="by"]').fill('Duty officer');
+    await later.getByTestId('takedown-event-add').click();
+    await expect(later.getByTestId('takedown-event-note')).toHaveText(words.recorded);
+    await expect(rows.nth(0).getByTestId('takedown-events')).toHaveText(/^Came 2026-12-12 08:30 UTC \(Duty officer\) · Decided .+ \(Duty officer\) · Live .+ \(Duty officer\)$/);
+    await expect(kinds).toHaveText([words.kinds.objection ?? '', words.kinds.removed ?? '']);
     await shot(page, info, '31-takedowns');
     expect(await mainRows(`SELECT "host" AS "host", "action" AS "action", "ruleId" AS "ruleId" FROM "Takedown"`)).toStrictEqual([{ host: 'nw.example.net', action: 'blocklist', ruleId: null }]);
+    expect(await mainRows(`SELECT "kind" AS "kind", "by" AS "by" FROM "TakedownEvent" ORDER BY "at", "kind"`)).toStrictEqual([
+      { kind: 'received', by: 'Duty officer' },
+      { kind: 'decided', by: 'Duty officer' },
+      { kind: 'live', by: 'Duty officer' },
+    ]);
     expect(await ownerRows(`SELECT "outcome" AS "outcome", "after" AS "after" FROM "AdminAudit" WHERE "action" = 'takedown.add' AND "outcome" <> 'start' ORDER BY "id"`)).toStrictEqual([
-      { outcome: 'ok', after: { action: 'blocklist', ruleId: null, receivedOn: '2026-12-12' } },
+      { outcome: 'ok', after: { action: 'blocklist', ruleId: null, about: 'host', source: 'notice', receivedOn: '2026-12-12' } },
       { outcome: 'refused', after: { reason: 'not-linked' } },
     ]);
     expect(problems).toEqual([]);
   } finally {
     await asOwner('DELETE FROM "ConfigDraft"');
+    await mainRows('DELETE FROM "TakedownEvent"');
     await mainRows('DELETE FROM "Takedown"');
   }
 });

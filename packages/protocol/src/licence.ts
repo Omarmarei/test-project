@@ -85,6 +85,15 @@ export const PURCHASE_STORES = ['samsung', 'fake'] as const;
 export type PurchaseStore = (typeof PURCHASE_STORES)[number];
 /** The token's states. */
 export const LICENCE_STATES = ['trial', 'licensed', 'locked', 'exempt'] as const;
+
+/**
+ * Why the admin panel blocked a TV or froze a household (legal Task 13): the terms' closed list
+ * (article 19.2): an official `order` or a law, a `notice` or our clear knowledge, `security`, or
+ * `misuse` (a business showing Lablo to the public is one). Kept beside the block
+ * (`Trial.blockedWhy`, `Household.frozenWhy`) and sent in a blocked TV's token, which shows it.
+ */
+export const BLOCK_REASONS = ['order', 'notice', 'security', 'misuse'] as const;
+export type BlockReason = (typeof BLOCK_REASONS)[number];
 export type LicenceState = (typeof LICENCE_STATES)[number];
 
 /** The languages a TV asks in (./legal-common.ts's `LegalLang`). */

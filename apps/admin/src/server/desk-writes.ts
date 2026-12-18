@@ -15,8 +15,8 @@
  * audit holds the order's id and the mail's outcome, never the code.
  */
 import { randomBytes } from 'node:crypto';
-import type { LicenceProduct } from '@lablo/protocol';
-import { LICENCE_PRODUCTS } from '@lablo/protocol';
+import type { BlockReason, LicenceProduct } from '@lablo/protocol';
+import { BLOCK_REASONS, LICENCE_PRODUCTS } from '@lablo/protocol';
 import type { BatchPlan, CountryFlags, MoveCounts, MoveFrom, MoveRefusal, DeskMailOutcome, EnvPriceDrafts, FloorFound, LicenceRef, MailSetup, MainDb, MainTx, PortalTaskFound, PriceChangeFound, PriceCopyFound, PriceEndFound, PricePlan, PriceRefusal, ReceiptStore, WebOrderFound } from '@lablo/web/admin';
 import {
   portalDoneIn,
@@ -530,24 +530,34 @@ const FORGET: WriteSpec<{ readonly email: string }, { readonly email: string; re
 
 // --- Block a TV and freeze a household (step 94c3b) ----------------------------------------------------
 
+/** A block's or a freeze's reason (legal Task 13): one of the terms' closed list when `needed`, none otherwise; `undefined` when refused. */
+function blockReasonOf(value: unknown, needed: boolean): BlockReason | null | undefined {
+  if (!needed) return value === undefined || value === null ? null : undefined;
+  return BLOCK_REASONS.find((one) => one === value);
+}
+
 /**
- * Blocks a TV (`blocked`) or unblocks it: its check answers `locked` + `blocked` and every TV route
- * refuses it (step 94c3a). The preview counts the TV and warns when its household is frozen (it
- * answers blocked then whatever its own block says).
+ * Blocks a TV (`blocked`), with the reason from the terms' closed list (legal Task 13), or unblocks
+ * it: its check answers `locked` + `blocked` with the reason and every TV route refuses it (step
+ * 94c3a). The preview counts the TV and warns when its household is frozen (it answers blocked then
+ * whatever its own block says).
  */
-const blockWrite = (blocked: boolean): WriteSpec<{ readonly tvIdHash: string }, { readonly tvIdHash: string; readonly blocked: boolean; readonly frozen: boolean }> => ({
+const blockWrite = (blocked: boolean): WriteSpec<{ readonly tvIdHash: string; readonly why: BlockReason | null }, { readonly tvIdHash: string; readonly why: BlockReason | null; readonly blocked: boolean; readonly frozen: boolean }> => ({
   action: blocked ? 'tv.block' : 'tv.unblock',
   keys: ['tvs'],
-  parse: (target) => (typeof target.tvIdHash === 'string' && DESK_KEY.test(target.tvIdHash) ? { tvIdHash: target.tvIdHash } : null),
-  resolve: async (db, { tvIdHash }) => {
+  parse: (target) => {
+    const why = blockReasonOf(target.why, blocked);
+    return typeof target.tvIdHash === 'string' && DESK_KEY.test(target.tvIdHash) && why !== undefined ? { tvIdHash: target.tvIdHash, why } : null;
+  },
+  resolve: async (db, { tvIdHash, why }) => {
     const scope = await blockScope(db, tvIdHash);
-    return scope === null ? null : { tvIdHash, ...scope };
+    return scope === null ? null : { tvIdHash, why, ...scope };
   },
   refuse: (found) => (found.blocked === blocked ? 'already' : null),
   notes: (found): Counts => (found.frozen ? { frozenHousehold: 1 } : {}),
   auditTarget: (found) => `tv ${found.tvIdHash}`,
   count: () => Promise.resolve({ tvs: 1 }),
-  run: inTx(async (tx, found, expected, now) => ({ tvs: await setTvBlockedIn(tx, found.tvIdHash, blocked, now, expected.tvs ?? -1) })),
+  run: inTx(async (tx, found, expected, now) => ({ tvs: await setTvBlockedIn(tx, found.tvIdHash, blocked, now, expected.tvs ?? -1, found.why) })),
 });
 
 /**
@@ -555,19 +565,22 @@ const blockWrite = (blocked: boolean): WriteSpec<{ readonly tvIdHash: string }, 
  * frozen. The preview counts the household and its seated TVs (checked again under its lock), and
  * warns of those blocked on their own.
  */
-const freezeWrite = (frozen: boolean): WriteSpec<{ readonly householdId: string }, { readonly householdId: string; readonly frozen: boolean; readonly tvs: number; readonly blockedTvs: number }> => ({
+const freezeWrite = (frozen: boolean): WriteSpec<{ readonly householdId: string; readonly why: BlockReason | null }, { readonly householdId: string; readonly why: BlockReason | null; readonly frozen: boolean; readonly tvs: number; readonly blockedTvs: number }> => ({
   action: frozen ? 'household.freeze' : 'household.unfreeze',
   keys: ['households', 'tvs'],
-  parse: (target) => (typeof target.householdId === 'string' && DESK_KEY.test(target.householdId) ? { householdId: target.householdId } : null),
-  resolve: async (db, { householdId }) => {
+  parse: (target) => {
+    const why = blockReasonOf(target.why, frozen);
+    return typeof target.householdId === 'string' && DESK_KEY.test(target.householdId) && why !== undefined ? { householdId: target.householdId, why } : null;
+  },
+  resolve: async (db, { householdId, why }) => {
     const scope = await freezeScope(db, householdId);
-    return scope === null ? null : { householdId, ...scope };
+    return scope === null ? null : { householdId, why, ...scope };
   },
   refuse: (found) => (found.frozen === frozen ? 'already' : null),
   notes: (found): Counts => (found.blockedTvs > 0 ? { blockedTvs: found.blockedTvs } : {}),
   auditTarget: (found) => `household ${found.householdId}`,
   count: (_db, found) => Promise.resolve({ households: 1, tvs: found.tvs }),
-  run: inTx((tx, found, expected, now) => setHouseholdFrozenIn(tx, found.householdId, frozen, now, { households: expected.households ?? -1, tvs: expected.tvs ?? -1 })),
+  run: inTx((tx, found, expected, now) => setHouseholdFrozenIn(tx, found.householdId, frozen, now, { households: expected.households ?? -1, tvs: expected.tvs ?? -1 }, found.why)),
 });
 
 // --- Move licences to another household -----------------------------------------------------------------
