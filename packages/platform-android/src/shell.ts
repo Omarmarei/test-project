@@ -28,15 +28,30 @@ export interface ShellBridge {
   muted?(): boolean;
   /** Leaves the app (the activity finishes), as Back on the first screen does. */
   exit?(): void;
+  // The player (step 101e, `ExoEngine`): each command returns at once; its events come up as `player`
+  // events. The same names are `MainActivity.kt`'s `Bridge` functions (`bridge-wire.test.ts`).
+  /** Opens and plays `url`; its events carry `token`. `startMs` 0: the start (or the live edge). */
+  playerLoad?(token: number, url: string, container: string, live: boolean, startMs: number, audioOnly: boolean): void;
+  /** Releases the player; the answer, `stopped` with `seq`, comes once its connections are closed. */
+  playerStop?(seq: number): void;
+  playerPlay?(): void;
+  playerPause?(): void;
+  playerSeek?(ms: number): void;
+  /** The picture's place on the page, in its CSS pixels (1920 × 1080); kept for every later load. */
+  playerRect?(x: number, y: number, width: number, height: number): void;
+  /** The player's clock in ms, as the shell last read it. */
+  playerPosition?(): number;
+  /** The media's length in ms; 0 while unknown and for a live stream. */
+  playerDuration?(): number;
 }
 
 /** Where the adapter's event handler lives on `window`. The Kotlin `ShellEvents.HANDLER` is the same string. */
 export const SHELL_EVENT_HANDLER = '__labloShellEvent';
 
 /** The events the shell sends up (`ShellEvents.kt`). */
-export type ShellEventName = 'keydown' | 'keyup' | 'relaunch' | 'keyboard';
+export type ShellEventName = 'keydown' | 'keyup' | 'relaunch' | 'keyboard' | 'player';
 
-/** The shell's handler: an event's name and its one text value (a key's name, `shown` or `hidden`, or empty). */
+/** The shell's handler: an event's name and its one text value (a key's name, `shown` or `hidden`, a player event's JSON, or empty). */
 export type ShellEventHandler = (name: string, value: string) => void;
 
 /** The bridge on this page, or null outside the shell (a desktop browser, a test). */

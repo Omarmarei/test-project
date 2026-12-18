@@ -86,16 +86,6 @@ export interface MockSource {
   readonly items: number;
 }
 
-/**
- * What the page may log on Android and still pass. WebView asks for its own poster
- * (`android-webview-video-poster:`) for a `<video>` without one, and the content policy refuses
- * it: the browser adapter's `<video>`, until 101e plays through the native player (no `<video>`
- * on Android any more; delete this entry then).
- */
-export const ANDROID_KNOWN_ERRORS: readonly RegExp[] = [/^content policy: Refused to load the image 'android-webview-video-poster:/];
-
-/** The page's errors that fail the walk: all but the known ones. */
-export const walkErrors = (errors: readonly string[]): string[] => errors.filter((error) => !ANDROID_KNOWN_ERRORS.some((known) => known.test(error)));
 
 export interface AndroidRun {
   readonly url: string;
@@ -139,7 +129,7 @@ export function evaluateAndroidRun(run: AndroidRun, source: Pick<MockSource, 'li
       }
     }
   }
-  for (const exception of walkErrors(run.exceptions)) failures.push(`page error: ${exception}`);
+  for (const exception of run.exceptions) failures.push(`page error: ${exception}`);
   if (run.screenshotError !== null) failures.push(`a screenshot failed: ${run.screenshotError}`);
   return failures;
 }

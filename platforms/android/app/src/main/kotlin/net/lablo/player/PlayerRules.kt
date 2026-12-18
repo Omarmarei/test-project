@@ -1,0 +1,89 @@
+package net.lablo.player
+
+import kotlin.math.roundToInt
+
+/**
+ * The player's rules (RELAY step 101e, ADR-020 decisions 1 and 4), kept free of Android and Media3
+ * classes so the JVM tests (`PlayerRulesTest`) cover them. `ShellPlayer` applies them.
+ *
+ * The page's `ExoEngine` (`@lablo/platform-android`) gets the player's events as one shell event,
+ * `player`, whose value is a JSON object: `t` the load's token, `e` the event's name, and for an
+ * error `code` (Media3's error code name, or ours) and `status` (the HTTP status, when one came).
+ * A stop's answer carries `s`, the stop's own number, and `open`, the connections still open.
+ */
+internal object PlayerRules {
+    // The player's events (`ExoEvent` in platform-android's `exo-engine.ts`).
+    /** The first time the source is ready to play: the page's `load()` resolves. */
+    const val READY = "ready"
+    const val FIRST_FRAME = "firstFrame"
+    const val BUFFERING = "buffering"
+    const val PLAYING = "playing"
+    const val ENDED = "ended"
+    const val ERROR = "error"
+    /** A stop is over: the player is released and its connections are closed (or [STOP_WAIT_MS] went by). */
+    const val STOPPED = "stopped"
+
+    // Our own error codes, beside Media3's names.
+    /** A stream whose pictures none of the device's decoders can show (Media3 would play its sound alone). */
+    const val VIDEO_UNSUPPORTED = "VIDEO_UNSUPPORTED"
+    /** An exception of the shell's own while it drove the player. */
+    const val SHELL_ERROR = "SHELL_ERROR"
+
+    /** The page's width in its CSS pixels: the space of its rects (AVPlay's 1920 × 1080). */
+    const val PAGE_WIDTH = 1920.0
+
+    /** HLS's MIME type (Media3's `MimeTypes.APPLICATION_M3U8`): an `hls` source is opened as one. */
+    const val HLS_MIME = "application/x-mpegURL"
+
+    /** How long a stop waits for the player's connections to close before it answers anyway. */
+    const val STOP_WAIT_MS = 2000L
+    /** How often a stop looks again (and cancels again what is still open). */
+    const val STOP_POLL_MS = 20L
+    /** How often the shell reads the player's clock for the page (`playerPosition`, `playerDuration`). */
+    const val TICK_MS = 200L
+
+    /** A load's event as the page reads it. */
+    fun eventJson(token: Int, name: String, code: String? = null, status: Int? = null): String {
+        val out = StringBuilder("{\"t\":").append(token).append(",\"e\":").append(ShellRules.jsonString(name))
+        if (code != null) out.append(",\"code\":").append(ShellRules.jsonString(code))
+        if (status != null) out.append(",\"status\":").append(status)
+        return out.append('}').toString()
+    }
+
+    /** A stop's answer: its number and the connections still open (0 unless the wait ran out). */
+    fun stoppedJson(seq: Int, open: Int): String = "{\"s\":$seq,\"e\":\"$STOPPED\",\"open\":$open}"
+
+    /** The MIME type a source is opened as: HLS by name, the rest found by Media3 from the bytes (TS, MP4, MKV). */
+    fun mimeFor(container: String): String? = if (container == "hls") HLS_MIME else null
+
+    /**
+     * Whether Media3 may load again after a failed load. Never on a live stream: the page's
+     * controller owns the retries (its ladder, its open timeout). Never after an HTTP error status
+     * either: a retry of a 404 only delays the answer the controller acts on.
+     */
+    fun mayRetry(live: Boolean, httpError: Boolean): Boolean = !live && !httpError
+
+    /**
+     * Where the picture goes in the view's pixels, as `left, top, width, height`: the page's rect
+     * ([x], [y], [width], [height] in its CSS pixels) scaled by the view's width, and the picture
+     * inside it keeping its shape (`contain`: bars beside or above it). Before the picture's size
+     * is known, the whole rect.
+     */
+    fun place(x: Double, y: Double, width: Double, height: Double, viewWidth: Int, videoWidth: Int, videoHeight: Int, pixelRatio: Float): IntArray {
+        val scale = viewWidth / PAGE_WIDTH
+        val left = (x * scale).roundToInt()
+        val top = (y * scale).roundToInt()
+        val w = (width * scale).roundToInt()
+        val h = (height * scale).roundToInt()
+        if (videoWidth <= 0 || videoHeight <= 0 || w <= 0 || h <= 0) return intArrayOf(left, top, w, h)
+        val ratio = if (pixelRatio > 0f) pixelRatio else 1f
+        val aspect = videoWidth * ratio / videoHeight.toDouble()
+        return if (w.toDouble() / h > aspect) {
+            val inner = (h * aspect).roundToInt()
+            intArrayOf(left + (w - inner) / 2, top, inner, h)
+        } else {
+            val inner = (w / aspect).roundToInt()
+            intArrayOf(left, top + (h - inner) / 2, w, inner)
+        }
+    }
+}

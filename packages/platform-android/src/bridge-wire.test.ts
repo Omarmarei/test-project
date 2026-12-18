@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import type { ShellBridge, ShellEventName } from './index';
-import { BACK_KEY, SHELL_EVENT_HANDLER } from './index';
+import type { ExoEventName, ShellBridge, ShellEventName } from './index';
+import { BACK_KEY, SHELL_EVENT_HANDLER, exoError, parseExoEvent } from './index';
 
 /**
  * The wire between this adapter and the shell (step 101c): the adapter's side and the Kotlin's are
@@ -13,22 +13,46 @@ const kotlin = (file: string): string =>
   readFileSync(fileURLToPath(new URL(`../../../platforms/android/app/src/main/kotlin/net/lablo/player/${file}`, import.meta.url)), 'utf8');
 const activity = kotlin('MainActivity.kt');
 const rules = kotlin('ShellRules.kt');
+const playerRules = kotlin('PlayerRules.kt');
+const playerRulesTest = readFileSync(fileURLToPath(new URL('../../../platforms/android/app/src/test/kotlin/net/lablo/player/PlayerRulesTest.kt', import.meta.url)), 'utf8');
 
-/** Every method of `ShellBridge`: the type fails to compile when the interface gains one not listed. */
-const METHODS: Record<keyof Required<ShellBridge>, true> = {
-  deviceInfo: true,
-  television: true,
-  deviceId: true,
-  keepScreenOn: true,
-  screenReader: true,
-  speak: true,
-  volume: true,
-  muted: true,
-  exit: true,
+/**
+ * Every method of `ShellBridge`, with its parameters in the order the adapter passes them (`ExoEngine`
+ * calls `playerLoad` positionally): the type fails to compile when the interface gains one not listed.
+ */
+const METHODS: Record<keyof Required<ShellBridge>, readonly string[]> = {
+  deviceInfo: [],
+  television: [],
+  deviceId: [],
+  keepScreenOn: ['on'],
+  screenReader: [],
+  speak: ['text'],
+  volume: ['change'],
+  muted: [],
+  exit: [],
+  playerLoad: ['token', 'url', 'container', 'live', 'startMs', 'audioOnly'],
+  playerStop: ['seq'],
+  playerPlay: [],
+  playerPause: [],
+  playerSeek: ['ms'],
+  playerRect: ['x', 'y', 'width', 'height'],
+  playerPosition: [],
+  playerDuration: [],
 };
 
 /** Every event the adapter handles. */
-const EVENTS: Record<ShellEventName, true> = { keydown: true, keyup: true, relaunch: true, keyboard: true };
+const EVENTS: Record<ShellEventName, true> = { keydown: true, keyup: true, relaunch: true, keyboard: true, player: true };
+
+/** The player's event names, by their Kotlin constant (`PlayerRules.kt`), as `ExoEngine` reads them. */
+const PLAYER_EVENTS: Record<string, ExoEventName> = {
+  READY: 'ready',
+  FIRST_FRAME: 'firstFrame',
+  BUFFERING: 'buffering',
+  PLAYING: 'playing',
+  ENDED: 'ended',
+  ERROR: 'error',
+  STOPPED: 'stopped',
+};
 
 const constant = (name: string): string | undefined => new RegExp(`const val ${name} = "([^"]*)"`).exec(rules)?.[1];
 
@@ -37,9 +61,37 @@ describe("the shell's bridge, as the Kotlin has it", () => {
     expect(activity).toContain('addJavascriptInterface(Bridge(), "LabloShell")');
   });
 
-  it("has a @JavascriptInterface method for each one the adapter calls", () => {
-    const exposed = new Set([...activity.matchAll(/@JavascriptInterface\s+fun\s+(\w+)\(/g)].map((match) => match[1]));
-    for (const method of Object.keys(METHODS)) expect(exposed.has(method), method).toBe(true);
+  it("has a @JavascriptInterface method for each one the adapter calls, its parameters in the adapter's order", () => {
+    const exposed = new Map([...activity.matchAll(/@JavascriptInterface\s+fun\s+(\w+)\(([^)]*)\)/g)].map((match) => [match[1], match[2]!]));
+    for (const [method, params] of Object.entries(METHODS)) {
+      expect(exposed.has(method), method).toBe(true);
+      const names = exposed
+        .get(method)!
+        .split(',')
+        .map((param) => param.trim().split(':')[0]!.trim())
+        .filter((name) => name !== '');
+      expect(names, method).toEqual(params);
+    }
+  });
+
+  it("names the player's events and error codes as ExoEngine reads them", () => {
+    const constant = (name: string): string | undefined => new RegExp(`const val ${name} = "([^"]*)"`).exec(playerRules)?.[1];
+    for (const [name, event] of Object.entries(PLAYER_EVENTS)) expect(constant(name), name).toBe(event);
+    expect(exoError(constant('VIDEO_UNSUPPORTED')!).kind).toBe('unsupported');
+    expect(exoError(constant('SHELL_ERROR')!).kind).toBe('app');
+  });
+
+  it('reads every player event the Kotlin tests pin, with its fields', () => {
+    // Each JSON string literal of PlayerRulesTest.kt: Kotlin's escapes are JSON's.
+    const pinned = [...playerRulesTest.matchAll(/"(\{\\"(?:[^"\\]|\\.)*)"/g)].map((match) => JSON.parse(`"${match[1]!}"`) as string);
+    expect(pinned.length).toBeGreaterThanOrEqual(6);
+    for (const value of pinned) {
+      const event = parseExoEvent(value);
+      expect(event, value).not.toBeNull();
+      const raw = JSON.parse(value) as Record<string, unknown>;
+      expect(event!.t ?? event!.s, value).toBe(raw.t ?? raw.s);
+      if (raw.status !== undefined) expect(event!.status, value).toBe(raw.status);
+    }
   });
 
   it("sends its events to the adapter's handler, with the adapter's name for Back", () => {

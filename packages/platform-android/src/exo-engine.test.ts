@@ -1,0 +1,348 @@
+import { describe, expect, it } from 'vitest';
+import type { Clock, EngineEvent, EngineSource } from '@lablo/player';
+import { NO_STATS, isDefinitive } from '@lablo/player';
+import type { ShellBridge } from './shell';
+import { ExoEngine, STOP_GUARD_MS, exoError, parseExoEvent } from './exo-engine';
+
+/** A clock whose timers run when the test says. */
+class TestClock implements Clock {
+  private t = 0;
+  private timers = new Map<number, { at: number; fn: () => void }>();
+  private seq = 0;
+  now(): number {
+    return this.t;
+  }
+  setTimeout(fn: () => void, ms: number): unknown {
+    this.timers.set(++this.seq, { at: this.t + ms, fn });
+    return this.seq;
+  }
+  clearTimeout(handle: unknown): void {
+    this.timers.delete(handle as number);
+  }
+  advance(ms: number): void {
+    this.t += ms;
+    for (const [id, timer] of [...this.timers]) {
+      if (timer.at <= this.t) {
+        this.timers.delete(id);
+        timer.fn();
+      }
+    }
+  }
+}
+
+/** The shell's player as the bridge gives it: every call noted; `answer` sends a `player` event up. */
+function fakeShell(overrides: Partial<ShellBridge> = {}) {
+  const calls: [string, ...unknown[]][] = [];
+  let listener: ((value: string) => void) | null = null;
+  let unsubscribed = 0;
+  const shell: ShellBridge = {
+    playerLoad: (...args) => void calls.push(['load', ...args]),
+    playerStop: (seq) => void calls.push(['stop', seq]),
+    playerPlay: () => void calls.push(['play']),
+    playerPause: () => void calls.push(['pause']),
+    playerSeek: (ms) => void calls.push(['seek', ms]),
+    playerRect: (...args) => void calls.push(['rect', ...args]),
+    playerPosition: () => 12_345,
+    playerDuration: () => 600_000,
+    ...overrides,
+  };
+  const events = (l: (value: string) => void): (() => void) => {
+    listener = l;
+    return () => {
+      unsubscribed++;
+      listener = null;
+    };
+  };
+  const answer = (value: object | string): void => listener?.(typeof value === 'string' ? value : JSON.stringify(value));
+  return { shell, events, calls, answer, unsubscribed: () => unsubscribed };
+}
+
+const LIVE: EngineSource = { url: 'http://provider.example/live/u/p/1.ts', container: 'ts', live: true };
+const VOD: EngineSource = { url: 'http://provider.example/movie/u/p/9.mkv', container: 'mkv', live: false };
+
+function setup(overrides: Partial<ShellBridge> = {}) {
+  const fake = fakeShell(overrides);
+  const clock = new TestClock();
+  const engine = new ExoEngine(fake.shell, fake.events, { clock });
+  const seen: (EngineEvent & { token: number })[] = [];
+  engine.on((e) => void seen.push(e));
+  return { ...fake, clock, engine, seen };
+}
+
+/** Whether a promise has settled yet, and how. */
+async function state(promise: Promise<unknown>): Promise<'pending' | 'resolved' | 'rejected'> {
+  let result: 'pending' | 'resolved' | 'rejected' = 'pending';
+  promise.then(
+    () => (result = 'resolved'),
+    () => (result = 'rejected'),
+  );
+  await Promise.resolve();
+  await Promise.resolve();
+  return result;
+}
+
+describe('exoError: Media3 error codes as playback errors', () => {
+  it.each([
+    ['ERROR_CODE_IO_NETWORK_CONNECTION_FAILED', 'network'],
+    ['ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT', 'network'],
+    ['ERROR_CODE_IO_UNSPECIFIED', 'network'],
+    ['ERROR_CODE_IO_FILE_NOT_FOUND', 'network'],
+    ['ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE', 'network'],
+    ['ERROR_CODE_IO_BAD_HTTP_STATUS', 'http'],
+    ['ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED', 'app'],
+    ['ERROR_CODE_IO_NO_PERMISSION', 'app'],
+    ['ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED', 'unsupported'],
+    ['ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED', 'unsupported'],
+    ['ERROR_CODE_PARSING_CONTAINER_MALFORMED', 'decode'],
+    ['ERROR_CODE_PARSING_MANIFEST_MALFORMED', 'decode'],
+    ['ERROR_CODE_DECODER_INIT_FAILED', 'decode'],
+    ['ERROR_CODE_DECODER_QUERY_FAILED', 'decode'],
+    ['ERROR_CODE_DECODING_FAILED', 'decode'],
+    ['ERROR_CODE_DECODING_RESOURCES_RECLAIMED', 'decode'],
+    ['ERROR_CODE_DECODING_FORMAT_UNSUPPORTED', 'unsupported'],
+    ['ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES', 'unsupported'],
+    ['ERROR_CODE_AUDIO_TRACK_INIT_FAILED', 'decode'],
+    ['ERROR_CODE_AUDIO_TRACK_WRITE_FAILED', 'decode'],
+    ['ERROR_CODE_DRM_UNSPECIFIED', 'unsupported'],
+    ['ERROR_CODE_DRM_SCHEME_UNSUPPORTED', 'unsupported'],
+    ['ERROR_CODE_BEHIND_LIVE_WINDOW', 'stall'],
+    ['ERROR_CODE_TIMEOUT', 'app'],
+    ['ERROR_CODE_UNSPECIFIED', 'app'],
+    ['ERROR_CODE_FAILED_RUNTIME_CHECK', 'app'],
+    ['VIDEO_UNSUPPORTED', 'unsupported'],
+    ['SHELL_ERROR', 'app'],
+  ])('%s is %s, its name the code', (code, kind) => {
+    expect(exoError(code)).toEqual({ kind, code });
+  });
+
+  it("is http with the server's status, which makes a 404 definitive and a 503 retried", () => {
+    const notFound = exoError('ERROR_CODE_IO_BAD_HTTP_STATUS', 404);
+    expect(notFound).toEqual({ kind: 'http', code: 'ERROR_CODE_IO_BAD_HTTP_STATUS', status: 404 });
+    expect(isDefinitive(notFound)).toBe(true);
+    expect(isDefinitive(exoError('ERROR_CODE_IO_BAD_HTTP_STATUS', 503))).toBe(false);
+  });
+
+  it('names an error with no code', () => {
+    expect(exoError('')).toEqual({ kind: 'app', code: 'NO_DETAILS' });
+  });
+});
+
+describe('parseExoEvent', () => {
+  it('reads a load event, an error and a stop', () => {
+    expect(parseExoEvent('{"t":7,"e":"ready"}')).toEqual({ t: 7, e: 'ready' });
+    expect(parseExoEvent('{"t":3,"e":"error","code":"ERROR_CODE_IO_BAD_HTTP_STATUS","status":404}')).toEqual({ t: 3, e: 'error', code: 'ERROR_CODE_IO_BAD_HTTP_STATUS', status: 404 });
+    expect(parseExoEvent('{"s":4,"e":"stopped","open":0}')).toEqual({ s: 4, e: 'stopped' });
+  });
+
+  it.each(['', 'nope', 'null', '[]', '7', '{"t":1}', '{"t":1,"e":"exploded"}'])('refuses %j', (value) => {
+    expect(parseExoEvent(value)).toBeNull();
+  });
+
+  it('keeps only well-typed fields', () => {
+    expect(parseExoEvent('{"t":"7","e":"ready","code":5,"status":"404","s":1.5}')).toEqual({ e: 'ready' });
+  });
+});
+
+describe('ExoEngine', () => {
+  it("opens through the shell: the token, the address, the container, live, the start and radio's sound alone", () => {
+    const { engine, calls } = setup();
+    // Each load replaces the one before (which rejects as aborted).
+    const aborted = (): undefined => undefined;
+    void engine.load(LIVE, 1, { startMs: 5000 }).catch(aborted);
+    void engine.load(VOD, 2, { startMs: 61_234.6 }).catch(aborted);
+    void engine.load(VOD, 3, { audioOnly: true }).catch(aborted);
+    void engine.load(VOD, 4, { startMs: -5 });
+    expect(calls.filter((c) => c[0] === 'load')).toEqual([
+      // A live stream opens at its live edge, whatever the start.
+      ['load', 1, LIVE.url, 'ts', true, 0, false],
+      ['load', 2, VOD.url, 'mkv', false, 61_235, false],
+      ['load', 3, VOD.url, 'mkv', false, 0, true],
+      ['load', 4, VOD.url, 'mkv', false, 0, false],
+    ]);
+    expect(engine.kind).toBe('exo');
+  });
+
+  it("resolves the load when its source is ready, and not on another load's answer", async () => {
+    const { engine, answer } = setup();
+    const load = engine.load(LIVE, 5);
+    answer({ t: 4, e: 'ready' });
+    expect(await state(load)).toBe('pending');
+    answer({ t: 5, e: 'ready' });
+    expect(await state(load)).toBe('resolved');
+  });
+
+  it('sends the first frame once, and it resolves a load that heard no ready', async () => {
+    const { engine, answer, seen } = setup();
+    const load = engine.load(LIVE, 1);
+    answer({ t: 1, e: 'firstFrame' });
+    answer({ t: 1, e: 'firstFrame' });
+    expect(await state(load)).toBe('resolved');
+    expect(seen).toEqual([{ type: 'firstFrame', token: 1 }]);
+  });
+
+  it('sends buffering, playing and the end with their token', () => {
+    const { engine, answer, seen } = setup();
+    void engine.load(VOD, 9);
+    answer({ t: 9, e: 'ready' });
+    answer({ t: 9, e: 'buffering' });
+    answer({ t: 9, e: 'playing' });
+    answer({ t: 9, e: 'ended' });
+    expect(seen).toEqual([
+      { type: 'buffering', token: 9 },
+      { type: 'playing', token: 9 },
+      { type: 'ended', token: 9 },
+    ]);
+  });
+
+  it('rejects the load with an error before it was ready, HTTP status included, and sends no event', async () => {
+    const { engine, answer, seen } = setup();
+    const load = engine.load(LIVE, 2);
+    answer({ t: 2, e: 'error', code: 'ERROR_CODE_IO_BAD_HTTP_STATUS', status: 404 });
+    await expect(load).rejects.toEqual({ kind: 'http', code: 'ERROR_CODE_IO_BAD_HTTP_STATUS', status: 404 });
+    expect(seen).toEqual([]);
+  });
+
+  it('sends a later error as an event, once', () => {
+    const { engine, answer, seen } = setup();
+    void engine.load(LIVE, 3);
+    answer({ t: 3, e: 'ready' });
+    answer({ t: 3, e: 'error', code: 'ERROR_CODE_IO_NETWORK_CONNECTION_FAILED' });
+    answer({ t: 3, e: 'error', code: 'ERROR_CODE_DECODING_FAILED' });
+    expect(seen).toEqual([{ type: 'error', error: { kind: 'network', code: 'ERROR_CODE_IO_NETWORK_CONNECTION_FAILED' }, token: 3 }]);
+  });
+
+  it('drops the events of a load it has left, and of none at all', () => {
+    const { engine, answer, seen } = setup();
+    answer({ t: 1, e: 'firstFrame' });
+    void engine.load(LIVE, 1).catch(() => undefined);
+    void engine.stop();
+    answer({ t: 1, e: 'firstFrame' });
+    void engine.load(LIVE, 2);
+    answer({ t: 1, e: 'error', code: 'ERROR_CODE_UNSPECIFIED' });
+    answer('not json');
+    expect(seen).toEqual([]);
+  });
+
+  it("resolves a stop only once the shell answers it: the player released, its connections closed", async () => {
+    const { engine, answer, calls } = setup();
+    void engine.load(LIVE, 1).catch(() => undefined);
+    const stop = engine.stop();
+    expect(calls[calls.length - 1]).toEqual(['stop', 1]);
+    expect(await state(stop)).toBe('pending');
+    answer({ s: 1, e: 'stopped', open: 0 });
+    expect(await state(stop)).toBe('resolved');
+  });
+
+  it("settles every earlier stop with a later stop's answer, and none after it", async () => {
+    const { engine, answer } = setup();
+    const first = engine.stop();
+    const second = engine.stop();
+    const third = engine.stop();
+    answer({ s: 2, e: 'stopped', open: 0 });
+    expect([await state(first), await state(second), await state(third)]).toEqual(['resolved', 'resolved', 'pending']);
+  });
+
+  it('resolves a stop the shell never answers after the guard, and not before', async () => {
+    const { engine, clock } = setup();
+    const stop = engine.stop();
+    clock.advance(STOP_GUARD_MS - 1);
+    expect(await state(stop)).toBe('pending');
+    clock.advance(1);
+    expect(await state(stop)).toBe('resolved');
+  });
+
+  it('rejects a pending load as aborted when it stops', async () => {
+    const { engine } = setup();
+    const load = engine.load(LIVE, 1);
+    void engine.stop();
+    await expect(load).rejects.toEqual({ kind: 'app', code: 'ABORTED' });
+  });
+
+  it('stops at once without a shell player, or when the call throws', async () => {
+    expect(await state(setup({ playerStop: undefined }).engine.stop())).toBe('resolved');
+    const throwing = setup({
+      playerStop: () => {
+        throw new Error('Java exception was raised during method invocation');
+      },
+    });
+    expect(await state(throwing.engine.stop())).toBe('resolved');
+  });
+
+  it('fails a load without a shell player, or when the call throws', async () => {
+    await expect(setup({ playerLoad: undefined }).engine.load(LIVE, 1)).rejects.toEqual({ kind: 'app', code: 'NO_SHELL' });
+    const throwing = setup({
+      playerLoad: () => {
+        throw new Error('gone');
+      },
+    });
+    await expect(throwing.engine.load(LIVE, 1)).rejects.toEqual({ kind: 'app', code: 'NO_SHELL' });
+  });
+
+  it('places the picture: the whole page, or a rect, in its CSS pixels', () => {
+    const { engine, calls } = setup();
+    engine.setRect('full');
+    engine.setRect({ x: 100, y: 200, width: 640, height: 360 });
+    expect(calls).toEqual([
+      ['rect', 0, 0, 1920, 1080],
+      ['rect', 100, 200, 640, 360],
+    ]);
+  });
+
+  it("reads the shell's clock while a load is under way: 0 before, and for an answer that isn't a time", () => {
+    expect(setup().engine.positionMs()).toBe(0);
+    const { engine } = setup();
+    void engine.load(VOD, 1);
+    expect(engine.positionMs()).toBe(12_345);
+    expect(engine.durationMs()).toBe(600_000);
+    const odd = setup({ playerPosition: () => Number.NaN, playerDuration: () => -1 });
+    void odd.engine.load(VOD, 1);
+    expect(odd.engine.positionMs()).toBe(0);
+    expect(odd.engine.durationMs()).toBe(0);
+    const throwing = setup({
+      playerPosition: () => {
+        throw new Error('gone');
+      },
+    });
+    void throwing.engine.load(VOD, 1);
+    expect(throwing.engine.positionMs()).toBe(0);
+  });
+
+  it('seeks a load under way to a whole ms, and refuses with none', async () => {
+    const { engine, calls } = setup();
+    await expect(engine.seek(1000)).rejects.toEqual({ kind: 'app', code: 'NO_SEEK' });
+    void engine.load(VOD, 1);
+    await engine.seek(90_000.4);
+    expect(calls[calls.length - 1]).toEqual(['seek', 90_000]);
+  });
+
+  it('pauses and plays a load under way, as the app hides and shows', () => {
+    const { engine, calls } = setup();
+    engine.suspend();
+    void engine.load(VOD, 1);
+    engine.suspend();
+    engine.resume();
+    engine.pause();
+    engine.play();
+    expect(calls.slice(1)).toEqual([['pause'], ['play'], ['pause'], ['play']]);
+  });
+
+  it('has no tracks, stats or mute yet (step 101f), and keeps the picture contained', async () => {
+    const { engine } = setup();
+    expect(engine.getTracks()).toEqual({ audio: [], text: [] });
+    await expect(engine.selectAudio('1')).resolves.toBe(false);
+    await expect(engine.selectText('1')).resolves.toBe(false);
+    expect(engine.stats()).toBe(NO_STATS);
+    expect(engine.caps).toMatchObject({ fits: ['contain'], mute: 'none', trackSwitch: 'none', deliversSubtitleText: false });
+  });
+
+  it('stops listening when destroyed, and loads nothing more', async () => {
+    const { engine, answer, seen, unsubscribed, calls } = setup();
+    void engine.load(LIVE, 1).catch(() => undefined);
+    engine.destroy();
+    expect(unsubscribed()).toBe(1);
+    expect(calls[calls.length - 1]).toEqual(['stop', 1]);
+    answer({ t: 1, e: 'firstFrame' });
+    expect(seen).toEqual([]);
+    await expect(engine.load(LIVE, 2)).rejects.toEqual({ kind: 'app', code: 'DESTROYED' });
+  });
+});

@@ -24,7 +24,6 @@ import {
   setupRouteFailures,
   typeWhenReady,
   typedLink,
-  walkErrors,
   withFault,
   WALK_PAGE,
 } from './android-walk';
@@ -179,12 +178,9 @@ describe('the Android walk', () => {
     expect(evaluateAndroidRun({ ...run, steps: noCounts }, SOURCE)).toEqual(['the done screen shows no counts']);
   });
 
-  it("passes WebView's own poster refused by the content policy, and no other refusal", () => {
+  it("fails on WebView's own poster refused by the content policy: Android has no <video> since step 101e", () => {
     const poster = "content policy: Refused to load the image 'android-webview-video-poster:default_video_poster/-6037489262063962734' because it violates the following Content Security Policy directive: \"img-src http: https: data:\".";
-    const other = "content policy: Refused to load the image 'blob:https://appassets.androidplatform.net/x' because it violates the following Content Security Policy directive: \"img-src http: https: data:\".";
-    expect(walkErrors([poster, other, 'TypeError: x'])).toEqual([other, 'TypeError: x']);
-    expect(evaluateAndroidRun({ ...passingRun(), exceptions: [poster] }, SOURCE)).toEqual([]);
-    expect(evaluateAndroidRun({ ...passingRun(), exceptions: [other] }, SOURCE)).toEqual([`page error: ${other}`]);
+    expect(evaluateAndroidRun({ ...passingRun(), exceptions: [poster] }, SOURCE)).toEqual([`page error: ${poster}`]);
   });
 
   it("knows a PNG by its signature", () => {

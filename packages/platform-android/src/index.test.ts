@@ -323,3 +323,57 @@ describe('createAndroidPlatform', () => {
     expect(exit).toHaveBeenCalledOnce();
   });
 });
+
+/** A stage that notes what an engine puts in it (`createStageVideo` makes a `<video>` there). */
+function fakeStage(): { stage: HTMLElement; added: string[] } {
+  const added: string[] = [];
+  const video = { setAttribute: () => undefined, style: {}, addEventListener: () => undefined, removeEventListener: () => undefined };
+  const stage = {
+    ownerDocument: {
+      createElement: (tag: string) => {
+        added.push(tag);
+        return video;
+      },
+    },
+    appendChild: () => undefined,
+  };
+  return { stage: stage as unknown as HTMLElement, added };
+}
+
+describe("the Android player (step 101e)", () => {
+  it("plays through the shell's Media3 player, with no <video> in the page", () => {
+    const { stage, added } = fakeStage();
+    const engines = createAndroidPlatform(envWith({ playerLoad: () => undefined }).env).createEngines(stage);
+    expect(engines.map((engine) => engine.kind)).toEqual(['exo']);
+    expect(added).toEqual([]);
+  });
+
+  it('uses the page’s own <video> outside the shell (a desktop browser)', () => {
+    const { stage, added } = fakeStage();
+    const engines = createAndroidPlatform(envWith(null).env).createEngines(stage);
+    expect(engines.map((engine) => engine.kind)).toEqual(['html5']);
+    expect(added).toEqual(['video']);
+  });
+
+  it("hands the shell's player events to the engine: a load resolves on its ready", async () => {
+    const loads: number[] = [];
+    const { env, host } = envWith({ playerLoad: (token) => void loads.push(token) });
+    const [engine] = createAndroidPlatform(env).createEngines(fakeStage().stage);
+    const load = engine!.load({ url: 'http://provider.example/live/u/p/1.ts', container: 'ts', live: true }, 7);
+    expect(loads).toEqual([7]);
+    emit(host, 'player', JSON.stringify({ t: 7, e: 'ready' }));
+    await expect(load).resolves.toBeUndefined();
+  });
+
+  it('stops listening once the engine is destroyed', () => {
+    const { env, host } = envWith({ playerLoad: () => undefined });
+    const [engine] = createAndroidPlatform(env).createEngines(fakeStage().stage);
+    const seen: string[] = [];
+    engine!.on((event) => void seen.push(event.type));
+    void engine!.load({ url: 'http://provider.example/live/u/p/1.ts', container: 'ts', live: true }, 1).catch(() => undefined);
+    emit(host, 'player', JSON.stringify({ t: 1, e: 'firstFrame' }));
+    engine!.destroy();
+    emit(host, 'player', JSON.stringify({ t: 1, e: 'buffering' }));
+    expect(seen).toEqual(['firstFrame']);
+  });
+});
