@@ -4,9 +4,9 @@
  * shape is checked here (a number that is not one, a missing day); the draft module checks the
  * rest on save (`applyEdit`), the same checks the signer makes.
  */
-import { KILL_MODES } from '@lablo/protocol';
+import { KILL_MODES, PLATFORMS } from '@lablo/protocol';
 import type { DraftEdit, TunableName } from '../server/control-draft';
-import { TUNABLE_NAMES } from '../server/control-draft';
+import { isPlatform, TUNABLE_NAMES } from '../server/control-draft';
 
 /** The forms that add or set something (a rule's removal is its row's own button). */
 export const FORM_KINDS = ['kill.add', 'minVersion', 'block', 'unblock', 'grace', 'offer', 'lock.add', 'web.add', 'tunable', 'sampling'] as const;
@@ -21,7 +21,7 @@ export interface FormField {
 
 /** Which TVs a rule takes in: each field left empty matches every TV. */
 const MATCH_FIELDS: readonly FormField[] = [
-  { name: 'platform', type: 'select', options: ['', 'tizen', 'webos'] },
+  { name: 'platform', type: 'select', options: ['', ...PLATFORMS] },
   { name: 'versionMin', type: 'text' },
   { name: 'versionMax', type: 'text' },
   { name: 'countries', type: 'text' },
@@ -31,7 +31,7 @@ const PLACE: FormField = { name: 'place', type: 'select', options: ['first', 'la
 export const FORM_FIELDS: Readonly<Record<FormKind, readonly FormField[]>> = {
   'kill.add': [{ name: 'id', type: 'text' }, { name: 'mode', type: 'select', options: KILL_MODES }, { name: 'messageEn', type: 'textarea' }, { name: 'messageAr', type: 'textarea' }, { name: 'messageFr', type: 'textarea' }, { name: 'messageEs', type: 'textarea' }, ...MATCH_FIELDS],
   minVersion: [
-    { name: 'forPlatform', type: 'select', options: ['tizen', 'webos'] },
+    { name: 'forPlatform', type: 'select', options: PLATFORMS },
     { name: 'version', type: 'text' },
   ],
   block: [{ name: 'hosts', type: 'textarea' }],
@@ -58,7 +58,7 @@ export function minVersionLink(platform: string, version: string): string {
 /** The forced-update form's values from the control page's address, or null when it names none or a wrong one. */
 export function minVersionDefaults(params: Readonly<Record<string, string | string[] | undefined>>): Readonly<Record<string, string>> | null {
   const { minPlatform: platform, minVersion: version } = params;
-  if (platform !== 'tizen' && platform !== 'webos') return null;
+  if (!isPlatform(platform)) return null;
   if (typeof version !== 'string' || !/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(version)) return null;
   return { forPlatform: platform, version };
 }
@@ -122,7 +122,7 @@ export function formEdit(kind: FormKind, values: Values): FormEdit {
     }
     case 'minVersion': {
       const platform = value(values, 'forPlatform');
-      if (platform !== 'tizen' && platform !== 'webos') return { ok: false, field: 'forPlatform' };
+      if (!isPlatform(platform)) return { ok: false, field: 'forPlatform' };
       const version = value(values, 'version');
       return { ok: true, edit: { kind, platform, version: version === '' ? null : version } };
     }

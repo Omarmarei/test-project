@@ -120,6 +120,7 @@ export const WORDS = {
     sale: 'The website’s sale',
     storeTizen: 'Samsung store link on the website (LABLO_STORE_TIZEN)',
     storeWebos: 'LG store link on the website (LABLO_STORE_WEBOS)',
+    storeAndroid: 'Android link on the website (LABLO_STORE_ANDROID)',
     saleState: {
       book: 'The price book decides (see Prices): the website ignores LABLO_WEB_PRICES.',
       on: 'On: LABLO_WEB_PRICES is set and the price book has no website price yet.',
@@ -823,8 +824,8 @@ export const WORDS = {
     help: 'Each platform’s app versions: the active TVs on each now (a licence check in the last 35 days), its crash rate, and its store submission’s status as you set it below. “Set as minimum” opens the control room with the forced-update form filled in: save it there into the draft, then sign and upload as usual.',
     toControl: 'Control room',
     window: (from: string, to: string, stored: number, days: number): string => `Crash rates over ${from} to ${to}: ${stored} of the ${days} days have totals (a day’s come with the next morning’s run, so today’s aren’t in).`,
-    crashNote: 'A crash report names its version but not its platform, so a version’s crash rate counts both platforms together. Only TVs whose owners agreed to send reports are in it: crashes per 100 days a reporting TV ran that version.',
-    platforms: { tizen: 'Samsung (Tizen)', webos: 'LG (webOS)' } as Readonly<Record<string, string>>,
+    crashNote: 'A crash report names its version but not its platform, so a version’s crash rate counts every platform together. Only TVs whose owners agreed to send reports are in it: crashes per 100 days a reporting TV ran that version.',
+    platforms: { tizen: 'Samsung (Tizen)', webos: 'LG (webOS)', android: 'Android' } as Readonly<Record<string, string>>,
     minVersion: (version: string | null): string => (version === null ? 'Minimum version in the live config: none.' : `Minimum version in the live config: ${version}. TVs on an older version are asked to update.`),
     columns: ['Version', 'Active TVs', 'Share', 'Crashes', 'Per 100 TV-days', 'Store status', 'Note', 'Status set', ''],
     none: 'No active TV and no submission yet.',

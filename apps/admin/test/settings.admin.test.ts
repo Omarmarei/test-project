@@ -71,7 +71,7 @@ describe('the website’s env names, as its daily job noted them (step 94h5a)', 
     expect(view.site?.names.map((line) => line.name)).toStrictEqual([...SITE_ENV]);
     const set = Object.fromEntries((view.site?.names ?? []).map((line) => [line.name, line.set]));
     expect(set).toStrictEqual({ ...noted(['CRON_SECRET', 'LABLO_STORE_WEBOS']), DATABASE_URL: null, LABLO_WEB_PRICES: null });
-    expect(view.switches).toStrictEqual({ sale: 'unknown', storeTizen: 'off', storeWebos: 'on' });
+    expect(view.switches).toStrictEqual({ sale: 'unknown', storeTizen: 'off', storeWebos: 'on', storeAndroid: 'off' });
   });
 
   it('notes none with no run, a run going, a failed run, or a good run from before the names were noted', async () => {
@@ -86,7 +86,7 @@ describe('the website’s env names, as its daily job noted them (step 94h5a)', 
     await owner.jobRun.update({ where: { name: 'daily' }, data: { ok: true, error: null, counts: { codesExpired: 0 } } });
     const view = await settingsView(reader, {});
     expect(view.site).toBeNull();
-    expect(view.switches).toStrictEqual({ sale: 'unknown', storeTizen: 'unknown', storeWebos: 'unknown' });
+    expect(view.switches).toStrictEqual({ sale: 'unknown', storeTizen: 'unknown', storeWebos: 'unknown', storeAndroid: 'unknown' });
   });
 
   it('says the sale follows LABLO_WEB_PRICES until the price book has a website price, then the book', async () => {

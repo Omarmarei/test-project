@@ -27,7 +27,7 @@ export interface ReleaseRow {
   /** Active TVs of this platform on this version now, and their share of the platform's. */
   readonly tvs: number;
   readonly share: number;
-  /** The version's crash rate, both platforms together; null when no report names it. */
+  /** The version's crash rate, every platform together; null when no report names it. */
   readonly crashes: VersionCrashes | null;
   readonly submission: Submission | null;
   /** Older than the live config's minimum for this platform: these TVs are asked to update. */

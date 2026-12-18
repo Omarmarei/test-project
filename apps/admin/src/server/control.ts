@@ -22,7 +22,7 @@ import { activeTvGroups, activeTvsByCountry, CONFIG_RED_DAYS, checkUpload, panel
 import { audited } from './audit';
 import { sameConfig } from './control-diff';
 import type { Draft, DraftEdit, DraftEditKind, DraftRefusal, RulePlace, TunableName } from './control-draft';
-import { applyEdit, draftOf, draftProblems, draftText, readDraft } from './control-draft';
+import { applyEdit, draftOf, draftProblems, draftText, isPlatform, readDraft } from './control-draft';
 import type { AdminDb } from './db';
 
 /** A draft's id: `d` and 32 lowercase hex characters (CHECK `ConfigDraft_id`). */
@@ -163,7 +163,7 @@ export function editOf(input: unknown): DraftEdit | null {
     case 'web.remove':
       return isString(edit.id, 40) ? { kind, id: edit.id } : null;
     case 'minVersion':
-      return (edit.platform === 'tizen' || edit.platform === 'webos') && (edit.version === null || isString(edit.version, 17)) ? { kind, platform: edit.platform, version: edit.version } : null;
+      return isPlatform(edit.platform) && (edit.version === null || isString(edit.version, 17)) ? { kind, platform: edit.platform, version: edit.version } : null;
     case 'block':
     case 'unblock': {
       const hosts = edit.hosts;

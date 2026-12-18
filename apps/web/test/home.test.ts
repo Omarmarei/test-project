@@ -22,14 +22,17 @@ import { parse, tag, testId } from './markup';
 
 const TIZEN = 'https://store.example/apps/lablo-tizen';
 const WEBOS = 'https://store.example/apps/lablo-webos';
+const ANDROID = 'https://store.example/apps/lablo-android';
 
 describe('the stores’ pages', () => {
   it('read each platform’s https address from its own env name', () => {
-    expect(STORE_ENV).toEqual({ tizen: 'LABLO_STORE_TIZEN', webos: 'LABLO_STORE_WEBOS' });
-    expect(storePages({ LABLO_STORE_TIZEN: TIZEN, LABLO_STORE_WEBOS: WEBOS })).toEqual({ tizen: TIZEN, webos: WEBOS });
-    expect(storePages({ LABLO_STORE_TIZEN: TIZEN })).toEqual({ tizen: TIZEN, webos: null });
-    expect(storePages({ LABLO_STORE_WEBOS: ` ${WEBOS} ` })).toEqual({ tizen: null, webos: WEBOS });
-    expect(storePages({})).toEqual({ tizen: null, webos: null });
+    expect(STORE_ENV).toEqual({ tizen: 'LABLO_STORE_TIZEN', webos: 'LABLO_STORE_WEBOS', android: 'LABLO_STORE_ANDROID' });
+    expect(storePages({ LABLO_STORE_TIZEN: TIZEN, LABLO_STORE_WEBOS: WEBOS })).toEqual({ tizen: TIZEN, webos: WEBOS, android: null });
+    expect(storePages({ LABLO_STORE_TIZEN: TIZEN })).toEqual({ tizen: TIZEN, webos: null, android: null });
+    expect(storePages({ LABLO_STORE_WEBOS: ` ${WEBOS} ` })).toEqual({ tizen: null, webos: WEBOS, android: null });
+    // Step 100b: Android's page, by its own name.
+    expect(storePages({ LABLO_STORE_ANDROID: ANDROID })).toEqual({ tizen: null, webos: null, android: ANDROID });
+    expect(storePages({})).toEqual({ tizen: null, webos: null, android: null });
   });
 
   it('take nothing but an https address with a host: anything else is no link, never an error', () => {
@@ -42,20 +45,25 @@ describe('the stores’ pages', () => {
 
   it('come from the process’s env by default', () => {
     const env = process.env as Record<string, string | undefined>;
-    const before = { tizen: env.LABLO_STORE_TIZEN, webos: env.LABLO_STORE_WEBOS };
+    const before = { tizen: env.LABLO_STORE_TIZEN, webos: env.LABLO_STORE_WEBOS, android: env.LABLO_STORE_ANDROID };
     try {
       env.LABLO_STORE_TIZEN = TIZEN;
       delete env.LABLO_STORE_WEBOS;
-      expect(storePages()).toEqual({ tizen: TIZEN, webos: null });
+      env.LABLO_STORE_ANDROID = ANDROID;
+      expect(storePages()).toEqual({ tizen: TIZEN, webos: null, android: ANDROID });
     } finally {
       if (before.tizen === undefined) delete env.LABLO_STORE_TIZEN;
       else env.LABLO_STORE_TIZEN = before.tizen;
       if (before.webos !== undefined) env.LABLO_STORE_WEBOS = before.webos;
+      if (before.android === undefined) delete env.LABLO_STORE_ANDROID;
+      else env.LABLO_STORE_ANDROID = before.android;
     }
   });
 });
 
-function draw(lang: Lang, stores: StorePages, prices = false): El {
+/** The page with these stores' pages (Android's none unless given, as before step 100b). */
+function draw(lang: Lang, given: Omit<StorePages, 'android'> & Partial<Pick<StorePages, 'android'>>, prices = false): El {
+  const stores: StorePages = { android: null, ...given };
   // (React marks the seam between two pieces of text with an empty comment, which the reader would keep as text.)
   return parse(renderToStaticMarkup(createElement(HomePage, { lang, stores, prices })).split('<!-- -->').join('')).querySelector(testId('home'))!;
 }
@@ -140,6 +148,25 @@ describe('the landing page', () => {
     const onlyLg = draw('fr', { tizen: null, webos: WEBOS });
     expect(onlyLg.querySelectorAll(testId('home-store')).map((store) => store.querySelector(tag('a'))?.getAttribute('class') ?? null)).toEqual([null, 'landing-button']);
     expect(onlyLg.querySelectorAll(testId('home-store'))[1]!.textContent).toBe(t('fr', 'home.store.webos'));
+  });
+
+  // Step 100b: Android's link shows only once its address is set; the page announces nothing before it.
+  it('names no Android device while its address is unset, and links it last once set, in four languages', () => {
+    expect(draw('en', { tizen: TIZEN, webos: WEBOS }).querySelectorAll(testId('home-store')).map((store) => store.getAttribute('data-platform'))).toEqual(['tizen', 'webos']);
+    for (const lang of ['en', 'ar', 'fr', 'es'] as const) {
+      const root = draw(lang, { tizen: TIZEN, webos: null, android: ANDROID });
+      const stores = root.querySelectorAll(testId('home-store'));
+      expect(stores.map((store) => [store.getAttribute('data-platform'), store.getAttribute('data-soon')])).toEqual([
+        ['tizen', 'false'],
+        ['webos', 'true'],
+        ['android', 'false'],
+      ]);
+      const link = stores[2]!.querySelector(tag('a'))!;
+      expect([link.getAttribute('href'), link.textContent, link.getAttribute('class')]).toEqual([ANDROID, t(lang, 'home.store.android'), 'landing-button landing-button--quiet']);
+    }
+    // The only page there is: Android's is the main button.
+    const only = draw('en', { tizen: null, webos: null, android: ANDROID });
+    expect(only.querySelectorAll(testId('home-store')).map((store) => store.querySelector(tag('a'))?.getAttribute('class') ?? null)).toEqual([null, null, 'landing-button']);
   });
 
   it('links both stores once both have pages, in Arabic too', () => {

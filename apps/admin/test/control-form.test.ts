@@ -80,6 +80,9 @@ describe('the control room’s forms', () => {
     expect(formEdit('kill.add', { ...empty, messageEn: 'Hi' })).toMatchObject({ edit: { rule: { message: { en: 'Hi', ar: '' } } } });
     expect(formEdit('lock.add', { id: 'free', lock: 'off', lockFrom: '', place: 'first' })).toStrictEqual({ ok: true, edit: { kind: 'lock.add', place: 'first', rule: { id: 'free', match: {}, lock: false } } });
     expect(formEdit('minVersion', { forPlatform: 'webos', version: '' })).toStrictEqual({ ok: true, edit: { kind: 'minVersion', platform: 'webos', version: null } });
+    // Step 100b: Android's minimum; a name Lablo doesn't ship on is still refused.
+    expect(formEdit('minVersion', { forPlatform: 'android', version: '1.1.0' })).toStrictEqual({ ok: true, edit: { kind: 'minVersion', platform: 'android', version: '1.1.0' } });
+    expect(formEdit('minVersion', { forPlatform: 'zetaos', version: '1.1.0' })).toStrictEqual({ ok: false, field: 'forPlatform' });
     expect(formEdit('tunable', { name: 'epgDaysBack', value: '' })).toStrictEqual({ ok: true, edit: { kind: 'tunable', name: 'epgDaysBack', value: null } });
     expect(formEdit('sampling', { event: 'stall', share: '' })).toStrictEqual({ ok: true, edit: { kind: 'sampling', event: 'stall', share: null } });
   });
@@ -95,6 +98,13 @@ describe('the control room’s forms', () => {
     expect(formEdit('web.add', { id: 'x', on: 'on' })).toStrictEqual({ ok: false, field: 'place' });
     expect(formEdit('minVersion', { forPlatform: '', version: '1.0.0' })).toStrictEqual({ ok: false, field: 'forPlatform' });
     expect(formEdit('block', { hosts: ' \n ' })).toStrictEqual({ ok: false, field: 'hosts' });
+  });
+
+  // Step 100b: every platform Lablo ships on, Android's too, in the rules' and the forced update's choices.
+  it('offer each platform Lablo ships on, Android included', () => {
+    const options = (kind: FormKind, name: string) => FORM_FIELDS[kind].find((field) => field.name === name)?.options;
+    expect(options('minVersion', 'forPlatform')).toStrictEqual(['tizen', 'webos', 'android']);
+    for (const kind of ['kill.add', 'lock.add', 'web.add'] as const) expect([kind, options(kind, 'platform')]).toStrictEqual([kind, ['', 'tizen', 'webos', 'android']]);
   });
 
   it('send French and Spanish only when filled, and the draft keeps them (step 94h1)', () => {

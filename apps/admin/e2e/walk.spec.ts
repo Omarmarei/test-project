@@ -1232,12 +1232,14 @@ test('the control room: a draft started, a lock rule saved with its TVs counted,
   await kill.getByTestId('control-kill.add-messageEn').fill('Walk news.');
   await kill.getByTestId('control-kill.add-messageAr').fill('أخبار الجولة.');
   await kill.getByTestId('control-kill.add-messageFr').fill('Nouvelles de la visite.');
+  // Step 100b: for Android only (the TVs read a rule for a platform they don't know as matching none of them, step 100a).
+  await kill.getByTestId('control-kill.add-platform').selectOption('android');
   await kill.getByTestId('control-form-kill.add-save').click();
   await expect(page.getByTestId('control-kill-rules')).toContainText(words.killMessage('notice', 'Walk news.', ['en', 'ar', 'fr']));
   await expect(page.getByTestId('control-draft-from')).toContainText('Changed 2 times');
   const [saved] = await ownerRows(`SELECT "doc" AS "doc" FROM "ConfigDraft"`);
   expect((JSON.parse(String(saved!.doc)) as { kill: unknown[] }).kill).toStrictEqual([
-    { id: 'walk-news', match: {}, mode: 'notice', message: { en: 'Walk news.', ar: 'أخبار الجولة.', fr: 'Nouvelles de la visite.' } },
+    { id: 'walk-news', match: { platform: 'android' }, mode: 'notice', message: { en: 'Walk news.', ar: 'أخبار الجولة.', fr: 'Nouvelles de la visite.' } },
   ]);
 
   // Where Lablo is offered: the whole list, in any case and order, shown sorted.
@@ -1715,6 +1717,8 @@ test('the settings page: the panel’s names set or not, the website’s as its 
     await expect(switches.nth(0).locator('td').nth(1)).toHaveText((Number(book?.web) > 0 ? words.saleState.book : words.saleState.on) ?? '');
     await expect(switches.nth(1).locator('td').nth(1)).toHaveText(words.storeState.on ?? '');
     await expect(switches.nth(2).locator('td').nth(1)).toHaveText(words.storeState.off ?? '');
+    // Step 100b: Android's link, not noted by this run.
+    await expect(switches.nth(3).locator('td')).toHaveText([words.storeAndroid, words.storeState.unknown ?? '']);
     await expect(page.getByTestId('settings-zone')).toHaveText(words.zone('Africa/Cairo', 0));
 
     // Never a value: no database address, key or topic is on the page.

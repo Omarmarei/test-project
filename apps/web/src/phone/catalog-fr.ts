@@ -486,6 +486,7 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
   'home.nav.licence': 'La licence',
   'home.store.tizen': 'Obtenir pour télé Samsung',
   'home.store.webos': 'Obtenir pour télé LG',
+  'home.store.android': 'Obtenir pour Android',
   'home.hero.chip': 'Lecteur IPTV pour les télés Samsung et LG',
   'home.hero.title': 'Votre liste. Votre télé. En direct de votre fournisseur.',
   'home.hero.note': 'Aucune publicité, aucune inscription.',

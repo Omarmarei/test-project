@@ -32,10 +32,15 @@ import { HOME_FACTS, HOME_HERO, HOME_LICENCE, HOME_NAV, HOME_PARAMS, HOME_QUESTI
 import { SubscribeForm } from './SubscribeForm';
 import './landing.css';
 
-/** The stores in the order the page lists them: the TV's name (on "Coming soon") and the button's words. */
-const STORES: readonly { readonly platform: StorePlatform; readonly name: MessageKey; readonly button: MessageKey }[] = [
-  { platform: 'tizen', name: 'helper.tvs.tizen', button: 'home.store.tizen' },
-  { platform: 'webos', name: 'helper.tvs.webos', button: 'home.store.webos' },
+/**
+ * The stores in the order the page lists them: the device's name (on "Coming soon") and the
+ * button's words. Android's (step 100b) shows only once its address is set: the page announces
+ * nothing before it (`soon: false`).
+ */
+const STORES: readonly { readonly platform: StorePlatform; readonly name: MessageKey; readonly button: MessageKey; readonly soon: boolean }[] = [
+  { platform: 'tizen', name: 'helper.tvs.tizen', button: 'home.store.tizen', soon: true },
+  { platform: 'webos', name: 'helper.tvs.webos', button: 'home.store.webos', soon: true },
+  { platform: 'android', name: 'helper.tvs.android', button: 'home.store.android', soon: false },
 ];
 
 const STEPS: readonly MessageKey[] = ['home.step1', 'home.step2', 'home.step3'];
@@ -146,7 +151,7 @@ export function HomePage({ lang, stores, prices, notice = null }: HomePageProps)
               </a>
             ) : null}
             <ul className="landing-stores" data-testid="home-stores">
-              {STORES.map((store) => (
+              {STORES.filter((store) => store.soon || stores[store.platform] !== null).map((store) => (
                 <Store key={store.platform} lang={lang} platform={store.platform} name={store.name} button={store.button} url={stores[store.platform]} main={store.platform === firstStore} />
               ))}
             </ul>

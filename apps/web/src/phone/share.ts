@@ -29,8 +29,7 @@ export function shareUrl(origin: string, lang: Lang): string {
 
 /** The store page for the TV's platform; null when it named none or that store has no page. */
 export function ratePage(stores: StorePages, platform: Platform | null): string | null {
-  // Android's store page comes with RELAY step 100b: none before it.
-  return platform === 'tizen' || platform === 'webos' ? stores[platform] : null;
+  return platform === null ? null : stores[platform];
 }
 
 export interface ShareMessage {

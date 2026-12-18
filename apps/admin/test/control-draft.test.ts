@@ -110,6 +110,8 @@ describe('the forms’ edits', () => {
     expect(set.minVersion).toStrictEqual({ webos: '1.0.0', tizen: '1.2.0' });
     expect(edit(set, { kind: 'minVersion', platform: 'webos', version: null }).minVersion).toStrictEqual({ tizen: '1.2.0' });
     expect(refusal(draft(), { kind: 'minVersion', platform: 'tizen', version: '1.2' })).toBe('bad-value');
+    // Step 100b: Android's minimum, kept beside the TVs' (an older TV drops the name).
+    expect(edit(set, { kind: 'minVersion', platform: 'android', version: '1.1.0' }).minVersion).toStrictEqual({ webos: '1.0.0', tizen: '1.2.0', android: '1.1.0' });
   });
 
   it('block and unblock hosts in the blocklist’s form, sorted, all or none', () => {

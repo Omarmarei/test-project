@@ -33,7 +33,7 @@ export interface ReplyFacts {
   readonly clockOffMin: number;
 }
 
-const MAKERS: Readonly<Record<string, string>> = { tizen: 'Samsung', webos: 'LG' };
+const MAKERS: Readonly<Record<string, string>> = { tizen: 'Samsung', webos: 'LG', android: 'Android' };
 
 /** The facts a reply uses, from the report's row and its sections. */
 export function replyFacts(row: { readonly code: string; readonly platform: string; readonly appVersion: string; readonly createdAt: Date }, report: DiagReport): ReplyFacts {

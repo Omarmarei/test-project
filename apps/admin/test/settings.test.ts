@@ -60,9 +60,12 @@ describe('the switches', () => {
   });
 
   it('reads each store link from its own name', () => {
-    expect(switchesOf(siteWith({ LABLO_STORE_TIZEN: true, LABLO_STORE_WEBOS: false }), false)).toStrictEqual({ sale: 'unknown', storeTizen: 'on', storeWebos: 'off' });
-    expect(switchesOf(siteWith({ LABLO_STORE_TIZEN: false, LABLO_STORE_WEBOS: true }), false)).toStrictEqual({ sale: 'unknown', storeTizen: 'off', storeWebos: 'on' });
-    expect(switchesOf(null, false)).toStrictEqual({ sale: 'unknown', storeTizen: 'unknown', storeWebos: 'unknown' });
+    expect(switchesOf(siteWith({ LABLO_STORE_TIZEN: true, LABLO_STORE_WEBOS: false }), false)).toStrictEqual({ sale: 'unknown', storeTizen: 'on', storeWebos: 'off', storeAndroid: 'unknown' });
+    expect(switchesOf(siteWith({ LABLO_STORE_TIZEN: false, LABLO_STORE_WEBOS: true }), false)).toStrictEqual({ sale: 'unknown', storeTizen: 'off', storeWebos: 'on', storeAndroid: 'unknown' });
+    expect(switchesOf(null, false)).toStrictEqual({ sale: 'unknown', storeTizen: 'unknown', storeWebos: 'unknown', storeAndroid: 'unknown' });
+    // Step 100b: Android's link by its own name.
+    expect(switchesOf(siteWith({ LABLO_STORE_ANDROID: true }), false).storeAndroid).toBe('on');
+    expect(switchesOf(siteWith({ LABLO_STORE_ANDROID: false }), false).storeAndroid).toBe('off');
   });
 
   it('has words for every state', () => {
