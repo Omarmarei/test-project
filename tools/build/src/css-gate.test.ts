@@ -4,7 +4,7 @@ import { checkCss, formatCssViolations } from './css-gate';
 
 const found = (css: string): string[] => checkCss(postcss.parse(css, { from: '/repo/packages/ui/src/x.css' })).map((v) => v.found);
 
-describe('Chromium 68 CSS gate', () => {
+describe('the CSS gate: Chromium 66 since step 101a (Android 9), 68 before', () => {
   it('passes the CSS the cheat sheet allows', () => {
     const allowed = `
       :root { --gap: 8px; --scrim: rgba(5, 8, 12, 0.78); }
@@ -32,7 +32,12 @@ describe('Chromium 68 CSS gate', () => {
     ['.a { color: #0008; background: #00000080; }', '#rgba hex (62)'],
     ['.a { color: rgb(0 0 0 / 50%); }', 'space-separated colours (65)'],
     ['.a { user-select: none; clip-path: circle(50%); }', 'unprefixed user-select (54) and clip-path (55)'],
-  ])('passes %s, which Chromium 68 has: %s', (css) => {
+    // What step 101a's three rules leave alone.
+    ['.a { overflow: hidden; overflow-x: auto; overflow-y: scroll; }', 'one-value overflow and its longhands'],
+    ['.a { overflow: hidden !important; }', 'one value, important'],
+    ['.a { cursor: -webkit-grab; } .b { cursor: pointer; }', 'prefixed grab, other cursors'],
+    ['@media (min-resolution: 192dpi) { .a { color: red; } }', 'resolution in dpi'],
+  ])('passes %s, which Chromium 66 has: %s', (css) => {
     expect(found(css)).toEqual([]);
   });
 
@@ -70,6 +75,12 @@ describe('Chromium 68 CSS gate', () => {
     ['@layer base { .a { color: red; } }', '@layer base'],
     ['@container (min-width: 10px) { .a { color: red; } }', '@container (min-width: 10px)'],
     ['@media (width >= 600px) { .a { color: red; } }', '@media (width >= 600px)'],
+    // Chromium 67-68 (step 101a): Android 9's WebView 66 lacks them.
+    ['.a { overflow: hidden auto; }', 'overflow: hidden auto'],
+    ['.a { cursor: grab; }', 'cursor: grab'],
+    ['.a { cursor: grabbing; }', 'cursor: grabbing'],
+    ['@media (min-resolution: 2dppx) { .a { color: red; } }', '@media (min-resolution: 2dppx)'],
+    ['@media (resolution: 1.5x) { .a { color: red; } }', '@media (resolution: 1.5x)'],
   ])('fails %s', (css, expected) => {
     expect(found(css)).toContain(expected);
   });
@@ -78,7 +89,8 @@ describe('Chromium 68 CSS gate', () => {
     const violations = checkCss(postcss.parse('.a {\n  gap: 8px;\n}\n', { from: '/repo/packages/ui/src/x.css' }));
     expect(violations).toEqual([{ where: 'ui/src/x.css:2:3', found: 'gap: 8px', reason: 'flex gap is Chromium 84+: use margins' }]);
     expect(formatCssViolations('app.css (webos)', violations)).toBe(
-      'Chromium 68 CSS gate failed for app.css (webos) (1):\n  ui/src/x.css:2:3  gap: 8px\n    flex gap is Chromium 84+: use margins',
+      'Chromium 66 CSS gate failed for app.css (webos) (1):\n  ui/src/x.css:2:3  gap: 8px\n    flex gap is Chromium 84+: use margins',
     );
+    expect(checkCss(postcss.parse('@layer x { .a { color: red; } }'))[0]?.reason).toBe('@layer is not supported by Chromium 66');
   });
 });

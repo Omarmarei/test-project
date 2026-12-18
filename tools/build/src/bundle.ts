@@ -27,7 +27,34 @@ export const CORE_JS_VERSION = (require('core-js/package.json') as { version: st
  */
 export const TV_TARGETS = { chrome: '68' } as const;
 
-export type BuildPlatform = 'tizen' | 'webos' | 'browser';
+/**
+ * Android's oldest engine (RELAY step 101a, PLAN-3 §2): Android 9's WebView, 66.0.3359 on the API 28
+ * TV image (step 100c), which a box that never updates it from the Play Store keeps. ES2019 syntax
+ * runs there too (optional catch binding and line separators in strings are Chromium 66), so the
+ * syntax gate is the same; the CSS gate stands for 66 (src/css-gate.ts).
+ */
+export const ANDROID_TARGETS = { chrome: '66' } as const;
+
+/**
+ * The core-js polyfills a Chromium 66 target asks for and a 68 one doesn't, kept native on Android
+ * (step 101a). core-js replaces V8 6.6's whole `Promise` for one bug in resolving a custom thenable
+ * (Chromium bug 830565; core-js forces it for V8 6.6 alone; the app defines no thenable of its own,
+ * only promises and async functions), and `URL` and `URLSearchParams` for edge cases its feature
+ * check finds there (core-js's `internals/url-constructor-detection.js`). Replacing them would put
+ * both implementations into main.js and into nearly every worker (`Promise` is in almost every
+ * file), and swap the engine's own Promise for a slower one on the oldest devices. The TVs' build,
+ * which has none of them, ran on WebView 66 in step 100c (the Lab's S0–S3, S7, S10).
+ * `bundle.test.ts` fails if core-js's list between 66 and 68 changes, so a new entry is decided
+ * here, not slipped in.
+ */
+export const WEBVIEW_66_NATIVE: readonly string[] = ['es.promise', 'es.promise.finally', 'web.url', 'web.url-search-params'];
+
+export type BuildPlatform = 'tizen' | 'webos' | 'android' | 'browser';
+
+/** The engine a platform's build is for: Babel's targets, and the polyfills kept out there. */
+export function engineFor(platform: BuildPlatform): { readonly targets: { readonly chrome: string }; readonly native: readonly string[] } {
+  return platform === 'android' ? { targets: ANDROID_TARGETS, native: WEBVIEW_66_NATIVE } : { targets: TV_TARGETS, native: [] };
+}
 
 export interface BundleOptions {
   /** Absolute path of the entry module. */
@@ -506,6 +533,7 @@ interface Collected {
 }
 
 function plugins(options: BundleOptions, collected: Collected): Plugin[] {
+  const { targets, native } = engineFor(options.platform);
   return [
     replace({
       preventAssignment: true,
@@ -538,8 +566,8 @@ function plugins(options: BundleOptions, collected: Collected): Plugin[] {
         [
           require.resolve('@babel/preset-env'),
           {
-            targets: TV_TARGETS,
-            ...(options.polyfills === false ? { useBuiltIns: false } : { useBuiltIns: 'usage', corejs: CORE_JS_VERSION, exclude: [...UNUSED_POLYFILLS] }),
+            targets,
+            ...(options.polyfills === false ? { useBuiltIns: false } : { useBuiltIns: 'usage', corejs: CORE_JS_VERSION, exclude: [...UNUSED_POLYFILLS, ...native] }),
             bugfixes: true,
             modules: false,
           },
@@ -553,7 +581,7 @@ function plugins(options: BundleOptions, collected: Collected): Plugin[] {
       overrides: [
         {
           test: POLYFILL_FREE_DEPENDENCIES,
-          presets: [[require.resolve('@babel/preset-env'), { targets: TV_TARGETS, useBuiltIns: false, bugfixes: true, modules: false }]],
+          presets: [[require.resolve('@babel/preset-env'), { targets, useBuiltIns: false, bugfixes: true, modules: false }]],
         },
         // Dependencies with a short list of the polyfills they need (none when polyfills are off).
         ...DEPENDENCY_POLYFILLS.map(({ test, polyfills }) => ({
@@ -562,7 +590,7 @@ function plugins(options: BundleOptions, collected: Collected): Plugin[] {
             [
               require.resolve('@babel/preset-env'),
               {
-                targets: TV_TARGETS,
+                targets,
                 ...(options.polyfills === false ? { useBuiltIns: false } : { useBuiltIns: 'usage', corejs: CORE_JS_VERSION, exclude: [polyfillsExcept(polyfills)] }),
                 bugfixes: true,
                 modules: false,

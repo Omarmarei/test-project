@@ -1,0 +1,55 @@
+# Runbook: the Android build
+
+How `pnpm build:android` builds Lablo for Android TV (and later phones and tablets): the web bundle, the shell around it, and the release key. The shell's design is [ADR-020](../adr/ADR-020-android-shell.md); the plan is [PLAN-3](../PLAN-3.md) (step 101a). The TV builds are in [tv-build.md](tv-build.md).
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `pnpm build:android` | `build-tv.ts --platform android` for the app, its test copy and the lab: `dist/tv/android`, `dist/tv-dev/android`, `dist/tv-lab/android`, each through the same gates and budgets as the TVs' builds, then Gradle in `platforms/android` for each (below). `--skip-package` builds the pages only, with no JDK or SDK. The other `build-tv` options work too (`--target`, `--lab-server`, `--lab-version`, `--out`). |
+| `pnpm build:tv --platform android` | The same thing, with whatever `--target` you give (default all four). `pnpm build:tv` alone still builds only Tizen and webOS. |
+| `pnpm android:dns serve` / `check <serial>` | The emulator's DNS guard, so it never reaches lablo.net (ADR-020, decision 6). |
+
+## The page
+
+- **Engine: Chromium 66**, Android 9's WebView (66.0.3359 on the API 28 TV image). Babel targets `chrome 66` for Android only (`ANDROID_TARGETS` and `engineFor` in `tools/build/src/bundle.ts`); the TVs stay at 68.
+- **Four core-js polyfills stay out on Android** (`WEBVIEW_66_NATIVE`): `es.promise`, `es.promise.finally`, `web.url` and `web.url-search-params`. core-js asks for them on 66 and not on 68: it replaces V8 6.6's whole `Promise` for one bug in resolving a custom thenable (the app has none), and `URL` for edge cases of its own check. With them, main.js and nearly every worker would carry both. `bundle.test.ts` asks core-js-compat for the list between 66 and 68 and fails when it changes, so a new entry gets a decision.
+- **The gates:** the ES2019 syntax gate is the same (66 runs ES2019 syntax). The CSS gate stands for Chromium 66 for every platform (one app.css), which adds three rules: two-value `overflow`, unprefixed `cursor: grab`, and `resolution` in `dppx` or `x`.
+- **Budgets:** the TVs' (main.js ≤ 500 KB of its own code, each lazy file ≤ 200 KB, each worker ≤ 150 KB). On 2026-12-18 Android's main.js was 482.1 KB.
+- **index.html** has `<meta name="viewport" content="width=1920">` (Android's only), so the page is 1920 CSS px wide on a 960 × 540 dp TV.
+- **Content policy:** the TVs' policy, with `'self'` alone for the app's files (the page is `https://appassets.androidplatform.net/assets/web/`), no `<object>` and no `rtsp:`. `http:` stays for the debug builds; a store build's WebView never loads http from the page.
+- **Foreign markers:** Android's bundle may hold neither TV's adapter (`tvinputdevice`, `PalmSystem`…), and the TVs' bundles may not hold Android's bridge (`LabloShell`). Until `platform-android` exists (step 101c), Android's build runs the desktop's adapter.
+- **App id** (`__APP_ID__`, the backup salt's): the shell's `applicationId`, `net.lablo.player` (`appIdFor('android')`). It is fixed for good at the first Play upload.
+
+## The package step
+
+`tools/build/src/android-package.ts` copies the staged page into `platforms/android/app/src/main/assets/web/` (gitignored; it holds the last build's page), then runs Gradle from `platforms/android` (`gradlew.bat` can't take a `-p` path with spaces). It passes the app's version and Play's `versionCode`: major × 1,000,000 + minor × 10,000 + patch (1.1.0 → 1010000), which needs minor ≤ 99 and patch ≤ 9,999.
+
+| Target | Gradle | Files in `dist/packages` |
+|---|---|---|
+| app | `bundleRelease`, `assembleRelease` | `lablo-android-<version>.aab` and `.apk`, or `-unsigned` without the key |
+| dev (the test copy) | `assembleDebug` | `lablo-android-<version>-test.apk` |
+| lab | `assembleDebug` | `lablo-android-<version>-lab.apk` |
+
+It needs **a JDK 17 and the Android SDK** in `JAVA_HOME` and `ANDROID_SDK_ROOT` (or `ANDROID_HOME`). On the owner's PC everything is on D: (`D:/tools/android/`); `artifacts/672-android/env.sh` sets every path, so source it first in Git Bash. Without them the step skips and says why.
+
+**Debug and release builds differ in the shell** (`MainActivity.kt`): only a debug build (the test copy and the lab, package `net.lablo.player.dev`) allows mixed content (tests reach the mock provider and the local API over http), opens WebView DevTools, and takes the proof's intent extras (`page`, `video`, `play`). A release build keeps WebView's defaults and always opens `web/index.html`. The probe page lives in the debug source set (`app/src/debug/assets/probe/`), so a release build doesn't carry it.
+
+## The release key
+
+The release key signs only on the owner's PC. It is never in a repository and never in CI.
+
+- Gradle reads four environment variables: `LABLO_ANDROID_KEYSTORE` (the keystore's path), `LABLO_ANDROID_KEYSTORE_PASSWORD`, `LABLO_ANDROID_KEY_ALIAS` and `LABLO_ANDROID_KEY_PASSWORD`. Set them in the shell you build from, for that build only.
+- `pnpm build:android` refuses to sign when `CI` is set, when the keystore is inside a git work tree, or when a variable is missing. Without `LABLO_ANDROID_KEYSTORE` the release files are unsigned; that proves the build and nothing installs them.
+- Keep the keystore and its passwords backed up outside every repository: a lost key can't publish an update. (Play App Signing keeps Google's own key; this one is the upload key.)
+
+## On the emulator
+
+```bash
+source artifacts/672-android/env.sh
+pnpm build:android --target dev
+adb -s emulator-5554 install -r dist/packages/lablo-android-1.1.0-test.apk
+adb -s emulator-5554 shell am start -W -n net.lablo.player.dev/net.lablo.player.MainActivity
+```
+
+Start the emulator behind the DNS guard (`pnpm android:dns serve`, then `emulator -avd lablo-tv28 -dns-server 127.0.0.1`). A debug build opens another page or query with `--es page "web/index.html?api=http://127.0.0.1:3100"` after `adb reverse tcp:3100 tcp:3100`, so the test copy reaches the local API (step 101b's walk).

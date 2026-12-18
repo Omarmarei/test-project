@@ -5,7 +5,8 @@ import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 
-export type PackageResult = { readonly ok: true; readonly file: string } | { readonly ok: false; readonly skipped: string };
+/** `files`: every file one package step wrote, when it wrote more than `file` (Android's release: the `.aab` and the `.apk`). */
+export type PackageResult = { readonly ok: true; readonly file: string; readonly files?: readonly string[] } | { readonly ok: false; readonly skipped: string };
 
 /**
  * Builds the webOS `.ipk` with `ares-package` from @webos-tools/cli (a devDependency, so

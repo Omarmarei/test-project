@@ -1,6 +1,7 @@
 package net.lablo.player
 
 import android.app.Activity
+import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
@@ -38,18 +39,23 @@ import java.net.URL
  *   The answer keeps the real status code; a 304 can't be a WebResourceResponse (3xx is refused),
  *   so it comes back as 200 with `X-Lablo-Status: 304`.
  * - The page's console goes to logcat (tag `LabloConsole`), so a test reads the results with adb.
+ * - **Only a debug build** (the lab and the test copy, `.dev`; step 101a) allows mixed content, so
+ *   tests reach the mock provider and the local API over http, opens DevTools, and takes the
+ *   proof's `page`, `video` and `play` extras. A store build keeps WebView's defaults (mixed content
+ *   never) and always opens the app's own page.
  */
 class MainActivity : Activity() {
     private val createdAt = SystemClock.elapsedRealtime()
     private lateinit var web: WebView
+    private val debuggable by lazy { (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WebView.setWebContentsDebuggingEnabled(true)
+        WebView.setWebContentsDebuggingEnabled(debuggable)
 
         // The video's place: a surface behind the page, seen through its clear areas.
         // `--es video texture` swaps the SurfaceView for a TextureView, to compare the two layerings.
-        val video: View = if (intent?.getStringExtra("video") == "texture") paintedTexture() else paintedSurface()
+        val video: View = if (proofExtra("video") == "texture") paintedTexture() else paintedSurface()
 
         web = WebView(this)
         web.setBackgroundColor(Color.TRANSPARENT)
@@ -59,8 +65,9 @@ class MainActivity : Activity() {
         settings.mediaPlaybackRequiresUserGesture = false
         settings.useWideViewPort = true
         settings.loadWithOverviewMode = true
-        // Proof only: the Lab posts its results to the mock provider over plain http.
-        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        // Debug builds only: the Lab posts its results to the mock provider over plain http, and the
+        // test copy reaches the local API. A store build keeps the default, MIXED_CONTENT_NEVER_ALLOW.
+        if (debuggable) settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
 
         val assets = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -86,9 +93,12 @@ class MainActivity : Activity() {
         root.addView(web, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         setContentView(root)
 
-        val page = intent?.getStringExtra("page") ?: "web/index.html"
+        val page = proofExtra("page") ?: "web/index.html"
         web.loadUrl("https://$HOST/assets/$page")
     }
+
+    /** An intent extra the proof reads (`page`, `video`), in a debug build only: any app can start this activity. */
+    private fun proofExtra(name: String): String? = if (debuggable) intent?.getStringExtra(name) else null
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         Log.i(KEY_TAG, "native ${KeyEvent.keyCodeToString(event.keyCode)} action=${event.action}")
@@ -150,8 +160,8 @@ class MainActivity : Activity() {
 
     private var player: MediaPlayer? = null
 
-    /** `--ez play true`: a real decoder writes the frames, as Media3 will (101e). */
-    private fun playing() = intent?.getBooleanExtra("play", false) == true
+    /** `--ez play true` (a debug build): a real decoder writes the frames, as Media3 will (101e). */
+    private fun playing() = debuggable && intent?.getBooleanExtra("play", false) == true
 
     /** Plays `files/probe.mp4` (pushed by adb) on a loop, muted, into the given surface. */
     private fun play(surface: Surface, kind: String) {

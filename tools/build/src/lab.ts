@@ -11,8 +11,8 @@
  */
 import type { NetworkInterfaceInfo } from 'node:os';
 import { LAB_ACG } from './acg';
-import type { TvPlatform } from './platform-files';
-import { BOOT_ERROR_SCRIPT } from './platform-files';
+import type { ManifestPlatform, TvPlatform } from './platform-files';
+import { BOOT_ERROR_SCRIPT, viewportTags } from './platform-files';
 
 /** The lab's ids: never the app's, so a lab install leaves the app (and its data) alone. */
 export const LAB_IDS = {
@@ -45,7 +45,7 @@ function replaceOnce(text: string, pattern: RegExp, replacement: string, what: s
  * an app (appinfo.json reference, webOS TV 3.0+; the app's own manifest has it too, since the
  * legal run's store step), and the ACG groups of the lab's luna calls (`LAB_ACG`, ADR-012).
  */
-export function labManifest(platform: TvPlatform, text: string): string {
+export function labManifest(platform: ManifestPlatform, text: string): string {
   if (platform === 'webos') {
     const info = JSON.parse(text) as Record<string, unknown>;
     return `${JSON.stringify({ ...info, id: LAB_IDS.webosId, title: LAB_IDS.title, accessibility: { supportsAudioGuidance: true }, requiredACG: [...LAB_ACG] }, null, 2)}\n`;
@@ -60,7 +60,10 @@ export function labConfigScript(config: LabConfigFile): string {
   return `window.LABLO_LAB_CONFIG = ${JSON.stringify(config)};\n`;
 }
 
-/** The lab's classic-script page: the app's, plus the native probe and lab-config.js before main.js. */
+/**
+ * The lab's classic-script page: the app's, plus the native probe and lab-config.js before main.js.
+ * On Android it runs in the shell's debug build (`.dev`), so it has no id of its own there.
+ */
 export function renderLabIndexHtml(platform: TvPlatform, nativeProbe: string): string {
   const platformScripts = platform === 'tizen' ? ['<script src="$WEBAPIS/webapis/webapis.js"></script>'] : [];
   return [
@@ -68,6 +71,7 @@ export function renderLabIndexHtml(platform: TvPlatform, nativeProbe: string): s
     '<html lang="en" dir="ltr">',
     '<head>',
     '<meta charset="utf-8">',
+    ...viewportTags(platform),
     `<title>${LAB_IDS.title}</title>`,
     '<link rel="stylesheet" href="app.css">',
     `<script>${BOOT_ERROR_SCRIPT}</script>`,

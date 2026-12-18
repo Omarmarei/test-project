@@ -6,7 +6,7 @@ import { contentPolicy, contentPolicyTag, inlineScriptSource } from './content-p
 const ALERT = 'bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI=';
 const RELAY = 'https://relay.example';
 
-const policy = (platform: 'tizen' | 'webos', paymentwall = false, relayBase = RELAY) => contentPolicy(platform, 'alert(1)', { relayBase, paymentwall }).split('; ');
+const policy = (platform: 'tizen' | 'webos' | 'android', paymentwall = false, relayBase = RELAY) => contentPolicy(platform, 'alert(1)', { relayBase, paymentwall }).split('; ');
 
 describe('the TV page\'s content policy (step 99a)', () => {
   /*
@@ -26,6 +26,25 @@ describe('the TV page\'s content policy (step 99a)', () => {
     ];
     expect(policy('tizen')).toEqual([...shared, 'media-src http: https:', "object-src 'self' file:", "base-uri 'none'", "form-action 'none'"]);
     expect(policy('webos')).toEqual([...shared, 'media-src http: https: rtsp:', "object-src 'none'", "base-uri 'none'", "form-action 'none'"]);
+  });
+
+  it("names Android's page's own https origin alone for its files (step 101a): no file:, no object, no rtsp", () => {
+    expect(policy('android')).toEqual([
+      "default-src 'none'",
+      `script-src 'self' 'sha256-${ALERT}'`,
+      "style-src 'self'",
+      "font-src 'self'",
+      'worker-src blob:',
+      // `http:` is for the debug builds (mixed content allowed there); a store build's WebView never loads it.
+      'connect-src http: https: wss://relay.example',
+      'img-src http: https: data:',
+      'media-src http: https:',
+      "object-src 'none'",
+      "base-uri 'none'",
+      "form-action 'none'",
+    ]);
+    // It never sells through Paymentwall, key or not.
+    expect(policy('android', true)).toEqual(policy('android'));
   });
 
   it('Paymentwall\'s screens widen the webOS page only, and only where the build sells through them', () => {

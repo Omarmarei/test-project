@@ -5,7 +5,9 @@ import type { PolicyOptions } from './content-policy';
 import { contentPolicy, contentPolicyTag, inlineScriptSource } from './content-policy';
 import { checkSyntax } from './syntax-gate';
 import {
+  ANDROID_VIEWPORT,
   BOOT_ERROR_SCRIPT,
+  BUILD_PLATFORMS,
   CHECKOUT_PRIVILEGES,
   CHECKOUT_SLOT,
   PRODUCTINFO_PRIVILEGE,
@@ -15,6 +17,7 @@ import {
   checkConfigXml,
   fillCheckout,
   fillTemplate,
+  TV_PLATFORMS,
   foreignCode,
   renderIndexHtml,
 } from './platform-files';
@@ -36,10 +39,26 @@ describe('index.html', () => {
 
   it('adds Samsung webapis on Tizen only', () => {
     expect(renderIndexHtml('tizen', POLICY)).toContain('<script src="$WEBAPIS/webapis/webapis.js"></script>');
+    expect(renderIndexHtml('android', POLICY)).not.toContain('webapis.js');
+  });
+
+  it("makes Android's page 1920 CSS px wide, and only Android's (step 101a, ADR-020 decision 2)", () => {
+    const viewport = /<meta name="viewport"[^>]*>/g;
+    expect(renderIndexHtml('android', POLICY).match(viewport)).toEqual(['<meta name="viewport" content="width=1920">']);
+    expect(ANDROID_VIEWPORT).toBe('<meta name="viewport" content="width=1920">');
+    for (const platform of ['tizen', 'webos'] as const) expect(renderIndexHtml(platform, POLICY), platform).not.toMatch(viewport);
+    // In the head, before the bundle.
+    const html = renderIndexHtml('android', POLICY);
+    expect(html.indexOf(ANDROID_VIEWPORT)).toBeLessThan(html.indexOf('</head>'));
+  });
+
+  it("lists Android for build-tv, not in build:tv's default (step 101a)", () => {
+    expect(TV_PLATFORMS).toEqual(['tizen', 'webos']);
+    expect(BUILD_PLATFORMS).toEqual(['tizen', 'webos', 'android']);
   });
 
   it('puts the content policy before everything the page loads (step 99a)', () => {
-    for (const platform of ['tizen', 'webos'] as const) {
+    for (const platform of ['tizen', 'webos', 'android'] as const) {
       const html = renderIndexHtml(platform, POLICY);
       const tag = contentPolicyTag(contentPolicy(platform, BOOT_ERROR_SCRIPT, POLICY));
       expect(html.split(tag)).toHaveLength(2);
@@ -49,7 +68,7 @@ describe('index.html', () => {
   });
 
   it('its one inline script is the one the policy names (step 99a)', () => {
-    for (const platform of ['tizen', 'webos'] as const) {
+    for (const platform of ['tizen', 'webos', 'android'] as const) {
       const html = renderIndexHtml(platform, POLICY);
       const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!);
       expect(inline).toEqual([BOOT_ERROR_SCRIPT]);
@@ -188,5 +207,15 @@ describe('foreignCode', () => {
     // Samsung Checkout's store (step 76a2): only in Tizen's.
     expect(foreignCode('webos', 'b.getUserPurchaseList(a,c)')).toEqual(['getUserPurchaseList']);
     expect(foreignCode('tizen', 'b.getUserPurchaseList(a,c)')).toEqual([]);
+  });
+
+  it("keeps both TVs' adapters out of Android's build, and Android's bridge out of the TVs' (step 101a)", () => {
+    const tizen = 'tizen.tvinputdevice.registerKey("ColorF0Red");webapis.productinfo.getDuid();o.type="application/avplayer";a.getTotalTrackInfo();b.getUserPurchaseList(a,c)';
+    const webos = 'window.PalmSystem.deviceInfo;document.addEventListener("webOSRelaunch",f);"luna://com.webos.media/selectTrack";"pwsmart.1.4.js"';
+    expect(foreignCode('android', tizen)).toEqual(['tvinputdevice', 'productinfo', 'application/avplayer', 'getTotalTrackInfo', 'getUserPurchaseList']);
+    expect(foreignCode('android', webos)).toEqual(['PalmSystem', 'webOSRelaunch', 'com.webos.media', 'pwsmart']);
+    for (const platform of ['tizen', 'webos'] as const) expect(foreignCode(platform, 'window.LabloShell.sinceCreate()'), platform).toEqual(['LabloShell']);
+    // Until platform-android (step 101c), Android's build runs the desktop's adapter.
+    expect(foreignCode('android', 'model:"Desktop browser";window.LabloShell')).toEqual([]);
   });
 });

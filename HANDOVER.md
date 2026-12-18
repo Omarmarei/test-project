@@ -1,16 +1,19 @@
-# Lablo IPTV: relay leg 673, Android (RELAY Phase 29): finish 100c
+# Lablo IPTV: relay leg 674, Android (RELAY Phase 29): PR #98's notice, then 101a
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. All work there, never in the main checkout.
 
 ## State
-- Branch = main's `f2fe7a49` plus four local commits, **none pushed**: `9121a67e` (100a/100b ticks), `a61bc65f` (handover), `321c73af` (100d ticked), `506018a7` (the Android proof shell, 100c partial), plus this handover's commit. They all go out with 100c's PR (scan `origin/main..HEAD`). No PR open; repo private.
-- **Leg 672 did 100d:** the three looks are Omar's private Design canvas https://claude.ai/artifact/J1UPAwH6zRS6GedUt6kLTp; the question (A recommended) is in `Lablo-docs/omar-checklist.md` §2, Android item, point 3. Unanswered at 102e → build A. Memory: `iptv-touch-looks-page`.
-- **Leg 672 started 100c:** tools on `D:/tools/android/`, the shell `platforms/android/`, the probe's answers on the API 28 TV emulator (WebView 66.0.3359.158) in `docs/spikes/results.md`, section "Android: the shell's probe". Memory `iptv-android-tools` holds the tool traps.
+- **PR #98 is open and armed** (100c: the Android proof shell, `pnpm android:dns`, the Lab's spikes, ADR-020; head `1ac75cc4`, 20 checks, `--private-after --deploy-status --health-url`). It carries every commit since main's `f2fe7a49`: the 100a, 100b and 100d ticks, leg 672's shell, and leg 673's `1ac75cc4`. The repo is **public** until the watcher merges it and makes it private. This handover's commit is local only: don't push it until #98 has merged.
+- **Leg 673 finished 100c** (ticked in RELAY.md, with the six items' results; details in `docs/spikes/results.md`, "Android: the shell's probe", and `docs/adr/ADR-020-android-shell.md`). Local gates were green: lint, typecheck, 25,359 unit tests, `build:tv`, and 12 of 12 mutants of the DNS guard killed.
+- Omar asked in leg 673's tab how Claude Duet could help. Answered in chat (a morning brief of his checklist's open questions; watching vendor and lawyer emails; run it on the account the relay doesn't use). No action for the relay.
 
 ## Do now
-1. Read `RELAY.md` 100c's note (grep `100c. Android tools`, about 10 lines): what is done and the six things left, in order. PLAN-3 100c is `docs/PLAN-3.md` lines 77-80. The shell: `platforms/android/app/src/main/kotlin/net/lablo/player/MainActivity.kt` (172 lines) and `app/src/main/assets/probe/probe.js`.
-2. Source `artifacts/672-android/env.sh` before any Android tool; build with `./gradlew.bat assembleDebug` from `platforms/android/` (no `-p`). Boot: `emulator.exe -avd lablo-tv28 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -port 5554` (background); `pnpm mock` running; then `bash artifacts/672-android/probe-run.sh emulator-5554 20`.
-3. Left, in order: (1) video through the page (try `-gpu host`; the translucent window crashed swiftshader; a SurfaceView under the transparent WebView showed black); (2) phone emulator: Omar's point 7 in the checklist (room on D:); unanswered → phone half in CI (101b); (3) the lablo.net DNS block + a check that fails if it resolves; (4) the Lab (`dist/tv-lab/webos`) in the shell, S0-S3, S7, S10 into results.md; (5) ADR-020; (6) the PR. **D: has 6.2 GB free**: no new images or AVDs without checking.
+1. **When PR #98's notice arrives:**
+   - **Merged:** `git -C "<wt>" fetch` and `git -C "<wt>" merge origin/main` (main has the merge commit; the branch has this handover). Live check: `/v1/health` is 200 and Vercel is green on the merge commit; nothing user-facing changed. Then add "PR #98 merged (`<sha>`)" to 100c's note and a progress-log row, and commit.
+   - **Failed:** read the failed job's log and fix. Then run the secrets scan (range form), flip the repo public, push, and run `RELAY pr` again with `--min-checks 20`.
+2. **101a, the build** (RELAY: grep `101a. The build`; PLAN-3 line 84): `android` in `tools/build`: the target, the CSS and syntax gates at Chromium 66, content policy, foreign markers, budgets, `appIdFor`, and `pnpm build:android`. Ask an Explore agent where `tools/build` lists `tizen` and `webos` (file paths and line ranges), then read only those.
+   - **From 100c for 101a:** the Android page needs `<meta name="viewport" content="width=1920">` (the webOS page lacks it; the Lab ran 981 px wide). Store builds keep WebView's default mixed-content mode (never allow); the proof's `MIXED_CONTENT_ALWAYS_ALLOW` is for lab and test copies only (ADR-020, decision 3). The shell loads the bundle from `app/src/main/assets/web/` (gitignored and lint-ignored).
+   - Until #98 merges, 101a stays uncommitted.
 
-## For Omar, still open (nothing here blocks 100c's TV half)
-- `omar-checklist.md` §2 Android item: point 3 (the look, A/B/C) and point 7 (room on D: for the phone emulator, a/b/c). D-U-N-S waits for the register number.
-- TVs: wait for him to say they are on (RELAY 99c's note); no LG soak. Vercel's firewall rule (`Lablo-docs/security/report-2026-12.md` part 1). Cloudflare Workers Paid when a store publishes; Neon Launch before the beta. Before the sale: prices in the panel; a test sale needs `PAYMENTWALL_TEST_UNTIL`. Mutation scope question (leg 637) unanswered: full holds. Older items: `next-670.md` beside this file.
+## For Omar, still open (nothing blocks 101a)
+- `omar-checklist.md` §2, Android item, point 3: the look (A/B/C); unanswered at 102e → A. Point 7 (room on D:) went unanswered, so (b) was taken: the phone emulator runs only in CI (101b). D-U-N-S waits for the register number.
+- TVs: wait for him to say they are on. Vercel's firewall rule. Cloudflare Workers Paid when a store publishes; Neon Launch before the beta. Prices in the panel, and `PAYMENTWALL_TEST_UNTIL`, before a test sale. Mutation scope question (leg 637) unanswered. Older items: `next-670.md` beside this file.
