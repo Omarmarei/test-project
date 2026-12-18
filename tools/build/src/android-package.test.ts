@@ -203,6 +203,17 @@ describe('packageAndroid with a stand-in Gradle', () => {
     expect(() => packageAndroid({ root, stageDir: stage, outDir: out, version: '1.1.0', kind: 'lab', env })).toThrow('gradle :app:assembleDebug wrote no apk/debug/app-debug.apk');
   });
 
+  it('says so when the wrapper never starts, and keeps the wrapper executable in git (step 101b)', () => {
+    const { root, stage, out, env } = setUp();
+    vi.mocked(spawnSync).mockImplementation((() => ({ status: null, error: new Error('spawnSync ./gradlew EACCES'), stdout: null, stderr: null })) as unknown as typeof spawnSync);
+    expect(() => packageAndroid({ root, stageDir: stage, outDir: out, version: '1.1.0', kind: 'test', env })).toThrow(
+      'gradle :app:assembleDebug did not start: spawnSync ./gradlew EACCES (is platforms/android/gradlew executable in git?)',
+    );
+    // CI's runners start it as `./gradlew`: git must keep its executable bit (a Windows commit drops it unless set by `git update-index --chmod=+x`).
+    const listed = real.spawnSync('git', ['ls-files', '-s', 'platforms/android/gradlew'], { cwd: path.resolve(import.meta.dirname, '../../..'), encoding: 'utf8' });
+    expect(listed.stdout.split(' ')[0]).toBe('100755');
+  });
+
   it('skips without the tools, and runs nothing', () => {
     const { root, stage, out } = setUp();
     expect(packageAndroid({ root, stageDir: stage, outDir: out, version: '1.1.0', kind: 'test', env: {} })).toEqual({
