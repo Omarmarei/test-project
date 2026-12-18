@@ -359,6 +359,24 @@ stops plays and adds, and `disable-playback` also stops adds.
   - **Not covered:** on LG (webOS) and the desktop the TV follows a stream's redirects itself, so
     only the stream's own link is checked; an HLS stream's playlists and segments on other
     servers; a movie's subtitle files.
+  - **To measure on the LG** (legal Task 13 step 3; at the next TV session, docs/runbooks/tv-session.md):
+    whether the app can see where a stream's redirect lands before it plays: play a mock stream
+    that redirects (`pnpm mock`, a stream link with `?mock_fault=redirect:hops=1,host=<a second
+    name>`, docs/runbooks/mock-provider.md) and record what `<video>.currentSrc`,
+    the media events and a `fetch(url, { method: 'HEAD', redirect: 'manual' })` from the app
+    show. Write the result here: "seen, by …" (then the check can cover it, as Tizen's probe
+    does) or "not seen" (it stays not covered). Not measured yet.
+- **How often the TV reads the config, and what more often would cost** (legal Task 13 step 3;
+  worked out, nothing changed): each read is one `GET /v1/config`, one function call on Vercel
+  and one answer of about the signed file's size (the committed `config/config.signed.json` is
+  611 bytes; a doc with a long blocklist or kill list grows by its lines). Per 10,000 TVs that
+  run all day: every 6 hours (today) is 40,000 calls a day, about 1.2 million a month; every
+  hour, 240,000 a day, about 7.2 million a month; every 15 minutes, 960,000 a day, about
+  29 million a month. Bytes stay small (7.2 million × 1 KB is about 7 GB a month); the calls
+  are what count against the plan, so read the Vercel plan's included function calls and
+  their price per million on the Usage page before changing the 6 hours. A TV that starts
+  reads the config at once in any case, so a new block reaches most TVs at their next start;
+  a TV playing for hours waits up to 6 hours today.
 - **The connection speed** (step 64b): with `speedTest` in the doc, Settings › "Check the
   connection" has a "Connection speed" line after the internet's, and lists one source fewer.
   Once the providers' servers have answered, the TV downloads the file for up to 8 s

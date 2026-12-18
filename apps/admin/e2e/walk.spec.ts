@@ -7,6 +7,7 @@ import type { BrowserContext, CDPSession, Page, TestInfo } from '@playwright/tes
 import type * as Pg from 'pg';
 import { hotp, totpStep } from '../src/server/totp';
 import { CONSOLE_LINKS } from '../src/ui/links';
+import { noticeReplyText } from '../src/ui/notice-replies';
 import { WORDS } from '../src/ui/words';
 import { EMAIL } from '../test/access-token';
 import { ADMIN } from '../test/admin-db';
@@ -1418,6 +1419,15 @@ test('the takedown register: a notice recorded once its host is blocked in the d
     await expect(later.getByTestId('takedown-event-note')).toHaveText(words.recorded);
     await expect(rows.nth(0).getByTestId('takedown-events')).toHaveText(/^Came 2026-12-12 08:30 UTC \(Duty officer\) · Decided .+ \(Duty officer\) · Live .+ \(Duty officer\)$/);
     await expect(kinds).toHaveText([words.kinds.objection ?? '', words.kinds.removed ?? '']);
+    // The six ready answers in four languages, closed until opened, the reference and the day filled in (legal Task 13).
+    await expect(next.getByTestId('takedown-replies').locator('details')).toHaveCount(4);
+    const arabic = next.getByTestId('takedown-replies-ar');
+    await expect(arabic.getByTestId('takedown-reply-ar-first-text')).toBeHidden();
+    await arabic.locator('summary').click();
+    await expect(arabic.locator('textarea')).toHaveCount(6);
+    const first = arabic.getByTestId('takedown-reply-ar-first-text');
+    await expect(first).toHaveAttribute('dir', 'rtl');
+    expect(await first.inputValue()).toBe(noticeReplyText('ar', 'first', { ref: 'NW-2026-0042', date: '2026-12-12' }));
     await shot(page, info, '31-takedowns');
     expect(await mainRows(`SELECT "host" AS "host", "action" AS "action", "ruleId" AS "ruleId" FROM "Takedown"`)).toStrictEqual([{ host: 'nw.example.net', action: 'blocklist', ruleId: null }]);
     expect(await mainRows(`SELECT "kind" AS "kind", "by" AS "by" FROM "TakedownEvent" ORDER BY "at", "kind"`)).toStrictEqual([

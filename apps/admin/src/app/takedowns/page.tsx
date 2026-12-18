@@ -1,10 +1,14 @@
+import { DIAG_LOCALES } from '@lablo/protocol';
 import { panelOnVercel } from '../../server/control';
 import { panelMainDb } from '../../server/desk';
 import { requirePageSession } from '../../server/guarded';
 import { panelDeps } from '../../server/live';
 import type { TakedownRow } from '../../server/takedowns';
 import { RED_HOURS, takedownView } from '../../server/takedowns';
+import { CopyText } from '../../ui/CopyText';
 import { DeskTable, Mono } from '../../ui/DeskParts';
+import { NOTICE_REPLIES, noticeReplyText } from '../../ui/notice-replies';
+import { REPLY_DIRECTION } from '../../ui/reply-templates';
 import { when } from '../../ui/format';
 import { TakedownEventForm, TakedownForm } from '../../ui/TakedownForm';
 import { WORDS } from '../../ui/words';
@@ -39,6 +43,30 @@ function About({ row }: { readonly row: TakedownRow }) {
       {row.host === null ? null : <Mono>{row.host}</Mono>}
       {row.known ? ` (${words.known})` : null}
     </span>
+  );
+}
+
+/**
+ * The six ready answers (legal Task 13: `noticeReplyText`), one closed `<details>` per language, each
+ * answer to copy: the register's reference and the day it came are filled in; the desk writes the rest.
+ */
+function Replies({ row }: { readonly row: TakedownRow }) {
+  const facts = { ref: row.reference, date: row.receivedOn };
+  return (
+    <div data-testid="takedown-replies">
+      <p>{words.repliesHelp}</p>
+      {DIAG_LOCALES.map((lang) => (
+        <details key={lang} data-testid={`takedown-replies-${lang}`}>
+          <summary>{words.repliesSummary(WORDS.report.language[lang])}</summary>
+          {NOTICE_REPLIES.map((kind) => (
+            <section key={kind}>
+              <h4>{words.replies[kind]}</h4>
+              <CopyText text={noticeReplyText(lang, kind, kind === 'first' ? facts : { ref: row.reference })} lang={lang} dir={REPLY_DIRECTION[lang]} testId={`takedown-reply-${lang}-${kind}`} />
+            </section>
+          ))}
+        </details>
+      ))}
+    </div>
   );
 }
 
@@ -81,7 +109,7 @@ export default async function TakedownsPage() {
               </span>,
             ])}
           />
-          {rows.filter((row) => row.allowed.length > 0 || row.facts !== null || row.about === 'code' || row.known).map((row) => (
+          {rows.map((row) => (
             <section key={row.id} data-testid="takedown-next">
               <h3>{words.nextHeading(row.receivedOn, row.host ?? row.named ?? '')}</h3>
               {row.facts === null ? null : <p>{words.facts(row.facts)}</p>}
@@ -92,6 +120,7 @@ export default async function TakedownsPage() {
               ) : null}
               {row.known && (row.action === 'blocklist' || row.action === 'kill') ? <p data-testid="takedown-no-lift">{words.noLift}</p> : null}
               {row.allowed.length === 0 ? null : <TakedownEventForm takedownId={row.id} allowed={row.allowed} />}
+              <Replies row={row} />
             </section>
           ))}
         </>
