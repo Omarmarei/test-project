@@ -5,11 +5,12 @@
  * over RPC; the UI talks to it through `createEpgClient`.
  */
 
-import { fetchTransport } from './bytes';
+import { providerTransport } from './bytes';
 import { EpgService } from './epg-service';
 import { openDatabase } from './idb';
 import type { RpcPort } from './rpc';
 import { serveRpc } from './rpc';
 
-const service = new EpgService({ openDb: () => openDatabase(indexedDB), transport: fetchTransport() });
+// Every request here is a provider's guide: through Android's route (step 101d).
+const service = new EpgService({ openDb: () => openDatabase(indexedDB), transport: providerTransport() });
 serveRpc(self as unknown as RpcPort, service.handlers());

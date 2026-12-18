@@ -70,5 +70,8 @@ android {
 
 dependencies {
     implementation("androidx.webkit:webkit:1.18.0")
+    // The network route (RELAY step 101d, ADR-020 decision 3). 5.4.0, the last to compile against
+    // android-36: 5.5's Android library asks for compileSdk 37, a move of its own (as targetSdk is).
+    implementation("com.squareup.okhttp3:okhttp:5.4.0")
     testImplementation("junit:junit:4.13.2")
 }

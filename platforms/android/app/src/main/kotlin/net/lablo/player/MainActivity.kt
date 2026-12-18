@@ -39,7 +39,6 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.webkit.WebViewAssetLoader
 import java.io.ByteArrayInputStream
-import java.net.HttpURLConnection
 
 /**
  * The proof shell of RELAY step 100c (PLAN-3 §3): a full-screen WebView over a video surface.
@@ -47,9 +46,9 @@ import java.net.HttpURLConnection
  * - Our pages are served from the app's assets under `https://appassets.androidplatform.net/assets/`
  *   (a secure context, so `crypto.subtle` works as it does on the TVs' `file://`).
  * - `/net/?u=<address>` is the native network route: a provider's lists, guides and pictures are
- *   fetched here, not by the page, because an https page can't load `http://` and CORS applies.
- *   The answer keeps the real status code; a 304 can't be a WebResourceResponse (3xx is refused),
- *   so it comes back as 200 with `X-Lablo-Status: 304`.
+ *   fetched here (`NetRoute`, OkHttp; step 101d), not by the page, because an https page can't load
+ *   `http://` and CORS applies. The answer keeps the real status code; a 304 can't be a
+ *   WebResourceResponse (3xx is refused), so it comes back as 200 with `X-Lablo-Status: 304`.
  * - The page's console goes to logcat (tag `LabloConsole`), so a test reads the results with adb.
  * - **The bridge** `LabloShell` (step 101c, ADR-020 decision 4) gives the page's adapter
  *   (`@lablo/platform-android`) the device's facts and ID, the screensaver, TalkBack and speech, the
@@ -68,6 +67,13 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private val debuggable by lazy { (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
     private val audio by lazy { getSystemService(AudioManager::class.java) }
+
+    /**
+     * The network route (step 101d): one OkHttp client for the app, the WebView's user agent for a
+     * request that names none. Made in `onCreate`: the WebView's settings are read on the UI thread
+     * only, and the route answers on the WebView's own threads.
+     */
+    private lateinit var route: NetRoute
 
     /** A TV (the TV UI mode, or a leanback device), not a phone or tablet: the page types with its own keyboard there. */
     private val television by lazy {
@@ -98,6 +104,7 @@ class MainActivity : Activity() {
         // Debug builds only: the Lab posts its results to the mock provider over plain http, and the
         // test copy reaches the local API. A store build keeps the default, MIXED_CONTENT_NEVER_ALLOW.
         if (debuggable) settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        route = NetRoute(netClient, settings.userAgentString)
 
         val assets = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -105,7 +112,8 @@ class MainActivity : Activity() {
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val url = request.url
-                Log.i(NET_TAG, "intercept ${request.method} $url main=${request.isForMainFrame}")
+                // A debug build's only: a provider's address carries its login (step 101d).
+                if (debuggable) Log.i(NET_TAG, "intercept ${request.method} $url main=${request.isForMainFrame}")
                 if (url.host == HOST && url.path == "/net/") return netRoute(request)
                 return assets.shouldInterceptRequest(url)
             }
@@ -352,48 +360,36 @@ class MainActivity : Activity() {
         fun exit() = runOnUiThread { finish() }
     }
 
+    /**
+     * `/net/?u=<address>` (ADR-020 decision 3, RELAY step 101d): `NetRoute` answers it with OkHttp.
+     * A debug build also answers the proof's `probe://` addresses (100c), and only a debug build
+     * logs a request: a provider's address carries its login.
+     */
     private fun netRoute(request: WebResourceRequest): WebResourceResponse {
-        val target = request.url.getQueryParameter("u") ?: return text(400, "Bad Request", "no address")
-        Log.i(NET_TAG, "net ${request.method} $target")
-        when (target) {
-            "probe://ok" -> return text(200, "OK", "ok-from-native")
-            "probe://304" -> return notModified()
-            "probe://raw304" -> return try {
-                WebResourceResponse("text/plain", "utf-8", 304, "Not Modified", emptyMap(), ByteArrayInputStream(ByteArray(0)))
-            } catch (e: IllegalArgumentException) {
-                text(200, "OK", "raw-304-refused: ${e.message}")
+        val target = request.url.getQueryParameter("u")
+        if (debuggable) {
+            Log.i(NET_TAG, "net ${request.method} $target")
+            when (target) {
+                "probe://ok" -> return text(200, "OK", "ok-from-native")
+                "probe://304" -> return WebResourceResponse("text/plain", "utf-8", 200, "OK", mapOf(NetRules.STATUS to "304"), ByteArrayInputStream(ByteArray(0)))
+                "probe://raw304" -> return try {
+                    WebResourceResponse("text/plain", "utf-8", 304, "Not Modified", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                } catch (e: IllegalArgumentException) {
+                    text(200, "OK", "raw-304-refused: ${e.message}")
+                }
             }
         }
-        val url = NetRules.target(target) ?: return text(400, "Bad Request", "not an http or https address")
-        return try {
-            val connection = url.openConnection() as HttpURLConnection
-            connection.instanceFollowRedirects = true
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 20_000
-            for ((name, value) in NetRules.forwarded(request.requestHeaders)) connection.setRequestProperty(name, value)
-            val code = connection.responseCode
-            if (code == 304) return notModified()
-            val body = (if (code >= 400) connection.errorStream else connection.inputStream) ?: ByteArrayInputStream(ByteArray(0))
-            val headers = HashMap<String, String>()
-            for ((name, values) in connection.headerFields) {
-                if (name != null && values.isNotEmpty()) headers[name] = values.joinToString(", ")
-            }
-            headers["X-Lablo-Status"] = code.toString()
-            headers["X-Lablo-Final-Url"] = connection.url.toString()
-            WebResourceResponse(NetRules.mimeOf(connection.contentType), null, NetRules.pageStatus(code), connection.responseMessage?.ifEmpty { null } ?: "OK", headers, body)
-        } catch (e: Exception) {
-            text(502, "Bad Gateway", "net-error: ${e.javaClass.simpleName}")
-        }
+        val answer = route.answer(request.method, target, request.requestHeaders)
+        return WebResourceResponse(answer.mime, answer.charset, answer.status, answer.reason, answer.headers, answer.body)
     }
 
-    private fun notModified() =
-        WebResourceResponse("text/plain", "utf-8", 200, "OK", mapOf("X-Lablo-Status" to "304"), ByteArrayInputStream(ByteArray(0)))
-
     private fun text(code: Int, reason: String, body: String) =
-        WebResourceResponse("text/plain", "utf-8", code, reason, mapOf("X-Lablo-Status" to code.toString()), ByteArrayInputStream(body.toByteArray()))
+        WebResourceResponse("text/plain", "utf-8", code, reason, mapOf(NetRules.STATUS to code.toString()), ByteArrayInputStream(body.toByteArray()))
 
     private companion object {
-        const val HOST = "appassets.androidplatform.net"
+        const val HOST = NetRules.OWN_HOST
+        /** One client per process (its pool and threads), kept across a recreated activity. */
+        val netClient by lazy { NetRoute.client() }
         const val NET_TAG = "LabloNet"
         const val CONSOLE_TAG = "LabloConsole"
         const val KEY_TAG = "LabloKeys"

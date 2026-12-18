@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProbeXhr } from './status-probe';
 import { PROBE_TIMEOUT_MS, createStatusCheck } from './status-probe';
 
@@ -70,5 +70,46 @@ describe('createStatusCheck (RELAY step 42b)', () => {
       },
     });
     await expect(throwing(URL1)).resolves.toBeNull();
+  });
+});
+
+/** A routed answer's headers, as Android's shell sends them. */
+class RoutedXhr extends StubXhr {
+  headers: Record<string, string> = {};
+  getResponseHeader(name: string): string | null {
+    return this.headers[name.toLowerCase()] ?? null;
+  }
+}
+
+describe("probeUrl in Android's build: through the native route (step 101d)", () => {
+  const ROUTE = 'https://appassets.androidplatform.net/net/?u=';
+  beforeEach(() => {
+    vi.stubGlobal('__NET_ROUTE__', ROUTE);
+    vi.resetModules();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("asks the route and answers the provider's status and last address", async () => {
+    const { probeUrl } = await import('./status-probe');
+    const xhr = new RoutedXhr();
+    const answer = probeUrl(URL1, xhr, 1000);
+    xhr.headers = { 'x-lablo-status': '404', 'x-lablo-final-url': 'http://cdn.example/101.ts' };
+    xhr.responseURL = ROUTE + encodeURIComponent(URL1);
+    xhr.answer(200);
+    await expect(answer).resolves.toEqual({ status: 404, finalUrl: 'http://cdn.example/101.ts' });
+    expect(xhr.log[0]).toBe(`open GET ${ROUTE}${encodeURIComponent(URL1)} true`);
+    expect(xhr.log).toContain('abort');
+  });
+
+  it('answers null when the route itself found no server', async () => {
+    const { createStatusCheck: check } = await import('./status-probe');
+    const xhr = new RoutedXhr();
+    const status = check({ createXhr: () => xhr })(URL1);
+    xhr.headers = { 'x-lablo-error': 'net' };
+    xhr.answer(502);
+    await expect(status).resolves.toBeNull();
   });
 });

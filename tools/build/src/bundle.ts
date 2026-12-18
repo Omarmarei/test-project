@@ -9,7 +9,7 @@ import terser from '@rollup/plugin-terser';
 import type { LoggingFunction, OutputChunk, OutputOptions, Plugin, RollupLog } from 'rollup';
 import { rollup } from 'rollup';
 import type { TvDefines } from '../../../tv-defines.config';
-import { appIdFor, defineValues, tvDefines } from '../../../tv-defines.config';
+import { appIdFor, defineValues, netRouteFor, tvDefines } from '../../../tv-defines.config';
 import { DEFINE_NAME, amdLoaderScript } from './amd-loader';
 import { checkSyntax, formatViolation } from './syntax-gate';
 
@@ -540,6 +540,7 @@ function plugins(options: BundleOptions, collected: Collected): Plugin[] {
       values: {
         __PLATFORM__: JSON.stringify(options.platform),
         __APP_ID__: JSON.stringify(appIdFor(options.platform)),
+        __NET_ROUTE__: JSON.stringify(netRouteFor(options.platform)),
         ...defineValues(options.defines ?? tvDefines('package')),
         'process.env.NODE_ENV': JSON.stringify('production'),
       },

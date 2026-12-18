@@ -255,3 +255,172 @@ export async function runAndroidWalk(client: CdpClient, url: string, link: strin
     watch.stop();
   }
 }
+
+/**
+ * The network route's walk (RELAY step 101d, PLAN-3 §101d: "the mock provider's fault scenarios
+ * give the same results as on webOS"). A TV's page fetches a provider itself, with the engine's own
+ * fetch; Android's page asks the shell's route (`/net/?u=`), which fetches it with OkHttp. The data
+ * engine above both is the same code, so the results are the same when every answer is: each fault
+ * a list, a panel or a guide can meet is asked once directly (Node's fetch, which follows redirects
+ * and unpacks gzip as a TV's engine does) and once through the route from the app's page, and the
+ * two must agree on having an answer, its status, its last address and its bytes.
+ */
+export interface RouteCase {
+  readonly name: string;
+  readonly url: string;
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
+/** What one request got: no answer (`error`), or the status, the last address and the body's length and FNV-1a hash. */
+export interface RouteSeen {
+  readonly error: boolean;
+  readonly status: number;
+  readonly finalUrl: string;
+  readonly bytes: number;
+  readonly hash: string;
+}
+
+export const NO_ANSWER: RouteSeen = { error: true, status: 0, finalUrl: '', bytes: 0, hash: '' };
+
+/** FNV-1a, 32 bits, as hex: the body's fingerprint on both sides (the page's copy is in `routeProbe`). */
+export function fnvHex(bytes: Uint8Array): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i]!, 0x01000193);
+  return (h >>> 0).toString(16);
+}
+
+/** `url` with one mock fault (`?mock_fault=`, the mock provider's runbook). */
+export const withFault = (url: string, fault: string): string => `${url}${url.includes('?') ? '&' : '?'}mock_fault=${encodeURIComponent(fault)}`;
+
+/**
+ * The cases, from the mock's M3U link (its test account) and the list's ETag (`null`: no refresh
+ * case): the list, the panel and the guide as they come, a refresh answered 304, the errors a panel
+ * gives, redirects, packed bodies, broken text, a body cut short, a dropped connection and slow headers.
+ */
+export function routeCases(m3u: string, etag: string | null): RouteCase[] {
+  const link = new URL(m3u);
+  const login = `username=${encodeURIComponent(link.searchParams.get('username') ?? '')}&password=${encodeURIComponent(link.searchParams.get('password') ?? '')}`;
+  const panel = `${link.origin}/player_api.php?${login}`;
+  const guide = `${link.origin}/xmltv.php?${login}`;
+  const cases: RouteCase[] = [
+    { name: 'the M3U list', url: m3u },
+    { name: 'the panel', url: `${panel}&action=get_live_categories` },
+    { name: 'the guide', url: guide },
+  ];
+  if (etag !== null) cases.push({ name: 'a refresh of an unchanged list (304)', url: m3u, headers: { 'If-None-Match': etag } });
+  const faults: ReadonlyArray<readonly [string, string, string]> = [
+    ['a refused login (401)', m3u, 'status:401'],
+    ['a closed account (403)', m3u, 'status:403'],
+    ['no such list (404)', m3u, 'status:404'],
+    ['too many connections (509)', `${panel}&action=get_live_streams`, 'status:509'],
+    ['three 302 redirects', m3u, 'redirect:hops=3'],
+    ['a relative 301', m3u, 'redirect:status=301:relative=true'],
+    ['two 307 redirects', `${panel}&action=get_live_streams`, 'redirect:hops=2:status=307'],
+    ['a 308', guide, 'redirect:status=308'],
+    ['a gzip-encoded guide', guide, 'gzip'],
+    ['a raw gzip list', m3u, 'gzip:mode=raw'],
+    ['a BOM and CRLF', m3u, 'bom,crlf'],
+    ['invalid UTF-8', m3u, 'invalid-utf8'],
+    ['broken M3U entries', m3u, 'malformed-m3u'],
+    ['quirky JSON', `${panel}&action=get_live_streams`, 'json-quirks'],
+    ['a body cut short', m3u, 'truncate:fraction=0.6'],
+    ['a connection dropped before the answer', m3u, 'reset'],
+    ['a connection dropped mid-body', guide, 'reset:after_bytes=2048'],
+    ['slow headers', m3u, 'slow-headers:delay_ms=1500'],
+  ];
+  for (const [name, url, fault] of faults) cases.push({ name, url: withFault(url, fault) });
+  return cases;
+}
+
+/**
+ * The page's side, evaluated in the WebView (WebView 66: no `?.`, no arrow functions needed): one
+ * fetch through the route, read as `providerTransport` reads it (`X-Lablo-Error`: no answer; the
+ * status from `X-Lablo-Status`), resolving to a `RouteSeen` as JSON.
+ */
+export function routeProbe(route: string, request: RouteCase): string {
+  return `(function(){
+  var none = JSON.stringify(${JSON.stringify(NO_ANSWER)});
+  return fetch(${JSON.stringify(route)} + encodeURIComponent(${JSON.stringify(request.url)}), { headers: ${JSON.stringify(request.headers ?? {})}, credentials: 'omit' }).then(function (res) {
+    if (res.headers.get('x-lablo-error') !== null) return none;
+    var status = Number(res.headers.get('x-lablo-status'));
+    var finalUrl = res.headers.get('x-lablo-final-url') || '';
+    return res.arrayBuffer().then(function (buffer) {
+      var bytes = new Uint8Array(buffer), h = 0x811c9dc5;
+      for (var i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 0x01000193);
+      return JSON.stringify({ error: false, status: status, finalUrl: finalUrl, bytes: bytes.length, hash: (h >>> 0).toString(16) });
+    });
+  }).catch(function () { return none; });
+})()`;
+}
+
+/** The same request without the route (Node's fetch): what a TV's own fetch gets. */
+export async function directSeen(request: RouteCase, fetchFn: typeof fetch = fetch): Promise<RouteSeen> {
+  try {
+    const res = await fetchFn(request.url, { headers: { ...request.headers }, redirect: 'follow' });
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return { error: false, status: res.status, finalUrl: res.url, bytes: bytes.length, hash: fnvHex(bytes) };
+  } catch {
+    return NO_ANSWER;
+  }
+}
+
+export interface RouteCheck {
+  readonly name: string;
+  readonly direct: RouteSeen;
+  readonly routed: RouteSeen;
+}
+
+const describeSeen = (seen: RouteSeen): string => (seen.error ? 'no answer' : `${seen.status}, ${seen.bytes} bytes`);
+/** An address as the WHATWG parser writes it (OkHttp and Node may spell the same one apart). */
+const sameAddress = (a: string, b: string): boolean => {
+  try {
+    return new URL(a).href === new URL(b).href;
+  } catch {
+    return a === b;
+  }
+};
+
+/** Why the route's answers differ from the direct ones (empty: they agree). */
+export function routeFailures(checks: readonly RouteCheck[]): string[] {
+  const failures: string[] = [];
+  for (const { name, direct, routed } of checks) {
+    const differs = direct.error !== routed.error || (!direct.error && (direct.status !== routed.status || direct.bytes !== routed.bytes || direct.hash !== routed.hash));
+    if (differs) failures.push(`the route, ${name}: ${describeSeen(routed)}; a TV's fetch: ${describeSeen(direct)}`);
+    else if (!direct.error && !sameAddress(direct.finalUrl, routed.finalUrl)) failures.push(`the route, ${name}: ended at ${routed.finalUrl}; a TV's fetch at ${direct.finalUrl}`);
+  }
+  return failures;
+}
+
+/**
+ * Whether setup's lists and guide came through the route, from the app's process `pid` in
+ * `adb logcat -v time` (read before the route checks, which ask the same addresses). The test copy,
+ * a debug build, logs each request the route answers (`LabloNet`, `net GET <address>`); it would
+ * also let the page fetch the mock itself (mixed content is allowed there), so only this log tells
+ * the two apart.
+ */
+export function setupRouteFailures(logcat: string, pid: number, origin: string): string[] {
+  const own = new RegExp(`/LabloNet\\(\\s*${pid}\\): net GET ${origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/`);
+  const asked = logcat.split('\n').filter((line) => own.test(line));
+  const failures: string[] = [];
+  if (!asked.some((line) => line.includes('/player_api.php') || line.includes('/get.php'))) failures.push("setup's lists did not come through the network route");
+  if (!asked.some((line) => line.includes('/xmltv.php'))) failures.push("setup's guide did not come through the network route");
+  return failures;
+}
+
+/** Asks each case directly and through the route from the page the client drives (the app's own, so the route is same-origin). */
+export async function runRouteChecks(client: CdpClient, route: string, cases: readonly RouteCase[], direct: (request: RouteCase) => Promise<RouteSeen> = directSeen): Promise<RouteCheck[]> {
+  const checks: RouteCheck[] = [];
+  for (const request of cases) {
+    const straight = await direct(request);
+    let routed = NO_ANSWER;
+    try {
+      const reply = await client.send<{ result?: { value?: unknown } }>('Runtime.evaluate', { expression: routeProbe(route, request), awaitPromise: true, returnByValue: true });
+      const value = reply.result?.value;
+      if (typeof value === 'string') routed = JSON.parse(value) as RouteSeen;
+    } catch {
+      // The page went away: no answer, which the comparison reports.
+    }
+    checks.push({ name: request.name, direct: straight, routed });
+  }
+  return checks;
+}

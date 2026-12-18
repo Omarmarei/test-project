@@ -382,7 +382,8 @@ describe('the movies screen of the old-engine harness (RELAY step 26b)', () => {
       ],
       ['apps/tv/src/movies/movies-state.ts', ["export const MOVIES_SCREEN = 'movies';", "export const MOVIES_RAIL = 'rail';", "export const MOVIES_GRID = 'grid';"]],
       ['packages/ui/src/components/VirtualGrid.tsx', ['data-testid={testId}', 'data-top={from}', 'data-count={count}', 'data-columns={columns}', '<div key={i} class="z-vgrid__item" data-index={i}', '<div key={r} class="z-vgrid__row" data-row={r}']],
-      ['packages/ui/src/components/Tile.tsx', ['<img class="z-tile__image" src={image}']],
+      // (Android's build loads it through the shell's route, step 101d; the TVs' as it is.)
+      ['packages/ui/src/components/Tile.tsx', ['<img class="z-tile__image" src={providerUrl(image)}']],
     ];
     for (const [file, wanted] of marks) {
       const source = read(file);

@@ -12,6 +12,8 @@
  * playlist until the open timeout), and a `<video>` as a network error or an unsupported source.
  */
 
+import { NET_ROUTE, providerUrl, routedAnswer } from '@lablo/core';
+
 /** The slice of `XMLHttpRequest` the probe uses (tests pass a fake). */
 export interface ProbeXhr {
   readonly readyState: number;
@@ -24,6 +26,8 @@ export interface ProbeXhr {
   open(method: string, url: string, async: boolean): void;
   send(): void;
   abort(): void;
+  /** Read only through Android's route (the TVs' fakes leave it out). */
+  getResponseHeader?(name: string): string | null;
 }
 
 /** Where the URL ends up and the final answer's status. */
@@ -51,14 +55,20 @@ export function probeUrl(url: string, xhr: ProbeXhr, timeoutMs: number): Promise
     xhr.onreadystatechange = () => {
       if (xhr.readyState < HEADERS_RECEIVED) return;
       const status = xhr.status;
-      end(status === 0 ? null : { finalUrl: xhr.responseURL === '' ? url : xhr.responseURL, status });
+      if (NET_ROUTE !== '' && status !== 0) {
+        // Through Android's route the provider's status and last address come in its headers (step 101d; the TVs' builds drop this).
+        const routed = routedAnswer(status, (name) => (xhr.getResponseHeader ? xhr.getResponseHeader(name) : null));
+        end(routed === null ? null : { finalUrl: routed.finalUrl === null ? url : routed.finalUrl, status: routed.status });
+      } else {
+        end(status === 0 ? null : { finalUrl: xhr.responseURL === '' ? url : xhr.responseURL, status });
+      }
       // After `end`: the abort's own state change (4, status 0) finds no handler.
       xhr.abort();
     };
     xhr.onerror = () => end(null);
     xhr.ontimeout = () => end(null);
     try {
-      xhr.open('GET', url, true);
+      xhr.open('GET', providerUrl(url), true);
       xhr.timeout = timeoutMs;
       xhr.send();
     } catch {

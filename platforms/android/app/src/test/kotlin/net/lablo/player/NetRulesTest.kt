@@ -27,13 +27,16 @@ class NetRulesTest {
             "http://",
             "http:///list.m3u",
             "not a link",
+            // The shell's own host: its assets and this route (step 101d).
+            "https://appassets.androidplatform.net/net/?u=http%3A%2F%2Fp.example%2F",
+            "http://APPASSETS.androidplatform.net/assets/web/index.html",
         )) {
             assertNull("opened $address", NetRules.target(address))
         }
     }
 
     @Test
-    fun forwardsOnlyValidatorsRangeAndAccept() {
+    fun forwardsValidatorsRangeAcceptAndTheUserAgent() {
         val headers = mapOf(
             "if-none-match" to "\"abc\"",
             "If-Modified-Since" to "Thu, 01 Jan 2026 00:00:00 GMT",
@@ -50,15 +53,65 @@ class NetRulesTest {
                 "If-Modified-Since" to "Thu, 01 Jan 2026 00:00:00 GMT",
                 "RANGE" to "bytes=0-",
                 "Accept" to "*/*",
+                "User-Agent" to "WebView",
             ),
             NetRules.forwarded(headers),
         )
     }
 
     @Test
-    fun keepsRealStatusesAndTurnsTheRestInto502() {
+    fun keepsRealStatusesTurnsA304Into200AndTheRestInto502() {
         for (code in listOf(100, 200, 206, 299, 400, 404, 451, 500, 503, 599)) assertEquals("status $code", code, NetRules.pageStatus(code))
-        for (code in listOf(-1, 0, 99, 300, 301, 302, 304, 307, 399, 600)) assertEquals("status $code", 502, NetRules.pageStatus(code))
+        assertEquals(200, NetRules.pageStatus(304))
+        for (code in listOf(-1, 0, 99, 300, 301, 302, 303, 307, 308, 399, 600)) assertEquals("status $code", 502, NetRules.pageStatus(code))
+    }
+
+    @Test
+    fun passesTheProvidersHeadersButNotTheConnectionsCookiesTypeOrOurs() {
+        val passed = NetRules.passed(
+            mapOf(
+                "ETag" to listOf("\"v2\""),
+                "Last-Modified" to listOf("Thu, 01 Jan 2026 00:00:00 GMT"),
+                "Content-Length" to listOf("1234"),
+                "Cache-Control" to listOf("no-cache", "max-age=0"),
+                "Connection" to listOf("keep-alive"),
+                "Keep-Alive" to listOf("timeout=5"),
+                "Transfer-Encoding" to listOf("chunked"),
+                "Set-Cookie" to listOf("PHPSESSID=1"),
+                "Content-Type" to listOf("audio/x-mpegurl"),
+                "X-Lablo-Status" to listOf("200"),
+                "x-lablo-error" to listOf("net"),
+                "X-Empty" to emptyList(),
+            ),
+        )
+        assertEquals(
+            mapOf(
+                "ETag" to "\"v2\"",
+                "Last-Modified" to "Thu, 01 Jan 2026 00:00:00 GMT",
+                "Content-Length" to "1234",
+                "Cache-Control" to "no-cache, max-age=0",
+            ),
+            passed,
+        )
+    }
+
+    @Test
+    fun givesWebViewAReasonItTakes() {
+        assertEquals("Not Found", NetRules.reason(404, "Not Found"))
+        // HTTP/2 sends none; WebResourceResponse refuses an empty or non-ASCII reason.
+        assertEquals("OK", NetRules.reason(200, ""))
+        assertEquals("OK", NetRules.reason(304, null))
+        assertEquals("Error", NetRules.reason(404, "Introuvable é"))
+        assertEquals("Error", NetRules.reason(500, "bad\u0007"))
+    }
+
+    @Test
+    fun readsTheCharset() {
+        assertEquals("utf-8", NetRules.charsetOf("audio/x-mpegurl; charset=utf-8"))
+        assertEquals("ISO-8859-1", NetRules.charsetOf("text/xml;CHARSET=\"ISO-8859-1\""))
+        assertNull(NetRules.charsetOf("application/json"))
+        assertNull(NetRules.charsetOf(null))
+        assertNull(NetRules.charsetOf("text/plain; charset="))
     }
 
     @Test

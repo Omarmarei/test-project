@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { netRouteFor } from '../../../tv-defines.config';
 import type { PolicyOptions } from './content-policy';
 import { contentPolicy, contentPolicyTag, inlineScriptSource } from './content-policy';
 import { checkSyntax } from './syntax-gate';
@@ -221,5 +222,28 @@ describe('foreignCode', () => {
     // Since platform-android (step 101c), the desktop's adapter is foreign in Android's build; the bridge is its own.
     expect(foreignCode('android', 'model:"Desktop browser";window.LabloShell')).toEqual(['Desktop browser']);
     expect(foreignCode('android', 'window.LabloShell.deviceInfo();h.__labloShellEvent=f')).toEqual([]);
+  });
+
+  it("keeps the shell's network route out of the TVs' builds, and in Android's (step 101d)", () => {
+    const routed = `var r="${netRouteFor('android')}";img.src=r+encodeURIComponent(u)`;
+    for (const platform of ['tizen', 'webos'] as const) expect(foreignCode(platform, routed), platform).toEqual(['appassets.androidplatform.net']);
+    expect(foreignCode('android', routed)).toEqual([]);
+  });
+});
+
+describe('netRouteFor (the `__NET_ROUTE__` define, step 101d)', () => {
+  it("is the shell's route on Android only: the TVs and the desktop load a provider directly", () => {
+    expect(netRouteFor('android')).toBe('https://appassets.androidplatform.net/net/?u=');
+    expect(new URL(netRouteFor('android') + encodeURIComponent('http://p.example/a?b=1')).searchParams.get('u')).toBe('http://p.example/a?b=1');
+    for (const platform of ['tizen', 'webos', 'browser'] as const) expect(netRouteFor(platform), platform).toBe('');
+  });
+
+  it('names the host and path the shell answers (MainActivity.kt, NetRules.kt)', () => {
+    const kotlin = path.join(import.meta.dirname, '../../../platforms/android/app/src/main/kotlin/net/lablo/player');
+    const route = new URL(netRouteFor('android'));
+    expect(readFileSync(path.join(kotlin, 'NetRules.kt'), 'utf8')).toContain(`const val OWN_HOST = "${route.host}"`);
+    expect(readFileSync(path.join(kotlin, 'MainActivity.kt'), 'utf8')).toContain(`url.path == "${route.pathname}"`);
+    expect([...route.searchParams.keys()]).toEqual(['u']);
+    expect(readFileSync(path.join(kotlin, 'MainActivity.kt'), 'utf8')).toContain('getQueryParameter("u")');
   });
 });

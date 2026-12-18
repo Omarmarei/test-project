@@ -1,4 +1,5 @@
 import type { XtreamEpisode } from '@lablo/core';
+import { providerUrl } from '@lablo/core';
 import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
 import { Chip, LAYOUT, ProgressBar, Spinner, VirtualList } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
@@ -128,7 +129,7 @@ export function ShowDetailsScreen({ details, i18n, binding, focus, clock }: Prop
       <div class="show__top">
         <div class="show__poster" data-testid="show-poster">
           {poster !== null ? (
-            <img class="show__image" src={poster} alt="" onError={() => details.failPoster()} />
+            <img class="show__image" src={providerUrl(poster)} alt="" onError={() => details.failPoster()} />
           ) : (
             <span class="show__poster-title" dir="auto" translate={false}>
               {facts.title}

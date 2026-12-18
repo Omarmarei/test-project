@@ -155,6 +155,20 @@ export function appIdFor(platform: TvPlatformName, root: string = import.meta.di
   return id;
 }
 
+/** The Android shell's native network route (ADR-020 decision 3; `MainActivity.netRoute`), with its address parameter. */
+export const ANDROID_NET_ROUTE = 'https://appassets.androidplatform.net/net/?u=';
+
+/**
+ * `__NET_ROUTE__` (RELAY step 101d, `@lablo/core`'s `providerUrl`): where a provider's addresses go
+ * in this platform's build. Android's page can't load a provider itself (an https page, CORS), so
+ * its build sends every provider address through the shell's route; the TVs' `file://` pages and
+ * the desktop load them directly (`''`). A build define, not the adapter's, because the data
+ * workers, which make most of these requests, can't reach the adapter.
+ */
+export function netRouteFor(platform: TvPlatformName): string {
+  return platform === 'android' ? ANDROID_NET_ROUTE : '';
+}
+
 /** The constants as `define` / replace values (JSON literals). */
 export function defineValues(defines: TvDefines): Record<string, string> {
   return {

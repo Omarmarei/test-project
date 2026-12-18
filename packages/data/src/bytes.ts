@@ -9,6 +9,8 @@
  * - Error messages never contain the URL: provider URLs carry credentials.
  */
 
+import { NET_ROUTE, routeUrl, routedAnswer } from '@lablo/core';
+
 /** A byte stream being read. */
 export interface ByteSource {
   /** The next chunk, `null` at the end. Rejects with `NetworkError` when the connection fails. */
@@ -65,6 +67,33 @@ export function fetchTransport(fetchFn?: FetchLike): ByteTransport {
         throw new NetworkError();
       }
       return responseSource(res);
+    },
+  };
+}
+
+/**
+ * The transport for a provider's addresses (the ingest, guide and query workers; RELAY step 101d):
+ * `fetchTransport`, except that in Android's build each address goes through the shell's native
+ * route (`providerUrl`, ADR-020 decision 3). Its answer then carries the provider's real status
+ * (a 304 arrives as 200 with `X-Lablo-Status: 304`), and a failure of the route itself is a
+ * `NetworkError`, as a failed fetch is on the TVs. On the TVs it is `fetchTransport` itself, and
+ * `routedTransport` leaves their workers.
+ */
+export function providerTransport(fetchFn?: FetchLike): ByteTransport {
+  return NET_ROUTE === '' ? fetchTransport(fetchFn) : routedTransport(fetchTransport(fetchFn), NET_ROUTE);
+}
+
+/** `direct` asked through the route at `route`, its answers read as above. */
+export function routedTransport(direct: ByteTransport, route: string): ByteTransport {
+  return {
+    async get(url, request) {
+      const res = await direct.get(routeUrl(route, url), request);
+      const answer = routedAnswer(res.status, res.header);
+      if (answer === null) {
+        res.cancel();
+        throw new NetworkError();
+      }
+      return { status: answer.status, header: res.header, read: () => res.read(), cancel: () => res.cancel() };
     },
   };
 }

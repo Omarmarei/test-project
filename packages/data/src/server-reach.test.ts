@@ -165,4 +165,29 @@ describe('otherHost', () => {
     await askRoot('http://one.example.org/');
     expect(fetched.mock.calls).toEqual([['http://one.example.org/', { method: 'HEAD', mode: 'no-cors', cache: 'no-store', credentials: 'omit' }]]);
   });
+
+  it("asks through Android's route there, where the route's own failure is no answer and any server's is one (step 101d)", async () => {
+    const route = 'https://appassets.androidplatform.net/net/?u=';
+    vi.stubGlobal('__NET_ROUTE__', route);
+    vi.resetModules();
+    try {
+      const android = await import('./server-reach');
+      const bytes = await import('./bytes');
+      const asked: string[] = [];
+      const failed = await android
+        .askRoot('http://one.example.org/', async (url) => {
+          asked.push(url);
+          return new Response('net-error: UnknownHostException', { status: 502, headers: { 'X-Lablo-Error': 'net' } });
+        })
+        .catch((e: unknown) => e);
+      expect(failed).toBeInstanceOf(bytes.NetworkError);
+      expect(asked).toEqual([route + encodeURIComponent('http://one.example.org/')]);
+      // A server's own 502 (the route passes it on with its status) is still an answer.
+      const answered = await android.askRoot('http://one.example.org/', async () => new Response('', { status: 502, headers: { 'X-Lablo-Status': '502' } }));
+      expect((answered as Response).status).toBe(502);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
 });

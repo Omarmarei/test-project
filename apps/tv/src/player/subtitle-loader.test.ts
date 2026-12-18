@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FetchLimits, XhrLike } from './subtitle-loader';
 import { MAX_SUBTITLE_BYTES, SUBTITLE_TIMEOUT_MS, createSubtitleLoader, decodeSubtitleBytes, fetchBytes } from './subtitle-loader';
 
@@ -181,5 +181,49 @@ describe('createSubtitleLoader', () => {
     await expect(load({ lang: 'en', url: 'http://p/none.srt', fmt: 'srt' })).rejects.toThrow('404');
     expect(asked).toEqual([`http://p/en.vtt ${MAX_SUBTITLE_BYTES} ${SUBTITLE_TIMEOUT_MS}`, `http://p/ar.srt ${MAX_SUBTITLE_BYTES} ${SUBTITLE_TIMEOUT_MS}`, `http://p/none.srt ${MAX_SUBTITLE_BYTES} ${SUBTITLE_TIMEOUT_MS}`]);
     expect(MAX_SUBTITLE_BYTES).toBe(4 * 1024 * 1024);
+  });
+});
+
+describe("fetchBytes in Android's build: through the native route (step 101d)", () => {
+  const ROUTE = 'https://appassets.androidplatform.net/net/?u=';
+  const link = 'http://p.example/subs/1.srt?token=secret';
+  // As Android's build defines it, before the modules load.
+  beforeEach(() => {
+    vi.stubGlobal('__NET_ROUTE__', ROUTE);
+    vi.resetModules();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  const routed = async (): Promise<{ xhr: FakeXhr; result: Promise<ArrayBuffer> }> => {
+    const loader = await import('./subtitle-loader');
+    const xhr = new FakeXhr();
+    return { xhr, result: loader.fetchBytes(link, LIMITS, () => xhr) };
+  };
+
+  it("asks the route, and loads the file when the provider's status is 2xx", async () => {
+    const { xhr, result } = await routed();
+    xhr.head(200, { 'x-lablo-status': '200' });
+    const body = bytes([1, 2, 3]);
+    xhr.load(body);
+    await expect(result).resolves.toBe(body);
+    expect(xhr.calls[0]).toBe(`open GET ${ROUTE}${encodeURIComponent(link)} true`);
+  });
+
+  it("fails on the provider's status, not the route's", async () => {
+    const { xhr, result } = await routed();
+    xhr.head(200, { 'x-lablo-status': '404' });
+    xhr.load(bytes([1]));
+    await expect(result).rejects.toThrow('HTTP 404');
+  });
+
+  it("fails as a network error when the route itself failed, without the address", async () => {
+    const { xhr, result } = await routed();
+    xhr.head(502, { 'x-lablo-error': 'net' });
+    xhr.load(bytes([1]));
+    const error = await result.catch((e: unknown) => e);
+    expect((error as Error).message).toBe('The subtitle file was not loaded: network error');
   });
 });

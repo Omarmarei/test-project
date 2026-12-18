@@ -1,5 +1,5 @@
 import type { SubtitleCue } from '@lablo/core';
-import { normalizeLang, parseSubtitles } from '@lablo/core';
+import { NET_ROUTE, normalizeLang, parseSubtitles, providerUrl, routedAnswer } from '@lablo/core';
 import type { ExternalSub } from '@lablo/player';
 
 /**
@@ -83,7 +83,8 @@ export function fetchBytes(url: string, limits: FetchLimits, createXhr: () => Xh
       fail('too big');
       return true;
     };
-    xhr.open('GET', url, true);
+    // Through Android's route (step 101d): the provider's status then comes in its header.
+    xhr.open('GET', providerUrl(url), true);
     xhr.responseType = 'arraybuffer';
     xhr.timeout = limits.timeoutMs;
     xhr.onreadystatechange = () => {
@@ -95,8 +96,18 @@ export function fetchBytes(url: string, limits: FetchLimits, createXhr: () => Xh
     xhr.onload = () => {
       // With responseType 'arraybuffer': an ArrayBuffer, or null. (No `instanceof ArrayBuffer`: the global's name pulls polyfills.)
       const body = xhr.response as ArrayBuffer | null;
-      if (xhr.status < 200 || xhr.status > 299 || body === null) {
-        fail(`HTTP ${String(xhr.status)}`);
+      let status = xhr.status;
+      // Android's route (step 101d) gives the provider's status in a header (the TVs' builds drop this).
+      if (NET_ROUTE !== '') {
+        const answer = routedAnswer(status, (name) => xhr.getResponseHeader(name));
+        if (answer === null) {
+          fail('network error');
+          return;
+        }
+        status = answer.status;
+      }
+      if (status < 200 || status > 299 || body === null) {
+        fail(`HTTP ${String(status)}`);
         return;
       }
       if (tooBig(body.byteLength)) return;

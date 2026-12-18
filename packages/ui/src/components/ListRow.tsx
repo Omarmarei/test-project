@@ -1,3 +1,4 @@
+import { providerUrl } from '@lablo/core';
 import type { ComponentChildren } from 'preact';
 import type { FocusableProps } from './focusable';
 import { focusClass } from './focusable';
@@ -62,7 +63,7 @@ export function ListRow({ number, name, now, next, nextLabel, placeholder, badge
       {number !== undefined && <span class="z-row__number">{number}</span>}
       {logo !== undefined && (
         <span class={`z-row__logo z-row__logo--${logo.size}`}>
-          {logo.src !== undefined && <img class="z-row__logo-img" src={logo.src} alt="" onLoad={logo.onLoad} onError={logo.onError} />}
+          {logo.src !== undefined && <img class="z-row__logo-img" src={providerUrl(logo.src)} alt="" onLoad={logo.onLoad} onError={logo.onError} />}
         </span>
       )}
       <div class="z-row__main">

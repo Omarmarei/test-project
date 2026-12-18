@@ -128,3 +128,5 @@ export type { AsrSchool, CivilDay, HighLatitudeRule, IshaRule, Prayer, PrayerMet
 export { PRAYERS, PRAYER_METHODS, SUNRISE_ANGLE, julianDay, prayerTimes, sunPosition } from './prayer-times';
 export type { HijriAdjust, HijriDate } from './hijri';
 export { HIJRI_FIRST_YEAR, HIJRI_LAST_YEAR, civilFromHijri, hijriFromCivil, hijriMonthLength } from './hijri';
+export type { RoutedAnswer } from './net-route';
+export { NET_ROUTE, ROUTE_ERROR, ROUTE_FINAL_URL, ROUTE_STATUS, providerUrl, routeUrl, routedAnswer } from './net-route';

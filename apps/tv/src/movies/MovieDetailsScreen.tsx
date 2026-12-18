@@ -1,3 +1,4 @@
+import { providerUrl } from '@lablo/core';
 import type { Focus, FocusBinding } from '@lablo/ui';
 import { Button, Spinner, useZone } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
@@ -78,7 +79,7 @@ export function MovieDetailsScreen({ details, i18n, binding, focus, clock }: Pro
       <div class="movie__body">
         <div class="movie__poster" data-testid="movie-poster">
           {poster !== null ? (
-            <img class="movie__image" src={poster} alt="" onError={() => details.failPoster()} />
+            <img class="movie__image" src={providerUrl(poster)} alt="" onError={() => details.failPoster()} />
           ) : (
             <span class="movie__poster-title" dir="auto" translate={false}>
               {facts.title}

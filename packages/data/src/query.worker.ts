@@ -5,12 +5,13 @@
  * `createDataClient` (from `@lablo/data/client`).
  */
 
-import { fetchTransport } from './bytes';
+import { providerTransport } from './bytes';
 import { openDatabase } from './idb';
 import { QueryService } from './query-service';
 import type { RpcPort } from './rpc';
 import { serveRpc } from './rpc';
 
-// The transport is for the short-EPG fallback only (step 9c): the catalog reads never fetch.
-const service = new QueryService({ openDb: () => openDatabase(indexedDB), transport: fetchTransport() });
+// The transport is for the provider only (the short-EPG fallback, step 9c; a film's or series' info;
+// the account check): the catalog reads never fetch. Through Android's route (step 101d).
+const service = new QueryService({ openDb: () => openDatabase(indexedDB), transport: providerTransport() });
 serveRpc(self as unknown as RpcPort, service.handlers());
