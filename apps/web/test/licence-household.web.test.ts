@@ -391,7 +391,7 @@ describe('a household', () => {
     const sealed = label(home, 'Living room');
     const doc = tokenDoc(await call(createHousehold, 'household', { ...tvBody(tv), ...homeBody(home), label: sealed }));
     expect(doc).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'exempt', seats: 1, serverNow: T0, expiresAt: T0 + WEEK });
-    expect(await client.household.findMany()).toStrictEqual([{ id: home.householdId, authHash: tokenHash(home.auth), createdAt: new Date(T0), seatRemovals: [], syncFloor: 0, frozenAt: null, refusedJoins: 0, lastRefusedJoinAt: null, movedTo: null }]);
+    expect(await client.household.findMany()).toStrictEqual([{ id: home.householdId, authHash: tokenHash(home.auth), createdAt: new Date(T0), seatRemovals: [], syncFloor: 0, frozenAt: null, frozenWhy: null, refusedJoins: 0, lastRefusedJoinAt: null, movedTo: null }]);
     const rows = await seatRows();
     expect(rows).toStrictEqual([{ id: rows[0]!.id, householdId: home.householdId, tvIdHash: tv.tvIdHash, labelNonce: sealed.nonce, labelCt: sealed.ct, addedAt: new Date(T0), seenAt: new Date(T0) }]);
     expect(rows[0]!.id).toMatch(/^[A-Za-z0-9_-]{21}[AQgw]$/);
@@ -1162,6 +1162,29 @@ describe('block and freeze (step 94c3a)', () => {
     for (const one of [tv, two]) expect(tokenDoc(await check(one))).toMatchObject({ state: 'locked', blocked: true });
     expect(await client.$transaction((tx) => setHouseholdFrozenIn(tx, home.householdId, false, clock, { households: 1, tvs: 2 }))).toStrictEqual({ households: 1, tvs: 2 });
     for (const one of [tv, two]) expect(tokenDoc(await check(one))).toMatchObject({ state: 'licensed', licence: { kind: 'home' }, seats: 2 });
+  });
+
+  it('sends the block’s reason as `why` (legal Task 13): the TV’s own block first, else its household’s freeze; none without a reason, and none once undone', async () => {
+    const { tv, two, home } = await household();
+    const why = async (one: LicenceKeys) => (tokenDoc(await check(one)) as { why?: string }).why;
+    expect(await client.$transaction((tx) => setHouseholdFrozenIn(tx, home.householdId, true, clock, { households: 1, tvs: 2 }, 'order'))).toStrictEqual({ households: 1, tvs: 2 });
+    expect(tokenDoc(await check(two))).toMatchObject({ state: 'locked', blocked: true, why: 'order' });
+    expect(await why(tv)).toBe('order');
+    // The TV's own block names its own reason over the household's.
+    expect(await client.$transaction((tx) => setTvBlockedIn(tx, tv.tvIdHash, true, clock, 1, 'security'))).toBe(1);
+    expect(await why(tv)).toBe('security');
+    expect(await why(two)).toBe('order');
+    // A block with no reason (from before the reasons were kept) falls back to the freeze's.
+    expect(await client.$transaction((tx) => setTvBlockedIn(tx, tv.tvIdHash, false, clock, 1))).toBe(1);
+    expect(await client.$transaction((tx) => setTvBlockedIn(tx, tv.tvIdHash, true, clock, 1))).toBe(1);
+    expect(await why(tv)).toBe('order');
+    expect(await client.$transaction((tx) => setHouseholdFrozenIn(tx, home.householdId, false, clock, { households: 1, tvs: 2 }))).toStrictEqual({ households: 1, tvs: 2 });
+    // Blocked alone, with no reason: `blocked` and no `why`; the unfrozen TV is licensed again with none.
+    expect(tokenDoc(await check(tv))).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, seats: 0, serverNow: clock, expiresAt: clock + WEEK, state: 'locked', blocked: true });
+    expect(tokenDoc(await check(two))).not.toHaveProperty('why');
+    expect(await client.$transaction((tx) => setTvBlockedIn(tx, tv.tvIdHash, false, clock, 1))).toBe(1);
+    expect(await client.$transaction((tx) => setTvBlockedIn(tx, tv.tvIdHash, true, clock, 1, 'misuse'))).toBe(1);
+    expect(await why(tv)).toBe('misuse');
   });
 
   it('answers every TV of a frozen household `blocked`, refuses a TV that names it (a new one gets no row), and gives the old answers back once unfrozen', async () => {

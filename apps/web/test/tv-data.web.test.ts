@@ -140,7 +140,7 @@ describe('what the server keeps about a TV (POST /v1/tv/data)', () => {
     const columns = (table: string): string[] => rows.filter((row) => row.table_name === table).map((row) => row.column_name).sort();
     // Listed: each column's field in `TvHeld` (a seat's two label columns are `labelSealed`, a licence's owners `of`).
     const LISTED: Readonly<Record<string, readonly string[]>> = {
-      Trial: ['platform', 'firstSeen', 'lockFrom', 'lockCountry', 'noTrial', 'blockedAt', 'lastCheckAt', 'lastAppVersion', 'country', 'storeCountry', 'vpnSeenAt', 'failedCodes', 'failedTryAt'],
+      Trial: ['platform', 'firstSeen', 'lockFrom', 'lockCountry', 'noTrial', 'blockedAt', 'blockedWhy', 'lastCheckAt', 'lastAppVersion', 'country', 'storeCountry', 'vpnSeenAt', 'failedCodes', 'failedTryAt'],
       TvCountry: ['country', 'firstSeen', 'lastSeen', 'checks'],
       Seat: ['id', 'addedAt', 'seenAt', 'labelNonce', 'labelCt'],
       Licence: ['id', 'kind', 'store', 'until', 'createdAt', 'refundedAt', 'amount', 'currency', 'usd', 'country', 'region', 'channel', 'termsVersion', 'agreedAt', 'householdId', 'tvIdHash'],
@@ -168,7 +168,7 @@ describe('what the server keeps about a TV (POST /v1/tv/data)', () => {
     const got = await data({ ...tvBody(tv), ...homeBody(home) });
     expect(got.status).toBe(200);
     const { held, page } = got.body as TvDataResponse;
-    expect(held.tv).toMatchObject({ platform: 'webos', lockCountry: 'SA', country: 'SA', storeCountry: 'SA', lastAppVersion: '1.1.0', failedCodes: 2, noTrial: false, blockedAt: null });
+    expect(held.tv).toMatchObject({ platform: 'webos', lockCountry: 'SA', country: 'SA', storeCountry: 'SA', lastAppVersion: '1.1.0', failedCodes: 2, noTrial: false, blockedAt: null, blockedWhy: null });
     for (const key of ['firstSeen', 'lockFrom', 'lastCheckAt', 'vpnSeenAt', 'failedTryAt'] as const) expect(typeof held.tv?.[key], key).toBe('number');
     expect(held.countries).toStrictEqual([{ country: 'SA', firstSeen: T0, lastSeen: T0, checks: 3 }]);
     expect(held.seat).toMatchObject({ addedAt: T0, seenAt: T0, labelSealed: true });

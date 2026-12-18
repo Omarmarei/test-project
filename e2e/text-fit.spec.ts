@@ -1495,18 +1495,20 @@ for (const { locale, tag } of [
             await remote.go('BACK', 'licence-exit/buttons/0');
             await look('licence-lock-exit');
             await remote.go('OK', 'licence-lock/actions/2');
-            // A blocked TV (step 94c4): its card ("This TV is blocked", French `licence.blocked` the
-            // longest line, the TV ID; "Check now" and Settings), Settings › Licence (why, the ID,
-            // "Check now" and Close) and About's page with the ID; then back on the card's "Check now".
-            config.licence.next = { state: 'locked', blocked: true };
+            // A blocked TV (step 94c4): its card ("This TV is blocked", why: `notice`, the longest
+            // reason (legal Task 13), where to write, the TV ID; "Check now" and Settings), Settings ›
+            // Licence (why and where to write, the ID, "Check now" and Close) and About's page with the
+            // ID; then back on the card's "Check now".
+            config.licence.next = { state: 'locked', blocked: true, why: 'notice' };
             await remote.press('OK');
             await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'blocked', { timeout: 15_000 });
             await expect.poll(() => focus(page), { timeout: 10_000 }).toBe('licence-lock/actions/0');
             await expect(page.getByTestId('licence-lock-tv-id')).toBeVisible();
+            await expect(page.getByTestId('licence-lock-write')).toBeVisible();
             // (The walk wrote over the line's text above, so Preact no longer updates that box: its line written in.)
             await page.evaluate((line) => {
               document.querySelector('[data-testid=licence-lock-line]')!.textContent = line;
-            }, CATALOG[tag]['licence.blocked']);
+            }, CATALOG[tag]['licence.blockedNotice']);
             await look('licence-lock-blocked');
             await remote.go(next, 'licence-lock/actions/1');
             await remote.go('OK', SETTINGS_FIRST);

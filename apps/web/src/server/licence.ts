@@ -62,7 +62,9 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { sha256, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
 import type { CodeLicence, Licence, LicencePolicy, LicenceProduct, LicenceTokenDoc, LicenceTokenResponse, OfferedCountries, RuleInput, Seat, SeatRemoveRefusal, TokenRefund } from '@lablo/protocol';
+import type { BlockReason } from '@lablo/protocol';
 import {
+  BLOCK_REASONS,
   bytes32,
   householdSeatRequestSchema,
   LICENCE_SEATS_MAX,
@@ -445,6 +447,21 @@ export async function refusalOf(client: Pick<PrismaClient, '$queryRaw'>, tvIdHas
   return rows[0]!.blocked;
 }
 
+/**
+ * Why a refused TV is refused (legal Task 13), for its token: its own block's reason
+ * (`Trial.blockedWhy`) first, else the reason its household was frozen (`Household.frozenWhy`);
+ * null when neither was given one (a block from before the reasons were kept).
+ */
+export async function blockWhyOf(client: Pick<PrismaClient, '$queryRaw'>, tvIdHash: string): Promise<BlockReason | null> {
+  const rows = await client.$queryRaw<{ why: string | null }[]>`
+    SELECT COALESCE(
+      (SELECT "blockedWhy" FROM "Trial" WHERE "tvIdHash" = ${tvIdHash}::text AND "blockedAt" IS NOT NULL),
+      (SELECT h."frozenWhy" FROM "Seat" AS s JOIN "Household" AS h ON h."id" = s."householdId" WHERE s."tvIdHash" = ${tvIdHash}::text AND h."frozenAt" IS NOT NULL)
+    ) AS "why"`;
+  const why = rows[0]?.why ?? null;
+  return BLOCK_REASONS.find((reason) => reason === why) ?? null;
+}
+
 /** A route's answer to a refused TV (step 94c3a): 403 `blocked`, and nothing more. */
 function blockedAnswer(): Response {
   return apiError(403, 'blocked', TV_CORS);
@@ -572,7 +589,7 @@ export function trialStateAt(lockFrom: number, noTrial: boolean, trialDays: numb
  * `now` under the rule the request's `input` matches (with the trial's country once its trial
  * began: `ruleInputOf`), signed with the server's key. A seated TV's "last seen" moves to `now`.
  * A TV `refusalOf` refuses (step 94c3a) is `locked` with `blocked: true`, whatever it holds, and
- * its trial's lock-on date isn't written.
+ * its trial's lock-on date isn't written; `why` (legal Task 13, `blockWhyOf`) when the block has one.
  */
 export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput, now: number): Promise<LicenceTokenResponse> {
   const client = deps.db();
@@ -595,7 +612,8 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
 
   const step = licenceStateAt({ refused, licence, rule: tvRuleOf(deps.policy, tv, input) });
   if (step.state === 'blocked') {
-    const doc: LicenceTokenDoc = { v: 1, tvIdHash: tv.tvIdHash, seats: 0, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, state: 'locked', blocked: true };
+    const why = await blockWhyOf(client, tv.tvIdHash);
+    const doc: LicenceTokenDoc = { v: 1, tvIdHash: tv.tvIdHash, seats: 0, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, state: 'locked', blocked: true, ...(why === null ? {} : { why }) };
     return signLicenceToken(JSON.stringify(doc), deps.signer.secretKey);
   }
   const base = { v: 1 as const, tvIdHash: tv.tvIdHash, seats, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, ...(codeLicence === null ? {} : { codeLicence }) };

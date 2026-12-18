@@ -7,6 +7,7 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
+import { LEGAL_CONTACT } from '../packages/protocol/src/legal-common';
 import { KEY_ICONS } from '../packages/ui/src/focus/keyboard-layouts';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { devLicenceTokenKey, lockingLicence } from '../tools/engines/src/licence-stand-in';
@@ -207,13 +208,15 @@ for (const { locale, tag } of [
     expect(tvId).toMatch(/^[0-9A-Z]{3}-[0-9A-Z]{3}-[0-9A-Z]{3}$/);
     const idLine = words['licence.tvIdLine'].replace('{id}', tvId);
 
-    await test.step('the server says blocked: "This TV is blocked", why, the TV ID; only "Check now" and Settings, on "Check now"', async () => {
-      config.licence.next = { state: 'locked', blocked: true, holdMs: 6_000 };
+    await test.step('the server says blocked: "This TV is blocked", why, where to write, the TV ID; only "Check now" and Settings, on "Check now"', async () => {
+      config.licence.next = { state: 'locked', blocked: true, why: 'notice', holdMs: 6_000 };
       await expect.poll(() => checkNow(page).then((v) => v?.reason ?? null), { timeout: 15_000 }).toBe('blocked');
       await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
       await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'blocked');
       expect(await text(page, 'licence-lock-title')).toBe(words['lock.blockedTitle']);
-      expect(await text(page, 'licence-lock-line')).toBe(words['licence.blocked']);
+      // The reason the token names, and where to write (legal Task 13).
+      expect(await text(page, 'licence-lock-line')).toBe(words['licence.blockedNotice']);
+      expect(await text(page, 'licence-lock-write')).toContain(LEGAL_CONTACT);
       expect(await text(page, 'licence-lock-tv-id')).toBe(idLine);
       await expect(page.getByTestId('lock-buy')).toHaveCount(0);
       await expect(page.getByTestId('lock-have')).toHaveCount(0);
@@ -227,9 +230,10 @@ for (const { locale, tag } of [
       // The hold is 6 s from the answer: wait it out, then a check that fails reads the kept token.
       await page.waitForTimeout(7_000);
       const view = await checkNow(page);
-      expect([view?.state, view?.reason]).toEqual(['locked', 'blocked']);
+      expect([view?.state, view?.reason, view?.why]).toEqual(['locked', 'blocked', 'notice']);
       await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'blocked');
       expect(await text(page, 'licence-lock-title')).toBe(words['lock.blockedTitle']);
+      expect(await text(page, 'licence-lock-line')).toBe(words['licence.blockedNotice']);
     });
 
     await test.step('Settings › Licence: why, the TV ID, only "Check now" and Close; About shows the TV ID; Back returns to the card', async () => {
@@ -238,7 +242,8 @@ for (const { locale, tag } of [
       await toSettingsRow(remote, 'licence');
       await remote.go('OK', 'licence/actions/0');
       await expect(page.getByTestId('licence')).toHaveAttribute('data-reason', 'blocked');
-      expect(await text(page, 'licence-line')).toBe(words['licence.blocked']);
+      expect(await text(page, 'licence-line')).toContain(words['licence.blockedNotice']);
+      expect(await text(page, 'licence-line')).toContain(LEGAL_CONTACT);
       expect(await text(page, 'licence-tv-id')).toBe(idLine);
       await expect(page.getByTestId('licence-buy')).toHaveCount(0);
       await expect(page.getByTestId('licence-join')).toHaveCount(0);

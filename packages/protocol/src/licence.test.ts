@@ -3,6 +3,7 @@ import type { ProtocolSample, SampleSchema } from './check-samples';
 import { SAMPLE_SCHEMAS, SAMPLES } from './check-samples';
 import { licenceTokenDocSchema3da5dda5 } from './fixtures/licence-token-doc-3da5dda5';
 import {
+  BLOCK_REASONS,
   base64UrlLength,
   RECEIPT_TOKEN,
   codeLicenceSchema,
@@ -171,6 +172,16 @@ describe('the token', () => {
     expect(licenceTokenDocSchema.safeParse({ ...doc, blocked: false }).success).toBe(false);
     // On another state it is a field that state doesn't know: dropped, never a block.
     expect(licenceTokenDocSchema.parse({ ...doc, state: 'licensed', licence: { kind: 'home' } })).not.toHaveProperty('blocked');
+  });
+
+  it('keeps a block’s `why` on a locked token, one of the terms’ reasons only (legal Task 13); a token without it reads as before', () => {
+    const doc = JSON.parse(blockedDoc) as Record<string, unknown>;
+    for (const why of BLOCK_REASONS) expect(licenceTokenDocSchema.parse({ ...doc, why })).toMatchObject({ state: 'locked', blocked: true, why });
+    expect(licenceTokenDocSchema.parse(doc)).not.toHaveProperty('why');
+    for (const why of ['business', 'Order', '', 1]) expect(licenceTokenDocSchema.safeParse({ ...doc, why }).success, String(why)).toBe(false);
+    expect(BLOCK_REASONS).toEqual(['order', 'notice', 'security', 'misuse']);
+    // A build from before it drops it, and locks as blocked (the frozen copy keeps neither).
+    expect(licenceTokenDocSchema3da5dda5.parse({ ...doc, why: 'notice' })).not.toHaveProperty('why');
   });
 
   it('reads as plain `locked` on a build from before step 94c3a (a frozen copy of its schema): the TV locks', () => {

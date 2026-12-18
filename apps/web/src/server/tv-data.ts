@@ -117,6 +117,7 @@ export async function heldOf(client: PrismaClient, tvIdHash: string, householdId
             lockCountry: tv.lockCountry,
             noTrial: tv.noTrial,
             blockedAt: at(tv.blockedAt),
+            blockedWhy: tv.blockedWhy,
             lastCheckAt: at(tv.lastCheckAt),
             lastAppVersion: tv.lastAppVersion,
             country: tv.country,

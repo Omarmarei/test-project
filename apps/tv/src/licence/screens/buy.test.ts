@@ -18,7 +18,7 @@ import { CONFIRM_CHECKS, CONFIRM_EVERY_MS, HOME_FOCUS_TVS, LICENCE_BUY_SCREEN, O
 import type { HouseholdHost } from './household';
 import { LICENCE_CODE_SCREEN } from './household';
 import { LICENCE_SCREEN, createLicencePage, licenceActions } from './licence-page';
-import { LicencePageView, elsewhereText } from './LicencePage';
+import { LicencePageView, blockedWriteLine, elsewhereText } from './LicencePage';
 import { LICENCE_VOUCHER_SCREEN } from './voucher';
 import { LICENCE_PHONE_SCREEN, PHONE_CHECKS, PHONE_EVERY_MS } from './phone';
 import { LICENCE_TVS_SCREEN } from './seats';
@@ -1011,7 +1011,10 @@ describe('the page’s thanks and its Buy button', () => {
     const blocked = view({ state: 'locked', ends: null, reason: 'blocked', tvId: '7KQ-2MD-X9F' });
     const tree = LicencePageView({ i18n: en, view: blocked, check: 'idle', clock: T0, button: () => idle, household: true, buy: true });
     expect(buttonsOf(tree).map(([id]) => id)).toEqual(['licence-check', 'licence-close']);
-    expect(textOf(byTestId(tree, 'licence-line'))).toBe(en.t('licence.blocked'));
+    // Why (none given: the plain line), then where to write (legal Task 13).
+    expect(textOf(byTestId(tree, 'licence-line'))).toBe(`${en.t('licence.blocked')} ${blockedWriteLine(en)}`);
+    const withWhy = LicencePageView({ i18n: en, view: { ...blocked, why: 'security' }, check: 'idle', clock: T0, button: () => idle, household: true, buy: true });
+    expect(textOf(byTestId(withWhy, 'licence-line'))).toBe(`${en.t('licence.blockedSecurity')} ${blockedWriteLine(en)}`);
     expect(textOf(byTestId(tree, 'licence-tv-id'))).toBe("This TV's number: 7KQ-2MD-X9F");
     expect(byTestId(tree, 'licence-household-line')).toHaveLength(0);
     // Seated in a household: its code's buttons and line stay.

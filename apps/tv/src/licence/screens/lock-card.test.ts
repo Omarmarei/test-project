@@ -2,6 +2,7 @@ import type { VNode } from 'preact';
 import { signal } from '@preact/signals';
 import type { LicenceLockReason, LicenceResult } from '@lablo/data/client';
 import type { RootBackPolicy } from '@lablo/platform-api';
+import { LEGAL_CONTACT } from '@lablo/protocol/legal-common';
 import { LICENCE_OFFLINE_DAYS } from '@lablo/protocol/rules';
 import type { ItemBinding } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
@@ -15,6 +16,7 @@ import { LICENCE_LOCK_SCREEN } from '../licence-lock';
 import type { LicenceView } from '../licence-schedule';
 import { createLicenceCheck, createLicencePage } from './licence-page';
 import { BLOCKED_ACTIONS, LICENCE_EXIT_SCREEN, LOCK_ACTIONS, OFFLINE_ACTIONS, createLockCard, lockActions } from './lock-card';
+import { BLOCK_ANSWER_DAYS, blockedWriteLine } from './LicencePage';
 import { LockCardView, lockLine, tvIdLine } from './LockCard';
 
 // RELAY step 72c: licence.js's lock card. It says why Lablo is locked and what stays open, and
@@ -374,7 +376,7 @@ describe('the lock card’s words', () => {
     expect(lockLine(en, 'blocked')).toBe(ENGLISH['licence.blocked']);
     expect(lockLine(ar, 'blocked')).toBe(AR['licence.blocked']);
     expect(ENGLISH['lock.blockedTitle']).toBe('This TV is blocked');
-    expect(ENGLISH['licence.blocked']).toBe("Lablo has blocked this TV. If you think this is a mistake, write to support with this TV's number: the address is in Help, in Settings.");
+    expect(ENGLISH['licence.blocked']).toBe('Lablo has blocked this TV.');
     expect(tvIdLine(en, '7KQ-2MD-X9F')).toBe("This TV's number: 7KQ-2MD-X9F");
     expect(tvIdLine(en, undefined)).toBeNull();
     // The app isolates the ID: Arabic draws it left to right inside the sentence.
@@ -382,6 +384,25 @@ describe('the lock card’s words', () => {
     const line = tvIdLine(isolated, '7KQ-2MD-X9F')!;
     expect(line).toContain('7KQ-2MD-X9F');
     expect(line).not.toBe(tvIdLine(ar, '7KQ-2MD-X9F'));
+  });
+
+  it('says the reason for a block, where to write and that we answer within 5 working days (legal Task 13, terms 19.2, 19.5, 19.6)', () => {
+    const keys = { order: 'licence.blockedOrder', notice: 'licence.blockedNotice', security: 'licence.blockedSecurity', misuse: 'licence.blockedMisuse' } as const;
+    for (const [why, key] of Object.entries(keys) as [keyof typeof keys, (typeof keys)[keyof typeof keys]][]) {
+      expect(lockLine(en, 'blocked', false, why), why).toBe(ENGLISH[key]);
+      expect(lockLine(ar, 'blocked', false, why), why).toBe(AR[key]);
+      // Each catalog words each reason apart, and none is the plain "blocked".
+      for (const catalog of [ENGLISH, AR, FR, ES]) expect(catalog[key], key).not.toBe(catalog['licence.blocked']);
+      expect(AR[key], key).not.toMatch(/[A-Za-z]/);
+    }
+    // A reason only says why a blocked TV is blocked.
+    expect(lockLine(en, 'over', false, 'order')).toBe(ENGLISH['lock.over']);
+    expect(ENGLISH['licence.blockedOrder']).toBe('Lablo has blocked this TV because an official order or a law obliges us to.');
+    expect(blockedWriteLine(en)).toBe("If you think this is a mistake, write to info@lablo.net with this TV's number. We answer within 5 working days.");
+    for (const catalog of [ENGLISH, AR, FR, ES]) expect(catalog['licence.blockedWrite']).toMatch(/\{email\}.*\{days\}/);
+    expect(blockedWriteLine(ar)).toContain(LEGAL_CONTACT);
+    expect(AR['licence.blockedWrite'].replace('{email}', '').replace('{days}', '')).not.toMatch(/[A-Za-z]/);
+    expect(BLOCK_ANSWER_DAYS).toBe(5);
   });
 });
 
@@ -508,6 +529,23 @@ describe('the lock card as drawn', () => {
     // No keys yet: no ID line.
     const none = LockCardView({ i18n: en, reason: 'blocked', check: 'idle', exit: false, button: () => idle, exitButton: () => idle });
     expect(byTestId(none, 'licence-lock-tv-id')).toHaveLength(0);
+  });
+
+  it('draws the block’s reason, then where to write, then the TV ID (legal Task 13); no such line on another card', () => {
+    const v = LockCardView({ i18n: en, reason: 'blocked', check: 'idle', exit: false, button: () => idle, exitButton: () => idle, tvId: '7KQ-2MD-X9F', why: 'notice' });
+    expect(textOf(byTestId(v, 'licence-lock-line'))).toBe(ENGLISH['licence.blockedNotice']);
+    expect(textOf(byTestId(v, 'licence-lock-write'))).toBe(blockedWriteLine(en));
+    const order = walk(v)
+      .map((one) => propsOf(one)['data-testid'])
+      .filter((id) => id === 'licence-lock-line' || id === 'licence-lock-write' || id === 'licence-lock-tv-id');
+    expect(order).toEqual(['licence-lock-line', 'licence-lock-write', 'licence-lock-tv-id']);
+    // Without a reason: the plain line, and the same place to write.
+    const plain = LockCardView({ i18n: en, reason: 'blocked', check: 'idle', exit: false, button: () => idle, exitButton: () => idle });
+    expect(textOf(byTestId(plain, 'licence-lock-line'))).toBe(ENGLISH['licence.blocked']);
+    expect(byTestId(plain, 'licence-lock-write')).toHaveLength(1);
+    const over = LockCardView({ i18n: en, reason: 'over', check: 'idle', exit: false, button: () => idle, exitButton: () => idle, why: 'notice' });
+    expect(textOf(byTestId(over, 'licence-lock-line'))).toBe(ENGLISH['lock.over']);
+    expect(byTestId(over, 'licence-lock-write')).toHaveLength(0);
   });
 
   it('pseudo-localizes in en-XA', () => {

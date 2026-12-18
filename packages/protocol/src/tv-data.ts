@@ -38,6 +38,8 @@ export interface TvHeldRow {
   readonly lockCountry: string | null;
   readonly noTrial: boolean;
   readonly blockedAt: At;
+  /** Why it is blocked (legal Task 13: `BLOCK_REASONS`), or null. */
+  readonly blockedWhy: string | null;
   readonly lastCheckAt: At;
   readonly lastAppVersion: string | null;
   readonly country: string | null;

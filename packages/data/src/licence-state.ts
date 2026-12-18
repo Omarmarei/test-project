@@ -51,7 +51,7 @@
  *
  * TV code (a worker bundle): no `split`, array destructuring or object spread.
  */
-import type { CodeLicence, Licence, LicenceTokenDoc } from '@lablo/protocol/licence';
+import type { BlockReason, CodeLicence, Licence, LicenceTokenDoc } from '@lablo/protocol/licence';
 import { LICENCE_OFFLINE_DAYS, LICENCE_QUIET_DAYS, RULE_DAY_MS, trialEndsAt } from '@lablo/protocol/rules';
 import type { PolicyLicence } from './config-policy';
 
@@ -96,6 +96,8 @@ export interface LicenceStatus {
   code?: CodeLicence;
   /** A licence past its days without our server: `LicenceStatusInput.reach` decides whether it locks. Absent otherwise. */
   overdue?: true;
+  /** Why a `blocked` TV is blocked (legal Task 13: the token's `why`); absent when the token gives none. */
+  why?: BlockReason;
 }
 
 /** The kinds of licence that cover a TV (protocol's token `licence`). */
@@ -138,6 +140,12 @@ function status(state: LicenceViewState, ends: number | null, reason: LicenceLoc
   return { state, ends, reason, seats, now, changesAt };
 }
 
+/** `found` with a blocked token's reason (`why`, legal Task 13) when it has one. */
+function withWhy(found: LicenceStatus, token: LicenceTokenDoc): LicenceStatus {
+  if (token.state === 'locked' && token.blocked === true && token.why !== undefined) found.why = token.why;
+  return found;
+}
+
 /** The earlier of `a` and `b` (`b` may be `null`: none). */
 function earlier(a: number, b: number | null): number {
   return b !== null && b < a ? b : a;
@@ -172,7 +180,7 @@ function fromToken(token: LicenceTokenDoc, now: number, holds: number | null, re
     found.kind = licence.kind;
     return withCode(found, code);
   }
-  if (token.state === 'locked') return withCode(status('locked', null, token.blocked === true ? 'blocked' : refused, seats, now, holds), code);
+  if (token.state === 'locked') return withWhy(withCode(status('locked', null, token.blocked === true ? 'blocked' : refused, seats, now, holds), code), token);
   return withCode(status('exempt', null, null, seats, now, holds), code);
 }
 
@@ -211,7 +219,7 @@ export function licenceStatus(input: LicenceStatusInput): LicenceStatus {
     if (token.state === 'licensed') return overdue(token, now, input.reach);
     // The server's lock (a `trial` or `locked` token) outlives a config whose country has it off (step 78x3).
     if (policy.lockFrom === null && token.state !== 'trial' && token.state !== 'locked') return notLocking(token.serverNow, input.contact, policy, token.seats, now);
-    return status('locked', null, token.state === 'locked' && token.blocked === true ? 'blocked' : 'unchecked', token.seats, now, null);
+    return withWhy(status('locked', null, token.state === 'locked' && token.blocked === true ? 'blocked' : 'unchecked', token.seats, now, null), token);
   }
   if (policy.lockFrom === null) return notLocking(input.first, input.contact, policy, 0, now);
   const ends = trialEndsAt(input.first, policy.lockFrom, noTrial ? 0 : policy.trialDays);

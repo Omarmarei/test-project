@@ -1,3 +1,4 @@
+import { LEGAL_CONTACT } from '@lablo/protocol/legal-common';
 import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
 import { Button, useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../../i18n';
@@ -65,14 +66,35 @@ function leftLine(i18n: AppI18n, view: LicenceView, clock: number, ends: number,
   return days === 0 ? i18n.t(over) : i18n.t('licence.left', { n: days, date: i18n.date(new Date(ends), 'full') });
 }
 
+/** The working days within which we answer an objection to a block (terms 19.6). */
+export const BLOCK_ANSWER_DAYS = 5;
+
+/** Each reason for a block in words (terms 19.2 and 19.5; legal Task 13). */
+const BLOCKED_WHY: Readonly<Record<NonNullable<LicenceView['why']>, MessageKey>> = {
+  order: 'licence.blockedOrder',
+  notice: 'licence.blockedNotice',
+  security: 'licence.blockedSecurity',
+  misuse: 'licence.blockedMisuse',
+};
+
+/** Why the TV is blocked (the token's `why`), or that it is, for a block without a reason. */
+export function blockedLine(i18n: AppI18n, why: LicenceView['why']): string {
+  return i18n.t(why === undefined ? 'licence.blocked' : BLOCKED_WHY[why]);
+}
+
+/** Where to write about a block, and that we answer within 5 working days (terms 19.5, 19.6). */
+export function blockedWriteLine(i18n: AppI18n): string {
+  return i18n.t('licence.blockedWrite', { email: LEGAL_CONTACT, days: i18n.number(BLOCK_ANSWER_DAYS) });
+}
+
 /**
  * Why it is locked: not checked for too long (a licence: no internet for more than 60 days), no free trial on this TV (step 78x1b), else the
  * trial ended (decision 20, step 90b3: a pass voucher runs past the trial, and a licence refunded
  * or moved leaves the TV its own trial, so a TV locked `over` is always past its trial).
  */
-function lockedLine(i18n: AppI18n, reason: LicenceView['reason'], overdue: boolean): string {
+function lockedLine(i18n: AppI18n, reason: LicenceView['reason'], overdue: boolean, why: LicenceView['why']): string {
   if (reason === 'no-trial') return i18n.t('licence.noTrial');
-  if (reason === 'blocked') return i18n.t('licence.blocked');
+  if (reason === 'blocked') return `${blockedLine(i18n, why)} ${blockedWriteLine(i18n)}`;
   return reason === 'unchecked' ? i18n.t(overdue ? 'licence.overdue' : 'licence.unchecked') : i18n.t('licence.over');
 }
 
@@ -89,7 +111,7 @@ export function licenceText(i18n: AppI18n, view: LicenceView | null, clock: numb
     const days = licenceDaysLeft(view, clock);
     return { heading: t('licence.pass'), line: days > PASS_NOTICE_DAYS ? t('licence.until', { date: i18n.date(new Date(view.ends), 'full') }) : leftLine(i18n, view, clock, view.ends, 'licence.passOver'), seats, elsewhere };
   }
-  if (view.state === 'locked') return { heading: t('licence.locked'), line: lockedLine(i18n, view.reason, view.overdue === true), seats, elsewhere };
+  if (view.state === 'locked') return { heading: t('licence.locked'), line: lockedLine(i18n, view.reason, view.overdue === true, view.why), seats, elsewhere };
   return { heading: t('licence.exempt'), line: t('licence.exemptLine'), seats, elsewhere };
 }
 

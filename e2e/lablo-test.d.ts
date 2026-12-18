@@ -27,6 +27,8 @@ interface LabloLicenceView {
   /** A licence past its 60 days without our server, and what the last check reached. */
   readonly overdue?: boolean;
   readonly reach?: 'checking' | 'answered' | 'no-internet' | 'us-down';
+  /** Why a blocked TV is blocked (legal Task 13). */
+  readonly why?: 'order' | 'notice' | 'security' | 'misuse';
   /** The TV ID support asks for (step 94c4). */
   readonly tvId?: string;
   /** The money back for a licence this TV bought. */

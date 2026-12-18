@@ -339,13 +339,15 @@ const MAX_TOKEN_MS = LICENCE_TOKEN_MAX_DAYS * 86400000;
  * lock is off for this TV's store and country) nothing more. A field an older app doesn't know
  * is dropped; a new state needs a new `v`. **`blocked`** (RELAY step 94c3a): the admin panel
  * blocked this TV or froze its household, so it is `locked` with `blocked: true`, never a new
- * state: a build that doesn't know the field drops it and locks.
+ * state: a build that doesn't know the field drops it and locks. **`why`** (legal Task 13) beside
+ * it: the block's reason (`BLOCK_REASONS`), which the lock card says; a build that doesn't know it
+ * drops it, and a token without it (a block with no reason) reads as before.
  */
 export const licenceTokenDocSchema = z
   .discriminatedUnion('state', [
     z.object({ ...tokenFields, state: z.literal('trial'), trialEnds: epochMs }),
     z.object({ ...tokenFields, state: z.literal('licensed'), licence: licenceSchema, refund: z.optional(tokenRefundSchema), receipt: z.optional(z.string().check(z.regex(RECEIPT_TOKEN))) }),
-    z.object({ ...tokenFields, state: z.literal('locked'), blocked: z.optional(z.literal(true)) }),
+    z.object({ ...tokenFields, state: z.literal('locked'), blocked: z.optional(z.literal(true)), why: z.optional(z.enum(BLOCK_REASONS)) }),
     z.object({ ...tokenFields, state: z.literal('exempt') }),
   ])
   .check(

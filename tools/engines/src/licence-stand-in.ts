@@ -76,7 +76,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHmac, randomBytes } from 'node:crypto';
 import { sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
-import type { CodeLicence, SealedLabel, TokenRefund } from '@lablo/protocol/licence';
+import type { BlockReason, CodeLicence, SealedLabel, TokenRefund } from '@lablo/protocol/licence';
 import { LICENCE_DEV_SEED_LABEL, LICENCE_SEATS_MAX, SEAT_REMOVALS_DAYS, SEAT_REMOVALS_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, licenceRefundRequestSchema, paymentStartRequestSchema, purchaseRequestSchema, samsungListRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
 import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import type { StandInAnswer } from './pair-stand-in';
@@ -147,6 +147,8 @@ interface StandInToken {
   readonly codeLicence?: CodeLicence;
   /** A `locked` token's `blocked` (step 94c4): the panel blocked this TV or froze its household. */
   readonly blocked?: true;
+  /** A blocked token's `why` (legal Task 13), sent beside `blocked` only. */
+  readonly why?: BlockReason;
   /** The money back, on the token when it is `licensed` (the test's, or its household's licence). */
   readonly refund?: TokenRefund;
 }
@@ -565,7 +567,7 @@ export class LicenceStandIn {
     if ('status' in next) return [next.status, '{"error":"stand-in"}'];
     const serverNow = next.at ?? this.now();
     const base = { v: 1, tvIdHash: tokenHash(tvId), state: next.state, seats: next.seats ?? 0, serverNow, expiresAt: serverNow + (next.holdMs ?? HOLD_MS), ...(next.codeLicence === undefined ? {} : { codeLicence: next.codeLicence }) };
-    const doc = next.state === 'trial' ? { ...base, trialEnds: next.trialEnds } : next.state === 'licensed' ? { ...base, licence: next.licence, ...(next.refund === undefined ? {} : { refund: next.refund }) } : next.state === 'locked' && next.blocked === true ? { ...base, blocked: true } : base;
+    const doc = next.state === 'trial' ? { ...base, trialEnds: next.trialEnds } : next.state === 'licensed' ? { ...base, licence: next.licence, ...(next.refund === undefined ? {} : { refund: next.refund }) } : next.state === 'locked' && next.blocked === true ? { ...base, blocked: true, ...(next.why === undefined ? {} : { why: next.why }) } : base;
     return [200, JSON.stringify(signLicenceToken(JSON.stringify(doc), DEV_KEYS.secretKey))];
   }
 }

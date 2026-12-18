@@ -45,7 +45,7 @@ let raw: pg.Client;
 
 const T0 = Date.UTC(2026, 11, 1, 9, 0, 0);
 /** A TV row's step 94c1 columns before anything writes them (94c2's check writes the next five: `recorded`). */
-const NO_TV_RECORD = { blockedAt: null, lastCheckAt: null, lastAppVersion: null, country: null, storeCountry: null, vpnSeenAt: null, failedCodes: 0, failedTryAt: null };
+const NO_TV_RECORD = { blockedAt: null, blockedWhy: null, lastCheckAt: null, lastAppVersion: null, country: null, storeCountry: null, vpnSeenAt: null, failedCodes: 0, failedTryAt: null };
 const DAY = 86_400_000;
 const YEAR = 365 * DAY;
 const WEEK = 7 * DAY;

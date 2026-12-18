@@ -321,6 +321,17 @@ describe('licenceStatus', () => {
       expect(at(HOLDS, locked)).toEqual(view('locked', null, 'unchecked', 2, HOLDS, null));
     });
 
+    it('carries the block’s reason (the token’s `why`, legal Task 13) while the token holds and past its hold; none without it, nor on a token that isn’t `blocked`', () => {
+      const why: LicenceTokenDoc = { ...base, state: 'locked', blocked: true, why: 'misuse' };
+      expect(at(21 * DAY, why)).toEqual({ ...view('locked', null, 'blocked', 2, 21 * DAY, HOLDS), why: 'misuse' });
+      expect(at(HOLDS, why)).toEqual({ ...view('locked', null, 'blocked', 2, HOLDS, null), why: 'misuse' });
+      expect(at(400 * DAY, why, OFF)).toEqual({ ...view('locked', null, 'blocked', 2, 400 * DAY, null), why: 'misuse' });
+      expect(at(21 * DAY, blocked)).not.toHaveProperty('why');
+      const notBlocked: LicenceTokenDoc = { ...base, state: 'locked', why: 'order' };
+      expect(at(21 * DAY, notBlocked)).not.toHaveProperty('why');
+      expect(at(HOLDS, notBlocked)).not.toHaveProperty('why');
+    });
+
     it('locks a build from before step 94c4 too (a frozen copy of its `licenceStatus`), online and offline, where the rule is off too', () => {
       // Its schema drops `blocked` (protocol's licence.test.ts, the 3da5dda5 copy): it reads plain `locked`.
       const old = (now: number, policy: PolicyLicence, trialOn = true) => licenceStatus90185ec4({ policy, token: locked, first: FIRST, now, trial: trialOn });
