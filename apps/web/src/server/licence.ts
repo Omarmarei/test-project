@@ -22,7 +22,8 @@
  * (a VPN, a trip) leaves the trial counting, then locked. Today's rules still decide, so a
  * platform, a version or the trial's country switched off gives `exempt`; its lock-on date stays,
  * so the same trial counts on if a lock is back.
- * The desktop dev app's `browser` platform is refused in production (`LicenceDeps.production`).
+ * The desktop dev app's `browser` platform is refused in production (`LicenceDeps.production`), and
+ * so is `android` until its app sells (`PRODUCTION_PLATFORMS`, step 104c).
  *
  * **The lock-on date** (`Trial.lockFrom`) is written once, in one statement, with the request's
  * country, at its first check under a rule that locks: the later of the TV's first check and the
@@ -203,7 +204,7 @@ export interface LicenceDeps {
   readonly policy: LicencePolicy | null;
   /** Where Lablo is offered (the same config's `offer`); undefined: everywhere. */
   readonly offer?: OfferedCountries | undefined;
-  /** On Vercel: the desktop dev app's `browser` platform and the `fake` store are refused with 400. */
+  /** On Vercel: a platform outside `PRODUCTION_PLATFORMS` (the desktop dev app's `browser`, `android` until step 104c) and the `fake` store are refused with 400. */
   readonly production: boolean;
   /** Samsung Checkout for a purchase; throws a `LicenceSetupError` while its env is unset or malformed. */
   readonly samsung: () => SamsungCheckout;
@@ -264,10 +265,17 @@ async function limited(deps: LicenceDeps, request: Request, which: keyof typeof 
   return decision.ok ? null : apiError(429, 'rate_limited', { ...TV_CORS, 'retry-after': retryAfterSeconds(decision) });
 }
 
-/** A request body that names the app: the desktop dev app's `browser` is refused in production. */
+/**
+ * The platforms a production server answers a licence request for: the apps that sell. Android's
+ * joins when its app sells (RELAY step 104c); until then it is refused there, as the desktop dev
+ * app's `browser` is (step 100a).
+ */
+export const PRODUCTION_PLATFORMS: readonly string[] = ['tizen', 'webos'];
+
+/** A request body that names the app: in production, only one of `PRODUCTION_PLATFORMS`. */
 async function readAppBody<T extends { readonly platform: string }>(deps: LicenceDeps, request: Request, schema: Parameters<typeof readBody<T>>[2]): Promise<BodyResult<T>> {
   const body = await readBody(request, LICENCE_BODY_MAX_BYTES, schema, TV_CORS);
-  if (body.ok && deps.production && body.value.platform === 'browser') return { ok: false, response: apiError(400, 'bad_request', TV_CORS) };
+  if (body.ok && deps.production && PRODUCTION_PLATFORMS.indexOf(body.value.platform) === -1) return { ok: false, response: apiError(400, 'bad_request', TV_CORS) };
   return body;
 }
 

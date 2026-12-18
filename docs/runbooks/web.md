@@ -1245,7 +1245,7 @@ wrapper.
 
 | Call | Body | Answers |
 |---|---|---|
-| `POST /v1/licence/check` | `{tvId, secret, platform, appVersion}` (at most 2 KB; `platform` is `tizen`, `webos`, `android`, or the dev app's `browser`, refused on Vercel) | the token `{doc, sig}` |
+| `POST /v1/licence/check` | `{tvId, secret, platform, appVersion}` (at most 2 KB; `platform` is `tizen`, `webos`, `android`, or the dev app's `browser`; on Vercel only `PRODUCTION_PLATFORMS`, `tizen` and `webos` until Android's sale at RELAY step 104c) | the token `{doc, sig}` |
 
 - **The token's doc** is `{v: 1, tvIdHash, state, seats, serverNow, expiresAt}`, plus `trialEnds`
   for `trial` and `licence` for `licensed`, and `codeLicence` (what the TV's code holds: `home`,

@@ -20,6 +20,7 @@ import {
   licenceRoute,
   LOCK_VOUCHER_BACK_MS,
   ownerLicence,
+  PRODUCTION_PLATFORMS,
   redeemLicence,
   stackedLicence,
   TV_COUNTRY_KEEP_MS,
@@ -550,6 +551,19 @@ describe('what a check records (step 94c2)', () => {
     expect((await check(tv, { country: 'SA', platform: 'browser' }, deps({ production: true }))).status).toBe(400);
     expect((await check(tv, { country: 'SA', appVersion: 'x' })).status).toBe(400);
     expect([await trial(tv), await countries(tv)]).toStrictEqual(before);
+  });
+
+  // Step 100a: Android's app sells from step 104c. Until then a production server refuses it, as it
+  // refuses the desktop dev app's `browser`; a development server takes it.
+  it("refuses android in production until its app sells, recording nothing, and takes it elsewhere", async () => {
+    const tv = newTv();
+    expect(PRODUCTION_PLATFORMS).toStrictEqual(['tizen', 'webos']);
+    expect((await check(tv, { country: 'AE', platform: 'android' }, deps({ production: true }))).status).toBe(400);
+    expect(await trial(tv)).toBeUndefined();
+    expect((await check(tv, { country: 'AE', platform: 'tizen' }, deps({ production: true }))).status).toBe(200);
+    const other = newTv();
+    expect((await check(other, { country: 'AE', platform: 'android' })).status).toBe(200);
+    expect(await trial(other)).toMatchObject({ platform: 'android' });
   });
 });
 
