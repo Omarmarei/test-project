@@ -15,7 +15,7 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { LEGAL_CONTACT } from '@lablo/protocol/legal';
-import { refundLine } from '@lablo/protocol/refunds';
+import { refundLine, warrantyLine } from '@lablo/protocol/refunds';
 import { BuyPage } from '../../buy/BuyPage';
 import { countryName } from '../../buy/country-name';
 import { t } from '../../phone/catalog';
@@ -72,6 +72,7 @@ export default async function Page(props: PageProps): Promise<ReactNode> {
       mail={mailOffered()}
       locked={locked}
       refund={refundLine(country, Date.now())}
+      warranty={warrantyLine(country, Date.now())}
       contact={LEGAL_CONTACT}
       footer={<SiteFooter lang={lang} testPrefix="buy" />}
       notice={await siteNotice(lang)}

@@ -717,6 +717,12 @@ describe('the page’s address box (step 87b2)', () => {
     for (const [refund, key] of [['EG', 'buy.refundEgypt'], ['QA', 'buy.refundQatar'], ['SA', 'buy.refundSaudiArabia'], ['none', 'buy.refundNone']] as const) {
       expect(page({ lang, refund }).querySelector(testId('buy-refund'))!.textContent, refund).toBe(t(lang, key));
     }
+    // Saudi Arabia's warranty (from 26 May 2027: `warrantyLine`), after the refund in the box; none without it.
+    expect(root.querySelector(testId('buy-warranty'))).toBeNull();
+    const saudi = page({ lang, refund: 'SA', warranty: 'SA' });
+    expect(saudi.querySelector(testId('buy-warranty'))!.textContent).toBe(t(lang, 'buy.boxWarrantySA'));
+    const facts = saudi.querySelectorAll((e) => ['buy-refund', 'buy-warranty', 'buy-box-terms'].includes(e.attrs['data-testid'] ?? '')).map((e) => e.attrs['data-testid']);
+    expect(facts).toStrictEqual(['buy-refund', 'buy-warranty', 'buy-box-terms']);
     for (const product of ['one', 'home'] as const) {
       const card = root.querySelector(testId(`buy-offer-${product}`))!;
       const name = card.querySelector(tag('h2'))!;

@@ -2178,6 +2178,34 @@ describe('the Buy screen: the box beside the pay button (Task 10)', () => {
     }
     expect(ES['licence.boxTermsSee']).toContain(ES['licence.agreeSee']);
   });
+
+  it('in Saudi Arabia from 26 May 2027 (Riyadh’s day), the box tells of the warranty after the refund; not before, not elsewhere, not on the offers', () => {
+    const lines = (country: string, at: number, phase: 'agree' | 'ready' = 'agree', i18n = en): string[] => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(at);
+      try {
+        const tree = BuyScreenView({ i18n, phase, shelf: SHOWN, notice: null, country, chosen: SHOWN.offers[0]!, row: () => idle, button: () => idle });
+        return walk(tree)
+          .map((v) => propsOf(v)['data-testid'] as string | undefined)
+          .filter((id): id is string => id === 'licence-buy-refund' || id === 'licence-buy-warranty' || id === 'licence-buy-terms');
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+    const SAUDI_START = Date.UTC(2027, 4, 25, 21);
+    expect(lines('SA', SAUDI_START)).toEqual(['licence-buy-refund', 'licence-buy-warranty', 'licence-buy-terms']);
+    expect(lines('SA', SAUDI_START - 1)).toEqual(['licence-buy-refund', 'licence-buy-terms']);
+    expect(lines('AE', SAUDI_START)).toEqual(['licence-buy-refund', 'licence-buy-terms']);
+    expect(lines('SA', SAUDI_START, 'ready')).toEqual(['licence-buy-refund']);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(SAUDI_START);
+    try {
+      const tree = BuyScreenView({ i18n: ar, phase: 'agree', shelf: SHOWN, notice: null, country: 'SA', chosen: 'terms', row: () => idle, button: () => idle });
+      expect(textOf(byTestId(tree, 'licence-buy-warranty'))).toBe(AR['licence.boxWarrantySA']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 const EN_AGREE = "You haven't paid anything. Lablo's terms of use have changed: update Lablo, then buy again.";

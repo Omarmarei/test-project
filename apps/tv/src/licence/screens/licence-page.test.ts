@@ -180,16 +180,16 @@ describe('the Licence page’s words', () => {
     expect(licenceText(en, view('licensed', { ends: T0 - 1, kind: 'pass' }), T0).line).toBe('Your pass has ended.');
   });
 
-  it('names a One and a Home (decision 20, step 90b3): what each covers, with no end', () => {
+  it('names a One and a Home (decision 20, step 90b3): what each covers, for as long as Lablo is offered (legal Task 10: never "no end date")', () => {
     expect(licenceText(en, view('licensed', { seats: 3, kind: 'one', code: { kind: 'one', ones: 1 } }), T0)).toEqual({
       heading: 'One licence',
-      line: 'It covers this TV and has no end date.',
+      line: 'It covers this TV, for as long as we offer Lablo for it.',
       seats: 'TVs on your Lablo code: 3 of 5',
       elsewhere: null,
     });
     expect(licenceText(en, view('licensed', { seats: 5, kind: 'home', code: { kind: 'home' } }), T0)).toEqual({
       heading: 'Home licence',
-      line: 'It covers all your TVs, up to 5, and has no end date.',
+      line: 'It covers all your TVs, up to 5, for as long as we offer Lablo for them.',
       seats: 'TVs on your Lablo code: 5 of 5',
       elsewhere: null,
     });
@@ -254,7 +254,7 @@ describe('the Licence page’s words', () => {
     expect(licenceText(ar, view('trial', { ends: T0 + 12 * DAY }), T0)).toEqual({ heading: 'الفترة التجريبية المجانية', line: `تبقّى 12 يومًا، حتى ${when}.`, seats: null, elsewhere: null });
     expect(licenceText(ar, view('trial', { ends: T0 + 2 * DAY }), T0).line).toBe(`تبقّى يومان، حتى ${ar.date(new Date(T0 + 2 * DAY), 'full')}.`);
     expect(licenceText(ar, view('trial', { ends: T0 + 3 * DAY }), T0).line).toBe(`تبقّى 3 أيام، حتى ${ar.date(new Date(T0 + 3 * DAY), 'full')}.`);
-    expect(licenceText(ar, view('licensed', { seats: 2, kind: 'home' }), T0)).toEqual({ heading: 'ترخيص لكل أجهزة التلفاز', line: 'يغطي كل أجهزة التلفاز لديك، حتى 5، ولا تاريخ لانتهائه.', seats: 'أجهزة التلفاز على رمز لابلو: 2 من 5', elsewhere: null });
+    expect(licenceText(ar, view('licensed', { seats: 2, kind: 'home' }), T0)).toEqual({ heading: 'ترخيص لكل أجهزة التلفاز', line: 'يغطي كل أجهزة التلفاز لديك، حتى 5، ما دمنا نتيح لابلو لها.', seats: 'أجهزة التلفاز على رمز لابلو: 2 من 5', elsewhere: null });
   });
 
   it('words the header’s chip (main’s catalog: a trial reads as a trial, a pass as a pass, step 96h1; short enough for Arabic with Larger text)', () => {

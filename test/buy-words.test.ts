@@ -32,6 +32,7 @@ const SAME: readonly (readonly [WebKey, string])[] = [
   ['buy.refundSaudiArabia', 'licence.refundSaudiArabia'],
   ['buy.refundNone', 'licence.refundNone'],
   ['buy.refundUnknown', 'licence.refundUnknown'],
+  ['buy.boxWarrantySA', 'licence.boxWarrantySA'],
   ['buy.one', 'licence.one'],
   ['buy.home', 'licence.home'],
   ['buy.homeLine', 'licence.buyHomeLine'],
@@ -56,6 +57,9 @@ describe('the website’s offers in the TV’s words (step 90b4)', () => {
     expect(numbers('buy.refundQatar')).toEqual([QA.days]);
     expect(numbers('buy.refundSaudiArabia')).toEqual([SA.days, SA.moneyDays]);
     for (const key of ['buy.refundNone', 'buy.refundUnknown'] as const) expect(numbers(key), key).toEqual([]);
+    // Saudi Arabia's warranty (the terms' Saudi Arabia 7): at least a year (in Arabic the word, "سنة").
+    if (lang === 'ar') expect([numbers('buy.boxWarrantySA'), t(lang, 'buy.boxWarrantySA').includes('سنة على الأقل')]).toEqual([[], true]);
+    else expect(numbers('buy.boxWarrantySA')).toEqual([1]);
   });
 
   it.each(['en', 'ar', 'fr', 'es'] as const)('in %s: the Help names each country’s days, and the Licence page’s button', (lang) => {

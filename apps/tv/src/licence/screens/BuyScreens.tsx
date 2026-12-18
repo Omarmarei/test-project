@@ -1,5 +1,5 @@
-import type { RefundLine } from '@lablo/protocol/refunds';
-import { refundLine } from '@lablo/protocol/refunds';
+import type { RefundLine, WarrantyLine } from '@lablo/protocol/refunds';
+import { refundLine, warrantyLine } from '@lablo/protocol/refunds';
 import type { ComponentChildren } from 'preact';
 import type { StoreProduct, StoreShelf } from '@lablo/platform-api';
 import type { EditorBinding, FieldEditing, Focus, FocusBinding, ItemBinding } from '@lablo/ui';
@@ -55,6 +55,11 @@ const REFUNDS: Readonly<Record<RefundLine, MessageKey>> = {
   SA: 'licence.refundSaudiArabia',
   none: 'licence.refundNone',
   unknown: 'licence.refundUnknown',
+};
+
+/** The warranty the law gives where the buyer is, told in the box (`warrantyLine`). */
+const WARRANTIES: Readonly<Record<WarrantyLine, MessageKey>> = {
+  SA: 'licence.boxWarrantySA',
 };
 
 const BUY_NOTICES: Readonly<Record<BuyNotice, MessageKey>> = {
@@ -130,6 +135,8 @@ export function BuyScreenView({
   const offers = phase === 'ready' && shelf !== null ? shelf.offers : [];
   const busy = BUSY.indexOf(phase) >= 0;
   const box = phase === 'agree';
+  // (In the box only, before its button.)
+  const warranty = box ? warrantyLine(country, Date.now()) : null;
   return (
     <div class="licence__page" data-testid="licence-buy" data-phase={phase} data-notice={notice ?? ''} data-count={offers.length}>
       <header class="licence__header">
@@ -175,6 +182,11 @@ export function BuyScreenView({
         <p class="licence__p" data-testid="licence-buy-refund">
           {t(REFUNDS[refundLine(country, Date.now())])}
         </p>
+        {warranty !== null && (
+          <p class="licence__p" data-testid="licence-buy-warranty">
+            {t(WARRANTIES[warranty])}
+          </p>
+        )}
         {box && (
           <p class="licence__p" data-testid="licence-buy-terms">
             {t(chosen === 'terms' ? 'licence.boxTermsSee' : 'licence.boxTerms')}

@@ -19,8 +19,8 @@ export const EN_LICENCE = {
   'licence.left': '{n, plural, one {# day left, until {date}.} other {# days left, until {date}.}}',
   'licence.until': 'Until {date}.',
   // A One's and a Home's line under their name (decision 20, RELAY step 90b3).
-  'licence.oneLine': 'It covers this TV and has no end date.',
-  'licence.homeLine': 'It covers all your TVs, up to 5, and has no end date.',
+  'licence.oneLine': 'It covers this TV, for as long as we offer Lablo for it.',
+  'licence.homeLine': 'It covers all your TVs, up to 5, for as long as we offer Lablo for them.',
   // A TV in its trial or locked on a code whose Ones cover other TVs (step 90b3); a sentence that
   // names a licence says how many TVs it covers (step 96m3, T7).
   'licence.oneElsewhere': "Your Lablo code's One licence (1 TV) covers another TV.",
@@ -183,6 +183,7 @@ export const EN_LICENCE = {
   'licence.refundEgypt': 'Refund within 14 days of buying, used or not. The money comes back within 7 days.',
   'licence.refundQatar': "Refund within 3 days of buying, if the licence hasn't been used.",
   'licence.refundSaudiArabia': 'Refund within 7 days of buying, used or not. The money comes back within 14 days.',
+  'licence.boxWarrantySA': 'Saudi law gives you a warranty of at least 1 year: a fault is repaired, the service is done again, or you get your money back.',
   'licence.refundNone': "No refund for a change of mind in your country. If Lablo is faulty, the law's warranty stands.",
   'licence.refundUnknown': 'Refunds depend on your country: see the terms.',
   // "Ask for your money back" on the Licence page, while the country's days run (screens/sure.ts).

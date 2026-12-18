@@ -101,7 +101,7 @@ Send it from the support address (`info@lablo.net`) or Omar's own. Fill the brac
 >
 > Hi {name},
 >
-> We're building Lablo, a player for your own IPTV playlist on Samsung and LG smart TVs, in Arabic, English, French and Spanish. Before it goes into the stores, we're looking for {number} people to use it on their own TV for two weeks and tell us what works and what doesn't. To thank you, you keep Lablo for good: a Home licence for up to 5 of your TVs.
+> We're building Lablo, a player for your own IPTV playlist on Samsung and LG smart TVs, in Arabic, English, French and Spanish. Before it goes into the stores, we're looking for {number} people to use it on their own TV for two weeks and tell us what works and what doesn't. To thank you, you get a Home licence for up to 5 of your TVs, for as long as we offer Lablo for them.
 >
 > **You'll need:**
 > - A Samsung smart TV from 2020 or newer (Tizen 5.5 or later), or an LG smart TV from 2020 or newer (webOS 5 or later). Please send us its model: it's on a label on the back, or in the TV's settings under "About this TV".
@@ -126,7 +126,7 @@ Send it from the support address (`info@lablo.net`) or Omar's own. Fill the brac
 >
 > مرحباً {الاسم}،
 >
-> نعمل على لابلو، وهو مشغّل لقائمة IPTV الخاصة بك على تلفزيونات سامسونج وإل جي الذكية، بالعربية والإنجليزية والفرنسية والإسبانية. قبل وصوله إلى المتاجر، نبحث عن {العدد} أشخاص يستخدمونه على تلفازهم مدة أسبوعين ويخبروننا بما يعمل وما لا يعمل. وشكراً لك، يبقى لابلو لك إلى الأبد: ترخيص لكل أجهزة التلفاز لديك، حتى 5 أجهزة.
+> نعمل على لابلو، وهو مشغّل لقائمة IPTV الخاصة بك على تلفزيونات سامسونج وإل جي الذكية، بالعربية والإنجليزية والفرنسية والإسبانية. قبل وصوله إلى المتاجر، نبحث عن {العدد} أشخاص يستخدمونه على تلفازهم مدة أسبوعين ويخبروننا بما يعمل وما لا يعمل. وشكراً لك، تحصل على ترخيص لكل أجهزة التلفاز لديك، حتى 5 أجهزة، ما دمنا نتيح لابلو لها.
 >
 > **ستحتاج إلى:**
 > - تلفاز سامسونج ذكي من عام 2020 أو أحدث (Tizen 5.5 أو أحدث)، أو تلفاز إل جي ذكي من عام 2020 أو أحدث (webOS 5 أو أحدث). أرسل لنا طرازه: تجده على ملصق خلف التلفاز، أو في إعدادات التلفاز تحت «حول هذا التلفاز».
