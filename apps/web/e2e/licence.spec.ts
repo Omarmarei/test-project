@@ -60,7 +60,7 @@ test('a TV checks its licence: a token signed with the dev key, and a row of has
   const other = licenceKeys(new Uint8Array(randomBytes(32)));
   const refused = await request.post(path, { headers: from, data: { ...body, secret: other.secret } });
   expect([refused.status(), await refused.json(), refused.headers()['access-control-allow-origin']]).toStrictEqual([401, { error: 'unauthorized' }, '*']);
-  const bad = await request.post(path, { headers: from, data: { ...body, platform: 'android' } });
+  const bad = await request.post(path, { headers: from, data: { ...body, platform: 'zetaos' } });
   expect([bad.status(), await bad.json()]).toStrictEqual([400, { error: 'bad_request' }]);
   // The desktop dev app's platform: taken outside Vercel (refused on Vercel, step 71b2).
   const desk = await request.post(path, { headers: from, data: { ...body, platform: 'browser' } });

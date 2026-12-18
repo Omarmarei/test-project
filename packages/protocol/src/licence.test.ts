@@ -85,9 +85,9 @@ describe('the limits and lists', () => {
     expect(LICENCE_DEV_SEED_LABEL).toBe('lablo.licence.dev-key.v1');
   });
 
-  it("name the TVs' platforms and the desktop dev app's, while telemetry keeps the TVs' (step 71b2)", () => {
-    expect(LICENCE_PLATFORMS).toEqual(['tizen', 'webos', 'browser']);
-    expect(PLATFORMS).toEqual(['tizen', 'webos']);
+  it("name the apps' platforms and the desktop dev app's, while telemetry keeps the apps' (steps 71b2, 100a)", () => {
+    expect(LICENCE_PLATFORMS).toEqual(['tizen', 'webos', 'android', 'browser']);
+    expect(PLATFORMS).toEqual(['tizen', 'webos', 'android']);
   });
 
   it('give every state a valid token sample, and the union no other state', () => {

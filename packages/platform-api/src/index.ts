@@ -11,7 +11,7 @@ import type { PlayerEngine } from '@lablo/player';
 
 export type { DeviceTier };
 
-export type PlatformId = 'tizen' | 'webos' | 'browser';
+export type PlatformId = 'tizen' | 'webos' | 'android' | 'browser';
 
 /** What the hello screen, telemetry and tier-dependent limits know about the device. */
 export interface DeviceInfo {

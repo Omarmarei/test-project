@@ -63,7 +63,7 @@ On 2026-11-28 Omar chose three things:
    - All 14 features are in the first store build.
    - There is no Ramadan deadline.
 
-**Not chosen, not planned:** faster zapping, multiview, USB recording, new platforms, B2B, DRM, white-label.
+**Not chosen, not planned:** faster zapping, multiview, USB recording, new platforms, B2B, DRM, white-label. *(Android is planned since 2026-12-16: [PLAN-3](PLAN-3.md).)*
 
 ## 3. What exists (checked in the code at `7df8e7d`, 2026-11-28)
 - **No licensing code.** The "Entitlements seam" that PLAN.md §5 and architecture.md (lines 33 and 3002) describe was never built.

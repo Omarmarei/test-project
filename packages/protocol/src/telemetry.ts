@@ -53,7 +53,7 @@ export const telemetryEventSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('play_result'),
     at: epochMs,
-    engine: z.enum(['avplay', 'html5', 'mse']),
+    engine: z.enum(['avplay', 'html5', 'mse', 'exo']),
     container: z.enum(['ts', 'hls', 'mp4', 'mkv', 'other']),
     mode: z.enum(['live', 'vod', 'catchup']),
     /** Time to the first frame; null when nothing played. */

@@ -303,6 +303,7 @@ export const ES: Readonly<Record<MessageKey, Message>> = {
   'helper.tvs.body': 'Los televisores a los que ayuda este teléfono. Para conectarse a un televisor, Lablo debe estar abierto en él.',
   'helper.tvs.tizen': 'Televisor Samsung',
   'helper.tvs.webos': 'Televisor LG',
+  'helper.tvs.android': 'Dispositivo Android',
   'helper.tvs.added': 'Agregado: {day}',
   'helper.tvs.connect': 'Conectar',
   'helper.tvs.rename': 'Renombrar',

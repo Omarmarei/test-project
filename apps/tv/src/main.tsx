@@ -1119,7 +1119,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     // A phone's "Keep as a helper" (step 79a2): the TV asks on the alert host, behind the parental PIN where one is set.
     alerts,
     pin: { has: () => dataEngine().lockState().then((state) => state.pin), ask: (done) => parental.ask(done) },
-    tv: platform.id === 'webos' ? 'webos' : 'tizen',
+    // The desktop dev app answers as a Samsung (step 100a: every other app by its own name).
+    tv: platform.id === 'browser' ? 'tizen' : platform.id,
     // A phone kept as a helper (step 79b3a): the TV listens for it, and the backup takes it (step 98f2).
     trusted: () => {
       helperLink.start();

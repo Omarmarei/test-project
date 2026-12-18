@@ -5,12 +5,13 @@
  * Only an `https:` address counts; anything else is no link, never an error: a bad value hides one
  * link and takes no page down.
  */
-import type { Platform } from '@lablo/protocol';
+/** The TVs' stores; Android's page (`LABLO_STORE_ANDROID`) comes with RELAY step 100b. */
+export type StorePlatform = 'tizen' | 'webos';
 
-export type StorePages = Readonly<Record<Platform, string | null>>;
+export type StorePages = Readonly<Record<StorePlatform, string | null>>;
 
 /** The env names, by platform. */
-export const STORE_ENV: Readonly<Record<Platform, string>> = { tizen: 'LABLO_STORE_TIZEN', webos: 'LABLO_STORE_WEBOS' };
+export const STORE_ENV: Readonly<Record<StorePlatform, string>> = { tizen: 'LABLO_STORE_TIZEN', webos: 'LABLO_STORE_WEBOS' };
 
 /** A store's address as given, if it is an `https:` URL with a host; else null. */
 export function storePage(value: string | undefined): string | null {

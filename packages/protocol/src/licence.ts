@@ -118,9 +118,9 @@ export const AGREEMENT_LANGS = ['en', 'ar', 'fr', 'es'] as const;
 /**
  * The platforms a licence request names (step 71b2): the TVs', and the desktop dev app's `browser`,
  * which matches only licence rules naming no platform. A production server refuses `browser`, as
- * it refuses the `fake` store. Telemetry and diagnostics keep `PLATFORMS` (the TVs only).
+ * it refuses the `fake` store. Telemetry and diagnostics keep `PLATFORMS` (the apps' only).
  */
-export const LICENCE_PLATFORMS = ['tizen', 'webos', 'browser'] as const;
+export const LICENCE_PLATFORMS = ['tizen', 'webos', 'android', 'browser'] as const;
 export type LicencePlatform = (typeof LICENCE_PLATFORMS)[number];
 
 /** A voucher as the TV sends it: 12 Crockford base32 characters (no I, L, O, U), about 60 bits. */

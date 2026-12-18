@@ -15,6 +15,7 @@ import { base64UrlLength } from './wire';
 
 export type SampleSchema =
   | 'configDoc'
+  | 'tvConfigDoc'
   | 'configResponse'
   | 'pairCreateRequest'
   | 'pairCreateResponse'
@@ -199,7 +200,20 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'config.kill-id-upper', schema: 'configDoc', input: withKill({ id: 'Old' }), issues: ['invalid_format@kill.0.id'] },
   { name: 'config.kill-country-lower', schema: 'configDoc', input: withKill({ match: { countries: ['ae'] } }), issues: ['invalid_format@kill.0.match.countries.0'] },
   { name: 'config.kill-countries-empty', schema: 'configDoc', input: withKill({ match: { countries: [] } }), issues: ['too_small@kill.0.match.countries'] },
-  { name: 'config.kill-platform-unknown', schema: 'configDoc', input: withKill({ match: { platform: 'android' } }), issues: ['invalid_value@kill.0.match.platform'] },
+  { name: 'config.kill-platform-unknown', schema: 'configDoc', input: withKill({ match: { platform: 'zetaos' } }), issues: ['invalid_value@kill.0.match.platform'] },
+  { name: 'config.kill-platform-android', schema: 'configDoc', input: withKill({ match: { platform: 'android' } }), issues: [] },
+  // Step 100a: the TV's own reading takes any platform's name, so a rule for a later app matches no TV and the doc still applies.
+  { name: 'tv-config.minimal', schema: 'tvConfigDoc', input: configMinimal, issues: [] },
+  { name: 'tv-config.full', schema: 'tvConfigDoc', input: configFull, issues: [] },
+  { name: 'tv-config.kill-platform-later', schema: 'tvConfigDoc', input: withKill({ match: { platform: 'zetaos' } }), issues: [] },
+  { name: 'tv-config.kill-platform-upper', schema: 'tvConfigDoc', input: withKill({ match: { platform: 'Tizen' } }), issues: ['invalid_format@kill.0.match.platform'] },
+  { name: 'tv-config.kill-platform-too-long', schema: 'tvConfigDoc', input: withKill({ match: { platform: 'z'.repeat(17) } }), issues: ['invalid_format@kill.0.match.platform'] },
+  { name: 'tv-config.kill-platform-empty', schema: 'tvConfigDoc', input: withKill({ match: { platform: '' } }), issues: ['invalid_format@kill.0.match.platform'] },
+  { name: 'tv-config.kill-mode-unknown', schema: 'tvConfigDoc', input: withKill({ match: { platform: 'zetaos' }, mode: 'self-destruct' }), issues: ['invalid_value@kill.0.mode'] },
+  { name: 'tv-config.licence-rule-platform-later', schema: 'tvConfigDoc', input: withLicenceRule({ id: 'zeta', match: { platform: 'zetaos' }, lock: true, from: T1 }), issues: [] },
+  { name: 'tv-config.licence-web-platform-later', schema: 'tvConfigDoc', input: withWebRule({ id: 'zeta', match: { platform: 'zetaos' }, on: true }), issues: [] },
+  { name: 'tv-config.min-version-later-dropped', schema: 'tvConfigDoc', input: config({ minVersion: { tizen: '1.2.0', zetaos: '9.0.0' } }), issues: [], output: config({ minVersion: { tizen: '1.2.0' } }) },
+  { name: 'tv-config.expires-before-issued', schema: 'tvConfigDoc', input: config({ expiresAt: T0 }), issues: ['custom@expiresAt'] },
   { name: 'config.kill-message-no-ar', schema: 'configDoc', input: withKill({ message: { en: 'Update.' } }), issues: ['invalid_type@kill.0.message.ar'] },
   { name: 'config.kill-message-blank', schema: 'configDoc', input: withKill({ message: { en: '   ', ar: AR } }), issues: ['invalid_format@kill.0.message.en'] },
   // Step 94h1: French and Spanish are optional; an app before 1.1 drops them (unknown fields).
@@ -246,7 +260,9 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'config.licence-from-negative', schema: 'configDoc', input: withLicenceRule({ id: 'on', match: {}, lock: true, from: -1 }), issues: ['too_small@licence.rules.0.from'] },
   { name: 'config.licence-rule-id-upper', schema: 'configDoc', input: withLicenceRule({ id: 'LG', match: {}, lock: false }), issues: ['invalid_format@licence.rules.0.id'] },
   { name: 'config.licence-rule-country-lower', schema: 'configDoc', input: withLicenceRule({ id: 'gcc', match: { countries: ['ae'] }, lock: false }), issues: ['invalid_format@licence.rules.0.match.countries.0'] },
-  { name: 'config.licence-rule-platform-unknown', schema: 'configDoc', input: withLicenceRule({ id: 'tv', match: { platform: 'android' }, lock: false }), issues: ['invalid_value@licence.rules.0.match.platform'] },
+  { name: 'config.licence-rule-platform-unknown', schema: 'configDoc', input: withLicenceRule({ id: 'tv', match: { platform: 'zetaos' }, lock: false }), issues: ['invalid_value@licence.rules.0.match.platform'] },
+  { name: 'config.licence-web-platform-unknown', schema: 'configDoc', input: withWebRule({ id: 'tv', match: { platform: 'zetaos' }, on: true }), issues: ['invalid_value@licence.web.0.match.platform'] },
+  { name: 'config.min-version-android', schema: 'configDoc', input: config({ minVersion: { android: '1.1.0' } }), issues: [] },
   { name: 'config.licence-trial-zero', schema: 'configDoc', input: withLicence({ trialDays: 0 }), issues: ['too_small@licence.trialDays'] },
   { name: 'config.licence-trial-year', schema: 'configDoc', input: withLicence({ trialDays: 365 }), issues: [] },
   { name: 'config.licence-trial-too-long', schema: 'configDoc', input: withLicence({ trialDays: 366 }), issues: ['too_big@licence.trialDays'] },
@@ -425,7 +441,8 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'licence.check-tv-id-panel', schema: 'licenceCheckRequest', input: { ...tv, tvId: PANEL, platform: 'webos', appVersion: '1.1.0' }, issues: ['invalid_format@tvId'] },
   { name: 'licence.check-no-version', schema: 'licenceCheckRequest', input: { ...tv, platform: 'webos' }, issues: ['invalid_type@appVersion'] },
   { name: 'licence.check-browser', schema: 'licenceCheckRequest', input: { ...tv, platform: 'browser', appVersion: '1.1.0' }, issues: [] },
-  { name: 'licence.check-platform-unknown', schema: 'licenceCheckRequest', input: { ...tv, platform: 'android', appVersion: '1.1.0' }, issues: ['invalid_value@platform'] },
+  { name: 'licence.check-platform-unknown', schema: 'licenceCheckRequest', input: { ...tv, platform: 'zetaos', appVersion: '1.1.0' }, issues: ['invalid_value@platform'] },
+  { name: 'licence.check-platform-android', schema: 'licenceCheckRequest', input: { ...tv, platform: 'android', appVersion: '1.1.0' }, issues: [] },
   { name: 'licence.redeem', schema: 'licenceRedeemRequest', input: { ...tv, ...client, code: '7K3M9QZT2W4X' }, issues: [] },
   { name: 'licence.redeem-code-short', schema: 'licenceRedeemRequest', input: { ...tv, ...client, code: '7K3M9QZT2W4' }, issues: ['invalid_format@code'] },
   { name: 'licence.redeem-code-with-u', schema: 'licenceRedeemRequest', input: { ...tv, ...client, code: '7K3M9QZT2W4U' }, issues: ['invalid_format@code'] },
@@ -435,7 +452,7 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'licence.redeem-code-dashed', schema: 'licenceRedeemRequest', input: { ...tv, ...client, code: '7K3M-9QZT-2W4X' }, issues: ['invalid_format@code'] },
   { name: 'licence.household', schema: 'householdSeatRequest', input: { ...tv, ...client, ...household, label }, issues: [] },
   { name: 'licence.household-no-version', schema: 'householdSeatRequest', input: { ...tv, platform: 'tizen', ...household, label }, issues: ['invalid_type@appVersion'] },
-  { name: 'licence.household-platform-unknown', schema: 'householdSeatRequest', input: { ...tv, ...client, platform: 'android', ...household, label }, issues: ['invalid_value@platform'] },
+  { name: 'licence.household-platform-unknown', schema: 'householdSeatRequest', input: { ...tv, ...client, platform: 'zetaos', ...household, label }, issues: ['invalid_value@platform'] },
   { name: 'licence.household-no-label', schema: 'householdSeatRequest', input: { ...tv, ...client, ...household }, issues: ['invalid_type@label'] },
   { name: 'licence.household-label-plain', schema: 'householdSeatRequest', input: { ...tv, ...client, ...household, label: 'Living room' }, issues: ['invalid_type@label'] },
   { name: 'licence.household-label-ct-15', schema: 'householdSeatRequest', input: { ...tv, ...client, ...household, label: { nonce: NONCE, ct: 'c'.repeat(20) } }, issues: ['too_small@label.ct'] },
@@ -570,7 +587,8 @@ export const SAMPLES: readonly ProtocolSample[] = [
   // Telemetry (architecture.md §3.4).
   { name: 'telemetry.batch', schema: 'telemetryBatch', input: { installId: ID, platform: 'tizen', appVersion: '1.0.12', events: [event, { kind: 'later' }] }, issues: [] },
   { name: 'telemetry.batch-empty', schema: 'telemetryBatch', input: { installId: ID, platform: 'tizen', appVersion: '1.0.12', events: [] }, issues: ['too_small@events'] },
-  { name: 'telemetry.batch-platform', schema: 'telemetryBatch', input: { installId: ID, platform: 'android', appVersion: '1.0.12', events: [event] }, issues: ['invalid_value@platform'] },
+  { name: 'telemetry.batch-platform', schema: 'telemetryBatch', input: { installId: ID, platform: 'zetaos', appVersion: '1.0.12', events: [event] }, issues: ['invalid_value@platform'] },
+  { name: 'telemetry.batch-android', schema: 'telemetryBatch', input: { installId: ID, platform: 'android', appVersion: '1.1.0', events: [event] }, issues: [] },
   { name: 'telemetry.batch-version', schema: 'telemetryBatch', input: { installId: ID, platform: 'webos', appVersion: '1.0', events: [event] }, issues: ['invalid_format@appVersion'] },
   { name: 'telemetry.batch-version-long', schema: 'telemetryBatch', input: { installId: ID, platform: 'webos', appVersion: '1234.0.0', events: [event] }, issues: ['invalid_format@appVersion'] },
   { name: 'telemetry.batch-install-id', schema: 'telemetryBatch', input: { installId: KEY, platform: 'webos', appVersion: '1.0.0', events: [event] }, issues: ['invalid_format@installId'] },
@@ -582,6 +600,9 @@ export const SAMPLES: readonly ProtocolSample[] = [
     input: { kind: 'play_result', at: T0, engine: 'avplay', container: 'ts', mode: 'live', ttffMs: 1800, error: null },
     issues: [],
   },
+  // Step 100a: Android's native player.
+  { name: 'telemetry.play-exo', schema: 'telemetryEvent', input: { kind: 'play_result', at: T0, engine: 'exo', container: 'ts', mode: 'live', ttffMs: 1200, error: null }, issues: [] },
+  { name: 'telemetry.play-engine-unknown', schema: 'telemetryEvent', input: { kind: 'play_result', at: T0, engine: 'zetaplay', container: 'ts', mode: 'live', ttffMs: 1200, error: null }, issues: ['invalid_value@engine'] },
   {
     name: 'telemetry.play-error',
     schema: 'telemetryEvent',

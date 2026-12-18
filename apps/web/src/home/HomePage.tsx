@@ -16,7 +16,6 @@
  * updates.
  */
 import type { ReactNode } from 'react';
-import type { Platform } from '@lablo/protocol';
 import type { LegalLang } from '@lablo/protocol/legal';
 import { EMAIL_CONFIRM_HOURS, legalDoc } from '@lablo/protocol/legal';
 import { legalLangOf, legalPath } from '../legal/legal-lang';
@@ -24,7 +23,7 @@ import type { MessageKey } from '../phone/catalog';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
-import type { StorePages } from '../server/store-pages';
+import type { StorePages, StorePlatform } from '../server/store-pages';
 import { SiteFooter } from '../ui/SiteFooter';
 import type { NoticeShown } from '../server/site-notice';
 import { SiteHeader } from '../ui/SiteHeader';
@@ -34,7 +33,7 @@ import { SubscribeForm } from './SubscribeForm';
 import './landing.css';
 
 /** The stores in the order the page lists them: the TV's name (on "Coming soon") and the button's words. */
-const STORES: readonly { readonly platform: Platform; readonly name: MessageKey; readonly button: MessageKey }[] = [
+const STORES: readonly { readonly platform: StorePlatform; readonly name: MessageKey; readonly button: MessageKey }[] = [
   { platform: 'tizen', name: 'helper.tvs.tizen', button: 'home.store.tizen' },
   { platform: 'webos', name: 'helper.tvs.webos', button: 'home.store.webos' },
 ];
@@ -74,7 +73,7 @@ function Split({ text, last, className }: { readonly text: string; readonly last
   );
 }
 
-function Store({ lang, platform, name, button, url, main }: { readonly lang: Lang; readonly platform: Platform; readonly name: MessageKey; readonly button: MessageKey; readonly url: string | null; readonly main: boolean }): ReactNode {
+function Store({ lang, platform, name, button, url, main }: { readonly lang: Lang; readonly platform: StorePlatform; readonly name: MessageKey; readonly button: MessageKey; readonly url: string | null; readonly main: boolean }): ReactNode {
   if (url === null) {
     return (
       <li className="landing-store landing-store--soon" data-testid="home-store" data-platform={platform} data-soon="true">
