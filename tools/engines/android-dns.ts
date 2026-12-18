@@ -8,10 +8,12 @@
  *     `sysctl net.ipv4.ip_unprivileged_port_start=53`). The upstream defaults to the machine's
  *     first IPv4 resolver that isn't the guard itself.
  *
- *   pnpm android:dns check <adb serial> [--control <name>]
+ *   pnpm android:dns check <adb serial> [--control <name> [--wait <seconds>]]
  *     Fails unless every production name (`lablo.net`, the API's and the relay's hosts, and a
  *     made-up name under the domain) is unknown on the device. `--control` names a lookup that
- *     must succeed, to show the device's resolver works at all.
+ *     must succeed, to show the device's resolver works at all; `--wait` first waits that long
+ *     for it, since a device just booted has no network yet and every name is unknown then
+ *     (CI's first run, step 101b: the production names "passed" with no resolver at all).
  */
 import { spawnSync } from 'node:child_process';
 import { getServers } from 'node:dns';
@@ -50,9 +52,17 @@ async function serve(args: string[]): Promise<void> {
   process.on('SIGTERM', stop);
 }
 
-function check(args: string[]): number {
+async function check(args: string[]): Promise<number> {
   const serial = args[0];
-  if (serial === undefined || serial.startsWith('--')) throw new Error('usage: android:dns check <adb serial> [--control <name>]');
+  if (serial === undefined || serial.startsWith('--')) throw new Error('usage: android:dns check <adb serial> [--control <name> [--wait <seconds>]]');
+  const control = option(args, '--control');
+  const waitMs = Number(option(args, '--wait') ?? '0') * 1000;
+  if (control !== undefined && waitMs > 0) {
+    // The production names are checked only once the device resolves names at all.
+    const started = Date.now();
+    while (lookup(serial, control).kind !== 'resolved' && Date.now() - started < waitMs) await new Promise((resolve) => setTimeout(resolve, 2_000));
+    console.log(`control ${control}: waited ${((Date.now() - started) / 1000).toFixed(0)} s for the device's resolver`);
+  }
   let failed = 0;
   for (const name of productionNames()) {
     const seen = lookup(serial, name);
@@ -60,7 +70,6 @@ function check(args: string[]): number {
     if (!ok) failed += 1;
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${seen.kind === 'resolved' ? `resolves to ${seen.address}` : seen.kind === 'unclear' ? `unclear: ${seen.output}` : 'unknown host'}`);
   }
-  const control = option(args, '--control');
   if (control !== undefined) {
     const seen = lookup(serial, control);
     const ok = seen.kind === 'resolved';
@@ -75,8 +84,8 @@ const [command, ...rest] = process.argv.slice(2);
 if (command === 'serve') {
   await serve(rest);
 } else if (command === 'check') {
-  process.exitCode = check(rest);
+  process.exitCode = await check(rest);
 } else {
-  console.error('usage: android:dns serve [--port 53] [--upstream <ip>] | check <adb serial> [--control <name>]');
+  console.error('usage: android:dns serve [--port 53] [--upstream <ip>] | check <adb serial> [--control <name> [--wait <seconds>]]');
   process.exitCode = 2;
 }

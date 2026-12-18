@@ -123,8 +123,11 @@ export function packageAndroid(options: AndroidPackageOptions): PackageResult {
   // named with `.\`: cmd doesn't search the current folder when NoDefaultCurrentDirectoryInExePath is set.
   const windows = process.platform === 'win32';
   const run = spawnSync(windows ? '.\\gradlew.bat' : './gradlew', args, { cwd: project, encoding: 'utf8', shell: windows, env: { ...process.env, ...env } });
+  // A wrapper that never started (CI's first run, step 101b: `gradlew` without its executable bit
+  // in git) has no output at all, only the spawn's error.
+  if (run.error !== undefined) throw new Error(`gradle ${plan.tasks.join(' ')} did not start: ${run.error.message} (is platforms/android/gradlew executable in git?)`);
   if (run.status !== 0) {
-    throw new Error(`gradle ${plan.tasks.join(' ')} failed (exit ${run.status ?? 'none'}):\n${run.stdout.slice(-4000)}\n${run.stderr.slice(-4000)}`);
+    throw new Error(`gradle ${plan.tasks.join(' ')} failed (exit ${run.status ?? 'none'}):\n${(run.stdout ?? '').slice(-4000)}\n${(run.stderr ?? '').slice(-4000)}`);
   }
   mkdirSync(options.outDir, { recursive: true });
   const written: string[] = [];

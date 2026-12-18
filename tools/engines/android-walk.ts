@@ -1,0 +1,158 @@
+/**
+ * `pnpm android:walk <adb serial> <test apk> [--mock <origin>] [--out <folder>]`: the Android
+ * emulator walk (RELAY step 101b; src/android-walk.ts says what it checks). It installs the test
+ * copy, clears its data, lets the device reach the mock provider over `adb reverse`, opens the app,
+ * finds its WebView's DevTools socket and forwards it, then walks setup to the live screen.
+ *
+ * It writes `report.json`, the steps' screenshots and the app's logcat to the out folder (default
+ * `artifacts/android`) and fails unless every check passed. Needs adb on PATH, `pnpm mock` running
+ * at `--mock` (default http://127.0.0.1:8080), and the emulator started behind `pnpm android:dns
+ * serve` (CI's `android-emulator` job does all of it; docs/runbooks/android-build.md by hand).
+ */
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import type { AndroidRun, MockSource } from './src/android-walk';
+import { ACTIVITY, TEST_APP_ID, WALK_PAGE, appUrl, devtoolsRefused, devtoolsSocket, evaluateAndroidRun, forwardedPort, pidOf, runAndroidWalk, typedLink } from './src/android-walk';
+import type { CdpClient } from './src/cdp';
+import { connectToPage, waitForDevtools } from './src/cdp';
+import { delay } from './src/scenario';
+
+/** The app's own logcat tags (MainActivity.kt), its crashes, and the WebView's. */
+const LOG_TAGS = ['LabloConsole:*', 'LabloNet:*', 'LabloKeys:*', 'AndroidRuntime:*', 'chromium:*', '*:S'];
+
+function option(args: readonly string[], name: string): string | undefined {
+  const at = args.indexOf(name);
+  return at === -1 ? undefined : args[at + 1];
+}
+
+function adb(serial: string, args: readonly string[], timeoutMs = 60_000): { ok: boolean; out: string } {
+  const run = spawnSync('adb', ['-s', serial, ...args], { encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 });
+  return { ok: run.status === 0, out: `${run.stdout ?? ''}${run.stderr ?? ''}` };
+}
+
+/** Runs an adb command that must succeed. */
+function must(serial: string, what: string, args: readonly string[], timeoutMs?: number): string {
+  const run = adb(serial, args, timeoutMs);
+  if (!run.ok) throw new Error(`${what} failed: ${run.out.trim()}`);
+  return run.out;
+}
+
+/** The device's screen as PNG bytes. */
+function screencap(serial: string): Buffer {
+  const run = spawnSync('adb', ['-s', serial, 'exec-out', 'screencap', '-p'], { timeout: 30_000, maxBuffer: 64 * 1024 * 1024 });
+  if (run.status !== 0) throw new Error(`screencap failed: ${run.stderr.toString().trim()}`);
+  return run.stdout;
+}
+
+/**
+ * Connects to the page, trying again: the first request after `/json/version` once failed on
+ * the WebView's forwarded socket ("fetch failed", leg 675).
+ */
+async function connect(port: number): Promise<CdpClient> {
+  let last: unknown = null;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      return await connectToPage(port);
+    } catch (error) {
+      last = error;
+      await delay(1_000);
+    }
+  }
+  throw last instanceof Error ? last : new Error(String(last));
+}
+
+/** Polls `read` until it gives a value or the time is up. */
+async function until<T>(what: string, read: () => T | null, timeoutMs: number): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = read();
+    if (value !== null) return value;
+    await delay(500);
+  }
+  throw new Error(`${what}: nothing after ${timeoutMs / 1000} s`);
+}
+
+async function main(): Promise<number> {
+  const [serial, apk, ...rest] = process.argv.slice(2);
+  if (serial === undefined || apk === undefined || serial.startsWith('--') || apk.startsWith('--')) {
+    console.error('usage: android:walk <adb serial> <test apk> [--mock http://127.0.0.1:8080] [--out artifacts/android]');
+    return 2;
+  }
+  const mock = option(rest, '--mock') ?? 'http://127.0.0.1:8080';
+  const out = path.resolve(option(rest, '--out') ?? 'artifacts/android');
+  mkdirSync(out, { recursive: true });
+  const mockPort = new URL(mock).port === '' ? '80' : new URL(mock).port;
+  const started = Date.now();
+  let devPort: number | null = null;
+  let run: AndroidRun | null = null;
+  let source: MockSource | null = null;
+  const failures: string[] = [];
+  try {
+    must(serial, 'installing the test copy', ['install', '-r', apk], 180_000);
+    must(serial, "clearing the app's data", ['shell', 'pm', 'clear', TEST_APP_ID]);
+    must(serial, 'adb reverse to the mock', ['reverse', `tcp:${mockPort}`, `tcp:${mockPort}`]);
+    const answer = await fetch(`${mock}/__lab/source`);
+    if (!answer.ok) throw new Error(`the mock's /__lab/source answered ${answer.status}`);
+    source = (await answer.json()) as MockSource;
+    console.log(`mock: ${source.live} live channels, ${source.items} entries`);
+
+    let opened: { readonly pid: number; readonly browser: string } | null = null;
+    for (let attempt = 1; opened === null; attempt += 1) {
+      must(serial, 'opening the app', ['shell', 'am', 'start', '-n', `${TEST_APP_ID}/${ACTIVITY}`, '--es', 'page', `'${WALK_PAGE}'`]);
+      const pid = await until('the app process', () => pidOf(adb(serial, ['shell', 'pidof', TEST_APP_ID]).out), 30_000);
+      const socket = await until("the WebView's DevTools socket", () => devtoolsSocket(adb(serial, ['shell', 'cat', '/proc/net/unix']).out, pid), 30_000);
+      devPort = forwardedPort(must(serial, 'forwarding DevTools', ['forward', 'tcp:0', `localabstract:${socket}`]));
+      if (devPort === null) throw new Error('adb forward named no port');
+      try {
+        opened = { pid, browser: (await waitForDevtools(devPort, 30_000)).Browser };
+      } catch (error) {
+        // Only WebView's own "Cannot start http server for devtools", and only once: a new process brings it back.
+        if (attempt > 1 || !devtoolsRefused(adb(serial, ['logcat', '-d', '-v', 'time', 'chromium:E', '*:S']).out, pid)) throw error;
+        console.log(`DevTools never started in process ${pid} (WebView: "Cannot start http server for devtools"); the app's data cleared and the app opened again`);
+        adb(serial, ['forward', '--remove', `tcp:${devPort}`]);
+        devPort = null;
+        must(serial, "clearing the app's data", ['shell', 'pm', 'clear', TEST_APP_ID]);
+      }
+    }
+    if (devPort === null) throw new Error('DevTools has no forwarded port');
+    console.log(`DevTools: ${opened.browser} on port ${devPort} (process ${opened.pid})`);
+
+    const client = await connect(devPort);
+    try {
+      for (const domain of ['Page', 'Runtime', 'Console', 'Log']) await client.send(`${domain}.enable`);
+      run = await runAndroidWalk(client, appUrl(WALK_PAGE), typedLink(source.m3u), {
+        bootTimeoutMs: 90_000,
+        keyTimeoutMs: 15_000,
+        loadTimeoutMs: 180_000,
+        liveTimeoutMs: 45_000,
+        screenshot: (screen) => path.join(out, `android-${screen}.png`),
+        capture: () => screencap(serial),
+        save: (file, png) => writeFileSync(file, png),
+      });
+    } finally {
+      client.close();
+    }
+    failures.push(...evaluateAndroidRun(run, source));
+  } catch (error) {
+    // Node's fetch says only "fetch failed": the socket's own error is its cause.
+    const cause = error instanceof Error && error.cause instanceof Error ? ` (${error.cause.message})` : '';
+    failures.push(`${error instanceof Error ? error.message : String(error)}${cause}`);
+  } finally {
+    writeFileSync(path.join(out, 'logcat.txt'), adb(serial, ['logcat', '-d', '-v', 'time', ...LOG_TAGS]).out);
+    if (devPort !== null) adb(serial, ['forward', '--remove', `tcp:${devPort}`]);
+    adb(serial, ['reverse', '--remove', `tcp:${mockPort}`]);
+    adb(serial, ['shell', 'am', 'force-stop', TEST_APP_ID]);
+  }
+
+  writeFileSync(path.join(out, 'report.json'), `${JSON.stringify({ serial, apk, source, failures, run, durationMs: Date.now() - started }, null, 2)}\n`);
+  for (const step of run?.steps ?? []) console.log(`${step.met ? 'ok  ' : 'FAIL'} ${step.label} (${(step.ms / 1000).toFixed(1)} s)`);
+  if (failures.length > 0) {
+    console.error(`android walk: ${failures.length} failure(s):\n${failures.map((failure) => `  - ${failure}`).join('\n')}`);
+    return 1;
+  }
+  console.log(`android walk: setup to the live screen on WebView 66 in ${((Date.now() - started) / 1000).toFixed(0)} s; report in ${path.relative(process.cwd(), out)}`);
+  return 0;
+}
+
+process.exitCode = await main();

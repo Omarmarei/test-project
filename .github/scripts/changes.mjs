@@ -4,11 +4,12 @@
 // code its tests play, ingest or serve does;
 // web when the backend or the packages it shares with the TV do; relay when the relay or the
 // packages it imports do (step 77a); admin when the admin panel or what it imports does (step
-// 94a5); verify's TV e2e parts when anything it loads does (step 78ci).
+// 94a5); verify's TV e2e parts when anything it loads does (step 78ci); the two Android jobs when
+// the shell or the web app inside it can change (step 101b).
 //
 //   node .github/scripts/changes.mjs <file listing the changed paths, one per line>
 //
-// prints `code=…`, `engines=…`, `media=…`, `web=…`, `relay=…`, `admin=…` and `tv=…` lines (true or false)
+// prints `code=…`, `engines=…`, `media=…`, `web=…`, `relay=…`, `admin=…`, `tv=…` and `android=…` lines (true or false)
 // for $GITHUB_OUTPUT.
 // `test/ci-changes.test.ts` runs it on recorded pull requests.
 
@@ -77,9 +78,17 @@ const NOT_TV =
   /^apps\/(web|relay|admin)\/|^e2e\/[a-z0-9-]+-api\.spec\.ts$|^e2e\/((relay-|helper-)?no-plaintext|backup-logins)\.spec\.ts$|^e2e\/(api-front|remote-relay|relay-wire|web-rows)\.ts$|-media\.spec\.ts$|\.test\.tsx?$|^test\/|^vitest(\.[a-z-]+)?\.config\.ts$|^playwright\.(web|admin)\.config\.ts$/;
 
 /**
+ * The Android jobs (step 101b: `android` builds, tests and lints the shell; `android-emulator`
+ * walks the test copy on the API 28 TV emulator against the mock): the shell, the web app it
+ * carries (the TV app, the packages, the build's configs), the build and the walk's harness, and
+ * the mock the walk sets up against.
+ */
+const ANDROID = /^platforms\/android\/|^apps\/(tv|mock-provider)\/|^packages\/[^/]+\/src\/|^tools\/(engines|build|fonts)\/|^tv-(defines|css)\.config\.ts$/;
+
+/**
  * The jobs `files` (paths from the repository's root) need.
  * @param {readonly string[]} files
- * @returns {{ code: boolean, engines: boolean, media: boolean, web: boolean, relay: boolean, admin: boolean, tv: boolean }}
+ * @returns {{ code: boolean, engines: boolean, media: boolean, web: boolean, relay: boolean, admin: boolean, tv: boolean, android: boolean }}
  */
 export function jobsFor(files) {
   // Not docs; then not tests either (what ends up in a build or a tool).
@@ -95,6 +104,7 @@ export function jobsFor(files) {
     relay: any(code, RELAY),
     admin: any(code, ADMIN),
     tv: code.some((f) => !NOT_TV.test(f)),
+    android: any(source, ANDROID),
   };
 }
 
