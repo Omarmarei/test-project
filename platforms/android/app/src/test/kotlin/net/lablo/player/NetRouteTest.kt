@@ -60,6 +60,7 @@ class NetRouteTest {
                 ex.responseHeaders.add("ETag", "\"v2\"")
                 ex.responseHeaders.add("Set-Cookie", "PHPSESSID=1")
                 ex.responseHeaders.add("X-Lablo-Status", "999")
+                ex.responseHeaders.add("Clear-Site-Data", "\"storage\"")
                 ex.responseHeaders.add("Content-Type", "audio/x-mpegurl; charset=utf-8")
                 if (ex.requestMethod == "HEAD") return ex.sendResponseHeaders(200, -1)
                 send(ex, 200, "#EXTM3U\n".toByteArray())
@@ -124,7 +125,8 @@ class NetRouteTest {
         // The provider's own `X-Lablo-Status` is replaced; its cookie and type stay here.
         assertEquals("200", answer.headers[NetRules.STATUS])
         assertEquals(base() + "/list.m3u", answer.headers[NetRules.FINAL_URL])
-        assertFalse(answer.headers.keys.any { it.equals("Set-Cookie", true) || it.equals("Content-Type", true) })
+        // Served on the app's own origin, `Clear-Site-Data` would wipe its storage.
+        assertFalse(answer.headers.keys.any { it.equals("Set-Cookie", true) || it.equals("Content-Type", true) || it.equals("Clear-Site-Data", true) })
         assertNull(answer.headers[NetRules.ERROR])
         assertEquals("#EXTM3U\n", answer.text())
         val asked = seen.single().third
@@ -132,6 +134,16 @@ class NetRouteTest {
         assertEquals("WebView 66", asked["user-agent"])
         assertNull(asked["cookie"])
         assertNull(asked["referer"])
+    }
+
+    @Test
+    fun aHeaderValueOkHttpWouldRefuseIsLeftOutNotAFailure() {
+        val answer = get("/list.m3u", mapOf("If-None-Match" to "\"v\u00e9\"", "Accept" to "*/*"))
+        assertEquals(200, answer.status)
+        assertEquals("#EXTM3U\n", answer.text())
+        val asked = seen.single().third
+        assertNull(asked["if-none-match"])
+        assertEquals("*/*", asked["accept"])
     }
 
     @Test

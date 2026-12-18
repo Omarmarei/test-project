@@ -1,7 +1,6 @@
 package net.lablo.player
 
 import java.io.ByteArrayInputStream
-import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
@@ -43,13 +42,14 @@ internal class NetRoute(private val client: OkHttpClient, private val userAgent:
     fun answer(method: String, address: String?, requestHeaders: Map<String, String>): RouteAnswer {
         if (method != "GET" && method != "HEAD") return failure(405, "method", "only GET and HEAD")
         val url = NetRules.target(address) ?: return failure(400, "refused", "not an http or https address")
-        val request = Request.Builder().url(url).method(method, null)
-        val forwarded = NetRules.forwarded(requestHeaders)
-        for ((name, value) in forwarded) request.header(name, value)
-        if (userAgent != null && forwarded.keys.none { it.equals("User-Agent", ignoreCase = true) }) request.header("User-Agent", userAgent)
+        // Everything that can throw, inside: an exception on WebView's thread would end the app.
         val response = try {
+            val request = Request.Builder().url(url).method(method, null)
+            val forwarded = NetRules.forwarded(requestHeaders)
+            for ((name, value) in forwarded) request.header(name, value)
+            if (userAgent != null && forwarded.keys.none { it.equals("User-Agent", ignoreCase = true) }) request.header("User-Agent", userAgent)
             client.newCall(request.build()).execute()
-        } catch (e: IOException) {
+        } catch (e: Exception) {
             return failure(502, "net", "net-error: ${e.javaClass.simpleName}")
         }
         val code = response.code

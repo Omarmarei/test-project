@@ -2,6 +2,8 @@ package net.lablo.player
 
 import java.net.MalformedURLException
 import java.net.URL
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * The native network route's rules (`/net/?u=`, ADR-020), kept free of Android classes so the
@@ -26,21 +28,26 @@ internal object NetRules {
     val FORWARDED = listOf("If-None-Match", "If-Modified-Since", "Range", "Accept", "User-Agent")
 
     /**
-     * Response headers that stay here: the connection's own (hop-by-hop), cookies (the page's
-     * requests send none), the type (the response's MIME type and charset carry it), and any
-     * provider header named like ours, which the route sets itself.
+     * The only response headers the page sees, by name in lower case: a refresh's validators, the
+     * length, a range's, caching, and a busy server's wait. The provider's answer is served on the
+     * app's own origin, so anything else stays here: `Clear-Site-Data` would wipe the app's
+     * storage, and cookies, `Link`, `Refresh`, the security policies, CORS and `Service-Worker-*`
+     * are not a provider's to set for us. The type travels as the response's MIME type and charset;
+     * the route's own `X-Lablo-*` headers are added after.
      */
-    private val DROPPED = setOf(
-        "connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection",
-        "te", "trailer", "transfer-encoding", "upgrade", "set-cookie", "set-cookie2", "content-type",
+    private val PASSED = setOf(
+        "etag", "last-modified", "content-length", "content-range", "accept-ranges",
+        "cache-control", "expires", "date", "age", "retry-after",
     )
 
     /**
      * The address `?u=` names, if the route may open it: http and https only, never the shell's
      * own host. Anything else (`file:`, `content:`, `jar:`, `ftp:`) would let a playlist's picture
-     * or guide address read the app's own files or reach past the network.
+     * or guide address read the app's own files or reach past the network. Read by Java's parser
+     * (which refuses an empty host) and by OkHttp's own, so OkHttp never meets an address it would
+     * throw on: an exception on WebView's thread would end the app.
      */
-    fun target(address: String?): URL? {
+    fun target(address: String?): HttpUrl? {
         if (address == null) return null
         val url = try {
             URL(address)
@@ -48,20 +55,23 @@ internal object NetRules {
             return null
         }
         if (url.protocol != "http" && url.protocol != "https") return null
-        if (url.host.isNullOrEmpty() || url.host.equals(OWN_HOST, ignoreCase = true)) return null
-        return url
+        if (url.host.isNullOrEmpty()) return null
+        val parsed = address.toHttpUrlOrNull() ?: return null
+        return if (parsed.host.equals(OWN_HOST, ignoreCase = true)) null else parsed
     }
 
-    /** The request headers the route forwards, matched without regard to case. */
+    /**
+     * The request headers the route forwards, matched without regard to case; a value OkHttp
+     * would refuse (outside printable ASCII and tab) is left out rather than failing the request.
+     */
     fun forwarded(headers: Map<String, String>): Map<String, String> =
-        headers.filterKeys { name -> FORWARDED.any { it.equals(name, ignoreCase = true) } }
+        headers.filter { (name, value) -> FORWARDED.any { it.equals(name, ignoreCase = true) } && value.all { it == '\t' || it in ' '..'~' } }
 
-    /** The provider's response headers the page sees, each name's values joined as HTTP joins them. */
+    /** The provider's response headers the page sees (`PASSED` only), each name's values joined as HTTP joins them. */
     fun passed(headers: Map<String, List<String>>): Map<String, String> {
         val out = LinkedHashMap<String, String>()
         for ((name, values) in headers) {
-            val lower = name.lowercase()
-            if (lower in DROPPED || lower.startsWith("x-lablo-") || values.isEmpty()) continue
+            if (name.lowercase() !in PASSED || values.isEmpty()) continue
             out[name] = values.joinToString(", ")
         }
         return out

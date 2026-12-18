@@ -30,6 +30,9 @@ class NetRulesTest {
             // The shell's own host: its assets and this route (step 101d).
             "https://appassets.androidplatform.net/net/?u=http%3A%2F%2Fp.example%2F",
             "http://APPASSETS.androidplatform.net/assets/web/index.html",
+            // Java's parser takes these; OkHttp's would throw on them, on WebView's thread.
+            "http://exa mple.com/list.m3u",
+            "http://p.example:99999/list.m3u",
         )) {
             assertNull("opened $address", NetRules.target(address))
         }
@@ -57,6 +60,8 @@ class NetRulesTest {
             ),
             NetRules.forwarded(headers),
         )
+        // A value OkHttp would refuse is left out, not sent and not a failure.
+        assertEquals(mapOf("Accept" to "*/*\t"), NetRules.forwarded(mapOf("If-None-Match" to "\"v\u00e9\"", "Range" to "bytes=0-\u0001", "Accept" to "*/*\t")))
     }
 
     @Test
@@ -67,29 +72,43 @@ class NetRulesTest {
     }
 
     @Test
-    fun passesTheProvidersHeadersButNotTheConnectionsCookiesTypeOrOurs() {
+    fun passesOnlyTheHeadersThePageReadsNeverOnesThatActOnOurOrigin() {
         val passed = NetRules.passed(
             mapOf(
                 "ETag" to listOf("\"v2\""),
                 "Last-Modified" to listOf("Thu, 01 Jan 2026 00:00:00 GMT"),
-                "Content-Length" to listOf("1234"),
+                "content-length" to listOf("1234"),
+                "Content-Range" to listOf("bytes 0-99/1234"),
                 "Cache-Control" to listOf("no-cache", "max-age=0"),
-                "Connection" to listOf("keep-alive"),
-                "Keep-Alive" to listOf("timeout=5"),
-                "Transfer-Encoding" to listOf("chunked"),
+                "Retry-After" to listOf("30"),
+                // Served on the app's own origin, these would act on it: wipe its storage, set its
+                // cookies, preload, reload, or widen what it may load.
+                "Clear-Site-Data" to listOf("\"storage\""),
                 "Set-Cookie" to listOf("PHPSESSID=1"),
+                "Link" to listOf("<https://p.example/x.js>; rel=preload"),
+                "Refresh" to listOf("0; url=https://p.example/"),
+                "Content-Security-Policy" to listOf("default-src *"),
+                "Access-Control-Allow-Origin" to listOf("*"),
+                "Service-Worker-Allowed" to listOf("/"),
+                "Timing-Allow-Origin" to listOf("*"),
+                // The connection's own, the type (the MIME type carries it), and ours.
+                "Connection" to listOf("keep-alive"),
+                "Transfer-Encoding" to listOf("chunked"),
                 "Content-Type" to listOf("audio/x-mpegurl"),
                 "X-Lablo-Status" to listOf("200"),
                 "x-lablo-error" to listOf("net"),
-                "X-Empty" to emptyList(),
+                "Server" to listOf("nginx"),
+                "Age" to emptyList(),
             ),
         )
         assertEquals(
             mapOf(
                 "ETag" to "\"v2\"",
                 "Last-Modified" to "Thu, 01 Jan 2026 00:00:00 GMT",
-                "Content-Length" to "1234",
+                "content-length" to "1234",
+                "Content-Range" to "bytes 0-99/1234",
                 "Cache-Control" to "no-cache, max-age=0",
+                "Retry-After" to "30",
             ),
             passed,
         )

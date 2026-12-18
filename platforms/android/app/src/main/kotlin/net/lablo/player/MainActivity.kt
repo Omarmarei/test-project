@@ -379,8 +379,13 @@ class MainActivity : Activity() {
                 }
             }
         }
-        val answer = route.answer(request.method, target, request.requestHeaders)
-        return WebResourceResponse(answer.mime, answer.charset, answer.status, answer.reason, answer.headers, answer.body)
+        // `NetRoute` catches its own exceptions; this is the last guard, since one thrown here would end the app.
+        return try {
+            val answer = route.answer(request.method, target, request.requestHeaders)
+            WebResourceResponse(answer.mime, answer.charset, answer.status, answer.reason, answer.headers, answer.body)
+        } catch (e: RuntimeException) {
+            WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", mapOf(NetRules.ERROR to "net"), ByteArrayInputStream("net-error: ${e.javaClass.simpleName}".toByteArray()))
+        }
     }
 
     private fun text(code: Int, reason: String, body: String) =
