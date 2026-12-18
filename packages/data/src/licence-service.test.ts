@@ -1487,6 +1487,30 @@ describe('LicenceService: the payment start (decision 20, step 90b1)', () => {
     expect(t.sent).toEqual([]);
   });
 
+  it('Task 10: the box’s agreement goes last; none given, the terms this TV agreed to last (`tv.answers`); a broken one sends nothing', async () => {
+    const box = { version: '2026-12-16', lang: 'fr', at: 1_797_000_000_000 };
+    const t = await ready();
+    expect(await t.service.paymentStart({ base: BASE, product: 'upgrade', agreed: box })).toEqual({ ok: true });
+    const body = JSON.parse(t.sent[0]!.body!) as Record<string, unknown>;
+    expect(Object.keys(body)).toEqual(['tvId', 'secret', 'householdId', 'auth', 'product', 'agreed']);
+    expect(body['agreed']).toEqual(box);
+    expect(paymentStartRequestSchema.safeParse(body).success).toBe(true);
+    // None given: the kept one, without what only the TV keeps.
+    const k = await ready();
+    await put(k.factory, TV_ANSWERS_KEY, { v: 1, agreed: { version: '2026-12-16', lang: 'ar', at: 1_796_000_000_000, sentFor: 'x' } });
+    expect(await k.service.paymentStart({ base: BASE })).toEqual({ ok: true });
+    expect((JSON.parse(k.sent[0]!.body!) as Record<string, unknown>)['agreed']).toEqual({ version: '2026-12-16', lang: 'ar', at: 1_796_000_000_000 });
+    // None kept either: none sent.
+    const n = await ready();
+    expect(await n.service.paymentStart({ base: BASE })).toEqual({ ok: true });
+    expect(Object.keys(JSON.parse(n.sent[0]!.body!) as Record<string, unknown>)).not.toContain('agreed');
+    const b = await ready();
+    for (const agreed of [{ ...box, version: '16-12-2026' }, { ...box, lang: 'de' }, { ...box, at: 1.5 }, { ...box, at: -1 }, { ...box, version: '2026-12-16"' }]) {
+      await expect(b.service.paymentStart({ base: BASE, agreed }), JSON.stringify(agreed)).rejects.toThrow(TypeError);
+    }
+    expect(b.sent).toEqual([]);
+  });
+
   it('a kept code with no key (a restore’s): its key derived once and kept, then the start posted', async () => {
     const t = await ready(undefined, { code: CODES[0] });
     expect(await t.service.paymentStart({ base: BASE })).toEqual({ ok: true });
@@ -1516,6 +1540,8 @@ describe('LicenceService: the payment start (decision 20, step 90b1)', () => {
       [{ status: 200, body: '{}' }, 'status'],
       [{ status: 403, body: JSON.stringify({ error: 'not_offered' }) }, 'not-offered'],
       [{ status: 403, body: JSON.stringify({ error: 'not-offered' }) }, 'status'],
+      // Task 10: the terms now published weren't what the TV sent.
+      [{ status: 403, body: JSON.stringify({ error: 'agree_first' }) }, 'agree'],
       [{ status: 403 }, 'status'],
       ['offline', 'network'],
     ];
@@ -1570,6 +1596,19 @@ describe('LicenceService: Samsung’s lists’ CheckValues (step 76a1)', () => {
     expect(samsungListRequestSchema.safeParse(body).success).toBe(true);
     // No household needed, none derived.
     expect(t.keyed).toEqual([]);
+  });
+
+  it('Task 10: the product list carries the terms this TV agreed to last (`tv.answers`), the purchase list never; the server’s `agree_first` is `agree`', async () => {
+    const t = await ready();
+    await put(t.factory, TV_ANSWERS_KEY, { v: 1, agreed: { version: '2026-12-16', lang: 'es', at: 1_796_000_000_000, sentFor: null } });
+    expect(await t.service.samsungList({ base: BASE, list: 'products', country: 'AE' })).toEqual({ ok: true, ...KEYED });
+    expect(Object.keys(sentBody(t))).toEqual(['tvId', 'secret', 'country', 'list', 'agreed']);
+    expect(sentBody(t)['agreed']).toEqual({ version: '2026-12-16', lang: 'es', at: 1_796_000_000_000 });
+    expect(samsungListRequestSchema.safeParse(sentBody(t)).success).toBe(true);
+    expect(await t.service.samsungList({ base: BASE, list: 'purchases', country: 'AE', page: 1 })).toEqual({ ok: true, ...KEYED });
+    expect(Object.keys(sentBody(t, 1))).not.toContain('agreed');
+    const r = await ready(() => ({ status: 403, body: JSON.stringify({ error: 'agree_first' }) }));
+    expect(await r.service.samsungList({ base: BASE, list: 'products', country: 'AE' })).toEqual({ ok: false, failure: 'agree' });
   });
 
   it('needs no household for the product list', async () => {
@@ -1862,6 +1901,18 @@ describe('LicenceService: a purchase and a voucher (step 74a2)', () => {
     expect([t.codes, t.keyed]).toEqual([[], []]);
     expect(await kv(t.factory, LICENCE_TOKEN_KEY)).toEqual(JSON.parse(licensed().body as string));
     expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toEqual(kept);
+  });
+
+  it('Task 10: a purchase with the box’s agreement sends it last; a broken one is refused on the TV', async () => {
+    const t = await ready();
+    const agreed = { version: '2026-12-16', lang: 'en', at: 1_797_000_000_000 };
+    await t.service.run({ ...REQUEST, purchase: { ...PURCHASE, agreed } });
+    const body = JSON.parse(t.sent[0]!.body!) as Record<string, unknown>;
+    expect(Object.keys(body)).toEqual(['tvId', 'secret', 'platform', 'appVersion', 'householdId', 'auth', 'country', 'store', 'product', 'receipt', 'agreed']);
+    expect(body['agreed']).toEqual(agreed);
+    expect(purchaseRequestSchema.safeParse(body).success).toBe(true);
+    await expect(t.service.run({ ...REQUEST, purchase: { ...PURCHASE, agreed: { ...agreed, lang: 'xx' } } })).rejects.toThrow(TypeError);
+    expect(t.sent).toHaveLength(1);
   });
 
   it('buys in Samsung’s store too, a One, and the upgrade from One to Home', async () => {

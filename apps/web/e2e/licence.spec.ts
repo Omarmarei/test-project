@@ -4,6 +4,7 @@ import type { LicenceTokenDoc } from '@lablo/protocol';
 import { LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema, licenceTokenResponseSchema, seatListResponseSchema } from '@lablo/protocol';
 import { E2E_PAYMENTWALL_ENV } from '../test/web-db';
 import { expect, sql, test } from './support';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 
 /**
  * The licence over HTTP (RELAY steps 71b1, 71b2, 71c1 and 71c2) against `next start`: scripted TVs,
@@ -242,7 +243,7 @@ test('Paymentwall’s pingback licenses the household, then refunds it (step 71c
 
 test('a website order: its code is unknown until Paymentwall’s pingback pays it, a TV redeems it (a Home), and the refund closes it (step 78w2)', async ({ request, address }) => {
   // The buy page's calls: same origin, so no CORS header; priced by the geo header's country.
-  const ordered = await request.post('/v1/licence/order', { headers: { 'x-forwarded-for': address, 'x-vercel-ip-country': 'SA' }, data: { product: 'home', lang: 'ar' } });
+  const ordered = await request.post('/v1/licence/order', { headers: { 'x-forwarded-for': address, 'x-vercel-ip-country': 'SA' }, data: { product: 'home', lang: 'ar', terms: TERMS_VERSION } });
   expect([ordered.status(), ordered.headers()['cache-control'], ordered.headers()['access-control-allow-origin']]).toStrictEqual([201, 'no-store', undefined]);
   const order = (await ordered.json()) as { order: string; code: string; amount: string; currency: string; widget: string };
   expect(order).toMatchObject({ amount: '94.00', currency: 'SAR' });
@@ -251,7 +252,7 @@ test('a website order: its code is unknown until Paymentwall’s pingback pays i
   expect([widget.searchParams.get('key'), widget.searchParams.get('uid'), widget.searchParams.get('ag_external_id'), widget.searchParams.get('lang')]).toStrictEqual([E2E_PAYMENTWALL_ENV.PAYMENTWALL_PROJECT_KEY, order.order, 'LABLO_HOME', 'ar']);
   // Decision 20: the website never sells an upgrade, nor the old products.
   for (const product of ['upgrade', 'pass', 'lifetime']) {
-    const refused = await request.post('/v1/licence/order', { headers: { 'x-forwarded-for': address, 'x-vercel-ip-country': 'SA' }, data: { product, lang: 'ar' } });
+    const refused = await request.post('/v1/licence/order', { headers: { 'x-forwarded-for': address, 'x-vercel-ip-country': 'SA' }, data: { product, lang: 'ar', terms: TERMS_VERSION } });
     expect(refused.status(), product).toBe(400);
   }
   const back = new URL(widget.searchParams.get('success_url')!);

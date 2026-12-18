@@ -211,6 +211,18 @@ export interface LicencePurchase {
   product: LicenceProduct;
   /** The store's own reference: Samsung's invoice id, the fake store's receipt (`storeRef`). */
   receipt: string;
+  /** The terms the buyer agreed to in the box beside the pay button (Task 10); none: none sent. */
+  agreed?: LicenceAgreed;
+}
+
+/**
+ * What a buyer agreed to (Task 10): the terms' version (`YYYY-MM-DD`), the language read (one of
+ * `AGREEMENT_LANGS`) and when, on this TV's clock (whole milliseconds).
+ */
+export interface LicenceAgreed {
+  version: string;
+  lang: string;
+  at: number;
 }
 
 /** A seat list's request (step 73b1). */
@@ -257,6 +269,12 @@ export interface LicencePaymentStartRequest {
    * refuses with 409, `conflict`, to a code that holds no One or holds a Home). Absent: none sent.
    */
   product?: LicenceProduct;
+  /**
+   * The box beside the pay button (Task 10). Absent ("Buy on your phone", whose page has its own
+   * box): the terms this TV agreed to last (`tv.answers`), if any. The server refuses a start
+   * without the terms now published (`agree`).
+   */
+  agreed?: LicenceAgreed;
 }
 
 /**
@@ -321,10 +339,11 @@ export type LicenceLinkProgress =
  * voucher (`unknown`: no household has the code, the seat is gone, no such voucher), a used
  * voucher (`used`, a 409), a website code locked to another country (`country`, a voucher's 403,
  * step 90e), a blocked TV (`blocked`, a 403 `{ error: 'blocked' }` at any route, step 94c4), a country
- * where Lablo isn't offered (`not-offered`, a 403 `{ error: 'not_offered' }`), a long
+ * where Lablo isn't offered (`not-offered`, a 403 `{ error: 'not_offered' }`), a payment start or
+ * Samsung's product list without the terms now published (`agree`, a 403 `{ error: 'agree_first' }`), a long
  * answer, a bad token, or storage that can't keep the TV's key or its household.
  */
-export type LicenceFailure = 'network' | 'timeout' | 'status' | 'rate' | 'refused' | 'conflict' | 'unknown' | 'used' | 'country' | 'expired' | 'replaced' | 'blocked' | 'not-offered' | 'too-large' | 'bad-token' | 'storage';
+export type LicenceFailure = 'network' | 'timeout' | 'status' | 'rate' | 'refused' | 'conflict' | 'unknown' | 'used' | 'country' | 'expired' | 'replaced' | 'blocked' | 'not-offered' | 'agree' | 'too-large' | 'bad-token' | 'storage';
 
 /** Where the state's token came from: this check, the cache, or none. */
 export type LicenceTokenSource = 'fresh' | 'cached' | 'none';
@@ -427,8 +446,28 @@ const COUNTRY = /^[A-Z]{2}$/;
 /** Whether `purchase` is a store's country, a store that posts receipts, a product and a receipt. */
 function isPurchase(purchase: unknown): purchase is LicencePurchase {
   if (typeof purchase !== 'object' || purchase === null) return false;
-  const { country, store, product, receipt } = purchase as Partial<LicencePurchase>;
-  return COUNTRY.exec(country as string) !== null && PURCHASE_STORES.indexOf(store!) !== -1 && LICENCE_PRODUCTS.indexOf(product!) !== -1 && storeRef.safeParse(receipt).success;
+  const { country, store, product, receipt, agreed } = purchase as Partial<LicencePurchase>;
+  return COUNTRY.exec(country as string) !== null && PURCHASE_STORES.indexOf(store!) !== -1 && LICENCE_PRODUCTS.indexOf(product!) !== -1 && storeRef.safeParse(receipt).success && (agreed === undefined || isAgreed(agreed));
+}
+
+/** Whether `agreed` is a version, one of `AGREEMENT_LANGS` and a time, so that none needs escaping. */
+function isAgreed(agreed: unknown): agreed is LicenceAgreed {
+  if (typeof agreed !== 'object' || agreed === null) return false;
+  const { version, lang, at } = agreed as Partial<LicenceAgreed>;
+  return typeof version === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(version) && AGREEMENT_LANGS.indexOf(lang as (typeof AGREEMENT_LANGS)[number]) !== -1 && typeof at === 'number' && at >= 0 && at % 1 === 0;
+}
+
+/** `agreed` as a request's field, with its leading comma; none: nothing. */
+function agreedField(agreed: LicenceAgreed | undefined): string {
+  return agreed === undefined ? '' : ',"agreed":{"version":"' + agreed.version + '","lang":"' + agreed.lang + '","at":' + agreed.at + '}';
+}
+
+/** The terms this TV agreed to last (`tv.answers`), as a payment's field; none, or a broken one: undefined. */
+async function keptAgreed(db: IDBDatabase): Promise<LicenceAgreed | undefined> {
+  const said = readTvAnswers(await kvValue(db, TV_ANSWERS_KEY)).agreed;
+  if (said === undefined) return undefined;
+  const agreed = { version: said.version, lang: said.lang, at: said.at };
+  return isAgreed(agreed) ? agreed : undefined;
 }
 
 /** A seat id: 16 bytes in base64url (22 characters). */
@@ -500,7 +539,7 @@ function parseJson(text: string): unknown {
  */
 function refusalOf(value: unknown): LicenceFailure {
   const error = typeof value === 'object' && value !== null ? (value as { error?: unknown }).error : undefined;
-  return error === 'blocked' ? 'blocked' : error === 'not_offered' ? 'not-offered' : 'status';
+  return error === 'blocked' ? 'blocked' : error === 'not_offered' ? 'not-offered' : error === 'agree_first' ? 'agree' : 'status';
 }
 
 /**
@@ -858,13 +897,15 @@ export class LicenceService {
     if (ORIGIN.exec(request.base) === null) throw new TypeError("A payment start's base is the API's http(s) origin");
     const product = request.product;
     if (product !== undefined && LICENCE_PRODUCTS.indexOf(product) === -1) throw new TypeError("A payment start's product is one of the licence's products");
+    if (request.agreed !== undefined && !isAgreed(request.agreed)) throw new TypeError("A payment start's agreement is a version, a language and a time");
     const db = await this.options.openDb();
     let body: string;
     try {
       const named = await this.householdBody(db, null);
       if (named === null) return { ok: false, failure: 'refused' };
+      const agreed = request.agreed !== undefined ? request.agreed : await keptAgreed(db);
       // (A product is one of `LICENCE_PRODUCTS`' plain words: no escaping.)
-      body = named.body + (product === undefined ? '' : ',"product":"' + product + '"') + '}';
+      body = named.body + (product === undefined ? '' : ',"product":"' + product + '"') + agreedField(agreed) + '}';
     } finally {
       db.close();
     }
@@ -923,7 +964,8 @@ export class LicenceService {
         body += ',"householdId":"' + household.householdId + '","auth":"' + household.auth + '"';
       }
       // (Each checked: two letters, a list's name, a whole number.)
-      body += ',"country":"' + request.country + '","list":"' + request.list + '"' + (request.list === 'purchases' ? ',"page":' + request.page : '') + '}';
+      // The product list carries the terms this TV agreed to last (Task 10): Samsung's checkout follows it.
+      body += ',"country":"' + request.country + '","list":"' + request.list + '"' + (request.list === 'purchases' ? ',"page":' + request.page : agreedField(await keptAgreed(db))) + '}';
     } finally {
       db.close();
     }
@@ -1067,7 +1109,7 @@ export class LicenceService {
   /** A purchase (step 74a2): the check's fields, the household's id and auth, and the purchase's four (each checked, so none needs escaping). */
   private purchase(request: LicenceRunRequest, keys: TvKeys, key: Uint8Array, buying: LicencePurchase): Promise<Answer> {
     const household = householdKeys(key);
-    const body = this.fields(request, keys) + ',"householdId":"' + household.householdId + '","auth":"' + household.auth + '","country":"' + buying.country + '","store":"' + buying.store + '","product":"' + buying.product + '","receipt":"' + buying.receipt + '"}';
+    const body = this.fields(request, keys) + ',"householdId":"' + household.householdId + '","auth":"' + household.auth + '","country":"' + buying.country + '","store":"' + buying.store + '","product":"' + buying.product + '","receipt":"' + buying.receipt + '"' + agreedField(buying.agreed) + '}';
     return this.post(request.base + '/v1/licence/purchase', body);
   }
 

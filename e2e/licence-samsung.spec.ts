@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import { deriveHouseholdKey, householdKeys, toBase64Url } from '@lablo/crypto';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
@@ -17,7 +18,7 @@ import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
-import { answerShare } from './tv-answers';
+import { agreeAndPay, answerShare } from './tv-answers';
 
 /**
  * RELAY step 76a3: Samsung's store on the desktop. `?store=samsung` makes licence.js take
@@ -157,7 +158,8 @@ for (const { locale, tag, given, country } of [
       const record = await samsungRecord(page);
       expect(record.products).toEqual([{ appId: APP_ID, country, pageSize: 100, page: 1, checkValue: productsKey(country), zone: ZONE }]);
       expect([record.purchases, record.buys]).toEqual([[], []]);
-      expect(bodies(LICENCE_SAMSUNG_PATH).map((b) => [b.list, b.country])).toEqual([['products', country]]);
+      // The product list carries the terms agreed to at setup (legal Task 10): Samsung's checkout follows it.
+      expect(bodies(LICENCE_SAMSUNG_PATH).map((b) => [b.list, b.country, (b.agreed as Record<string, unknown> | undefined)?.version])).toEqual([['products', country, TERMS_VERSION]]);
       expect(statuses(LICENCE_SAMSUNG_PATH)).toEqual([200]);
       await page.screenshot({ path: path.join(SHOTS, `licence-samsung-${tag}-offers.png`) });
     });
@@ -168,6 +170,8 @@ for (const { locale, tag, given, country } of [
       config.licence.purchase = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
       await remote.go('UP', 'licence-buy/offers/0');
       await remote.press('OK');
+      // The box beside the pay button (legal Task 10).
+      await agreeAndPay(remote, words['licence.agreePay'].replace('{price}', await samsungPriceText(page, price.home, price.currency)));
       await expect.poll(() => focus(page), { timeout: 60_000 }).toBe('licence-code/actions/0');
       code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
       expect(code).toMatch(CODE);
@@ -189,6 +193,7 @@ for (const { locale, tag, given, country } of [
       expect(statuses(LICENCE_PURCHASE_PATH)).toEqual([200]);
       const purchase = bodies(LICENCE_PURCHASE_PATH)[0]!;
       expect([purchase.householdId, purchase.auth, purchase.store, purchase.product, purchase.country, purchase.receipt, purchase.platform]).toEqual([keys.householdId, keys.auth, 'samsung', 'home', country, invoices[0]!.InvoiceID, 'browser']);
+      expect(purchase.agreed).toMatchObject({ version: TERMS_VERSION, lang: tag });
       // Nothing of the code in the clear, in any request.
       for (const request of config.licence.requests) expect(leaks(JSON.stringify(request.body), [code, toBase64Url(key)]), request.path).toEqual([]);
     });
@@ -227,6 +232,7 @@ test("Samsung's answers: the viewer cancels, the purchase fails, then a SUCCESS 
   await test.step('the viewer cancels in Samsung\'s screens: quietly back on the offer, nothing posted', async () => {
     await setSamsung(page, { buy: 'cancel' });
     await remote.press('OK');
+    await agreeAndPay(remote);
     await expect.poll(async () => (await samsungRecord(page)).buys.length, { timeout: 30_000 }).toBe(1);
     await expect(buy).toHaveAttribute('data-phase', 'ready', { timeout: 30_000 });
     await expect(buy).toHaveAttribute('data-notice', '');
@@ -240,6 +246,7 @@ test("Samsung's answers: the viewer cancels, the purchase fails, then a SUCCESS 
     await setSamsung(page, { buy: 'fail' });
     await remote.go('UP', 'licence-buy/offers/0');
     await remote.press('OK');
+    await agreeAndPay(remote);
     await expect(buy).toHaveAttribute('data-notice', 'failed', { timeout: 30_000 });
     expect(await text(page, 'licence-buy-notice')).toBe(ENGLISH['licence.buyFailed']);
     await remote.expectFocus('licence-buy/offers/0');
@@ -255,6 +262,7 @@ test("Samsung's answers: the viewer cancels, the purchase fails, then a SUCCESS 
     config.licence.purchase = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
     await remote.go('DOWN', 'licence-buy/offers/1');
     await remote.press('OK');
+    await agreeAndPay(remote);
     await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
     // A One has no end: its own heading (step 90b3).
     expect(await text(page, 'licence-heading')).toBe(ENGLISH['licence.one']);
@@ -475,6 +483,7 @@ test("a One code on Samsung (step 90c2): an uncovered TV sees the upgrade in Hom
     config.licence.purchase = { state: 'licensed', licence: { kind: 'home' }, seats: 2, codeLicence: { kind: 'home' } };
     config.licence.next = { state: 'licensed', licence: { kind: 'home' }, seats: 2, codeLicence: { kind: 'home' } };
     await remote.press('OK');
+    await agreeAndPay(remote, ENGLISH['licence.agreePay'].replace('{price}', upgradeText));
     await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
     expect((await samsungRecord(page)).buys).toEqual([
       {

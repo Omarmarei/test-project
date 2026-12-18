@@ -19,6 +19,7 @@ import { resetServices } from '../src/server/services';
 import { storeRefHash } from '../src/server/stores/products';
 import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
 import { resetPaymentwallSetup } from '../src/server/stores/paymentwall';
+import { AGREED_NOW } from './web-db';
 
 /**
  * Paymentwall's pingback (RELAY step 71c2, ADR-016 §F and §G): `GET /v1/licence/paymentwall`
@@ -367,7 +368,7 @@ describe('the price (REVENUE_PAYMENT, step 75a1)', () => {
       expect((await checkLicence(deps(), post('check', { ...body, ...APP }, { 'x-vercel-ip-country': 'QA' }))).status).toBe(200);
       expect([await pays('5.99'), await pays('6.00')]).toStrictEqual([400, 200]);
       // The TV about to pay is in Saudi Arabia.
-      expect((await startPayment(deps(), post('payment', { ...body, householdId: home.householdId, auth: home.auth }, { 'x-vercel-ip-country': 'SA' }))).status).toBe(204);
+      expect((await startPayment(deps(), post('payment', { ...body, householdId: home.householdId, auth: home.auth, ...AGREED_NOW }, { 'x-vercel-ip-country': 'SA' }))).status).toBe(204);
       expect([await pays('10.00'), await pays('16.66')]).toStrictEqual([400, 200]);
       // Each refusal is kept for the panel.
       expect((await issueRows()).map((issue) => [issue.kind, issue.householdId])).toStrictEqual(Array(4).fill(['under_floor', home.householdId]));
@@ -415,7 +416,7 @@ describe('the uid as hex (step 75a1)', () => {
 describe('a payment for a frozen household or from a blocked TV (step 94c3a)', () => {
   const issues = () => client.paymentIssue.findMany({ orderBy: { id: 'asc' }, select: { kind: true, store: true, refHash: true, householdId: true, tvIdHash: true, at: true } });
   const start = async (tv: LicenceKeys, home: HouseholdKeys): Promise<void> => {
-    expect((await startPayment(deps(), post('payment', { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth }))).status).toBe(204);
+    expect((await startPayment(deps(), post('payment', { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth, ...AGREED_NOW }))).status).toBe(204);
   };
 
   it('answers OK (no resends), writes no licence and keeps a payment issue; a resend adds nothing; its refund is still recorded', async () => {
@@ -457,7 +458,7 @@ describe('what was paid (step 94e4, review line 8)', () => {
   /** LG's start of a payment (`startPayment`) from a TV whose request Vercel's edge places in `country`. */
   const start = async (tv: LicenceKeys, home: HouseholdKeys, country: string | null): Promise<void> => {
     const geo: Record<string, string> = country === null ? {} : { 'x-vercel-ip-country': country };
-    expect((await startPayment(deps(), post('payment', { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth }, geo))).status).toBe(204);
+    expect((await startPayment(deps(), post('payment', { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth, ...AGREED_NOW }, geo))).status).toBe(204);
   };
   const columns = (ref: string, tv: LicenceKeys | null, values: { amount?: string; currency?: string; usd?: string; country?: string; refundedAt?: number; channel?: 'web' | 'lg' }) => ({
     receiptHash: storeRefHash(ref),

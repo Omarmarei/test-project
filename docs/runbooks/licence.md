@@ -392,6 +392,11 @@ once. **The question about data abroad:** `ABROAD_VERSION` with `AGREEMENT_VERSI
     **"It says Lablo isn't offered in my country"** (403 `not_offered`): the TV's store, or the
     address the request came from, is in a country off the signed config's `offer` list (runbook
     config.md, "Where Lablo is offered"). Nothing was paid. A licence bought before goes on.
+    **"Lablo's terms of use have changed: update Lablo"** on the Buy screen (403 `agree_first`):
+    the app showed older terms in the box beside the pay button than the server now publishes
+    (legal Task 10). Nothing was paid; the store's update brings the new terms. On a Samsung TV
+    the same refusal of the product list shows as no offers: that TV agreed at setup to terms
+    older than today's, and has not agreed again yet.
     **"Lablo's server didn't answer"** on the Buy screen: the payment start got no yes from our
     server, so Paymentwall's form or the QR didn't open. Nothing was paid; try again later.
 12. **"Somebody else has my Lablo code"** (step 98c1): a code can't be changed, and a TV that kept it

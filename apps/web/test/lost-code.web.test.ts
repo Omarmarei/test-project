@@ -5,6 +5,7 @@ import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import type { CliIo } from '../admin/licence-cli';
 import { databaseLine, runLicenceCli } from '../admin/licence-cli';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import { groupVoucher } from '../src/buy/format';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { BUYER_MAIL_LIMITS, BUYER_UNUSED_KEPT_MS, buyerStopTokenId, CODE_MAIL_WORDS } from '../src/server/buyer-mail';
@@ -93,7 +94,7 @@ interface Made {
 /** An order through the order route, given with `email` (none: no address). */
 async function made(product: 'one' | 'home' = 'one', email: string | null = BUYER, gift = false): Promise<Made> {
   const body = { product, lang: 'en', ...(email === null ? {} : { email }), ...(gift ? { gift: true } : {}) };
-  const request = new Request(`${ORIGIN}/v1/licence/order`, { method: 'POST', headers: { 'x-forwarded-for': caller(), 'x-vercel-ip-country': 'US', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const request = new Request(`${ORIGIN}/v1/licence/order`, { method: 'POST', headers: { 'x-forwarded-for': caller(), 'x-vercel-ip-country': 'US', 'content-type': 'application/json' }, body: JSON.stringify({ terms: TERMS_VERSION, ...(body as object) }) });
   const response = await saleRoute('order', (got) => createOrder(got, request), () => saleDeps());
   expect(response.status).toBe(201);
   return (await response.json()) as Made;

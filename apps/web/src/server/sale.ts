@@ -38,9 +38,10 @@
 import { randomBytes } from 'node:crypto';
 import type { LicenceProduct, OfferedCountries, WebProduct } from '@lablo/protocol';
 import { bytes32, LICENCE_PRODUCTS, offeredIn, WEB_PRODUCTS } from '@lablo/protocol';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import type { PrismaClient } from '../generated/prisma/client';
 import { newBuyerMailId } from './buyer-mail';
-import { requestCountry } from './config';
+import { requestCountry, requestRegion } from './config';
 import { db } from './db';
 import { errorKind } from './health';
 import type { BodySchema } from './http';
@@ -390,6 +391,8 @@ export type OrderRequest =
       readonly household: null;
       /** The address the code is mailed to (step 87b1), as `normalEmail` keeps it; null when none was given. */
       readonly email: string | null;
+      /** The terms' version beside the button that was pressed; null when the page sent none. */
+      readonly terms: string | null;
       /** "It's a gift" (with an address only): the code mail opens for a gift. */
       readonly gift: boolean;
     }
@@ -398,6 +401,7 @@ export type OrderRequest =
       readonly lang: SaleLanguage;
       /** The household a TV's QR named (`/buy?h=`). */
       readonly household: string;
+      readonly terms: string | null;
       readonly email: null;
       readonly gift: false;
     };
@@ -409,28 +413,34 @@ const isLanguage = (value: unknown): value is SaleLanguage => (SALE_LANGUAGES as
 const isHousehold = (value: unknown): value is string => bytes32.safeParse(value).success;
 
 /** The keys an order of a code may have (step 87b1): `product` and `lang`, then `email` and `gift` if given. */
-const ORDER_KEYS: ReadonlySet<string> = new Set(['product', 'lang', 'email', 'gift']);
+const ORDER_KEYS: ReadonlySet<string> = new Set(['product', 'lang', 'terms', 'email', 'gift']);
+/** And those of a TV's QR. */
+const QR_KEYS: ReadonlySet<string> = new Set(['product', 'lang', 'terms', 'household']);
+const TERMS_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * The order's body, checked by hand (only our own page sends it): `product` and `lang`, or exactly
  * those and `household` (step 78w4a, a TV's QR, whose product may also be the upgrade, step 90c1);
  * for an order of a code, also an optional `email` (an address `normalEmail` takes) and `gift` (a
- * boolean, with an address only). Nothing else.
+ * boolean, with an address only). Both take `terms`, the version of the terms beside the button.
+ * Nothing else.
  */
 export const orderRequestSchema: BodySchema<OrderRequest> = {
   safeParse(value) {
     if (!isRecord(value)) return { success: false };
     const { product, lang, household, email, gift } = value;
     if (!isLanguage(lang)) return { success: false };
+    if (value.terms !== undefined && (typeof value.terms !== 'string' || !TERMS_DAY.test(value.terms))) return { success: false };
+    const terms = value.terms ?? null;
     const keys = Object.keys(value);
     if (keys.includes('household')) {
-      return keys.length === 3 && isQrProduct(product) && isHousehold(household) ? { success: true, data: { product, lang, household, email: null, gift: false } } : { success: false };
+      return keys.every((key) => QR_KEYS.has(key)) && isQrProduct(product) && isHousehold(household) ? { success: true, data: { product, lang, household, terms, email: null, gift: false } } : { success: false };
     }
     if (!isProduct(product) || !keys.every((key) => ORDER_KEYS.has(key))) return { success: false };
     const address = typeof email === 'string' ? normalEmail(email) : null;
     if (email !== undefined && address === null) return { success: false };
     if (gift !== undefined && (typeof gift !== 'boolean' || address === null)) return { success: false };
-    return { success: true, data: { product, lang, household: null, email: address, gift: gift === true } };
+    return { success: true, data: { product, lang, household: null, terms, email: address, gift: gift === true } };
   },
 };
 
@@ -475,7 +485,8 @@ function isUniqueClash(error: unknown): boolean {
  * (201), the widget URL signed for the buyer's country's price. 404 while the sale is off or the
  * product has no price there (a household-only country's code included, unless its entry has
  * `lock`: Q7, step 90e); 403 for another site's page, and `not_offered` for a country that isn't
- * on the config's list; 400 or 413 for a body refused; 429 past the limit; 503 (via
+ * on the config's list, and `agree_first` without the terms now published (`TERMS_VERSION`), whose
+ * version and time the order, or the household's payment start, keeps; 400 or 413 for a body refused; 429 past the limit; 503 (via
  * `saleRoute`) when the prices, Paymentwall's keys or the database fail. Nothing is written
  * before the prices and the keys hold.
  *
@@ -506,7 +517,7 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
   if (refusedHere !== null) return refusedHere;
   const body = await readBody(request, ORDER_BODY_MAX_BYTES, orderRequestSchema);
   if (!body.ok) return body.response;
-  const { product, lang, household, email, gift } = body.value;
+  const { product, lang, household, terms, email, gift } = body.value;
   const prices = await deps.prices();
   if (prices === null) return apiError(404, 'not_found');
   const now = deps.now();
@@ -516,6 +527,9 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
   // The upgrade is offered here only to ask its price; whether this household may buy it is read below.
   const offer = saleOffers(prices, country, household === null ? 'code' : 'household', product === 'upgrade').find((one) => one.product === product);
   if (offer === undefined) return apiError(404, 'not_found');
+  // Before anything is written or paid: the box beside the button showed the terms now published.
+  if (terms !== TERMS_VERSION) return apiError(403, 'agree_first');
+  const agreed = { termsVersion: terms, agreedAt: new Date(now) };
   const setup = deps.paymentwall();
   // Before any write: without a mail setup, an order given with an address is refused (503).
   const secret = email === null ? null : deps.mail().secret;
@@ -530,7 +544,7 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
     if (product === 'upgrade' && !(await upgradable(client, household))) return apiError(409, 'conflict');
     // Step 94e4 (review line 8): the price this widget signs and its country go on the TV's payment
     // start (`startPayment`), which the pingback copies to the licence. No start: nothing.
-    await client.paymentStart.updateMany({ where: { householdId: household }, data: { ...(paidPrice(offer.amount, offer.currency) ?? NO_PRICE), country } });
+    await client.paymentStart.updateMany({ where: { householdId: household }, data: { ...(paidPrice(offer.amount, offer.currency) ?? NO_PRICE), country, ...agreed } });
     const widget = paymentwallWidgetUrl(setup, {
       uid: householdUid(household),
       productId: STORE_PRODUCT_IDS[product],
@@ -560,7 +574,7 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
       const { sealedCode: adminSealedCode, sealKeyId: adminSealKeyId } = panelSeal(code);
       // Step 94e4: the price the widget signs and the buyer's country; the pingback adds the dollars.
       const price = paidPrice(offer.amount, offer.currency) ?? NO_PRICE;
-      await client.webOrder.create({ data: { id, kind: product, codeHash: voucherHash(code), createdAt: at, lockedTo, adminSealedCode, adminSealKeyId, ...price, country, ...buyerMail } });
+      await client.webOrder.create({ data: { id, kind: product, codeHash: voucherHash(code), createdAt: at, lockedTo, adminSealedCode, adminSealKeyId, ...price, country, region: requestRegion(request.headers), ...agreed, ...buyerMail } });
     } catch (error) {
       // Another order has this id or code: make others.
       if (attempt < ORDER_CREATE_ATTEMPTS && isUniqueClash(error)) continue;

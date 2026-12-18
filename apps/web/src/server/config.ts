@@ -11,6 +11,7 @@ import { country, signedConfigSchema } from '@lablo/protocol';
 
 /** Vercel's header with the caller's ISO 3166 alpha-2 country. */
 export const COUNTRY_HEADER = 'x-vercel-ip-country';
+const REGION_HEADER = 'x-vercel-ip-country-region';
 
 /**
  * Each TV may keep the answer 5 minutes; no shared cache keeps it, since the answer carries the
@@ -22,6 +23,13 @@ export const CONFIG_CACHE = 'private, max-age=300';
 export function requestCountry(headers: Headers): string | null {
   const value = headers.get(COUNTRY_HEADER);
   return value !== null && country.safeParse(value).success ? value : null;
+}
+
+/** The state or province Vercel reads from the caller's address, in the US and Canada only (their taxes go by it); else null. */
+export function requestRegion(headers: Headers): string | null {
+  const where = requestCountry(headers);
+  const value = headers.get(REGION_HEADER);
+  return (where === 'US' || where === 'CA') && value !== null && /^[A-Z0-9]{1,3}$/.test(value) ? value : null;
 }
 
 /** The committed signed file, checked when the function loads. */

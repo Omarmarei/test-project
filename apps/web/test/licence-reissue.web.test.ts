@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { LicenceKeys } from '@lablo/crypto';
 import { licenceKeys, signKeyPairFromSeed, toBase64Url, verifyLicenceToken } from '@lablo/crypto';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import type { LicenceTokenDoc, WebProduct } from '@lablo/protocol';
 import { licenceTokenDocSchema, licenceTokenResponseSchema, voucherCode } from '@lablo/protocol';
 import pg from 'pg';
@@ -78,7 +79,7 @@ const address = (): string => `198.51.100.${++addresses % 250}`;
 
 /** An order through the order route: its id and its code, as the buy page gets them. */
 async function made(product: WebProduct): Promise<{ order: string; code: string }> {
-  const request = new Request('https://lablo.example/v1/licence/order', { method: 'POST', headers: { 'x-forwarded-for': address(), 'x-vercel-ip-country': 'US', 'content-type': 'application/json' }, body: JSON.stringify({ product, lang: 'en' }) });
+  const request = new Request('https://lablo.example/v1/licence/order', { method: 'POST', headers: { 'x-forwarded-for': address(), 'x-vercel-ip-country': 'US', 'content-type': 'application/json' }, body: JSON.stringify({ product, lang: 'en', terms: TERMS_VERSION }) });
   const response = await saleRoute('order', (got) => createOrder(got, request), () => saleDeps());
   expect(response.status).toBe(201);
   return (await response.json()) as { order: string; code: string };
@@ -238,7 +239,7 @@ describe('pnpm licence reissue', () => {
     expect(second).not.toBe(first);
     // The order stays paid by the same payment; only its code changed (step 94e4: what it cost stays too).
     const row = await orderRow(id);
-    expect({ ...row, usd: row?.usd?.toString() ?? null }).toStrictEqual({ id, kind: 'home', codeHash: voucherHash(second), refHash: storeRefHash('b78w3b-1'), createdAt: new Date(T0), paidAt: new Date(T0), refundedAt: null, lockedTo: 'US', adminSealedCode: expect.any(String), adminSealKeyId: DEV_SEAL_ID, amount: '24.99', currency: 'USD', usd: '24.99', country: 'US' });
+    expect({ ...row, usd: row?.usd?.toString() ?? null }).toStrictEqual({ id, kind: 'home', codeHash: voucherHash(second), refHash: storeRefHash('b78w3b-1'), createdAt: new Date(T0), paidAt: new Date(T0), refundedAt: null, lockedTo: 'US', adminSealedCode: expect.any(String), adminSealKeyId: DEV_SEAL_ID, amount: '24.99', currency: 'USD', usd: '24.99', country: 'US', termsVersion: TERMS_VERSION, agreedAt: new Date(T0), region: null });
     // Step 94d1: the new code is sealed again, on the order and on its new voucher.
     expect(devOpened(row!.adminSealedCode)).toBe(second);
     expect(devOpened((await client.voucher.findUniqueOrThrow({ where: { codeHash: voucherHash(second) } })).sealedCode)).toBe(second);

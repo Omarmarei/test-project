@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import { deriveHouseholdKey, householdKeys, sha256, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
@@ -23,7 +24,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import { checkNow, makeCode, tvOn } from './two-tvs';
-import { answerShare } from './tv-answers';
+import { agreeAndPay, answerShare } from './tv-answers';
 
 /**
  * RELAY step 75a2b: the LG's purchase against the real API (`next start` and `lablo_e2e`, through
@@ -191,6 +192,8 @@ for (const { locale, tag } of [
       await test.step('a One: the real household route, this TV as the payment start, then the form with the household id in hex', async () => {
         await remote.expectFocus('licence-buy/offers/1');
         await remote.press('OK');
+        // The box beside the pay button (legal Task 10): the real start refuses a start without its agreement.
+        await agreeAndPay(remote, words['licence.agreePay'].replace('{price}', '$12.99'));
         await expect(page.locator('#pw_smart_wrapper')).toBeVisible({ timeout: 60_000 });
         await expect(buy).toHaveAttribute('data-phase', 'paying');
         expect(posts('/v1/licence/household').map((f) => f.status)).toEqual([200]);
@@ -366,9 +369,12 @@ test("the upgrade on Paymentwall (step 90c2): a TV its One covers buys it; the s
       await toUpgrade(tv);
       await page.screenshot({ path: path.join(ROOT, 'artifacts/screenshots/licence-upgrade-en-paymentwall.png') });
       await tv.remote.press('OK');
+      await agreeAndPay(tv.remote, ENGLISH['licence.agreePay'].replace('{price}', '$12.00'));
       await expect(page.locator('#pw_smart_wrapper')).toBeVisible({ timeout: 60_000 });
       const starts = front.received.filter((r) => r.path === '/v1/licence/payment' && r.method === 'POST').map((r) => JSON.parse(r.body.toString('utf8')) as Record<string, unknown>);
       expect(starts.map((s) => [s.householdId, s.product])).toEqual([[householdId, 'upgrade']]);
+      // The box's agreement goes with the start (Task 10).
+      expect(starts.map((s) => (s.agreed as Record<string, unknown> | undefined)?.version)).toEqual([TERMS_VERSION]);
       expect(posts('/v1/licence/payment').map((f) => f.status)).toEqual([204]);
       expect(await paymentStart(householdId)).toBe(tvIdHash);
       const forms = (await paymentwallRecord(page))?.forms ?? [];
@@ -415,6 +421,7 @@ test('the upgrade refused at its start (step 90c2): the code holds a Home by the
     expect((await licences(householdId)).map((l) => l.kind)).toEqual(['one', 'home']);
     await toUpgrade(tv);
     await tv.remote.press('OK');
+    await agreeAndPay(tv.remote);
     await expect.poll(() => front.forwarded.filter((f) => f.path === '/v1/licence/payment' && f.method === 'POST').map((f) => f.status), { timeout: 60_000 }).toEqual([409]);
     const starts = front.received.filter((r) => r.path === '/v1/licence/payment' && r.method === 'POST').map((r) => (JSON.parse(r.body.toString('utf8')) as Record<string, unknown>).product);
     expect(starts).toEqual(['upgrade']);

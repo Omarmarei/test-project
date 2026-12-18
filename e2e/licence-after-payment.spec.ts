@@ -14,7 +14,7 @@ import { doc, startConfigServer } from './config-server';
 import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled } from './onboard';
 import { goSettingsRow, openSettings, toSettingsRow } from './settings-rows';
-import { answerShare } from './tv-answers';
+import { agreeAndPay, answerShare } from './tv-answers';
 import type { Tv } from './two-tvs';
 import { checkNow, focus, licence, makeCode, openTvs, text, toButton, tvOn, typeIn } from './two-tvs';
 
@@ -116,6 +116,8 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
       await openPage(tv);
       await remote.go('OK', 'licence-buy/offers/1');
       await remote.press('OK');
+      // The box beside the pay button (legal Task 10).
+      await agreeAndPay(remote);
       await remote.expectFocus('licence-code/actions/0', 60_000);
       await remote.press('OK');
       await answerShare(remote, false, next);

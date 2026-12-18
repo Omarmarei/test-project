@@ -213,6 +213,13 @@ export const EN_LICENCE = {
   // The payment start (our server learns which TV pays) didn't get its yes.
   'licence.buyNoAnswer': "You haven't paid anything. Lablo's server didn't answer: try again in a few minutes.",
   'licence.buyNotOffered': "You haven't paid anything. Lablo isn't offered in your country yet.",
+  'licence.boxTitle': 'Before you pay',
+  'licence.boxLicence': 'You buy a licence, not ownership. It works for as long as we offer Lablo for your TV. We may stop one day, we name no date, and the licence ends then.',
+  'licence.boxTax': 'The price includes every tax and every charge.',
+  'licence.boxTerms': 'With “I agree and pay” you agree to the terms of use. Read them in Settings › About Lablo.',
+  'licence.agreePay': 'I agree and pay {price}',
+  'licence.agreePhone': 'I agree and pay on my phone',
+  'licence.buyAgree': "You haven't paid anything. Lablo's terms of use have changed: update Lablo, then buy again.",
   'licence.buyUnconfirmed': "Your purchase went through, but Lablo couldn't confirm it yet. Try again: you won't pay twice.",
   'licence.thanks': 'Thank you. Your licence is on.',
   'licence.paying': 'Finish paying on the payment screens.',

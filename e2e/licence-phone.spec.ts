@@ -16,7 +16,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import { misfits } from './text-fit';
-import { answerShare } from './tv-answers';
+import { agreeAndPay, answerShare } from './tv-answers';
 
 /**
  * RELAY step 78w4b2b: "Buy on your phone" with the switch on, against the e2e config server. Its
@@ -136,6 +136,11 @@ for (const { locale, tag } of [
       const before = checks();
       await remote.go('DOWN', 'licence-buy/actions/0');
       await remote.press('OK');
+      // Its box first (legal Task 10): "Buy on your phone" as the choice, "I agree and pay on my phone"; nothing sent before it.
+      await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-phase', 'agree');
+      expect(await text(page, 'licence-buy-choice')).toBe(words['licence.phone']);
+      expect(creates()).toEqual([]);
+      await agreeAndPay(remote, words['licence.agreePhone']);
       await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-phone/actions/0');
       id = household();
       link = `${config.origin}/buy?h=${id}&lang=${tag}`;
@@ -164,7 +169,9 @@ for (const { locale, tag } of [
     });
 
     await test.step('OK again: the create run again, for the same household, and the same page; the licence paid on the phone: the QR screen goes by itself, the code the create made', async () => {
-      await remote.go('OK', 'licence-phone/actions/0');
+      await remote.press('OK');
+      await agreeAndPay(remote, words['licence.agreePhone']);
+      await remote.expectFocus('licence-phone/actions/0', 30_000);
       await expect(phone).toHaveAttribute('data-link', link);
       expect(creates()).toEqual([200, 200]);
       expect(config.licence.requests.filter((r) => r.path === LICENCE_HOUSEHOLD_PATH).map((r) => (r.body as Record<string, unknown>).householdId)).toEqual([id, id]);
@@ -212,6 +219,7 @@ test('the payment start refused: no QR, nothing paid, and why; the server\'s yes
     await test.step(`${answer.status}: ${notice}`, async () => {
       config.licence.payment = answer;
       await remote.press('OK');
+      await agreeAndPay(remote, ENGLISH['licence.agreePhone']);
       await expect(buy).toHaveAttribute('data-notice', notice, { timeout: 30_000 });
       await expect(buy).toHaveAttribute('data-phase', 'ready');
       expect(await text(page, 'licence-buy-notice')).toBe(line);
@@ -223,6 +231,7 @@ test('the payment start refused: no QR, nothing paid, and why; the server\'s yes
   }
   config.licence.payment = null;
   await remote.press('OK');
+  await agreeAndPay(remote);
   await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-phone/actions/0');
   await expect(page.getByTestId('pair-qr')).toBeVisible();
   // (The two refusals, as the browser logs them.)

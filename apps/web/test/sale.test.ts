@@ -239,22 +239,30 @@ describe('the prices and the switch', () => {
 
 describe('the order’s request', () => {
   it('takes a product and a language, nothing else', () => {
-    expect(orderRequestSchema.safeParse({ product: 'one', lang: 'en' })).toStrictEqual({ success: true, data: { product: 'one', lang: 'en', household: null, email: null, gift: false } });
-    expect(orderRequestSchema.safeParse({ product: 'home', lang: 'ar' })).toStrictEqual({ success: true, data: { product: 'home', lang: 'ar', household: null, email: null, gift: false } });
+    expect(orderRequestSchema.safeParse({ product: 'one', lang: 'en' })).toStrictEqual({ success: true, data: { product: 'one', lang: 'en', household: null, terms: null, email: null, gift: false } });
+    expect(orderRequestSchema.safeParse({ product: 'home', lang: 'ar' })).toStrictEqual({ success: true, data: { product: 'home', lang: 'ar', household: null, terms: null, email: null, gift: false } });
+  });
+
+  it('takes the version of the terms beside the button, a day, for a code and for a TV’s QR', () => {
+    const terms = '2026-12-16';
+    expect(orderRequestSchema.safeParse({ product: 'one', lang: 'en', terms })).toStrictEqual({ success: true, data: { product: 'one', lang: 'en', household: null, terms, email: null, gift: false } });
+    const household = `${'A'.repeat(42)}w`;
+    expect(orderRequestSchema.safeParse({ product: 'one', lang: 'en', terms, household })).toStrictEqual({ success: true, data: { product: 'one', lang: 'en', household, terms, email: null, gift: false } });
+    for (const bad of ['', '2026-12', 'x2026-12-16', 20261216, null, [terms]]) expect(orderRequestSchema.safeParse({ product: 'one', lang: 'en', terms: bad }), String(bad)).toStrictEqual({ success: false });
   });
 
   // Step 78w4a: a TV's QR names its household.
   const HOME = `${'A'.repeat(42)}w`;
   it('takes a household too, for a TV’s QR: 43 base64url characters, the last one canonical', () => {
-    expect(orderRequestSchema.safeParse({ product: 'one', lang: 'en', household: HOME })).toStrictEqual({ success: true, data: { product: 'one', lang: 'en', household: HOME, email: null, gift: false } });
-    expect(orderRequestSchema.safeParse({ household: HOME, lang: 'ar', product: 'home' })).toStrictEqual({ success: true, data: { product: 'home', lang: 'ar', household: HOME, email: null, gift: false } });
+    expect(orderRequestSchema.safeParse({ product: 'one', lang: 'en', household: HOME })).toStrictEqual({ success: true, data: { product: 'one', lang: 'en', household: HOME, terms: null, email: null, gift: false } });
+    expect(orderRequestSchema.safeParse({ household: HOME, lang: 'ar', product: 'home' })).toStrictEqual({ success: true, data: { product: 'home', lang: 'ar', household: HOME, terms: null, email: null, gift: false } });
     for (const household of [`${'A'.repeat(42)}B`, `${'A'.repeat(42)}`, `${'A'.repeat(43)}w`, `${'A'.repeat(41)}+w`, `${'A'.repeat(41)}=w`, null, 42, [HOME], ''])
       expect(orderRequestSchema.safeParse({ product: 'one', lang: 'en', household }), JSON.stringify(household)).toStrictEqual({ success: false });
     // Still exactly those keys.
-    expect(orderRequestSchema.safeParse({ product: 'one', lang: 'en', household: HOME, email: 'buyer@example.com' })).toStrictEqual({ success: false });
+    expect(orderRequestSchema.safeParse({ product: 'one', lang: 'en', household: HOME, terms: null, email: 'buyer@example.com' })).toStrictEqual({ success: false });
     expect(orderRequestSchema.safeParse({ product: 'one', household: HOME })).toStrictEqual({ success: false });
     // A TV's QR may order the upgrade (step 90c1; the route checks the household holds a One), and nothing else a store doesn't sell.
-    expect(orderRequestSchema.safeParse({ product: 'upgrade', lang: 'en', household: HOME })).toStrictEqual({ success: true, data: { product: 'upgrade', lang: 'en', household: HOME, email: null, gift: false } });
+    expect(orderRequestSchema.safeParse({ product: 'upgrade', lang: 'en', household: HOME })).toStrictEqual({ success: true, data: { product: 'upgrade', lang: 'en', household: HOME, terms: null, email: null, gift: false } });
     for (const product of ['pass', 'lifetime', 'lock', 'UPGRADE', null])
       expect(orderRequestSchema.safeParse({ product, lang: 'en', household: HOME }), String(product)).toStrictEqual({ success: false });
     expect(orderRequestSchema.safeParse({ lang: 'en', household: HOME })).toStrictEqual({ success: false });
@@ -296,7 +304,7 @@ describe('the order’s request', () => {
 
   // Step 87b1 (decision 16): the buyer's address for the code mail, optional, and "It's a gift" with it.
   it('takes an address, kept trimmed and lower-cased, and a gift tick with it', () => {
-    const data = (email: string | null, gift: boolean) => ({ success: true, data: { product: 'one', lang: 'fr', household: null, email, gift } });
+    const data = (email: string | null, gift: boolean) => ({ success: true, data: { product: 'one', lang: 'fr', household: null, terms: null, email, gift } });
     expect(orderRequestSchema.safeParse({ product: 'one', lang: 'fr', email: ' Buyer@Example.COM ' })).toStrictEqual(data('buyer@example.com', false));
     expect(orderRequestSchema.safeParse({ gift: true, email: 'buyer@example.com', lang: 'fr', product: 'one' })).toStrictEqual(data('buyer@example.com', true));
     expect(orderRequestSchema.safeParse({ product: 'one', lang: 'fr', email: 'buyer@example.com', gift: false })).toStrictEqual(data('buyer@example.com', false));

@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { LicenceKeys } from '@lablo/crypto';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import { RETENTION_DAYS } from '@lablo/protocol/legal-common';
 import { licenceKeys, signKeyPairFromSeed, toBase64Url } from '@lablo/crypto';
 import pg from 'pg';
@@ -159,7 +160,7 @@ interface Made {
 
 async function made(body: Record<string, unknown> = { product: 'one', lang: 'en', email: BUYER }): Promise<Made> {
   addresses += 1;
-  const request = new Request(`${ORIGIN}/v1/licence/order`, { method: 'POST', headers: { 'x-forwarded-for': `198.51.100.${addresses % 250}`, 'x-vercel-ip-country': 'US', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const request = new Request(`${ORIGIN}/v1/licence/order`, { method: 'POST', headers: { 'x-forwarded-for': `198.51.100.${addresses % 250}`, 'x-vercel-ip-country': 'US', 'content-type': 'application/json' }, body: JSON.stringify({ terms: TERMS_VERSION, ...(body as object) }) });
   const response = await saleRoute('order', (got) => createOrder(got, request), saleDeps);
   expect(response.status).toBe(201);
   return (await response.json()) as Made;

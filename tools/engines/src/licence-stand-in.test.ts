@@ -3,6 +3,10 @@ import { sha256, signKeyPairFromSeed, toBase64Url, tokenHash, utf8, verifyLicenc
 import { LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema, samsungListResponseSchema } from '@lablo/protocol/licence';
 import { describe, expect, it } from 'vitest';
 import { LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_PAYMENT_PATH, LICENCE_PURCHASE_PATH, LICENCE_REDEEM_PATH, LICENCE_REFUND_PATH, LICENCE_SAMSUNG_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_PATH, LICENCE_SEAT_REMOVE_PATH, LicenceStandIn, STAND_IN_SAMSUNG, devLicenceTokenKey, licencePath, lockingLicence, samsungCheckValue } from './licence-stand-in';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
+
+/** What the box beside the pay button agreed to (legal Task 10). */
+const AGREED = { agreed: { version: TERMS_VERSION, lang: 'en', at: 0 } };
 
 // RELAY step 72b: the e2e's stand-in for apps/web's `POST /v1/licence/check`.
 
@@ -430,7 +434,7 @@ describe('LicenceStandIn', () => {
     const away = toBase64Url(new Uint8Array(32).fill(5));
     const label = { nonce: toBase64Url(new Uint8Array(24).fill(1)), ct: toBase64Url(new Uint8Array(20).fill(1)) };
     const ask = (fields: Record<string, unknown>) => standIn.answer('POST', LICENCE_SAMSUNG_PATH, new TextEncoder().encode(JSON.stringify({ tvId: TV_ID, secret: SECRET, ...fields })));
-    const products = { country: 'AE', list: 'products' };
+    const products = { country: 'AE', list: 'products', ...AGREED };
     const purchases = (fields: Record<string, unknown> = {}) => ({ householdId: home, auth, country: 'AE', list: 'purchases', page: 2, ...fields });
     const { key, appId } = STAND_IN_SAMSUNG;
 
@@ -481,7 +485,7 @@ describe('LicenceStandIn', () => {
     const home = toBase64Url(new Uint8Array(32).fill(3));
     const start = (fields: Record<string, unknown> = {}) => {
       const base = JSON.parse(new TextDecoder().decode(body())) as Record<string, unknown>;
-      return standIn.answer('POST', LICENCE_PAYMENT_PATH, new TextEncoder().encode(JSON.stringify({ tvId: base.tvId, secret: base.secret, householdId: home, auth: home, ...fields })));
+      return standIn.answer('POST', LICENCE_PAYMENT_PATH, new TextEncoder().encode(JSON.stringify({ tvId: base.tvId, secret: base.secret, householdId: home, auth: home, ...AGREED, ...fields })));
     };
     // A TV that never asked anything; then one with no household there, then seated in it.
     expect((await start()).status).toBe(401);
@@ -496,6 +500,8 @@ describe('LicenceStandIn', () => {
     expect([yes.status, yes.body, (await start({ product: 'upgrade' })).status]).toEqual([204, '', 204]);
     expect((await start({ auth: toBase64Url(new Uint8Array(32).fill(4)) })).status).toBe(401);
     for (const bad of [{ product: 'two' }, { extra: 1 }]) expect((await start(bad)).status).toBe(400);
+    // Task 10: none, or other terms, is refused as the server refuses it.
+    for (const agreed of [undefined, { ...AGREED.agreed, version: '2020-01-01' }]) expect([(await start({ agreed })).status, (await start({ agreed })).body]).toEqual([403, '{"error":"agree_first"}']);
     standIn.payment = { status: 403, error: 'not_offered' };
     const no = await start();
     expect([no.status, no.body]).toEqual([403, '{"error":"not_offered"}']);

@@ -22,7 +22,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import { checkNow, makeCode, tvOn } from './two-tvs';
-import { answerShare } from './tv-answers';
+import { agreeAndPay, answerShare } from './tv-answers';
 
 /**
  * RELAY step 78w4b2b: "Buy on your phone" against the real API (`next start` and `lablo_e2e`,
@@ -157,6 +157,8 @@ for (const { locale, tag, product, goodsid } of [
           expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy-phone', 'licence-buy-voucher', 'licence-buy-close']);
           await remote.go('DOWN', 'licence-buy/actions/0');
           await remote.press('OK');
+          // The box beside the pay button (legal Task 10): the real start refuses a start without its agreement.
+          await agreeAndPay(remote, words['licence.agreePhone']);
           await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-phone/actions/0');
           expect(posts('/v1/licence/household').map((f) => f.status)).toEqual([200]);
           const made = JSON.parse(front.received.find((r) => r.path === '/v1/licence/household' && r.method === 'POST')!.body.toString('utf8')) as Record<string, unknown>;
@@ -318,6 +320,7 @@ test('the QR from a TV its One covers: the phone buys the upgrade; the TV waits 
         expect(await text(page, 'licence-buy-offer-0')).toContain(ENGLISH['licence.upgrade']);
         await tv.remote.go('DOWN', 'licence-buy/actions/0');
         await tv.remote.press('OK');
+        await agreeAndPay(tv.remote, ENGLISH['licence.agreePhone']);
         await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-phone/actions/0');
         // The QR's start names no product: the phone picks (step 90c2).
         const starts = front.received.filter((r) => r.path === '/v1/licence/payment' && r.method === 'POST').map((r) => JSON.parse(r.body.toString('utf8')) as Record<string, unknown>);

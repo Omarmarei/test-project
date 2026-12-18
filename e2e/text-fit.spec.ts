@@ -27,7 +27,7 @@ import { chooseAll } from './search-steps';
 import { SETTINGS_FIRST, SETTINGS_ROWS, fromSettingsRow, openSettings, settingsRow, toSettingsRow, goSettingsRow } from './settings-rows';
 import type { Misfit } from './text-fit';
 import { misfits } from './text-fit';
-import { answerOnTv, answerShare } from './tv-answers';
+import { agreeAndPay, answerOnTv, answerShare } from './tv-answers';
 
 /**
  * RELAY step 58a: every screen's text inside its box, in English and Arabic (and French and Spanish since step 84f), at both text sizes
@@ -1386,6 +1386,10 @@ for (const { locale, tag } of [
             await remote.go('UP', 'licence-buy/offers/1');
             config.licence.household = { status: 409 };
             await remote.press('OK');
+            // The box beside the pay button (legal Task 10), for One: its lines and "I agree and pay", then the pay.
+            await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-phase', 'agree');
+            await look('licence-buy-box');
+            await agreeAndPay(remote);
             // A seated TV: this TV is on another code (step 96k1, T10). Then a full code's line and its "See the TVs"
             // before the voucher, drawn in, then the button taken out again.
             await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-notice', 'elsewhere', { timeout: 30_000 });
@@ -1412,6 +1416,10 @@ for (const { locale, tag } of [
             config.licence.household = { state: 'locked' };
             await remote.go('DOWN', 'licence-buy/actions/0');
             await remote.press('OK');
+            // Its box first (Task 10), "I agree and pay on my phone".
+            await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-phase', 'agree');
+            await look('licence-buy-box-phone');
+            await agreeAndPay(remote, CATALOG[tag]['licence.agreePhone']);
             await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-phone/actions/0');
             await look('licence-phone');
             await page.evaluate(
@@ -1431,6 +1439,7 @@ for (const { locale, tag } of [
             config.licence.household = { state: 'locked' };
             config.licence.purchase = { status: 503 };
             await remote.press('OK');
+            await agreeAndPay(remote);
             await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-phase', 'unconfirmed', { timeout: 30_000 });
             await look('licence-buy-unconfirmed');
             config.licence.household = null;

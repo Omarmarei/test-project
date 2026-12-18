@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import { LEGAL_CONTACT } from '@lablo/protocol/legal';
 import type { BuyPageProps } from '../src/buy/BuyPage';
 import { BuyPage } from '../src/buy/BuyPage';
@@ -398,6 +399,7 @@ describe('starting an order', () => {
     ['no sale of it here', { ok: false, error: 'gone' } as const, 'failed'],
     ['a conflict', { ok: false, error: 'conflict' } as const, 'failed'],
     ['no answer', { ok: false, error: 'network' } as const, 'failed'],
+    ['terms that changed while the page was open', { ok: false, error: 'agree' } as const, 'agree'],
   ])('says so on %s, keeping nothing', async (_, answer, kind) => {
     const storage = memoryStorage();
     expect(await startOrder(scriptedApi([answer]), () => storage, 'one', 'en', NOW)).toStrictEqual({ kind });
@@ -459,6 +461,7 @@ describe('a TV’s QR (step 78w4a)', () => {
     ['too many tries', { ok: false, error: 'limited', retryAfterS: 60 } as const, 'limited'],
     ['a conflict', { ok: false, error: 'conflict' } as const, 'failed'],
     ['no answer', { ok: false, error: 'network' } as const, 'failed'],
+    ['terms that changed while the page was open', { ok: false, error: 'agree' } as const, 'agree'],
   ])('says so on %s', async (_, answer, kind) => {
     expect(await startTvOrder(scriptedApi([], [], [answer]), 'one', 'en', HOME)).toStrictEqual({ kind });
   });
@@ -550,15 +553,15 @@ describe('the page’s requests', () => {
 
   const PRIVATE = { cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' };
 
-  it('post the order to the page’s own origin, privately, with the product and the language only', async () => {
+  it('post the order to the page’s own origin, privately, with the product, the language and the terms’ version only', async () => {
     const { fetcher, calls } = fetcherOf(Response.json(ANSWER, { status: 201 }));
     expect(await createBuyApi(fetcher).order('home', 'ar')).toStrictEqual({ ok: true, value: ANSWER });
-    expect(calls).toStrictEqual([['/v1/licence/order', { method: 'POST', ...PRIVATE, headers: { 'content-type': 'application/json' }, body: '{"product":"home","lang":"ar"}' }]]);
+    expect(calls).toStrictEqual([['/v1/licence/order', { method: 'POST', ...PRIVATE, headers: { 'content-type': 'application/json' }, body: `{"product":"home","lang":"ar","terms":"${TERMS_VERSION}"}` }]]);
   });
 
   it.each([
-    [false, '{"product":"one","lang":"es","email":"buyer@example.com","gift":false}'],
-    [true, '{"product":"one","lang":"es","email":"buyer@example.com","gift":true}'],
+    [false, `{"product":"one","lang":"es","terms":"${TERMS_VERSION}","email":"buyer@example.com","gift":false}`],
+    [true, `{"product":"one","lang":"es","terms":"${TERMS_VERSION}","email":"buyer@example.com","gift":true}`],
   ])('post an order with an address and the gift tick (%s), privately (step 87b2)', async (gift, body) => {
     const { fetcher, calls } = fetcherOf(Response.json(ANSWER, { status: 201 }));
     expect(await createBuyApi(fetcher).order('one', 'es', { email: 'buyer@example.com', gift })).toStrictEqual({ ok: true, value: ANSWER });
@@ -569,8 +572,12 @@ describe('the page’s requests', () => {
     const answer = { amount: '12.99', currency: 'USD', widget: WIDGET };
     const { fetcher, calls } = fetcherOf(Response.json(answer, { status: 201 }));
     expect(await createBuyApi(fetcher).tvOrder('one', 'en', HOME)).toStrictEqual({ ok: true, value: answer });
-    expect(calls).toStrictEqual([['/v1/licence/order', { method: 'POST', ...PRIVATE, headers: { 'content-type': 'application/json' }, body: `{"product":"one","lang":"en","household":"${HOME}"}` }]]);
+    expect(calls).toStrictEqual([['/v1/licence/order', { method: 'POST', ...PRIVATE, headers: { 'content-type': 'application/json' }, body: `{"product":"one","lang":"en","terms":"${TERMS_VERSION}","household":"${HOME}"}` }]]);
     expect(await createBuyApi(fetcherOf(new Response('{}', { status: 404 })).fetcher).tvOrder('one', 'en', HOME)).toStrictEqual({ ok: false, error: 'gone' });
+    // Terms that changed while the page was open: said as such; any other refusal is a failure.
+    const refused = (body: string) => createBuyApi(fetcherOf(new Response(body, { status: 403 })).fetcher).order('one', 'en');
+    expect(await refused('{"error":"agree_first"}')).toStrictEqual({ ok: false, error: 'agree' });
+    for (const body of ['{"error":"not_offered"}', 'not json', '']) expect(await refused(body), body).toStrictEqual({ ok: false, error: 'network' });
   });
 
   it('read an order’s state, privately', async () => {

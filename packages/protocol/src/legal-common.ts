@@ -71,6 +71,21 @@ export const LICENCE_TERMS = { oneTvs: 1, tvs: 5, removals: 5, removalDays: 30, 
  */
 export const RELAY_ROOM_LIMITS = { hours: 12, idleMinutes: 10 } as const;
 
+/** Who sells Lablo, as the law wants a buyer to read it: on the copy of each contract and in each mail. */
+export interface Company {
+  readonly name: string;
+  /** Its legal form. */
+  readonly form: string;
+  readonly address: string;
+  /** Its number in the commercial register, and its tax number; null where it has none. */
+  readonly register: string | null;
+  readonly tax: string | null;
+  readonly phone: string;
+}
+
+/** The seller. Null: every line that would name it is left out, and nothing is sold (apps/web's company.ts). */
+export const COMPANY: Company | null = null;
+
 /** The most we pay under the terms, in US dollars, where the buyer paid less (the key points say it). */
 export const LIABILITY_USD = 50;
 

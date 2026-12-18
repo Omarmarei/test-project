@@ -78,6 +78,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
 import type { CodeLicence, SealedLabel, TokenRefund } from '@lablo/protocol/licence';
 import { LICENCE_DEV_SEED_LABEL, LICENCE_SEATS_MAX, SEAT_REMOVALS_DAYS, SEAT_REMOVALS_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, licenceRefundRequestSchema, paymentStartRequestSchema, purchaseRequestSchema, samsungListRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import type { StandInAnswer } from './pair-stand-in';
 
 /** The check's route. */
@@ -232,6 +233,17 @@ function keysOf(parsed: unknown): string {
  * schema checks it is a boolean). The stand-in answers what the test gives either way: the test
  * reads the flag in `requests`.
  */
+/**
+ * `keys` without the optional `agreed` (legal Task 10): the box beside the pay button, which a
+ * payment start, a store's purchase and Samsung's product list may carry.
+ */
+function withoutAgreed(keys: string): string {
+  return keys
+    .split(',')
+    .filter((key) => key !== 'agreed')
+    .join(',');
+}
+
 function appKeysOf(parsed: unknown): string {
   return typeof parsed === 'object' && parsed !== null
     ? Object.keys(parsed)
@@ -400,7 +412,7 @@ export class LicenceStandIn {
 
   private start(parsed: unknown): [number, string] {
     const request = paymentStartRequestSchema.safeParse(parsed);
-    if (!request.success || keysOf(parsed) !== (request.data.product === undefined ? FOUR_FIELDS : PAYMENT_UPGRADE_FIELDS)) return [400, '{"error":"invalid"}'];
+    if (!request.success || withoutAgreed(keysOf(parsed)) !== (request.data.product === undefined ? FOUR_FIELDS : PAYMENT_UPGRADE_FIELDS)) return [400, '{"error":"invalid"}'];
     if (this.payment !== null) return [this.payment.status, JSON.stringify({ error: this.payment.error })];
     const { householdId, auth, tvId } = request.data;
     if (!this.tvs.has(tvId)) return [401, '{"error":"unauthorized"}'];
@@ -408,7 +420,9 @@ export class LicenceStandIn {
     if (household === undefined) return [404, '{"error":"not_found"}'];
     if (household.authHash !== tokenHash(auth)) return [401, '{"error":"unauthorized"}'];
     if (household.replaced === true) return REPLACED;
-    return this.seatOf(tvId)?.householdId === householdId ? [204, ''] : [409, '{"error":"conflict"}'];
+    if (this.seatOf(tvId)?.householdId !== householdId) return [409, '{"error":"conflict"}'];
+    // As the server (Task 10): no start without the terms now published, its last refusal.
+    return request.data.agreed?.version === TERMS_VERSION ? [204, ''] : [403, '{"error":"agree_first"}'];
   }
 
   private joinOne(parsed: unknown): [number, string] {
@@ -458,7 +472,7 @@ export class LicenceStandIn {
   /** A store's purchase for the household (step 74a3). */
   private buy(parsed: unknown): [number, string] {
     const request = purchaseRequestSchema.safeParse(parsed);
-    if (!request.success || appKeysOf(parsed) !== PURCHASE_FIELDS) return [400, '{"error":"invalid"}'];
+    if (!request.success || withoutAgreed(appKeysOf(parsed)) !== PURCHASE_FIELDS) return [400, '{"error":"invalid"}'];
     const { tvId, householdId, auth, product, receipt } = request.data;
     this.tvs.add(tvId);
     const next = this.purchase;
@@ -496,8 +510,10 @@ export class LicenceStandIn {
   /** Samsung's list's key (step 76a3): the product list's for a TV it knows, the purchase list's page for the household's proof. */
   private samsungKey(parsed: unknown): [number, string] {
     const request = samsungListRequestSchema.safeParse(parsed);
-    if (!request.success || keysOf(parsed) !== (request.data.list === 'products' ? SAMSUNG_PRODUCTS_FIELDS : SAMSUNG_PURCHASES_FIELDS)) return [400, '{"error":"invalid"}'];
+    if (!request.success || withoutAgreed(keysOf(parsed)) !== (request.data.list === 'products' ? SAMSUNG_PRODUCTS_FIELDS : SAMSUNG_PURCHASES_FIELDS)) return [400, '{"error":"invalid"}'];
     if (this.samsung !== null) return [this.samsung.status, '{"error":"stand-in"}'];
+    // As the server (Task 10): no product list without the terms now published.
+    if (request.data.list === 'products' && request.data.agreed?.version !== TERMS_VERSION) return [403, '{"error":"agree_first"}'];
     const ask = request.data;
     // As the server: nothing registered, so a TV that never asked anything stays unknown.
     if (!this.tvs.has(ask.tvId)) return [401, '{"error":"unauthorized"}'];
