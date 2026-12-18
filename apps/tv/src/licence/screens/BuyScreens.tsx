@@ -42,8 +42,9 @@ const BUY_BUTTONS: Readonly<Record<BuyAction, readonly [MessageKey, string, 'pri
   back: ['action.cancel', 'licence-buy-back', undefined],
 };
 
-/** The box's button (Task 10): "I agree and pay {price}", or on the phone. */
+/** The box's button (Task 10): "I agree and pay {price}", on the phone, or Samsung's prices to see. */
 function payWords(t: Translate, chosen: BuyChoice | null): string {
+  if (chosen === 'terms') return t('licence.agreeSee');
   return chosen === null || chosen === 'phone' ? t('licence.agreePhone') : t('licence.agreePay', { price: chosen.price });
 }
 
@@ -68,20 +69,23 @@ const BUY_NOTICES: Readonly<Record<BuyNotice, MessageKey>> = {
   'not-offered': 'licence.buyNotOffered',
   // The server wants newer terms than this app showed (Task 10).
   agree: 'licence.buyAgree',
+  // The box for Samsung's prices was left (Task 10): no prices until the terms are agreed.
+  terms: 'licence.buyTerms',
 };
 
 /**
  * The line under the refund: loading, nothing for sale, buying, or not confirmed; the store's own
  * screens open, the payment being confirmed, or not come yet (step 75a2). `null`: the offers.
  */
-function buyLine(t: Translate, phase: BuyPhase, shelf: StoreShelf | null): string | null {
+function buyLine(t: Translate, phase: BuyPhase, shelf: StoreShelf | null, notice: BuyNotice | null): string | null {
   if (phase === 'loading') return t('licence.buyLoading');
   if (phase === 'buying') return t('licence.buying');
   if (phase === 'paying') return t('licence.paying');
   if (phase === 'confirming') return t('licence.confirming');
   if (phase === 'late') return t('licence.late');
   if (phase === 'unconfirmed') return t('licence.buyUnconfirmed');
-  return shelf === null ? t('licence.buyNone') : null;
+  // (No shelf for the terms, in their box or after it: the box or the notice says why, not "doesn't sell Lablo here".)
+  return phase === 'ready' && shelf === null && notice !== 'terms' && notice !== 'agree' ? t('licence.buyNone') : null;
 }
 
 /** A spinner under the line while something runs. */
@@ -122,7 +126,7 @@ export function BuyScreenView({
   button: (index: number) => ItemBinding;
 }) {
   const { t } = i18n;
-  const line = buyLine(t, phase, shelf);
+  const line = buyLine(t, phase, shelf, notice);
   const offers = phase === 'ready' && shelf !== null ? shelf.offers : [];
   const busy = BUSY.indexOf(phase) >= 0;
   const box = phase === 'agree';
@@ -140,7 +144,7 @@ export function BuyScreenView({
             {t('licence.boxTitle')}
           </h2>
         )}
-        {box && (
+        {box && chosen !== 'terms' && (
           <p class="licence__p" data-testid="licence-buy-choice">
             {chosen === null || chosen === 'phone' ? t('licence.phone') : t(PRODUCTS[chosen.product][0]) + (i18n.locale.language === 'ar' ? '، ' : ', ') + chosen.price}
           </p>
@@ -173,7 +177,7 @@ export function BuyScreenView({
         </p>
         {box && (
           <p class="licence__p" data-testid="licence-buy-terms">
-            {t('licence.boxTerms')}
+            {t(chosen === 'terms' ? 'licence.boxTermsSee' : 'licence.boxTerms')}
           </p>
         )}
         {line !== null && (

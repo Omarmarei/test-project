@@ -220,6 +220,10 @@ export const EN_LICENCE = {
   'licence.agreePay': 'I agree and pay {price}',
   'licence.agreePhone': 'I agree and pay on my phone',
   'licence.buyAgree': "You haven't paid anything. Lablo's terms of use have changed: update Lablo, then buy again.",
+  // The box before Samsung's prices, for a TV that hasn't agreed to these terms yet (Task 10).
+  'licence.boxTermsSee': 'With “I agree and see the prices” you agree to the terms of use. Read them in Settings › About Lablo.',
+  'licence.agreeSee': 'I agree and see the prices',
+  'licence.buyTerms': "You haven't paid anything. The prices show once you agree to the terms of use: open “Buy a licence” again when you're ready.",
   'licence.buyUnconfirmed': "Your purchase went through, but Lablo couldn't confirm it yet. Try again: you won't pay twice.",
   'licence.thanks': 'Thank you. Your licence is on.',
   'licence.paying': 'Finish paying on the payment screens.',
