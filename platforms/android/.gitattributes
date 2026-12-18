@@ -1,0 +1,4 @@
+# Gradle's wrapper: the Windows script needs CRLF, the jar is binary.
+/gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary

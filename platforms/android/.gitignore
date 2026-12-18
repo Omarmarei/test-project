@@ -1,0 +1,6 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+# The web bundle is copied in from dist/ before a build (never committed).
+app/src/main/assets/web/

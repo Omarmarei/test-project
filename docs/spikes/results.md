@@ -420,6 +420,23 @@ The OLED55A1PVA (webOS 6, `sdkVersion` 6.6.0, firmware 03.60.96, Chromium 79), t
 - So `platform-webos` has `storeCountry` now, from the first key. A key the TV doesn't know fails the whole call, so it is asked alone.
 - **The licence pages could not be opened:** the production config has no licence rule until the sale opens, so this TV is `exempt` and Settings has no "Licence" row.
 
+## Android: the shell's probe on the emulator (step 100c, 2026-12-18, leg 672)
+
+The proof shell (`platforms/android/`, one activity, a WebView over a video surface) opened its probe page (`app/src/main/assets/probe/`) on the **Android TV API 28 emulator** (x86, 1920 × 1080 at density 320, so 960 × 540 dp). Its WebView is **66.0.3359.158** (`com.google.android.webview`): the oldest engine PLAN-3 targets, so the emulator stands for Android 9. Every result below is a `PROBE` line the shell copies from the console to logcat. The Lab's own spikes (S0–S3, S7, S10) are still to run in the shell.
+
+| Question (PLAN-3 100c) | Answer on WebView 66 |
+|---|---|
+| Does a **Blob worker's** request reach the native interceptor? | **Yes.** `fetch` and a synchronous `XMLHttpRequest` from a Blob-URL worker to `https://appassets.androidplatform.net/net/?u=…` both came back with the native route's body. |
+| Can a **304** pass? | **Not as a status:** Android refuses it (`statusCode can't be in the [300, 399] range`). **As a header, yes:** 200 with `X-Lablo-Status: 304` and an empty body reaches the page and the worker. Real answers keep their status in `X-Lablo-Status` too. |
+| IndexedDB in a Blob worker | **Yes** (open, write, read back). |
+| A 1920-wide page on a 960-wide screen | **Yes:** with `<meta name="viewport" content="width=1920">`, `useWideViewPort` and `loadWithOverviewMode`, the page is 1920 × 1080 at `devicePixelRatio` 2. |
+| Secure context | **Yes:** pages under `https://appassets.androidplatform.net/assets/` have `isSecureContext` and `crypto.subtle`. |
+| The network route to a real server | **Yes:** the mock provider on the PC through `adb reverse tcp:8080 tcp:8080`, from the page and from the worker. |
+| Start time | The page's script ran 0.63–0.75 s after the activity's `onCreate`; `am start` reported 0.63 s. |
+| The remote's keys | The page gets `keydown` with a proper `key` for the arrows, OK and Enter, play/pause, fast-forward, Channel Up/Down, the four colour keys (`ColorF0Red`…`ColorF3Blue`), digits, Info, captions (`ClosedCaptionToggle`) and audio track (`MediaAudioTrack`). **`keyCode` is 0** for the colour keys, Info, captions and audio track, and Channel Up/Down arrive as **33/34, the same codes as PageUp/PageDown**, so 101c maps by `key`. `code` is always empty. Volume and Guide never reach the app; Menu reaches native code but not the page. |
+| Video visible through the page | **Not shown yet.** A `SurfaceView` under a transparent WebView showed the window's black, not the surface's colour. A translucent window then crashed the app in the emulator's software GL (`QemuPipeStream::allocBuffer`, SIGSEGV under `-gpu swiftshader_indirect`). Next: the host GPU, or Media3's own view, before deciding the layering. |
+| The API 36 phone emulator | **Not run:** it needs 7.2 GB free for its data partition and D: had 6.2 GB (the plan keeps everything off C:). |
+
 ## Still to run (step 16, closed in step 60)
 
 Step 16 closed on 2026-11-28 (relay step 60, leg 173). Samsung starts at 2020 since [ADR-015](../adr/ADR-015-samsung-minimum-tizen55.md), so the 2018 set and the Remote Test Lab are no longer needed. Each row below is **run**, **moved** to the step that now owns it, or **not needed**.
