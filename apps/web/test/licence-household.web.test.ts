@@ -2,11 +2,12 @@ import { randomBytes } from 'node:crypto';
 import type { HouseholdKeys, LicenceKeys } from '@lablo/crypto';
 import { deriveHouseholdKey, householdKeys, licenceKeys, newHouseholdCode, openSeatLabel, sealSeatLabel, sha256, signKeyPairFromSeed, toBase64Url, tokenHash, utf8, verifyLicenceToken } from '@lablo/crypto';
 import type { LicencePolicy, LicenceTokenDoc, SealedLabel } from '@lablo/protocol';
-import { LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema, licenceTokenResponseSchema, seatListResponseSchema, seatRemoveRefusalSchema } from '@lablo/protocol';
+import { LICENCE_DEV_SEED_LABEL, STOP_NOTICE_DAYS, licenceTokenDocSchema, licenceTokenResponseSchema, seatListResponseSchema, seatRemoveRefusalSchema } from '@lablo/protocol';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { leaks } from '../../../e2e/no-plaintext';
 import { setHouseholdFrozenIn, setTvBlockedIn } from '../admin/blocking';
+import { stopVoucherIn } from '../admin/licence-admin';
 import * as checkRouteModule from '../src/app/v1/licence/check/route';
 import * as householdRouteModule from '../src/app/v1/licence/household/route';
 import * as redeemRouteModule from '../src/app/v1/licence/redeem/route';
@@ -356,6 +357,56 @@ describe('a voucher', () => {
     expect(tokenDoc(await call(redeemLicence, 'redeem', { ...tvBody(tv, { platform: 'tizen', appVersion: '1.1.0' }), code }, tizenOnly))).toMatchObject({ state: 'trial' });
     expect(tokenDoc(await call(redeemLicence, 'redeem', { ...tvBody(tv, { platform: 'webos', appVersion: '1.1.0' }), code }, tizenOnly))).toMatchObject({ state: 'exempt' });
     expect([await client.licence.count(), (await client.voucher.findFirst())!.uses]).toStrictEqual([1, 1]);
+  });
+
+  it('stopped by the panel (terms 9.3) goes on 30 days from the check that tells the TV, then ends; the token says when and holds no longer', async () => {
+    const code = newCode();
+    await voucher(code);
+    const tv = newTv();
+    tokenDoc(await redeem(tv, code, locked()));
+    const codeHash = voucherHash(code);
+    // Stopped a day later; the TV's next check is two days after that.
+    expect((await client.$transaction((tx) => stopVoucherIn(tx, codeHash, T0 + DAY, null)))).toStrictEqual({ vouchers: 1, licences: 1 });
+    clock = T0 + 3 * DAY;
+    const ends = clock + STOP_NOTICE_DAYS * DAY;
+    expect(tokenDoc(await check(tv, locked()))).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'licensed', seats: 0, serverNow: clock, expiresAt: clock + WEEK, licence: { kind: 'home' }, stopping: ends });
+    expect(await client.licence.findFirst({ select: { stoppedAt: true, stopEnds: true, refundedAt: true } })).toStrictEqual({ stoppedAt: new Date(T0 + DAY), stopEnds: new Date(ends), refundedAt: null });
+    // A later check keeps the end the first one set; the last week's token holds only until it.
+    clock = ends - DAY;
+    expect(tokenDoc(await check(tv, locked()))).toMatchObject({ state: 'licensed', stopping: ends, expiresAt: ends });
+    // From the end it counts no longer: the TV is back on its own trial, as after a refund.
+    clock = ends;
+    const after = tokenDoc(await check(tv, locked()));
+    expect(after).toMatchObject({ state: 'trial' });
+    expect(after).not.toHaveProperty('stopping');
+  });
+
+  it('stopped on a household tells a TV only when nothing else covers it, and ends for all its TVs at once', async () => {
+    const [tv, other] = [newTv(), newTv()];
+    const home = newHome();
+    tokenDoc(await create(tv, home));
+    tokenDoc(await join(other, home));
+    const code = newCode();
+    await voucher(code);
+    tokenDoc(await redeem(tv, code, locked()));
+    // `other` also has a One of its own from another code, so the stop takes nothing from it.
+    const own = newCode();
+    await voucher(own, 1, 'one');
+    await client.licence.create({ data: { tvIdHash: other.tvIdHash, kind: 'one', store: 'voucher', receiptHash: voucherReceiptHash(voucherHash(own), other.tvIdHash), voucherHash: voucherHash(own) } });
+    await client.$transaction((tx) => stopVoucherIn(tx, voucherHash(code), T0, null));
+    clock = T0 + DAY;
+    const otherDoc = tokenDoc(await check(other, locked()));
+    expect(otherDoc).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
+    expect(otherDoc).not.toHaveProperty('stopping');
+    expect((await client.licence.findFirst({ where: { voucherHash: voucherHash(code) } }))!.stopEnds).toBeNull();
+    const ends = clock + STOP_NOTICE_DAYS * DAY;
+    expect(tokenDoc(await check(tv, locked()))).toMatchObject({ state: 'licensed', licence: { kind: 'home' }, stopping: ends });
+    clock = ends;
+    // The code holds nothing now (`other`'s One is its own): the token names no code licence.
+    const after = tokenDoc(await check(tv, locked()));
+    expect(after).toMatchObject({ state: 'trial' });
+    expect(after).not.toHaveProperty('codeLicence');
+    expect(tokenDoc(await check(other, locked()))).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
   });
 
   it('is refused for another secret (401) and a body the protocol refuses (400)', async () => {

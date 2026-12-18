@@ -110,10 +110,13 @@ export function licenceText(i18n: AppI18n, view: LicenceView | null, clock: numb
   const elsewhere = elsewhereText(i18n, view);
   if (view.state === 'trial') return { heading: t('licence.trial'), line: view.ends === null ? t('licence.over') : leftLine(i18n, view, clock, view.ends, 'licence.over'), seats, elsewhere };
   if (view.state === 'licensed') {
+    // Legal Task 13: a licence from a code the panel stopped (terms 9.3) says when it ends and where to write.
+    const stop = view.notice;
+    const line = stop === undefined ? null : t('licence.stopping', { date: i18n.date(new Date(stop.until), 'full'), email: LEGAL_CONTACT });
     // Decision 20 (step 90b3): a One or a Home, paid once; a pass voucher ends.
-    if (view.ends === null) return view.kind === 'one' ? { heading: t('licence.one'), line: t('licence.oneLine'), seats, elsewhere } : { heading: t('licence.home'), line: t('licence.homeLine'), seats, elsewhere };
+    if (view.ends === null) return view.kind === 'one' ? { heading: t('licence.one'), line: line ?? t('licence.oneLine'), seats, elsewhere } : { heading: t('licence.home'), line: line ?? t('licence.homeLine'), seats, elsewhere };
     const days = licenceDaysLeft(view, clock);
-    return { heading: t('licence.pass'), line: days > PASS_NOTICE_DAYS ? t('licence.until', { date: i18n.date(new Date(view.ends), 'full') }) : leftLine(i18n, view, clock, view.ends, 'licence.passOver'), seats, elsewhere };
+    return { heading: t('licence.pass'), line: line ?? (days > PASS_NOTICE_DAYS ? t('licence.until', { date: i18n.date(new Date(view.ends), 'full') }) : leftLine(i18n, view, clock, view.ends, 'licence.passOver')), seats, elsewhere };
   }
   if (view.state === 'locked') return { heading: t('licence.locked'), line: lockedLine(i18n, view), seats, elsewhere };
   return { heading: t('licence.exempt'), line: t('licence.exemptLine'), seats, elsewhere };

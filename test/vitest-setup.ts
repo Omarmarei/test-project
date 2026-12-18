@@ -7,6 +7,7 @@
 // Settings › "Help" in English and Arabic is in too, as it rides those files (step 84e1), and so are their
 // legal texts, as once a page that shows them has opened.
 import { AR, arabicHelp } from '../apps/tv/src/i18n/ar';
+import { EN_GALLERY } from '../apps/tv/src/i18n/en-gallery';
 import { EN_LICENCE } from '../apps/tv/src/i18n/en-licence';
 import { EN_ONBOARDING } from '../apps/tv/src/i18n/en-onboarding';
 import { EN_REMOTE } from '../apps/tv/src/i18n/en-remote';
@@ -27,4 +28,5 @@ addEnglish(EN_VIEWERS);
 addEnglish(EN_SETTINGS);
 addEnglish(EN_ONBOARDING);
 addEnglish(EN_TIPS);
+addEnglish(EN_GALLERY);
 HELP.en = englishHelp;

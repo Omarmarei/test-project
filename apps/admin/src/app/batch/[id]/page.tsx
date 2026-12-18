@@ -52,6 +52,8 @@ function codeRows(codes: readonly BatchCode[], batchId: string | null, now: numb
     stateOf(code, now),
     batchId === null || code.index === null || !code.sealed ? words.notSealed : <RevealCode key="reveal" batchId={batchId} index={code.index} />,
     code.uses >= code.maxUses ? WORDS.desk.dash : <DeskWrite key="close" write="voucher" target={{ by: 'voucher', codeHash: code.codeHash }} label={words.closeCode} testId={`close-code-${code.index ?? code.codeHash}`} />,
+    // Terms 9.3: only a code that gave something has licences to stop.
+    code.uses === 0 ? WORDS.desk.dash : <DeskWrite key="stop" write="voucherStop" target={{ by: 'voucher', codeHash: code.codeHash }} label={words.stopCode} testId={`stop-code-${code.index ?? code.codeHash}`} />,
   ]);
 }
 

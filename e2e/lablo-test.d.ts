@@ -31,6 +31,8 @@ interface LabloLicenceView {
   readonly why?: 'order' | 'notice' | 'security' | 'misuse';
   /** Locked `over` while this install's own trial would still run: a used TV (terms 12.5). */
   readonly before?: true;
+  /** A licence from a stopped code ends then (terms 9.3, legal Task 13). */
+  readonly notice?: { readonly kind: 'stopping'; readonly until: number };
   /** The TV ID support asks for (step 94c4). */
   readonly tvId?: string;
   /** The money back for a licence this TV bought. */

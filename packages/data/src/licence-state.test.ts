@@ -106,6 +106,18 @@ describe('licenceStatus', () => {
       expect(at(33 * DAY, pass(33 * DAY))).toEqual(view('locked', null, 'over', 2, 33 * DAY, PAID_HOLDS));
     });
 
+    it('a licence from a stopped code (terms 9.3): licensed with its notice until the date the token says, then locked', () => {
+      const stopping: LicenceTokenDoc = { ...home, stopping: 26 * DAY };
+      expect(at(21 * DAY, stopping)).toEqual({ ...view('licensed', null, null, 2, 21 * DAY, 26 * DAY, { kind: 'home' }), notice: { kind: 'stopping', until: 26 * DAY } });
+      // A pass that would end first keeps its own end; one that ends later, the stop's.
+      const stoppedPass = (until: number): LicenceTokenDoc => ({ ...base, state: 'licensed', licence: { kind: 'pass', until }, stopping: 26 * DAY });
+      expect(at(21 * DAY, stoppedPass(24 * DAY))).toMatchObject({ state: 'licensed', ends: 24 * DAY, changesAt: 24 * DAY, notice: { kind: 'stopping', until: 26 * DAY } });
+      expect(at(21 * DAY, stoppedPass(400 * DAY))).toMatchObject({ state: 'licensed', changesAt: 26 * DAY });
+      expect(at(26 * DAY, stopping)).toEqual(view('locked', null, 'over', 2, 26 * DAY, PAID_HOLDS));
+      // Without the field (a token from before), no notice.
+      expect(at(21 * DAY, home)).not.toHaveProperty('notice');
+    });
+
     it("the code's holding (step 90b3) in every state while the token holds, and none past the hold or with none", () => {
       const ones = { kind: 'one', ones: 2 } as const;
       expect(at(21 * DAY, { ...trial(50 * DAY), codeLicence: ones })).toEqual(view('trial', 50 * DAY, null, 2, 21 * DAY, HOLDS, { code: ones }));

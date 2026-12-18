@@ -254,6 +254,7 @@ export const EN_LICENCE = {
   'licence.voucherUnknown': 'No voucher has this code. Check it and try again.',
   'licence.voucherUsed': 'This voucher has been used already.',
   'licence.voucherStopped': 'Lablo has stopped this code. If you got it in good faith, write to {email} and tell us where it came from: we will help.',
+  'licence.stopping': 'This licence came from a code that was sold against our terms, so it ends on {date}. Until then, write to {email}, tell us where the offer came from, and remove the sources that came with it. If we were paid for the code, we give you a new one or pay back what we received for it.',
   'licence.voucherCountry': 'This code works only on a TV in the country where it was bought.',
   'licence.voucherExpired': 'This code has expired.',
   'licence.voucherFailed': "Lablo couldn't redeem it. Try again later.",

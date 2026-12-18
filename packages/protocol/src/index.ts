@@ -51,6 +51,7 @@ export type { ConfigDoc, ConfigResponse, KillMode, LicencePolicy, SignedConfig }
 
 export {
   BLOCK_REASONS,
+  STOP_NOTICE_DAYS,
   codeLicenceSchema,
   householdSeatRequestSchema,
   LICENCE_DEV_SEED_LABEL,

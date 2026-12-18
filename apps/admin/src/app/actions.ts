@@ -59,6 +59,10 @@ export const voucherClosePreviewAction = guardedAction('session', 'voucher.close
 
 export const voucherCloseAction = guardedAction('write', 'voucher.close', ({ deps, session }, input) => doWrite('voucher', deps, session, panelMainDb(), input));
 
+export const voucherStopPreviewAction = guardedAction('session', 'voucher.stop.preview', (_context, input) => previewWrite('voucherStop', panelMainDb(), input));
+
+export const voucherStopAction = guardedAction('write', 'voucher.stop', ({ deps, session }, input) => doWrite('voucherStop', deps, session, panelMainDb(), input));
+
 export const seatRemovePreviewAction = guardedAction('session', 'seat.remove.preview', (_context, input) => previewWrite('seats', panelMainDb(), input));
 
 export const seatRemoveAction = guardedAction('write', 'seat.remove', ({ deps, session }, input) => doWrite('seats', deps, session, panelMainDb(), input));

@@ -94,6 +94,12 @@ export const LICENCE_STATES = ['trial', 'licensed', 'locked', 'exempt'] as const
  */
 export const BLOCK_REASONS = ['order', 'notice', 'security', 'misuse'] as const;
 export type BlockReason = (typeof BLOCK_REASONS)[number];
+
+/**
+ * The days a licence from a stopped code goes on after the TV was first told (terms 9.3: "A Licence
+ * that already works goes on for 30 days from then, and then ends").
+ */
+export const STOP_NOTICE_DAYS = 30;
 export type LicenceState = (typeof LICENCE_STATES)[number];
 
 /** The languages a TV asks in (./legal-common.ts's `LegalLang`). */
@@ -341,12 +347,16 @@ const MAX_TOKEN_MS = LICENCE_TOKEN_MAX_DAYS * 86400000;
  * blocked this TV or froze its household, so it is `locked` with `blocked: true`, never a new
  * state: a build that doesn't know the field drops it and locks. **`why`** (legal Task 13) beside
  * it: the block's reason (`BLOCK_REASONS`), which the lock card says; a build that doesn't know it
- * drops it, and a token without it (a block with no reason) reads as before.
+ * drops it, and a token without it (a block with no reason) reads as before. **`stopping`**
+ * (terms 9.3, legal Task 13) on a licence: it came from a code the panel stopped (a seller's code
+ * sold against the terms), and this TV's licence ends then (`STOP_NOTICE_DAYS` after the first
+ * check that said so); the token's `expiresAt` is no later, so a build that doesn't know the field
+ * checks again then and is locked.
  */
 export const licenceTokenDocSchema = z
   .discriminatedUnion('state', [
     z.object({ ...tokenFields, state: z.literal('trial'), trialEnds: epochMs }),
-    z.object({ ...tokenFields, state: z.literal('licensed'), licence: licenceSchema, refund: z.optional(tokenRefundSchema), receipt: z.optional(z.string().check(z.regex(RECEIPT_TOKEN))) }),
+    z.object({ ...tokenFields, state: z.literal('licensed'), licence: licenceSchema, refund: z.optional(tokenRefundSchema), receipt: z.optional(z.string().check(z.regex(RECEIPT_TOKEN))), stopping: z.optional(epochMs) }),
     z.object({ ...tokenFields, state: z.literal('locked'), blocked: z.optional(z.literal(true)), why: z.optional(z.enum(BLOCK_REASONS)) }),
     z.object({ ...tokenFields, state: z.literal('exempt') }),
   ])

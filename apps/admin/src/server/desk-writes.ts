@@ -79,6 +79,8 @@ import {
   resendScope,
   resetSeatRemovalsIn,
   revokeVoucherIn,
+  stopVoucherIn,
+  voucherStopScope,
   upgradesLeftAlone,
   voucherHash,
   voucherScope,
@@ -261,6 +263,21 @@ const VOUCHER: WriteSpec<{ readonly codeHash: string }, { readonly codeHash: str
   count: (db, found) => voucherScope(db, found.codeHash),
   run: inTx((tx, found, expected, now) => revokeVoucherIn(tx, found.codeHash, now, { vouchers: expected.vouchers ?? -1, licences: expected.licences ?? -1, buyerRows: expected.buyerRows ?? -1 })),
   alone: (db, found) => upgradesOf(db, found.ids),
+};
+
+/**
+ * Stops a seller's code (terms 9.2 and 9.3, legal Task 13), named as `VOUCHER` names one: closed,
+ * and its licences marked stopped, never refunded; each ends 30 days after its TV is told
+ * (`stopVoucherIn`). A code whose licences are all stopped already is still closed.
+ */
+const VOUCHER_STOP: WriteSpec<{ readonly codeHash: string }, { readonly codeHash: string }> = {
+  action: 'voucher.stop',
+  keys: ['vouchers', 'licences'],
+  parse: (target) => VOUCHER.parse(target),
+  resolve: async (db, { codeHash }) => ((await db.voucher.count({ where: { codeHash } })) === 0 ? null : { codeHash }),
+  auditTarget: (found) => `voucher ${found.codeHash}`,
+  count: (db, found) => voucherStopScope(db, found.codeHash),
+  run: inTx((tx, found, expected, now) => stopVoucherIn(tx, found.codeHash, now, { vouchers: expected.vouchers ?? -1, licences: expected.licences ?? -1 })),
 };
 
 /** A batch's id as `newBatchId` makes it: 16 bytes, base64url. */
@@ -790,6 +807,7 @@ const PORTAL_DONE: WriteSpec<{ readonly id: string }, Scoped<PortalTaskFound>> =
 export const DESK_WRITES = {
   refund: REFUND,
   voucher: VOUCHER,
+  voucherStop: VOUCHER_STOP,
   seats: SEATS,
   removals: REMOVALS,
   reissue: REISSUE,

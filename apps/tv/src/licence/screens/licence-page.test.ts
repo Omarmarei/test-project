@@ -1,6 +1,7 @@
 import type { VNode } from 'preact';
 import { signal } from '@preact/signals';
 import type { LicenceResult } from '@lablo/data/client';
+import { LEGAL_CONTACT } from '@lablo/protocol/legal-common';
 import { LICENCE_SEATS_MAX } from '@lablo/protocol/licence';
 import type { ItemBinding } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
@@ -229,6 +230,18 @@ describe('the Licence page’s words', () => {
     expect(licenceText(en, view('locked', { reason: 'over', before: true }), T0).line).toBe('This TV had its free trial before, perhaps with an earlier owner.');
     expect(licenceText(ar, view('locked', { reason: 'over', before: true }), T0).line).toBe(AR['licence.trialBefore']);
     expect(licenceText(en, view('locked', { reason: 'unchecked', before: true }), T0).line).toBe("Lablo couldn't check your licence for too long. Connect the TV to the internet, then choose Check now.");
+  });
+
+  it('says that a licence from a stopped code ends, on which day and where to write (terms 9.3, legal Task 13), for a One, a Home and a pass', () => {
+    const until = T0 + 20 * 86_400_000;
+    const notice = { kind: 'stopping', until } as const;
+    const date = en.date(new Date(until), 'full');
+    const words = `This licence came from a code that was sold against our terms, so it ends on ${date}. Until then, write to ${LEGAL_CONTACT}, tell us where the offer came from, and remove the sources that came with it. If we were paid for the code, we give you a new one or pay back what we received for it.`;
+    expect(licenceText(en, view('licensed', { kind: 'home', notice }), T0)).toEqual({ heading: 'Home licence', line: words, seats: null, elsewhere: null });
+    expect(licenceText(en, view('licensed', { kind: 'one', notice }), T0).line).toBe(words);
+    expect(licenceText(en, view('licensed', { kind: 'pass', ends: until + 86_400_000, notice }), T0).line).toBe(words);
+    expect(licenceText(ar, view('licensed', { kind: 'home', notice }), T0).line).toContain(LEGAL_CONTACT);
+    expect(licenceText(en, view('licensed', { kind: 'home' }), T0).line).not.toBe(words);
   });
 
   it('says that our server is down, in place of the failed check’s line, on a TV with a licence only; never with a lock', () => {

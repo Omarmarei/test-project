@@ -2305,7 +2305,7 @@ describe('LicenceService: "Your data" (legal run, Task 11)', () => {
   const PAGE = '/data/dkz3x1~' + 'A'.repeat(43) + '~' + 'B'.repeat(43) + '.' + 'C'.repeat(43);
   const row = { platform: 'webos', firstSeen: T0, lockFrom: null, lockCountry: null, noTrial: false, blockedAt: null, lastCheckAt: T0, lastAppVersion: '1.2.0', country: 'AE', storeCountry: null, vpnSeenAt: null, failedCodes: 0, failedTryAt: null };
   const country = (code: string) => ({ country: code, firstSeen: T0, lastSeen: T0, checks: 3 });
-  const licence = { id: 'L1', kind: 'home', store: 'web', until: null, createdAt: T0, refundedAt: null, amount: '24.99', currency: 'USD', usd: '24.99', country: 'AE', region: null, channel: null, termsVersion: '2026-12-16', agreedAt: T0, of: 'household' };
+  const licence = { id: 'L1', kind: 'home', store: 'web', until: null, createdAt: T0, refundedAt: null, stoppedAt: null, stopEnds: null, amount: '24.99', currency: 'USD', usd: '24.99', country: 'AE', region: null, channel: null, termsVersion: '2026-12-16', agreedAt: T0, of: 'household' };
   const agreement = { kind: 'agreed', version: '2026-12-16', lang: 'en', agreedAt: T0, receivedAt: T0, country: 'AE', storeCountry: null };
   const home = { createdAt: T0, tvs: 2, syncCopies: 3, mails: 1, paymentStarted: null };
   const held = (countries = [country('AE'), country('SA')], household: unknown = home) => ({ tv: row, countries, seat: { seat: 'S', addedAt: T0, seenAt: T0, labelSealed: true }, licences: [licence], agreements: [agreement], household });

@@ -57,7 +57,7 @@ const BEFORE: TvDataResponse = {
       { country: 'AE', firstSeen: NOW - 2 * DAY, lastSeen: NOW - DAY, checks: 1 },
     ],
     seat: { seat: 's1', addedAt: NOW - 2 * DAY, seenAt: NOW, labelSealed: true },
-    licences: [{ id: 'l1', kind: 'one', store: 'web', until: null, createdAt: NOW - DAY, refundedAt: null, amount: '12.99', currency: 'USD', usd: '12.99', country: 'SA', region: null, channel: null, termsVersion: '2026-12', agreedAt: NOW - DAY, of: 'household' }],
+    licences: [{ id: 'l1', kind: 'one', store: 'web', until: null, createdAt: NOW - DAY, refundedAt: null, stoppedAt: null, stopEnds: null, amount: '12.99', currency: 'USD', usd: '12.99', country: 'SA', region: null, channel: null, termsVersion: '2026-12', agreedAt: NOW - DAY, of: 'household' }],
     agreements: [{ kind: 'terms', version: '2026-12', lang: 'en', agreedAt: NOW - 3 * DAY, receivedAt: NOW - 3 * DAY, country: 'SA', storeCountry: null }],
     household: { createdAt: NOW - 2 * DAY, tvs: 2, syncCopies: 1, syncBytes: 2048, mails: 1, paymentStarted: null },
   },

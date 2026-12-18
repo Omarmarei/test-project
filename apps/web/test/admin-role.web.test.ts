@@ -78,6 +78,8 @@ const DESK_GRANTS = [
   ...['id', 'takedownId', 'kind', 'at', 'by', 'reason', 'action', 'ruleId', 'createdAt'].map((column) => `TakedownEvent.${column} INSERT`),
   'Trial.blockedWhy UPDATE',
   'Household.frozenWhy UPDATE',
+  // `20261228100000_licence_stop` (terms 9.3): a stopped code's licences; the site writes their end.
+  'Licence.stoppedAt UPDATE',
 ].sort();
 /** The tables `lablo_admin` may delete rows from. */
 const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'PaymentStart', 'Seat', 'Subscriber', 'SyncSlot', 'TvCountry'];
@@ -344,6 +346,7 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
     ['an event read, and no delete', 'SELECT "kind", "by", "reason" FROM "TakedownEvent" WHERE false', 'DELETE FROM "TakedownEvent" WHERE false'],
     ['the reason beside a block', 'UPDATE "Trial" SET "blockedAt" = now(), "blockedWhy" = \'misuse\' WHERE false', 'UPDATE "Trial" SET "noTrial" = true WHERE false'],
     ['the reason beside a freeze', 'UPDATE "Household" SET "frozenAt" = now(), "frozenWhy" = \'order\' WHERE false', 'UPDATE "Household" SET "authHash" = "authHash" WHERE false'],
+    ['a stopped code’s licences, never their end', 'UPDATE "Licence" SET "stoppedAt" = now() WHERE false', 'UPDATE "Licence" SET "stopEnds" = now() WHERE false'],
   ])('legal Task 13 grants %s, and nothing beside it', async (_what, granted, beside) => {
     expect(await asAdmin(granted)).toBeNull();
     expect(await asAdmin(beside)).toBe('42501');

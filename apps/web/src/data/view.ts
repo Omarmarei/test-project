@@ -98,5 +98,8 @@ function licenceRows(lang: Lang, licence: TvHeldLicence): DataRow[] {
   if (licence.termsVersion !== null) rows.push({ id: id('terms'), label: t(lang, 'receipt.terms'), value: t(lang, 'receipt.termsVersion', { version: licence.termsVersion }) });
   if (licence.of === 'household') rows.push({ id: id('of'), label: t(lang, 'data.ofHousehold'), value: t(lang, 'data.ofHouseholdValue') });
   if (licence.refundedAt !== null) rows.push({ id: id('refunded'), label: t(lang, 'receipt.refunded'), value: receiptDate(lang, licence.refundedAt) });
+  // Terms 9.3 (legal Task 13): its code stopped, and its end once a TV was told.
+  if (licence.stoppedAt !== null) rows.push({ id: id('stopped'), label: t(lang, 'data.stopped'), value: receiptDate(lang, licence.stoppedAt) });
+  if (licence.stopEnds !== null) rows.push({ id: id('stopEnds'), label: t(lang, 'data.stopEnds'), value: receiptDate(lang, licence.stopEnds) });
   return rows;
 }

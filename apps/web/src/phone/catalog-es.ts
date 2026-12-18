@@ -633,6 +633,8 @@ export const ES: Readonly<Record<MessageKey, Message>> = {
   'data.storeVoucher': 'Un código Lablo',
   'data.ofHousehold': 'De quién',
   'data.ofHouseholdValue': 'De su código Lablo',
+  'data.stopped': 'Su código detenido (vendido en contra de nuestras condiciones)',
+  'data.stopEnds': 'Termina el',
   'data.agreements': 'Lo que aceptó',
   'data.agreedTerms': 'Condiciones de uso, versión del {version}',
   'data.agreedAbroad': 'Datos guardados en otro país, versión del {version}',

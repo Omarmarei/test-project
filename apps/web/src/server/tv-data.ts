@@ -135,6 +135,8 @@ export async function heldOf(client: PrismaClient, tvIdHash: string, householdId
       until: at(row.until),
       createdAt: row.createdAt.getTime(),
       refundedAt: at(row.refundedAt),
+      stoppedAt: at(row.stoppedAt),
+      stopEnds: at(row.stopEnds),
       amount: row.amount,
       currency: row.currency,
       usd: row.usd === null ? null : row.usd.toFixed(2),

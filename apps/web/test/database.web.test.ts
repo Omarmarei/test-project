@@ -193,7 +193,7 @@ describe('the tables', () => {
     // Step 94f2: the channel of a Paymentwall licence (the phone's QR or LG's form).
     // The terms the buyer agreed to as they paid, when, and the state or province their tax goes by.
     const paid = ['amount', 'currency', 'usd', 'country', 'channel', 'termsVersion', 'agreedAt', 'region'];
-    expect(columns('Licence')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'kind', 'until', 'store', 'receiptHash', 'voucherHash', 'coveredTvIdHash', 'refundedAt', 'createdAt', ...paid].sort());
+    expect(columns('Licence')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'kind', 'until', 'store', 'receiptHash', 'voucherHash', 'coveredTvIdHash', 'refundedAt', 'stoppedAt', 'stopEnds', 'createdAt', ...paid].sort());
     // Step 94d1: its batch and number there, its redeem-by instant, its seal for the admin panel and its key, its last use and its close.
     const batched = ['batchId', 'index', 'redeemBy', 'sealedCode', 'sealKeyId', 'lastUsedAt', 'closedAt'];
     expect(columns('Voucher')).toStrictEqual(['codeHash', 'kind', 'maxUses', 'uses', 'createdAt', 'failedTries', ...batched].sort());
@@ -815,6 +815,18 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
     const moved = await client.licence.update({ where: { id: licence.id }, data: { householdId: hash('h'), tvIdHash: null } });
     expect(moved).toMatchObject({ householdId: hash('h'), tvIdHash: null });
     expect((await client.licence.findMany({ where: { voucherHash: hash('v') } })).map((row) => row.id)).toStrictEqual([licence.id]);
+  });
+
+  it('stop only a voucher’s licence, and end it only after its stop (terms 9.3, legal Task 13)', async () => {
+    await client.licence.create({ data: { tvIdHash: hash('u'), kind: 'home', store: 'voucher', receiptHash: hash('s1'), voucherHash: hash('v') } });
+    await client.licence.create({ data: { householdId: hash('h'), kind: 'home', store: 'fake', receiptHash: hash('s2') } });
+    const STOP = 'UPDATE "Licence" SET "stoppedAt" = $2, "stopEnds" = $3 WHERE "receiptHash" = $1';
+    const later = new Date(day.getTime() + 30 * 86_400_000);
+    expect(await refusal(STOP, [hash('s2'), day, null])).toStrictEqual({ code: '23514', constraint: 'Licence_stop' });
+    expect(await refusal(STOP, [hash('s1'), null, later])).toStrictEqual({ code: '23514', constraint: 'Licence_stop' });
+    expect(await refusal(STOP, [hash('s1'), day, day])).toStrictEqual({ code: '23514', constraint: 'Licence_stop' });
+    expect(await refusal(STOP, [hash('s1'), day, null])).toStrictEqual({});
+    expect(await refusal(STOP, [hash('s1'), day, later])).toStrictEqual({});
   });
 
   it('refuse a licence with no owner, or with two', async () => {

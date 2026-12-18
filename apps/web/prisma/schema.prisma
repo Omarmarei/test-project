@@ -313,6 +313,12 @@ model Licence {
   voucher     Voucher?   @relation(fields: [voucherHash], references: [codeHash], onDelete: Restrict)
   /// When it was refunded (the admin CLI, or Paymentwall's type 2 pingback): it no longer counts.
   refundedAt  DateTime?
+  /// When the panel stopped the code that gave it (terms 9.3, legal Task 13; CHECK `Licence_stop`:
+  /// a voucher's only). It counts on until `stopEnds`.
+  stoppedAt   DateTime?
+  /// The end of a stopped licence: the first check that told a TV, plus STOP_NOTICE_DAYS (30). Null
+  /// until that check; from then on the licence no longer counts.
+  stopEnds    DateTime?
   createdAt   DateTime   @default(now())
   /// What the buyer paid, when the store says (RELAY step 94e): the amount as `PriceBook.amount`
   /// and its ISO 4217 currency, both or neither (CHECK `Licence_price`); never copied from the book.

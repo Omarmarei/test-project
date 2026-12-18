@@ -65,6 +65,7 @@ import type { CodeLicence, Licence, LicencePolicy, LicenceProduct, LicenceTokenD
 import type { BlockReason } from '@lablo/protocol';
 import {
   BLOCK_REASONS,
+  STOP_NOTICE_DAYS,
   bytes32,
   householdSeatRequestSchema,
   LICENCE_SEATS_MAX,
@@ -590,6 +591,8 @@ export function trialStateAt(lockFrom: number, noTrial: boolean, trialDays: numb
  * began: `ruleInputOf`), signed with the server's key. A seated TV's "last seen" moves to `now`.
  * A TV `refusalOf` refuses (step 94c3a) is `locked` with `blocked: true`, whatever it holds, and
  * its trial's lock-on date isn't written; `why` (legal Task 13, `blockWhyOf`) when the block has one.
+ * A licence from a code the panel stopped counts until its end and carries `stopping` (terms 9.3,
+ * `stoppingOf`; the first such answer starts its 30 days).
  */
 export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput, now: number): Promise<LicenceTokenResponse> {
   const client = deps.db();
@@ -599,15 +602,20 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
   let licence: Licence | null = null;
   let seats = 0;
   let codeLicence: CodeLicence | null = null;
+  // Asked only when the answer is `licensed`: a TV the stop takes nothing from, or that isn't shown its licence, isn't told.
+  let stoppingNow: () => Promise<number | null> = () => Promise.resolve(null);
   if (refused) {
     // A refused TV's licences aren't read: `licenceStateAt` answers blocked whatever it holds.
   } else if (householdId === null) {
-    licence = licenceAt(await ownerLicence(client, [{ tvIdHash: tv.tvIdHash }]), now);
+    const rows = notEnded(await client.licence.findMany({ where: { refundedAt: null, tvIdHash: tv.tvIdHash }, select: { id: true, kind: true, until: true, createdAt: true, stoppedAt: true, stopEnds: true } }), now);
+    licence = countingLicence(rows, now);
+    stoppingNow = () => stoppingOf(client, rows, (kept) => countingLicence(kept, now) !== null, now);
   } else {
-    const { tvs, cover } = await coverOfCode(client, householdId, now);
+    const { tvs, blocked, rows, cover } = await coverOfCode(client, householdId, now);
     seats = Math.min(LICENCE_SEATS_MAX, tvs.length);
     licence = cover.covers.get(tv.tvIdHash) ?? null;
     codeLicence = cover.code;
+    stoppingNow = () => stoppingOf(client, rows, (kept) => codeCover(tvs, householdId, kept, now, blocked).covers.has(tv.tvIdHash), now);
   }
 
   const step = licenceStateAt({ refused, licence, rule: tvRuleOf(deps.policy, tv, input) });
@@ -622,7 +630,10 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
     const paid = await paidLicencesOf(client, tv.tvIdHash, householdId);
     const refund = refundOf(deps, tv, paid, input, now);
     const receipt = receiptOfPaid(deps, paid);
-    doc = { ...base, state: 'licensed', licence: step.licence, ...(refund === null ? {} : { refund }), ...(receipt === null ? {} : { receipt }) };
+    // Terms 9.3: a licence from a stopped code says when it ends, and the token holds no longer.
+    const stopping = await stoppingNow();
+    const stop = stopping === null ? {} : { stopping, expiresAt: Math.min(base.expiresAt, stopping) };
+    doc = { ...base, state: 'licensed', licence: step.licence, ...(refund === null ? {} : { refund }), ...(receipt === null ? {} : { receipt }), ...stop };
   } else if (step.state === 'exempt') {
     doc = { ...base, state: 'exempt' };
   } else {
@@ -1078,15 +1089,43 @@ async function coverOfCode(
   client: PrismaClient,
   householdId: string,
   now: number,
-): Promise<{ readonly tvs: readonly string[]; readonly blocked: ReadonlySet<string>; readonly cover: ReturnType<typeof codeCover> }> {
+): Promise<{ readonly tvs: readonly string[]; readonly blocked: ReadonlySet<string>; readonly rows: readonly (CoverRow & StopRow)[]; readonly cover: ReturnType<typeof codeCover> }> {
   const seatRows = await client.seat.findMany({ where: { householdId }, select: { tvIdHash: true, trial: { select: { blockedAt: true } } }, orderBy: [{ addedAt: 'asc' }, { id: 'asc' }] });
   const tvs = seatRows.map((seat) => seat.tvIdHash);
   const blocked = new Set(seatRows.filter((seat) => seat.trial.blockedAt !== null).map((seat) => seat.tvIdHash));
-  const rows = await client.licence.findMany({
-    where: { refundedAt: null, OR: [{ householdId }, { tvIdHash: { in: tvs } }] },
-    select: { id: true, householdId: true, tvIdHash: true, coveredTvIdHash: true, kind: true, until: true, createdAt: true },
-  });
-  return { tvs, blocked, cover: codeCover(tvs, householdId, rows, now, blocked) };
+  const rows = notEnded(
+    await client.licence.findMany({
+      where: { refundedAt: null, OR: [{ householdId }, { tvIdHash: { in: tvs } }] },
+      select: { id: true, householdId: true, tvIdHash: true, coveredTvIdHash: true, kind: true, until: true, createdAt: true, stoppedAt: true, stopEnds: true },
+    }),
+    now,
+  );
+  return { tvs, blocked, rows, cover: codeCover(tvs, householdId, rows, now, blocked) };
+}
+
+/** A licence row's stop (terms 9.3, legal Task 13): when the panel stopped its code, and its end once a TV was told. */
+export type StopRow = { readonly id: bigint; readonly stoppedAt: Date | null; readonly stopEnds: Date | null };
+
+/** The rows that still count at `now`: a stopped licence until its end (`stopEnds`), then no longer. */
+export function notEnded<T extends StopRow>(rows: readonly T[], now: number): T[] {
+  return rows.filter((row) => row.stopEnds === null || row.stopEnds.getTime() > now);
+}
+
+/**
+ * When this TV's licence ends because the panel stopped the code that gave it (terms 9.3), or
+ * null: `rows` count at `now` (`notEnded`) and cover it, and `covers` says whether the rows that
+ * aren't stopped would cover it alone. When they would, the TV loses nothing and isn't told.
+ * Otherwise this check tells it: each stopped row without an end gets one now, `STOP_NOTICE_DAYS`
+ * from now (a row another check ended first keeps its own), and the licence ends at the latest of
+ * the stopped rows' ends.
+ */
+export async function stoppingOf<T extends StopRow>(client: PrismaClient, rows: readonly T[], covers: (kept: readonly T[]) => boolean, now: number): Promise<number | null> {
+  const stopped = rows.filter((row) => row.stoppedAt !== null);
+  if (stopped.length === 0 || covers(rows.filter((row) => row.stoppedAt === null))) return null;
+  const ends = now + STOP_NOTICE_DAYS * DAY_MS;
+  const fresh = stopped.filter((row) => row.stopEnds === null).map((row) => row.id);
+  if (fresh.length > 0) await client.licence.updateMany({ where: { id: { in: fresh }, stopEnds: null }, data: { stopEnds: new Date(ends) } });
+  return Math.max(...stopped.map((row) => row.stopEnds?.getTime() ?? ends));
 }
 
 /**

@@ -35,6 +35,9 @@ const POLICIES: Readonly<Record<string, 'public' | 'session' | 'write'>> = {
   refundAction: 'write',
   voucherClosePreviewAction: 'session',
   voucherCloseAction: 'write',
+  // Terms 9.3 (legal Task 13): a seller's code stopped, its licences ending 30 days after their TVs are told.
+  voucherStopPreviewAction: 'session',
+  voucherStopAction: 'write',
   seatRemovePreviewAction: 'session',
   seatRemoveAction: 'write',
   removalsResetPreviewAction: 'session',

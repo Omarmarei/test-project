@@ -1736,6 +1736,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       warned: () => dataEngine().profile().then((profile) => (profile === null ? null : trialWarnedOf(profile.doc))),
       mark: (warned) => void dataEngine().editProfile({ kind: 'trialWarned', ends: warned.ends, bucket: warned.bucket }),
       buy: () => licencePage.buy(),
+      // Legal Task 13: a licence from a stopped code (terms 9.3), on the Licence page once a day.
+      notice: () => licencePage.open(),
       claim: () => tips.claim('trial'),
       settled: () => {
         offerWhatsNew();

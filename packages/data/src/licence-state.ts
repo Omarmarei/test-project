@@ -103,6 +103,17 @@ export interface LicenceStatus {
    * Task 13): its free trial went before, perhaps with an earlier owner. Absent otherwise.
    */
   before?: true;
+  /**
+   * A notice the TV shows once a day until its date (legal Task 13): `stopping`, this licence came
+   * from a code the panel stopped and ends then (terms 9.3; the token's `stopping`). Absent otherwise.
+   */
+  notice?: LicenceNotice;
+}
+
+/** A notice on the licence (`LicenceStatus.notice`). */
+export interface LicenceNotice {
+  readonly kind: 'stopping';
+  readonly until: number;
 }
 
 /** The kinds of licence that cover a TV (protocol's token `licence`). */
@@ -177,12 +188,18 @@ function fromToken(token: LicenceTokenDoc, now: number, holds: number | null, re
   }
   if (token.state === 'licensed') {
     const licence = token.licence;
+    const stopping = token.stopping;
     let found: LicenceStatus;
-    // Only a pass ends (decision 20: a One and a Home are paid once).
+    // Only a pass ends (decision 20: a One and a Home are paid once), and a licence from a stopped code (terms 9.3).
+    if (stopping !== undefined && now >= stopping) return withCode(status('locked', null, 'over', seats, now, holds), code);
     if (licence.kind !== 'pass') found = status('licensed', null, null, seats, now, holds);
     else if (now >= licence.until) return withCode(status('locked', null, 'over', seats, now, holds), code);
     else found = status('licensed', licence.until, null, seats, now, earlier(licence.until, holds));
     found.kind = licence.kind;
+    if (stopping !== undefined) {
+      found.notice = { kind: 'stopping', until: stopping };
+      found.changesAt = earlier(stopping, found.changesAt);
+    }
     return withCode(found, code);
   }
   if (token.state === 'locked') return withWhy(withCode(status('locked', null, token.blocked === true ? 'blocked' : refused, seats, now, holds), code), token);

@@ -1397,6 +1397,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'licence.voucherUnknown': 'Aucun coupon ne correspond à ce code. Vérifiez-le et réessayez.',
   'licence.voucherUsed': 'Ce coupon a déjà été utilisé.',
   'licence.voucherStopped': 'Lablo a arrêté ce code. Si vous l’avez obtenu de bonne foi, écrivez à {email} en nous disant d’où il vient, et nous vous aiderons.',
+  'licence.stopping': 'Cette licence vient d’un code vendu contre nos conditions, elle prend donc fin le {date}. D’ici là, écrivez à {email}, dites-nous d’où venait l’offre et supprimez les sources qui l’accompagnaient. Si nous avons été payés pour ce code, nous vous en donnons un nouveau ou vous remboursons ce que nous avons reçu pour lui.',
   'licence.voucherCountry': 'Ce code ne fonctionne que sur une télé du pays où il a été acheté.',
   'licence.voucherExpired': 'Ce code a expiré.',
   'licence.voucherFailed': "Lablo n'a pas pu utiliser ce coupon. Réessayez plus tard.",

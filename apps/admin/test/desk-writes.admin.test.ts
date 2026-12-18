@@ -258,6 +258,21 @@ describe('take a voucher back (step 94b2)', () => {
   });
 });
 
+describe('stop a seller’s code (terms 9.3, legal Task 13)', () => {
+  it('closes it and marks its licences stopped, refunding nothing and keeping the buyer row; a second stop marks none', async () => {
+    const target = { by: 'voucher', code: 'm4n7-p2q8 r3s5' };
+    const counts = { vouchers: 1, licences: 1 };
+    expect(await actions.voucherStopPreviewAction({ target })).toStrictEqual({ ok: true, counts, alone: [] });
+    expect(await actions.voucherStopAction({ target, counts, reason: REASON })).toStrictEqual({ ok: true, counts, alone: [] });
+    expect(await owner.voucher.findUnique({ where: { codeHash: sha(CODE) }, select: { uses: true, closedAt: true } })).toStrictEqual({ uses: 3, closedAt: new Date(clock) });
+    expect(await owner.licence.findUnique({ where: { id: 101n }, select: { stoppedAt: true, stopEnds: true, refundedAt: true } })).toStrictEqual({ stoppedAt: new Date(clock), stopEnds: null, refundedAt: null });
+    expect(await buyerRows()).toBe(1);
+    await expectAudited('voucher.stop', `voucher ${sha(CODE)}`, counts, 'ok', { counts });
+    expect(JSON.stringify(await auditRows())).not.toContain(CODE);
+    expect(await actions.voucherStopPreviewAction({ target })).toStrictEqual({ ok: true, counts: { vouchers: 1, licences: 0 }, alone: [] });
+  });
+});
+
 describe('remove seats (step 94b2)', () => {
   it('one seat: counted, removed, audited; the other seat, the trials and the licences stay', async () => {
     const target = { householdId: HOUSE, seat: 'seat-1' };

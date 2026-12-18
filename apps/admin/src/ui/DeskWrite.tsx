@@ -60,6 +60,8 @@ import {
   unfreezePreviewAction,
   voucherCloseAction,
   voucherClosePreviewAction,
+  voucherStopAction,
+  voucherStopPreviewAction,
 } from '../app/actions';
 import type { Counts, DeskWrite as WriteName, DoAnswer, PreviewAnswer } from '../server/desk-writes';
 import type { Refused } from '../server/refusal';
@@ -71,6 +73,7 @@ type Call<T> = (input?: unknown) => Promise<T | Refused>;
 const CALLS: Readonly<Record<WriteName, { readonly preview: Call<PreviewAnswer>; readonly write: Call<DoAnswer> }>> = {
   refund: { preview: refundPreviewAction, write: refundAction },
   voucher: { preview: voucherClosePreviewAction, write: voucherCloseAction },
+  voucherStop: { preview: voucherStopPreviewAction, write: voucherStopAction },
   seats: { preview: seatRemovePreviewAction, write: seatRemoveAction },
   removals: { preview: removalsResetPreviewAction, write: removalsResetAction },
   reissue: { preview: reissuePreviewAction, write: reissueAction },

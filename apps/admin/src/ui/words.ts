@@ -744,7 +744,7 @@ export const WORDS = {
     codesHeading: 'Codes',
     codesHelp: 'A close fills a code’s uses, so a closed code shows all its uses taken. A lock code writes no licence: its uses and last time are all it keeps.',
     noCodes: 'No codes.',
-    columns: ['Number', 'Uses', 'Redeems', 'Last used', 'Failed tries', 'State', 'Code', 'Close'],
+    columns: ['Number', 'Uses', 'Redeems', 'Last used', 'Failed tries', 'State', 'Code', 'Close', 'Stop'],
     hashColumn: 'Code hash',
     open: 'open',
     usedUp: 'used up',
@@ -755,6 +755,8 @@ export const WORDS = {
     redeem: (at: string): string => at,
     close: 'Close this batch (each code with uses left stops redeeming; the licences given stay)',
     closeCode: 'Close',
+    /** Terms 9.2 and 9.3: a seller's code sold with lists or in bulk. */
+    stopCode: 'Stop (sold against the terms: the code closes, and each licence it gave ends 30 days after its TV is told; nothing is refunded)',
     codeOf: (index: number): string => `batch code #${index}`,
     exportHeading: 'Download and print',
     exportHelp: 'Each shows the codes, so each needs a step-up from the last 5 minutes (Security) and writes an audit row with how many codes it showed. The CSV has every code; the cards only the codes that still redeem.',

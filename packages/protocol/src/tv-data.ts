@@ -73,6 +73,9 @@ export interface TvHeldLicence {
   readonly until: At;
   readonly createdAt: number;
   readonly refundedAt: At;
+  /** When the code that gave it was stopped (terms 9.3), and its end once a TV was told. */
+  readonly stoppedAt: At;
+  readonly stopEnds: At;
   readonly amount: string | null;
   readonly currency: string | null;
   readonly usd: string | null;
