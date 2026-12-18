@@ -342,6 +342,8 @@ export default defineConfig(
       'platforms/android/**/build/**',
       'platforms/android/.gradle/**',
       'platforms/android/.kotlin/**',
+      // A built web bundle copied into the shell before a build (gitignored, like dist/).
+      'platforms/android/app/src/main/assets/web/**',
     ],
   },
   js.configs.recommended,

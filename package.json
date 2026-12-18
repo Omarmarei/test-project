@@ -37,6 +37,7 @@
     "hero:pictures": "playwright test e2e/hero-shots.spec.ts --project chromium",
     "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build:tv && pnpm e2e",
     "verify:engines": "tsx tools/engines/verify-engines.ts",
+    "android:dns": "tsx tools/engines/android-dns.ts",
     "verify:media": "pnpm fixtures && pnpm mock:media && pnpm test:media && pnpm lab:media && pnpm e2e:media",
     "web:db": "docker compose -f apps/web/docker-compose.yml up -d --wait",
     "web:db:down": "docker compose -f apps/web/docker-compose.yml --profile stand-ins down",

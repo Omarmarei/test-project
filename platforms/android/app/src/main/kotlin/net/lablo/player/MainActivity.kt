@@ -2,12 +2,17 @@ package net.lablo.player
 
 import android.app.Activity
 import android.graphics.Color
+import android.graphics.SurfaceTexture
+import android.media.MediaPlayer
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
+import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.TextureView
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
@@ -43,18 +48,8 @@ class MainActivity : Activity() {
         WebView.setWebContentsDebuggingEnabled(true)
 
         // The video's place: a surface behind the page, seen through its clear areas.
-        val video = SurfaceView(this)
-        video.holder.addCallback(object : SurfaceHolder.Callback {
-            private fun paint(holder: SurfaceHolder) {
-                val canvas = holder.lockCanvas() ?: return
-                canvas.drawColor(Color.rgb(200, 30, 160))
-                holder.unlockCanvasAndPost(canvas)
-                Log.i(NET_TAG, "surface painted ${holder.surfaceFrame}")
-            }
-            override fun surfaceCreated(holder: SurfaceHolder) = paint(holder)
-            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = paint(holder)
-            override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
-        })
+        // `--es video texture` swaps the SurfaceView for a TextureView, to compare the two layerings.
+        val video: View = if (intent?.getStringExtra("video") == "texture") paintedTexture() else paintedSurface()
 
         web = WebView(this)
         web.setBackgroundColor(Color.TRANSPARENT)
@@ -103,6 +98,88 @@ class MainActivity : Activity() {
     @Deprecated("Back reaches the page in 101c; the proof leaves on Back.")
     override fun onBackPressed() {
         if (web.canGoBack()) web.goBack() else super.onBackPressed()
+    }
+
+    /** A SurfaceView (the window punches a hole for it), painted one known colour. */
+    private fun paintedSurface(): View {
+        val view = SurfaceView(this)
+        view.holder.addCallback(object : SurfaceHolder.Callback {
+            private fun paint(holder: SurfaceHolder) {
+                // The API 28 emulator's gralloc crashes on a CPU-locked surface (SIGSEGV in
+                // QemuPipeStream::allocBuffer), so on the emulator use `--ez play true`.
+                val canvas = holder.lockCanvas() ?: return
+                canvas.drawColor(PROBE_COLOUR)
+                holder.unlockCanvasAndPost(canvas)
+                Log.i(NET_TAG, "surface painted ${holder.surfaceFrame}")
+            }
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                if (playing()) play(holder.surface, "surface") else paint(holder)
+            }
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                if (!playing()) paint(holder)
+            }
+            override fun surfaceDestroyed(holder: SurfaceHolder) = stopPlaying()
+        })
+        return view
+    }
+
+    /** A TextureView (drawn inside the window like any view), painted the same colour. */
+    private fun paintedTexture(): View {
+        val view = TextureView(this)
+        view.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            private fun paint() {
+                val canvas = view.lockCanvas() ?: return
+                canvas.drawColor(PROBE_COLOUR)
+                view.unlockCanvasAndPost(canvas)
+                Log.i(NET_TAG, "texture painted ${view.width}x${view.height}")
+            }
+            override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
+                if (playing()) play(Surface(texture), "texture") else paint()
+            }
+            override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
+                if (!playing()) paint()
+            }
+            override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+                stopPlaying()
+                return true
+            }
+            override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
+        }
+        return view
+    }
+
+    private var player: MediaPlayer? = null
+
+    /** `--ez play true`: a real decoder writes the frames, as Media3 will (101e). */
+    private fun playing() = intent?.getBooleanExtra("play", false) == true
+
+    /** Plays `files/probe.mp4` (pushed by adb) on a loop, muted, into the given surface. */
+    private fun play(surface: Surface, kind: String) {
+        val file = java.io.File(filesDir, "probe.mp4")
+        val media = MediaPlayer()
+        player = media
+        try {
+            media.setDataSource(file.path)
+            media.setSurface(surface)
+            media.isLooping = true
+            media.setVolume(0f, 0f)
+            media.setOnPreparedListener {
+                it.start()
+                Log.i(NET_TAG, "video playing on $kind ${it.videoWidth}x${it.videoHeight}")
+            }
+            media.setOnErrorListener { _, what, extra ->
+                Log.i(NET_TAG, "video error on $kind what=$what extra=$extra")
+                true
+            }
+            media.prepareAsync()
+        } catch (e: Exception) {
+            Log.i(NET_TAG, "video failed on $kind: ${e.javaClass.simpleName} ${e.message}")
+        }
+    }
+
+    private fun stopPlaying() {
+        player?.release()
+        player = null
     }
 
     private inner class Bridge {
@@ -162,6 +239,8 @@ class MainActivity : Activity() {
         const val NET_TAG = "LabloNet"
         const val CONSOLE_TAG = "LabloConsole"
         const val KEY_TAG = "LabloKeys"
+        /** The video stand-in's colour, which a screenshot looks for in the page's clear hole. */
+        val PROBE_COLOUR = Color.rgb(200, 30, 160)
         val FORWARDED = listOf("If-None-Match", "If-Modified-Since", "Range", "Accept")
     }
 }
