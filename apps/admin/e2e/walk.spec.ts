@@ -589,7 +589,8 @@ test('an email request: what we hold after a step-up, as a page and a JSON file,
   await page.goto(`/household/${ERASE_HOUSEHOLD}`);
   const erase = page.getByTestId('erase');
   await erase.getByRole('button', { name: WORDS.deskWrite.erase }).click();
-  const counts = { blobs: 2, syncSlots: 2, buyerRows: 1, reminders: 1, paymentStarts: 1, licences: 1, seats: 1, households: 1 };
+  // (Its TV's record is cleared as the TV's own erase clears it: legal run, Task 11. It checked from no country.)
+  const counts = { blobs: 2, syncSlots: 2, buyerRows: 1, reminders: 1, paymentStarts: 1, tvRecords: 1, licences: 1, seats: 1, households: 1 };
   await expect(page.getByTestId('erase-counts')).toHaveText(WORDS.deskWrite.counts(counts, false, 'erase'));
   const warnings = page.getByTestId('erase-note');
   await expect(warnings).toHaveText(WORDS.deskWrite.notes({ paidLicences: 1, recentPayments: 1 }));
