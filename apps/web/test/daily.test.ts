@@ -3,7 +3,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as dailyRouteModule from '../src/app/v1/cron/daily/route';
 import type { DailyDeps } from '../src/server/daily';
-import { CRON_SECRET_MIN, cronRefusal, DAILY_LIMITS, DAILY_PATH, DAILY_SCHEDULE, dailyRoute } from '../src/server/daily';
+import { COUNTING_SWEEPS, CRON_SECRET_MIN, cronRefusal, DAILY_LIMITS, DAILY_PATH, DAILY_SCHEDULE, dailyRoute } from '../src/server/daily';
+import { END_SWEEP_IDS } from '../src/server/record-ends';
 import { bundledConfig } from '../src/server/live-config';
 
 /**
@@ -53,7 +54,9 @@ describe('vercel.json', () => {
   });
 
   it('keeps the limits the plan set: about 200 code mails in one 40 s budget a run, 1000 rows a sweep, no day’s totals started after 50 s, 50 backups and households a blob sweep', () => {
-    expect(DAILY_LIMITS).toStrictEqual({ mails: 200, budgetMs: 40_000, sweep: 1000, statsMs: 50_000, blobs: 50, pairs: 200, telemetryBytes: 300_000_000, samsung: 200 });
+    expect(DAILY_LIMITS).toStrictEqual({ mails: 200, budgetMs: 40_000, sweep: 1000, statsMs: 50_000, blobs: 50, pairs: 200, telemetryBytes: 300_000_000, samsung: 200, counting: COUNTING_SWEEPS });
+    // Every end sweep only counts until the owner's yes (legal task 12).
+    expect([...DAILY_LIMITS.counting].sort()).toStrictEqual([...END_SWEEP_IDS].sort());
     // Step 94f2 (review line 7): the totals start after the mails' budget and leave the route 10 s for the last day and the run's record.
     expect(DAILY_LIMITS.statsMs).toBeGreaterThan(DAILY_LIMITS.budgetMs);
     expect(DAILY_LIMITS.statsMs).toBeLessThanOrEqual((dailyRouteModule.maxDuration - 10) * 1000);

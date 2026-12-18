@@ -177,7 +177,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - **A token holds 7 days** (the protocol allows 31). A refund, or a seat removed, reaches a TV with a licence that stays offline after at most 60 days (§E, "A licence goes 60 days"); a trial's token holds 7 days plus `graceDays`.
   - **`seats`** is the household's seat count, never more than 5 in a token.
   - **The signing key** `LABLO_LICENCE_KEY` is the seed as 43 base64url characters; `pnpm sign-config keygen` makes one. A server on Vercel refuses an unset key, a malformed one and the dev key. Any server refuses a key the config's `tokenKeys` don't list, since every TV would drop its token. A refusal answers 503 on the licence routes only.
-  - **Rate limits per caller address:** 120 checks in 10 minutes; 100 new TVs in a day, because a `Trial` row is kept for good.
+  - **Rate limits per caller address:** 120 checks in 10 minutes; 100 new TVs in a day, because a `Trial` row is kept for 24 months after its last check.
   - **Settled in step 72a** (§A, "Decided in step 72a"): a backup code typed on a second TV of the same brand would have made both TVs one `tvId`; the licence's master is now the device ID's after "Allow", else a random seed the backup never carries.
 - **Built in step 78x3: a sticky lock against country hopping** (Omar's decision 15; `licence.ts`'s `ruleInputOf`, `lockFromOf` and `endTrial`; migration `20261204090000_trial_lock_country`, local only, production at step 34; architecture.md "Built in step 78x3"; reversible until step 34):
   - **The trial's country decides.** The statement that writes a TV's first lock-on date also writes `Trial.lockCountry`, the request's geo-header country (null when it had none). From then the rules are matched with the request's platform and version and that country, never the request's. So a check through a VPN, or from a trip, where the lock is off leaves the trial counting, then `locked`; buying (in the store or on the website) works as before.
@@ -371,7 +371,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - **A voucher's licence** has store `voucher`, and its receipt hash is the hash of the voucher's code hash and the redeeming TV, so the same TV redeeming twice uses the voucher once.
   - **Refunded is a date** (`refundedAt`), which also says when.
   - **No row is deleted by another's delete:** every foreign key refuses. The admin CLI (step 71d) deletes seats only; anything else (a household's erasure, if counsel's text offers one) goes by hand in the order docs/runbooks/licence.md gives. *(Since step 94 the admin panel erases a household, `apps/web/admin/compliance.ts`; since the legal run's Task 11 a TV erases its own records, `POST /v1/tv/erase`. Both clear the TV's record and keep its `Trial` row, marked "had its trial".)*
-  - **A `Trial` row is kept for good:** deleting it would start that TV's trial again. Counsel's privacy text says so (a hash per TV, with no end date).
+  - **A `Trial` row is kept 24 months after its last check** (legal task 12, `apps/web/src/server/record-ends.ts`), and longer while a licence, a seat or a block names it: deleting it would start that TV's trial again. Until the owner's yes the daily job only counts the rows past it (`COUNTING_SWEEPS`).
 
 ## Options not taken
 - **Accounts with an email** (Omar's decision 7: no email). A code is all the identity a licence needs, and we hold nothing that names a person. *(Still no account since decision 16; a buyer's optional email only reaches them about a purchase: [ADR-019](ADR-019-buyer-email.md).)*

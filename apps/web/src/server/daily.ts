@@ -20,7 +20,11 @@
  *    routes' sweeps with blobs (backups, idle households' sync slots and pairings, each row's blob
  *    first): at most `blobs` backups and households and `pairs` pairings a run, started only within
  *    `budgetMs`, and a failure ends only that sweep (`blobSweep`). Telemetry past what its table may
- *    hold goes before its 90 days (step 98d2, `trimTelemetry`).
+ *    hold goes before its 90 days (step 98d2, `trimTelemetry`). Each plain sweep runs alone: one
+ *    that fails is null, and the next one still runs (legal task 12).
+ * 3a. **The end sweeps** (legal task 12, record-ends.ts): every record that had no end date gets
+ *    one. Those in `limits.counting` (all of them, until the owner's yes) only count what they would
+ *    delete, into `would`.
  * 3b. **Samsung's cancellations** (step 94f6c, samsung-recheck.ts): the invoices of the Samsung
  *    licences bought in the last 120 days read again (at most `samsung` licences a run, lists read
  *    only within `budgetMs`), each cancelled one's licence ended (step 98c3), and one push when a run
@@ -62,6 +66,8 @@ import type { Mail, MailSetup } from './mail';
 import { mailOffered, mailSetup } from './mail';
 import type { AlertPush } from './ntfy-alert';
 import { alertFrom } from './ntfy-alert';
+import type { EndCounts, SweepId } from './record-ends';
+import { COUNTING_SWEEPS, endSweeps } from './record-ends';
 import { sweepRemoteCodes } from './remote-code';
 import type { SamsungRecheck } from './samsung-recheck';
 import { cancelledText, recheckSamsung } from './samsung-recheck';
@@ -105,9 +111,14 @@ export interface DailyLimits {
   readonly telemetryBytes: number;
   /** The Samsung licences whose invoices one run reads again at most (step 94f6c). */
   readonly samsung: number;
+  /** The end sweeps that only count what they would delete (legal task 12, `COUNTING_SWEEPS`). */
+  readonly counting: ReadonlySet<SweepId>;
 }
 
-export const DAILY_LIMITS: DailyLimits = { mails: 200, budgetMs: 40_000, sweep: 1000, statsMs: 50_000, blobs: 50, pairs: 200, telemetryBytes: TELEMETRY_KEEP_BYTES, samsung: 200 };
+export const DAILY_LIMITS: DailyLimits = { mails: 200, budgetMs: 40_000, sweep: 1000, statsMs: 50_000, blobs: 50, pairs: 200, telemetryBytes: TELEMETRY_KEEP_BYTES, samsung: 200, counting: COUNTING_SWEEPS };
+
+export { COUNTING_SWEEPS };
+export type { SweepId };
 
 /** The daily job's name in `JobRun` (job-run.ts). */
 export { DAILY_JOB };
@@ -163,19 +174,23 @@ export interface DailyCounts {
   readonly codeMails: { readonly sent: number; readonly failed: number; readonly none: number; readonly left: number } | null;
   /** The mails Resend counted today (UTC) as this process last saw them (step 88b), with the caps. */
   readonly mail: DailyMail;
-  readonly codesExpired: number;
-  readonly buyerRows: number;
+  /** The plain sweeps below: each null when it failed (its error's kind is logged), and the next one still runs (legal task 12). */
+  readonly codesExpired: number | null;
+  readonly buyerRows: number | null;
   /** What the pass reminders left (step 90b4): households' addresses and reminders' claims deleted. */
-  readonly reminderRows: number;
-  readonly unpaidOrders: number;
-  readonly subscribers: number;
-  readonly telemetry: number;
+  readonly reminderRows: number | null;
+  readonly unpaidOrders: number | null;
+  readonly subscribers: number | null;
+  readonly telemetry: number | null;
   /** The events deleted before their 90 days, as the table held too much (step 98d2, `trimTelemetry`). */
-  readonly telemetryTrimmed: number;
-  readonly diag: number;
-  readonly remoteCodes: number;
+  readonly telemetryTrimmed: number | null;
+  readonly diag: number | null;
+  readonly remoteCodes: number | null;
   /** The TVs' countries not seen for the privacy text's days (step 94c6, `sweepTvCountries`). */
-  readonly tvCountries: number;
+  readonly tvCountries: number | null;
+  /** The end sweeps (legal task 12, record-ends.ts): what those out of `counting` deleted, and what those in it would have. */
+  readonly ended: EndCounts;
+  readonly would: EndCounts;
   /**
    * The sweeps with blobs (step 94f5): backups, sync slots and pairings deleted with their blobs;
    * null when the sweep failed (its error's kind is logged) or the run was past `budgetMs`.
@@ -276,16 +291,17 @@ async function dailyTasks(deps: DailyDeps, client: PrismaClient, start: number, 
     dayCap: MAIL_DAY_CAP,
     monthCap: MAIL_MONTH_CAP,
   };
-  const codesExpired = await expireCodeMails(client, start);
-  const buyerRows = await sweepBuyerMails(client, start, limits.sweep);
-  const reminderRows = await sweepReminderLeftovers(client, limits.sweep);
-  const unpaidOrders = await sweepUnpaidOrders(client, start, limits.sweep);
-  const subscribers = await sweepSubscribers(deps, start, limits.sweep);
-  const telemetry = await sweepTelemetry(deps, start, limits.sweep);
-  const telemetryTrimmed = await trimTelemetry(deps, limits.telemetryBytes);
-  const diag = await sweepDiag(deps, start, limits.sweep);
-  const remoteCodes = await sweepRemoteCodes({ db: client }, start);
-  const tvCountries = await sweepTvCountries(client, start, limits.sweep);
+  const codesExpired = await alone('code mails', () => expireCodeMails(client, start));
+  const buyerRows = await alone('buyer rows', () => sweepBuyerMails(client, start, limits.sweep));
+  const reminderRows = await alone('reminder', () => sweepReminderLeftovers(client, limits.sweep));
+  const unpaidOrders = await alone('unpaid orders', () => sweepUnpaidOrders(client, start, limits.sweep));
+  const subscribers = await alone('subscribers', () => sweepSubscribers(deps, start, limits.sweep));
+  const telemetry = await alone('telemetry', () => sweepTelemetry(deps, start, limits.sweep));
+  const telemetryTrimmed = await alone('telemetry trim', () => trimTelemetry(deps, limits.telemetryBytes));
+  const diag = await alone('reports', () => sweepDiag(deps, start, limits.sweep));
+  const remoteCodes = await alone('remote codes', () => sweepRemoteCodes({ db: client }, start));
+  const tvCountries = await alone('TV countries', () => sweepTvCountries(client, start, limits.sweep));
+  const ends = await endSweeps({ db: () => client, secret: () => deps.mail().secret }, start, limits.sweep, limits.counting);
   const blobs = { db: () => client, blobs: deps.blobs() };
   const backups = await blobSweep(deps, start, limits, 'backups', () => sweepBackups(blobs, start, limits.blobs));
   const syncSlots = await blobSweep(deps, start, limits, 'sync', () => sweepSync(blobs, start, limits.blobs));
@@ -312,6 +328,8 @@ async function dailyTasks(deps: DailyDeps, client: PrismaClient, start: number, 
     diag,
     remoteCodes,
     tvCountries,
+    ended: ends.ended,
+    would: ends.would,
     backups,
     syncSlots,
     pairs,
@@ -340,6 +358,16 @@ async function pushes(alert: () => AlertPush | string, client: PrismaClient, sta
     await dailyPushes({ db: client, alert: alert(), now: start, configExpiresAt: config.doc.expiresAt, stored });
   } catch (error) {
     console.error(`daily: the pushes failed (${errorKind(error)})`);
+  }
+}
+
+/** A plain sweep (legal task 12): its failure ends only it (null, the error's kind logged), and the next one runs. */
+async function alone(name: string, sweep: () => Promise<number>): Promise<number | null> {
+  try {
+    return await sweep();
+  } catch (error) {
+    console.error(`daily: the ${name} sweep failed (${errorKind(error)})`);
+    return null;
   }
 }
 

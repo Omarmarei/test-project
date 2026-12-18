@@ -24,6 +24,8 @@ import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { MailRefusal } from '../src/server/resend-sender';
 import type { SaleDeps } from '../src/server/sale';
 import { createOrder, ORDER_UNPAID_KEPT_MS, saleRoute, salePricesFrom } from '../src/server/sale';
+import type { SweepId } from '../src/server/record-ends';
+import { END_SWEEP_IDS } from '../src/server/record-ends';
 import { sealCode } from '../src/server/seal';
 import { envPresent, SITE_ENV } from '../src/server/site-env';
 import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
@@ -117,6 +119,9 @@ const run = (changes: Partial<DailyDeps> = {}, limits?: DailyLimits): Promise<Da
 /** The mails line of a run at `clock` that saw `today` (step 94f3). */
 const mailLine = (today: number | null): DailyCounts['mail'] => ({ day: new Date(clock).toISOString().slice(0, 10), today, dayCap: MAIL_DAY_CAP, monthCap: MAIL_MONTH_CAP });
 
+/** The end sweeps' counts (legal task 12): none due but what `changes` says. */
+const due = (changes: Partial<Record<SweepId, number>> = {}): DailyCounts['would'] => ({ ...Object.fromEntries(END_SWEEP_IDS.map((id) => [id, 0])), ...changes });
+
 /** The counts of a run that did nothing but what `changes` says. */
 function counts(changes: Partial<DailyCounts> = {}): DailyCounts {
   return {
@@ -133,6 +138,8 @@ function counts(changes: Partial<DailyCounts> = {}): DailyCounts {
     telemetryTrimmed: 0,
     diag: 0,
     remoteCodes: 0,
+    ended: {},
+    would: due(),
     tvCountries: 0,
     backups: 0,
     syncSlots: 0,
@@ -509,16 +516,18 @@ describe('the buyers’ rows no longer needed', () => {
     expect([await rowOf(unusedGift.order), await rowOf(unusedHome.order)].map((row) => row?.sealedCode)).toStrictEqual([null, null]);
     // The unused ones go 365 days after the payment.
     clock = T0 + BUYER_UNUSED_KEPT_MS - 1;
-    expect(await run()).toStrictEqual(counts());
+    // The two used codes' sealed copies are past their 90 days: counted only (legal task 12).
+    expect(await run()).toStrictEqual(counts({ would: due({ 'voucher-seals': 2 }) }));
     clock += 1;
-    expect(await run()).toStrictEqual(counts({ buyerRows: 2 }));
+    expect(await run()).toStrictEqual(counts({ buyerRows: 2, would: due({ 'voucher-seals': 2 }) }));
     expect(await client.buyerMail.count()).toBe(0);
   });
 
   it('keeps an unpaid order 30 days, then deletes it with its row', async () => {
     const unpaid = await made();
     clock = T0 + ORDER_UNPAID_KEPT_MS;
-    expect(await run()).toStrictEqual(counts());
+    // Its address is past the next text's 7 days: counted only (legal task 12).
+    expect(await run()).toStrictEqual(counts({ would: due({ 'order-emails': 1 }) }));
     clock += 1;
     expect(await run()).toStrictEqual(counts({ unpaidOrders: 1 }));
     expect([await rowOf(unpaid.order), await client.webOrder.findUnique({ where: { id: unpaid.order } })]).toStrictEqual([null, null]);
@@ -532,7 +541,8 @@ describe('the buyers’ rows no longer needed', () => {
     clock = T0 + BUYER_UNUSED_KEPT_MS;
     const limits = { ...DAILY_LIMITS, sweep: 1 };
     // One paid order's row, and one unpaid order with its row.
-    expect(await run({}, limits)).toStrictEqual(counts({ buyerRows: 1, unpaidOrders: 1 }));
+    // The unpaid orders' addresses are counted, all that are left (a count has no cap), until they go with their orders.
+    expect(await run({}, limits)).toStrictEqual(counts({ buyerRows: 1, unpaidOrders: 1, would: due({ 'order-emails': 1 }) }));
     expect(await client.buyerMail.count()).toBe(2);
     expect(await run({}, limits)).toStrictEqual(counts({ buyerRows: 1, unpaidOrders: 1 }));
     expect(await client.buyerMail.count()).toBe(0);
@@ -679,12 +689,13 @@ describe('the routes’ own sweeps, so that a quiet site keeps nothing past its 
     await client.tvCountry.createMany({
       data: [seen('tv-quiet', 'EG', at(TV_COUNTRY_KEEP_MS + 1)), seen('tv-quiet', 'SA', at(TV_COUNTRY_KEEP_MS)), seen('tv-other', 'AE', at(TV_COUNTRY_KEEP_MS + DAY)), seen('tv-other', 'US', at(DAY))],
     });
-    expect(await run({}, { ...DAILY_LIMITS, sweep: 1 })).toStrictEqual(counts({ tvCountries: 1 }));
-    expect(await run()).toStrictEqual(counts({ tvCountries: 1 }));
+    // The next text's 90 days only count what is left after the 365 days' delete (legal task 12).
+    expect(await run({}, { ...DAILY_LIMITS, sweep: 1 })).toStrictEqual(counts({ tvCountries: 1, would: due({ 'countries-next': 2 }) }));
+    expect(await run()).toStrictEqual(counts({ tvCountries: 1, would: due({ 'countries-next': 1 }) }));
     const left = await client.tvCountry.findMany({ select: { tvIdHash: true, country: true }, orderBy: [{ tvIdHash: 'asc' }, { country: 'asc' }] });
     expect(left).toStrictEqual([{ tvIdHash: 'tv-other', country: 'US' }, { tvIdHash: 'tv-quiet', country: 'SA' }]);
     expect(await client.trial.count()).toBe(2);
-    expect(await run()).toStrictEqual(counts());
+    expect(await run()).toStrictEqual(counts({ would: due({ 'countries-next': 1 }) }));
   });
 });
 

@@ -1,5 +1,5 @@
 import type { MainDb, RetentionId } from '@lablo/web/admin';
-import { createMainDb, RETENTION_IDS, RETENTION_RULES, RETENTION_SLACK_MS, retentionFacts, wentOf } from '@lablo/web/admin';
+import { createMainDb, RETENTION_IDS, RETENTION_RULES, RETENTION_SLACK_MS, retentionFacts, retentionLine, wentOf } from '@lablo/web/admin';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { MAIN_ROLE } from './admin-db';
 
@@ -34,7 +34,8 @@ const limitOf = (id: RetentionId): number => RETENTION_RULES.find((rule) => rule
 const edge = (id: RetentionId): number => NOW - limitOf(id) - RETENTION_SLACK_MS;
 
 async function clear(): Promise<void> {
-  for (const table of ['TelemetryEvent', 'DiagReport', 'Backup', 'SyncSlot', 'TvCountry', 'BuyerMail', 'WebOrder', 'Subscriber', 'PairSession', 'RemoteCode', 'PaymentStart', 'JobRun']) {
+  // Every table a rule measures (legal task 12's too), children first: other files' rows would age past the limits at `NOW`.
+  for (const table of ['TelemetryEvent', 'DiagReport', 'Backup', 'SyncSlot', 'TvCountry', 'BuyerMail', 'Seat', 'Licence', 'WebOrder', 'Voucher', 'Household', 'Trial', 'Subscriber', 'ConsentProof', 'PairSession', 'RemoteCode', 'PaymentStart', 'PaymentIssue', 'BuyerReminder', 'JobRun']) {
     await owner.$executeRawUnsafe(`DELETE FROM "${table}"`);
   }
   await owner.licence.deleteMany({ where: { voucherHash: VOUCHER } });
@@ -144,11 +145,23 @@ describe('the retention proof (RELAY step 94f5)', () => {
       ['subscribers', 48],
       ['pairs', 1],
       ['remote-codes', 10 / 60],
+      // Legal task 12's end dates (record-ends.ts), in days.
+      ['trials', 730 * 24],
+      ['vpn-seen', 90 * 24],
+      ['countries-next', 90 * 24],
+      ['households', 730 * 24],
+      ['payment-starts', 30 * 24],
+      ['payment-issues', 365 * 24],
+      ['order-emails', 7 * 24],
+      ['voucher-seals', 90 * 24],
+      ['subscribers-confirmed', 730 * 24],
+      ['consent-proofs', 1095 * 24],
     ]);
     expect(RETENTION_RULES.map((rule) => rule.id)).toStrictEqual([...RETENTION_IDS]);
     expect(RETENTION_SLACK_MS).toBe(26 * HOUR);
-    // Only the buyers' rows are swept by the daily job alone.
-    expect(RETENTION_RULES.filter((rule) => !rule.route).map((rule) => rule.id)).toStrictEqual(['code-mails', 'unused-orders']);
+    // Only the buyers' rows are swept by the daily job alone, beside legal task 12's end sweeps (the daily job's only).
+    expect(RETENTION_RULES.filter((rule) => !rule.route && rule.sweep === undefined).map((rule) => rule.id)).toStrictEqual(['code-mails', 'unused-orders']);
+    expect(RETENTION_RULES.filter((rule) => rule.sweep !== undefined).every((rule) => !rule.route && rule.sweep === rule.id)).toBe(true);
   });
 
   it('counts each rule’s rows, ages the oldest, and counts as past only rows older than the limit and the slack; each filter keeps its rows', async () => {
@@ -173,7 +186,24 @@ describe('the retention proof (RELAY step 94f5)', () => {
       ['subscribers', 2, age('subscribers'), 1, null],
       ['pairs', 2, age('pairs'), 1, null],
       ['remote-codes', 2, age('remote-codes'), 1, null],
+      // Legal task 12's end dates, all counted only: their past rows are no fault (never red), and they delete nothing.
+      // The TV, the households and the voucher are a licence's: not theirs to end.
+      ['trials', 0, null, 0, null],
+      ['vpn-seen', 0, null, 0, null],
+      // Both countries are older than the next text's 90 days.
+      ['countries-next', 2, age('tv-countries'), 2, null],
+      ['households', 0, null, 0, null],
+      ['payment-starts', 2, 3 * DAY, 0, null],
+      ['payment-issues', 0, null, 0, null],
+      // F, G and H's addresses: their orders were never paid, and are more than 7 days old.
+      ['order-emails', 3, age('unpaid-orders'), 3, null],
+      ['voucher-seals', 0, null, 0, null],
+      // rt-s3, confirmed 9 days before the 48 hours' edge: far from its 730 days.
+      ['subscribers-confirmed', 1, age('subscribers') + 9 * DAY, 0, null],
+      ['consent-proofs', 0, null, 0, null],
     ]);
+    expect(facts.lines.filter((line) => line.counting).map((line) => line.id)).toStrictEqual(RETENTION_RULES.filter((rule) => rule.sweep !== undefined).map((rule) => rule.id));
+    expect(facts.lines.filter((line) => line.counting).every((line) => line.went === null && line.would === null)).toBe(true);
     expect(facts.lines.find((line) => line.id === 'sync')!.where).toBe('SyncSlot.updatedAt (the household’s latest)');
     expect(facts.run).toStrictEqual({ startedAt: NOW - 4 * HOUR, finishedAt: NOW - 4 * HOUR + MINUTE, ok: true });
     expect([facts.at, facts.slackMs]).toStrictEqual([NOW, RETENTION_SLACK_MS]);
@@ -189,5 +219,18 @@ describe('the retention proof (RELAY step 94f5)', () => {
 
   it('takes only a number from the run’s counts', () => {
     expect([wentOf(null, 'telemetry'), wentOf({ telemetry: '3' }, 'telemetry'), wentOf({ telemetry: 0 }, 'telemetry'), wentOf({ diag: 4 }, 'telemetry')]).toStrictEqual([null, null, 0, null]);
+  });
+
+  it('reads an end sweep’s count under `would` while it only counts, and under `ended` once it deletes (legal task 12)', () => {
+    const rule = RETENTION_RULES.find((one) => one.id === 'trials')!;
+    const measured = { rows: 3, oldest: new Date(NOW - 800 * DAY), past: 2 };
+    const counts = { trials: 9, ended: { trials: 1 }, would: { trials: 2 } };
+    const pick = (line: ReturnType<typeof retentionLine>) => [line.counting, line.past, line.went, line.would];
+    expect(pick(retentionLine(rule, measured, counts, NOW))).toStrictEqual([true, 2, null, 2]);
+    expect(pick(retentionLine(rule, measured, counts, NOW, new Set()))).toStrictEqual([false, 2, 1, null]);
+    expect(pick(retentionLine(rule, measured, { would: { trials: 'x' } }, NOW))).toStrictEqual([true, 2, null, null]);
+    // A rule of its own keeps reading the top level.
+    const telemetry = RETENTION_RULES.find((one) => one.id === 'telemetry')!;
+    expect(pick(retentionLine(telemetry, measured, { telemetry: 5, would: { telemetry: 6 } }, NOW))).toStrictEqual([false, 2, 5, null]);
   });
 });
