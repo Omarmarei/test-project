@@ -7,14 +7,14 @@ The research covered about 20 competing apps, user reviews from Trustpilot, foru
 
 ## Executive summary
 
-> **Phase 2 changed the business model** ([PLAN-2](PLAN-2.md), Omar's decisions of 2026-11-28; step 85c): Lablo is a paid app, with the whole app for 6 weeks per TV, then a 1-year pass or lifetime for up to 5 TVs (decision 20, 2026-12-10: One for 1 TV or Home for up to 5, each paid once; PLAN-2 §2). Each line below that calls Lablo free is marked as replaced; the rest of this plan stands.
+> **Phase 2 changed the business model** ([PLAN-2](PLAN-2.md), Omar's decisions of 2026-11-28; step 85c): Lablo is a paid app, with the whole app free once per TV for 6 weeks from its first contact with our server (none until its ID is allowed), then a 1-year pass or lifetime for up to 5 TVs (decision 20, 2026-12-10: One for 1 TV or Home for up to 5, each paid once; PLAN-2 §2). Each line below that calls Lablo free is marked as replaced; the rest of this plan stands. **The legal run (2026-12-18)** corrected the facts this plan states about logins, takedowns, the stores' countries and the paid tier: its lines are marked "Amended" where they stand, and PLAN-2 §2 has the summary.
 - **The market is weak on trust and quality.** The incumbents score 1.6–2.2 on Trustpilot. Users complain about no support, licences locked to one TV, clone apps, reloading the whole playlist at every launch, no real TV guide, broken audio tracks and clunky remotes. The app everyone praises, **TiviMate**, runs only on Android, and Samsung and LG owners keep asking for it on their TVs.
 - **Lablo's angle:** a TiviMate-class player for Samsung and LG.
   - **Instant start:** the channel list is cached, so the app opens straight to the last channel.
   - **A real grid TV guide with catch-up.**
   - **Phone setup:** scan a QR code on the TV and type the playlist on your phone.
   - **Arabic and English from day one**, with a right-to-left layout.
-  - **Free with no ads**, and playlist logins encrypted end to end. *Replaced by [PLAN-2](PLAN-2.md) §2, decision 1: a paid app with a 6-week trial per TV, still with no ads.*
+  - **Free with no ads**, and playlist logins encrypted whenever they go to our servers (a login goes to its own provider as the provider's address allows; amended by the legal run). *Replaced by [PLAN-2](PLAN-2.md) §2, decision 1: a paid app with a 6-week trial per TV, still with no ads.*
   - **An "is it the app or my provider?" check**, so provider outages don't land on Lablo.
 - **The biggest risk is store access and legal exposure, not engineering.**
   - **Samsung:** only publishes new sellers in the **US** until a partner contract is signed. The GCC and Canada need that contract.
@@ -140,9 +140,9 @@ It is not on Samsung or LG, and Samsung's own community moderators tell users to
   3. No reseller panels and no provider affiliations.
   4. Disclaimer in the store listing and in the app.
   5. Terms of service that ban infringing use.
-  6. A registered DMCA agent.
+  6. A registered DMCA agent. *(Amended by the legal run: not registered yet; it waits for the company, and the agent's name goes into the terms only once registered.)*
   7. A server kill-switch and domain blocklist for complying with orders.
-  8. Playlist credentials encrypted end to end whenever they leave the TV (phone pairing, backup); never on our servers in plain text (ADR-013).
+  8. Playlist credentials encrypted end to end whenever they go to our servers (phone pairing, backup, sync); never on our servers in plain text (ADR-013). A login goes to its own provider as the provider's address allows, so in plain text over http.
   9. Separate API domains per platform behind a CDN.
 
 ### TV models to support
@@ -209,7 +209,7 @@ Samsung's web engine never gets upgraded after the TV ships, so each model year 
 3. **Effortless setup.** Scan a QR code on the TV, then type or paste the playlist on your phone. On-TV entry still works. **"Helper mode"** lets a family member set up a parent's TV from their own phone. No copying a MAC address and no website hunting.
 4. **Trustworthy.**
    - Free, no ads, no sign-up. *"Free" replaced by [PLAN-2](PLAN-2.md) §2: paid after a 6-week trial; still no ads, and no sign-up (a Lablo code, no email).*
-   - Credentials are encrypted end to end whenever they leave the TV (phone pairing, backup) and are **never stored in plaintext on our servers**. On the TV itself they stay in the app's storage, unencrypted (ADR-013, 2026-11-19).
+   - Credentials are encrypted end to end whenever they go to our servers (phone pairing, backup, sync; to the provider they go as its address allows) and are **never stored in plaintext on our servers**. On the TV itself they stay in the app's storage, unencrypted (ADR-013, 2026-11-19).
    - One official domain.
    - A built-in **"Is it the app or my provider?" diagnostic**: HTTP status, server reachability, stream codec and bitrate. This protects our reviews from provider failures.
 5. **Bilingual by design.** Arabic (RTL) and English at launch, including RTL-aware remote navigation and an Arabic on-screen keyboard. French and Spanish next.
@@ -428,7 +428,7 @@ Each session ends with `pnpm verify` green (lint, typecheck, tests, both TV buil
   - automatic channel logos by name (public logo database, after a licensing check)
   - DVB teletext subtitles (investigate; Smart IPTV added them in 2026, so newer TVs can do it)
   - recording research spike (Tizen USB only)
-- **v1.3:** optional account with multi-TV sync; viewer profiles; premium tier through **store IAP**. Basics never go behind a paywall.
+- **v1.3:** optional account with multi-TV sync; viewer profiles; premium tier through **store IAP**. Basics never go behind a paywall. *Replaced by [PLAN-2](PLAN-2.md) §2, decision 1: after its trial the whole app needs a licence; sync came with phase 2.*
 - **v2 ports:** **Hisense VIDAA** (same web stack, about 4 sessions; Hisense is strong in the GCC), Android TV/Fire TV (native player wrapper), Apple TV (native).
 - **Not feasible:** multiview/PiP on LG (single decoder); DVR recording; pause/rewind without provider catch-up; custom User-Agent headers; RTMP/UDP; DTS on Samsung 2024+; any server-side processing of provider URLs; Stalker.
 
@@ -438,7 +438,7 @@ Each session ends with `pnpm verify` green (lint, typecheck, tests, both TV buil
 1. **LG first.** Countries: US, AE, SA, KW, QA, BH, OM. Individual or corporate seller; we choose the countries.
 2. **Samsung US** through Public Seller, at the same time.
 3. **Samsung GCC + Canada** after the Partner contract is signed. **Apply on day 1.**
-4. **Canada listings** wait for fr-CA (Quebec French-language rules) in v1.1.
+4. **Canada listings** wait for fr-CA (Quebec French-language rules) in v1.1. *(Amended: the French shipped, so LG's form lists Canada, `docs/store/lg-submission.md`; every store's countries stay within the signed config's `offer`.)*
 
 ### Submission pack
 - Store copy in English and Arabic, with the disclaimer "Lablo does not provide any content".
@@ -452,7 +452,7 @@ Each session ends with `pnpm verify` green (lint, typecheck, tests, both TV buil
 | When | Item |
 |---|---|
 | Week 0–1 | Decide the **publishing company**. **Order 4 test TVs**: a 2018 Samsung (e.g. NU7100), a 2018 LG low-end (e.g. UK6300), a 2023/24 Samsung and a 2023/24 LG. Open **Samsung Seller Office + submit the Partner application** (Samsung Gulf). Open the **LG Seller Lounge** account. Run a **"Lablo" trademark clearance** (US, Canada, UAE, KSA). Register domains and social handles |
-| Week 2–4 | Counsel (US + one GCC jurisdiction): ToS, privacy policy (UAE/KSA PDPL, PIPEDA, Quebec Law 25), DMCA policy. **Register a DMCA agent** with the US Copyright Office. Court-order/kill-switch runbook |
+| Week 2–4 | Counsel (US + one GCC jurisdiction): ToS, privacy policy (UAE/KSA PDPL, PIPEDA, Quebec Law 25), DMCA policy. **Register a DMCA agent** with the US Copyright Office (still open: it needs the company; it renews every 3 years). Court-order/kill-switch runbook |
 | Week 4–8 | File trademarks; support mailbox and help pages |
 | Week 12–14 | Legal pages live; test server live; **back up the Tizen author certificate + config signing key in two places** |
 

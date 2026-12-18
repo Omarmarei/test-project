@@ -26,7 +26,7 @@ const TIZEN = [
   '<!-- {{checkout}} -->',
   '</widget>',
 ].join('\n');
-const WEBOS = JSON.stringify({ id: 'com.x', version: '{{version}}', main: 'index.html', type: 'web', disableBackHistoryAPI: true, requiredACG: [] });
+const WEBOS = JSON.stringify({ id: 'com.x', version: '{{version}}', main: 'index.html', type: 'web', disableBackHistoryAPI: true, accessibility: { supportsAudioGuidance: true }, requiredACG: [] });
 
 describe('versionProblems', () => {
   it('is clean for a good version and templates', () => {

@@ -84,8 +84,13 @@ describe('platform manifests', () => {
   });
 
   it('rejects an appinfo.json without disableBackHistoryAPI', () => {
-    const text = JSON.stringify({ id: 'a.b', version: '1.0.0', main: 'index.html', type: 'web', requiredACG: [] });
+    const text = JSON.stringify({ id: 'a.b', version: '1.0.0', main: 'index.html', type: 'web', accessibility: { supportsAudioGuidance: true }, requiredACG: [] });
     expect(() => checkAppinfo(text, '1.0.0')).toThrow(/disableBackHistoryAPI/);
+  });
+
+  it.each([undefined, {}, { supportsAudioGuidance: 'yes' }])("rejects an appinfo.json whose accessibility is %j: LG's Audio Guidance would read nothing", (accessibility) => {
+    const text = JSON.stringify({ id: 'a.b', version: '1.0.0', main: 'index.html', type: 'web', disableBackHistoryAPI: true, accessibility, requiredACG: [] });
+    expect(() => checkAppinfo(text, '1.0.0')).toThrow(/supportsAudioGuidance/);
   });
 
   it.each([undefined, 'deviceinfo.query', [7]])('rejects an appinfo.json whose requiredACG is %j (ADR-012)', (requiredACG) => {

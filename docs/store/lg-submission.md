@@ -2,7 +2,7 @@
 
 LG Seller Lounge needs a **UX scenario** and the **current self-checklist** with the package, or the app is rejected without QA (research 03 §E2). The checklist changes: **before step 47, download LG's current self-checklist** from the webOS TV developer site (`webostv.developer.lge.com/distribute/app-self-checklist`) and re-map every row below. This file is our answers as of 2026-11-25, from what the app does and what the research recorded.
 
-- Listing minimum: **webOS 5.0** (2020) and newer (ADR-012). Countries: US, **CA**, AE, SA, KW, QA, BH, OM. Canada joins with the French listing (step 84g; architecture.md's launch table: "Add Canada when fr-CA ships, to satisfy Quebec's French-language requirement").
+- Listing minimum: **webOS 5.0** (2020) and newer (ADR-012). Countries: US, **CA**, AE, SA, KW, QA, BH, OM, and only those the signed config opens (`offer`, the terms' "Where Lablo is offered"): a country in the form but not in `offer` gets an app that stops after the language. Canada joins with the French listing (step 84g; architecture.md's launch table: "Add Canada when fr-CA ships, to satisfy Quebec's French-language requirement").
 - **Listing languages per country** (the copy in `listing-*.md`): US English (`listing-en.md`) and Spanish (`listing-es.md`); Canada English and French (`listing-fr.md`); the GCC Arabic (`listing-ar.md`) and English. At step 47, check which languages Seller Lounge's form offers for each country's description; where it offers one French, use `listing-fr.md` for it. The app itself picks its language from the TV's at first launch, whatever the listing's.
 - `requiredACG` is in the manifest and build-checked (`tools/build/src/acg.ts`).
 - Real-TV evidence: marked **TV** where only Omar's LG (OLED55A1PVA, webOS 6) can prove it. Nothing here is "passed on TV" unless step 47 records it.
@@ -22,7 +22,7 @@ A numbered walk a tester can follow with the Magic Remote. Use the **test server
 10. Set a PIN; lock a category; confirm the PIN is asked on opening it.
 11. Press Back repeatedly: each press goes back one screen; on the first screen Back returns to the LG home (webOS 23–25 rule) and the app does not trap the key.
 12. Disconnect the network while playing: "reconnecting" shows, and playback resumes when the network returns.
-13. **Licence** (only where the signed config locks Lablo; leave it out elsewhere): Settings › Licence shows the trial's days left. "Buy a licence" › "I have a voucher": the lock voucher locks the app (Settings stays open; Back out of Settings shows the lock card); then the lock card's "Buy" › "I have a voucher" with the Home voucher opens it again. "Buy a licence" also shows Home and One at Paymentwall's price, paid on the TV or on a phone by QR.
+13. **Licence** (only where the signed config locks Lablo; leave it out elsewhere): Settings › Licence shows the trial's days left. "Buy a licence" › "I have a voucher": the lock voucher locks the app (Settings stays open; Back out of Settings shows the lock card); then the lock card's "Buy" › "I have a voucher" with the Home voucher opens it again. "Buy a licence" also shows Home and One at Paymentwall's price, paid in Paymentwall's form on the TV (its own QR code to pay on a phone included; our website's QR is not offered on LG).
 14. **Start over and pause on live:** on a channel with catch-up, open the info bar and choose "Start over": the programme on air plays from its beginning. Press PLAY/PAUSE on live: the picture pauses and "N min behind live" shows; "Go live" returns to live.
 15. **Preview:** on Live TV, rest on a channel in the list: it plays in the box beside the list; press OK: it goes full screen without restarting. Settings › Player › "Preview while browsing" turns it off.
 16. **Phone remote** (needs a phone with a camera and internet, and step 34's relay live; leave the step out if it isn't): Settings › "Phone remote", scan the code: the phone's keys move the focus, its keyboard types into a TV field, its search plays a channel on the TV. On the phone, "Keep this phone as a helper": the TV asks "Keep … as a helper?"; Allow, and Settings › "Family helpers" lists the phone.
@@ -43,10 +43,10 @@ A numbered walk a tester can follow with the Magic Remote. Use the **test server
 | Packaged app is a classic script (no ES modules from `file://`) | The build emits one IIFE bundle | `tools/build` bundle and syntax gates |
 | `requiredACG` lists every luna call | Build refuses a missing group | `tools/build/src/acg.ts` |
 | Memory and image budget | Image LRU, virtualized lists, budgets enforced in the build | steps 8, 12, 41 (41 is **TV**) |
-| App does not use a residential-proxy or bandwidth-sharing SDK | None; all dependencies are listed in `pnpm-lock.yaml` | review at step 45 |
+| App does not use a residential-proxy or bandwidth-sharing SDK | None; all dependencies are listed in `pnpm-lock.yaml`, and the package must carry their licence texts (`licences.txt`) before submission | review at step 45 |
 | Network loss handled | Reconnect ladder and a visible state | `packages/player`; soak is **TV** (step 42) |
 | Exit / lifecycle (visibility, relaunch) | Pauses on hide, saves position, resumes on show | step 40h |
-| Privacy policy URL, ToS | `/privacy`, `/terms`; in-app About Lablo | blocked on counsel's text and the domain |
+| Privacy policy URL, ToS | `/privacy`, `/terms` on lablo.net; in-app About Lablo | the domain is live; blocked on counsel's text (`LEGAL_DRAFT`) and on Omar's word to publish the site |
 | No offensive or infringing content; adult content | App ships with no content; adult-looking groups lock by default | step 38 |
 | Language of the UI and the listing | English, Arabic, French (Canada) and Spanish (US) | catalogs (`apps/tv/src/i18n/`), `listing-en.md`, `listing-ar.md`, `listing-fr.md`, `listing-es.md` |
 
@@ -57,11 +57,11 @@ LG: "To provide paid products or content in your VOD or game app, In-App Purchas
 
 | Field / question | Our answer | Source |
 |---|---|---|
-| Paid app or in-app purchase | In-app purchase; the download itself has no price. The whole app for 6 weeks per TV, then a licence. Only where the signed config locks Lablo for LG in that country; elsewhere answer "no in-app purchase" | PLAN-2 §2 decisions 1–3; `listing-en.md`, "The paid paragraph" |
-| Payment provider | Paymentwall (the hosted form on the TV, or a QR code to pay on a phone), confirmed to our server by Paymentwall's pingback | PLAN-2 §4; `packages/platform-webos/src/paymentwall.ts`; ticket question 5 (`Lablo-docs/store/payments-questions.md`) |
+| Paid app or in-app purchase | In-app purchase; the download itself has no price. The whole app free once per TV, for 6 weeks from its first contact with our server, if the owner allows the use of the TV's ID; then a licence. Only where the signed config locks Lablo for LG in that country; elsewhere answer "no in-app purchase" | PLAN-2 §2 decisions 1–3; `listing-en.md`, "The paid paragraph" |
+| Payment provider | Paymentwall (its hosted form on the TV, with Paymentwall's own QR code to pay on a phone; our website's QR is not offered on LG), confirmed to our server by Paymentwall's pingback | PLAN-2 §4; `packages/platform-webos/src/paymentwall.ts`; ticket question 5 (`Lablo-docs/store/payments-questions.md`) |
 | Products | One-time products (decision 20), priced per country in Paymentwall's dashboard by Omar: `LABLO_ONE` (one TV), `LABLO_HOME` (up to 5 TVs) and `LABLO_HOME_UPGRADE` (One to Home, sold on the TV from step 90c2). No subscription | `PAYMENTWALL_PRODUCT_IDS` |
 | Refunds | By the buyer's country, through Paymentwall: 14 days in Egypt, 3 days in Qatar if the licence wasn't used, 7 days in Saudi Arabia from 26 May 2027; elsewhere none for a change of mind, and the law's warranty stands. The licence then stops counting | `REFUND_RULES` (`packages/protocol/src/refunds.ts`); terms section 5; runbook `licence.md`, "Refunds" |
 | "Test Account/Password / Voucher Code" | The test server's account (`samsung-tester-notes.md`), and both vouchers in "Voucher Code": the lock code first, then the Home code, each saying what it does. Values in the form only, never in this repo | ticket question 4 (`Lablo-docs/store/payments-questions.md`); runbook `licence.md`, "Vouchers" |
 | Price in the description | None: the store shows Paymentwall's price per country | `listing-en.md`, "The paid paragraph" |
 
-Until LG answers ticket questions 1, 4 and 5, the config keeps the lock off for LG and the form says "no in-app purchase".
+LG answered the ticket on 2026-12-10 (`Lablo-docs/store/payments-questions.md`): nothing is approved in advance, and the countries and the contract are Paymentwall's. So the config keeps the lock off for LG, and the form says "no in-app purchase", until Paymentwall's contract covers the LG sale; then the review decides.

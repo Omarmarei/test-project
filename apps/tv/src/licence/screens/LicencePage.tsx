@@ -1,4 +1,4 @@
-import { LEGAL_CONTACT } from '@lablo/protocol/legal-common';
+import { LEGAL_CONTACT, LICENCE_TERMS } from '@lablo/protocol/legal-common';
 import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
 import { Button, useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../../i18n';
@@ -148,7 +148,8 @@ function stateText(i18n: AppI18n, view: LicenceView | null, clock: number): Lice
     return { heading: t('licence.pass'), line: line ?? (days > PASS_NOTICE_DAYS ? t('licence.until', { date: i18n.date(new Date(view.ends), 'full') }) : leftLine(i18n, view, clock, view.ends, 'licence.passOver')), seats, elsewhere };
   }
   if (view.state === 'locked') return { heading: t('licence.locked'), line: lockedLine(i18n, view), seats, elsewhere };
-  return { heading: t('licence.exempt'), line: t('licence.exemptLine'), seats, elsewhere };
+  // The terms' "Free trial": with payments off there is no countdown, but a TV that goes trialDays without our server locks.
+  return { heading: t('licence.exempt'), line: t('licence.exemptLine', { days: LICENCE_TERMS.trialDays }), seats, elsewhere };
 }
 
 /** "Check now"'s line: none before a check, "Checking…", then how it went. */

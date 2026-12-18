@@ -1246,7 +1246,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'licence.blockedWrite': 'Si cree que es un error, escriba a {email} con el número de este televisor. Respondemos en {days} días hábiles.',
   'settings.tvId': 'Número del televisor',
   'licence.tvIdLine': 'Número de este televisor: {id}',
-  'licence.exemptLine': 'Por ahora, Lablo no necesita licencia aquí.',
+  'licence.exemptLine': 'Por ahora, Lablo no necesita licencia aquí. Solo se bloquea si este televisor pasa {days} días sin conectar con nuestro servidor.',
   'licence.unknownLine': 'Lablo aún no ha verificado su licencia.',
   'licence.seats': 'Televisores en su código Lablo: {n} de {max}',
   'licence.check': 'Verificar ahora',
@@ -1321,7 +1321,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'licence.removing': 'Quitando…',
   'licence.removeFailed': 'Lablo no pudo quitarlo. Inténtelo de nuevo más tarde.',
 
-  'licence.removeCapped': 'Lablo permite quitar 5 televisores de un código Lablo cada 30 días. Podrá volver a quitar un televisor el {date}, o enviar un informe a soporte desde Configuración.',
+  'licence.removeCapped': 'Lablo permite quitar 5 televisores de un código Lablo cada 30 días. Podrá volver a quitar un televisor el {date}, o escribirnos con el número de este televisor, que aparece en Configuración.',
   'licence.removeCappedTitle': 'No puede quitar un televisor hasta el {date}',
 
   'licence.linkTitle': 'Agregar este televisor a su código Lablo',

@@ -274,7 +274,7 @@ describe('the Licence page’s words', () => {
   });
 
   it('says the lock is off here, or that it hasn’t checked yet', () => {
-    expect(licenceText(en, view('exempt'), T0)).toEqual({ heading: 'No licence needed', line: 'Lablo needs no licence here for now.', seats: null, elsewhere: null });
+    expect(licenceText(en, view('exempt'), T0)).toEqual({ heading: 'No licence needed', line: 'Lablo needs no licence here for now. It locks only if this TV goes 42 days without reaching our server.', seats: null, elsewhere: null });
     expect(licenceText(en, null, T0)).toEqual({ heading: 'Checking your licence', line: "Lablo hasn't checked your licence yet.", seats: null, elsewhere: null });
   });
 

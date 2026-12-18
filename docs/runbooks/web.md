@@ -1174,14 +1174,15 @@ store. Step 71a makes the tables; the routes come in step 71b, so nothing writes
 | `Household` | `id`, `authHash`, `createdAt` | `id` is the `householdId` the TV sends. |
 | `Seat` | `id`, `householdId`, `tvIdHash`, `labelNonce`, `labelCt`, `addedAt`, `seenAt` | A TV sits in one household (`tvIdHash` unique). The label is sealed on the TV. |
 | `Licence` | `id`, `householdId` or `tvIdHash`, `kind`, `until`, `store`, `receiptHash`, `voucherHash`, `refundedAt`, `createdAt` | One owner. `(store, receiptHash)` unique. |
-| `Voucher` | `codeHash`, `kind`, `maxUses`, `uses`, `createdAt` | Only the code's hash. |
+| `Voucher` | `codeHash`, `kind`, `maxUses`, `uses`, `createdAt`, `sealedCode`, `sealKeyId` | The code's hash, and since step 94d the code sealed to the admin panel's key (only the panel can open it; null for older codes). |
 
 - **The CHECK constraints** (by hand, at the end of `licence_tables`'s `migration.sql`):
   `Licence_one_owner`, `Licence_until_by_kind`, `Licence_voucher_by_store`,
   `Voucher_uses_within_max`.
-- **Deleting:** every foreign key refuses. Remove a household's licences, then its seats, then
-  the household. A TV's row goes only once no seat and no licence names it. The admin CLI
-  (`pnpm licence`, step 71d) deletes seats only ([licence.md](licence.md)).
+- **Deleting:** every foreign key refuses a delete out of order. A household is erased by the
+  admin panel's erase (`eraseHouseholdIn`, `apps/web/admin/compliance.ts`), which keeps that
+  order and also clears its data, its payment issues' links and its TVs' records; never by hand.
+  The admin CLI (`pnpm licence`, step 71d) deletes seats only ([licence.md](licence.md)).
 - **The migration** `licence_tables` is applied to the local development database only
   (`prisma migrate deploy`, leg 217). Production is step 34's, with Omar's OK.
 - **Tests:** `pnpm test:web` (`apps/web/test/database.web.test.ts`: the nine tables, each licence
@@ -1204,7 +1205,8 @@ TVs, countries, blocking and abuse"):
   rows not seen for 365 days (94c2).
 - `lablo_admin` may write `Trial.blockedAt` and `Household.frozenAt` and nothing else there
   (`admin-role.web.test.ts` pins both with a pair each).
-- **No address is stored.** `vpnSeenAt` is only a date: `isListedAddress`
+- **No internet address is stored** here (the countries above come from it, and rate limits keep
+  a keyed hash of it elsewhere). `vpnSeenAt` is only a date: `isListedAddress`
   (`apps/web/src/server/ranges.ts`) reads the request's address in memory and answers yes or no.
 - **What a check writes (94c2):** `recordCheck` in `licence.ts`, one statement after the TV is
   known: `lastCheckAt` and `lastAppVersion` always; `country` and one more check in `TvCountry`
@@ -1649,8 +1651,8 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
 - **"This browser doesn't have the code"** (another browser or device, storage cleared, 30 days
   past, or "I've saved it" tapped): a buyer who gave an email has the code mail, and "Lost your
   code?" (`/buy/lost`, step 87e) makes a new code by themselves. Without an email, the buyer
-  writes to the contact address with the reference on Paymentwall's receipt. The server keeps only
-  the code's hash; support replaces the code with `pnpm licence reissue --order <id>` (step 78w3b,
+  writes to the contact address with the reference on Paymentwall's receipt. The website keeps the
+  code's hash, and a copy sealed to the panel's key that only the panel can show; support replaces the code with `pnpm licence reissue --order <id>` (step 78w3b,
   [licence.md](licence.md) "Reissues"), which closes the lost one. It refuses when a TV used the
   code.
 - **By hand** (`pnpm build:web`, then `next start` with made-up `PAYMENTWALL_*` values and
@@ -1664,7 +1666,7 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   the browser. Paymentwall's `uid` is the household as 64 hex characters (the LG's form), so the
   pingback's household branch gives the licence: `pnpm licence lookup --store paymentwall --ref
   <ref>` shows the household. Paymentwall sends the buyer back to `/buy?h=<id>&paid=1&lang=`,
-  which says "Your TV unlocks by itself within a minute" and, if it hasn't after a few minutes,
+  which says "Your TV unlocks by itself, usually within a minute" and, if it hasn't after a few minutes,
   to choose Check now in the TV's Settings › Licence. **This page doesn't confirm the payment**:
   the TV does, at its next check. A malformed `h`, or a household the server doesn't know (404),
   shows "This link from your TV doesn't work" with "Buy a code instead" (the code's sale). A refund (type 2) refunds the household's licence; its TVs lock

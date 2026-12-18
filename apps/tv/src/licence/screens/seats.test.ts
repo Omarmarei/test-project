@@ -847,7 +847,7 @@ describe('the household’s screens as drawn', () => {
     const until = Date.UTC(2026, 11, 31, 9);
     const capped = TvsScreenView({ i18n: en, state: 'ready', seats: [SELF, DEN], removing: DEN, remove: 'capped', until, row: () => idle, button: () => idle, dialogButton: () => idle });
     expect(propsOf(byTestId(capped, 'licence-remove')[0])['message']).toBe(
-      `Lablo allows 5 removals from a Lablo code in 30 days. You can remove a TV again on ${en.date(new Date(until), 'full')}, or send a report to support from Settings.`,
+      `Lablo allows 5 removals from a Lablo code in 30 days. You can remove a TV again on ${en.date(new Date(until), 'full')}, or write to us with this TV's number, shown in Settings.`,
     );
     expect(buttonsOf(capped).slice(-1)).toEqual([['licence-remove-close', 'Close']]);
     expect(byTestId(capped, 'licence-remove-confirm')).toHaveLength(0);

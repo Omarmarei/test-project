@@ -77,6 +77,9 @@ export function checkAppinfo(text: string, version: string): { id: string; versi
   if (info.type !== 'web') problems.push('"type" must be "web"');
   // The app handles Back itself (root Back policy, architecture.md §1.2).
   if (info.disableBackHistoryAPI !== true) problems.push('"disableBackHistoryAPI" must be true');
+  // Without it LG's Audio Guidance reads nothing of the app (spike S11), and the listings promise a voice guide.
+  const access = info.accessibility as Record<string, unknown> | undefined;
+  if (access?.supportsAudioGuidance !== true) problems.push('"accessibility.supportsAudioGuidance" must be true');
   // LG's ACG (ADR-012): mandatory on webOS 27+ and in the Seller Lounge; [] when no luna API is called.
   const acg = info.requiredACG;
   if (!Array.isArray(acg) || !acg.every((group) => typeof group === 'string')) problems.push('"requiredACG" must be an array of ACG group names');

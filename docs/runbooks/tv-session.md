@@ -45,6 +45,8 @@ If something is refused: `tools/build/src/content-policy.ts` gets the missing pl
 
 **3. The licence pages, on either TV, once the sale's rule is in the production config** (`Lablo-docs/omar-checklist.md` §6): the chip, the Buy screen and its QR, a reinstall that keeps the licence. Before that the TV is `exempt` and shows none of them. The LG's other leftovers are done: 69g (leg 219) and the store country (leg 670).
 
+**3b. The LG reads our screens aloud.** The app's manifest asks for Audio Guidance since the legal run's store step (`accessibility.supportsAudioGuidance`). On the LG, turn on Audio Guidance (Settings › Accessibility), open Lablo from a store-style install (not the Lab), and move the focus over the home, a list and Settings: it must read each focused label. If it does, LG's listing may add the Voice Guide words (`docs/store/listing-en.md`, "Samsung's form gets the Voice Guide"); if not, they stay out.
+
 **4. Both TVs on at once: 80i.** Link them with a Lablo code, edit on each, and see the edit on the other. Both reach lablo.net by themselves now, so leg 390's port forwards are not needed. Both TVs need internet, and the PC needs to reach both.
 
 **5. The soaks, last:**
