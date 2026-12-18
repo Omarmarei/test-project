@@ -332,6 +332,16 @@ jobs:
       - name: The four packages
         run: ls -l dist/packages/lablo-android-*-unsigned.aab dist/packages/lablo-android-*-unsigned.apk dist/packages/lablo-android-*-test.apk dist/packages/lablo-android-*-lab.apk
 
+      # The emulator job walks this test copy: one Gradle build per run (two at once got Maven
+      # Central's 429 on PR #100).
+      - name: Hand the test copy to android-emulator
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-test-apk
+          path: dist/packages/lablo-android-*-test.apk
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Kotlin tests and Android lint
         working-directory: platforms/android
         run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:lintRelease --console=plain
@@ -352,8 +362,9 @@ jobs:
   # android:dns check` proves it never finds lablo.net), then `pnpm android:walk` sets the app up
   # against the mock provider by the remote's keys over the WebView's DevTools (tools/engines;
   # Playwright needs WebView 105+). 101d to 101g add their checks to the walk, 101h the API 36 phone.
+  # It walks the test copy the `android` job built (one Gradle build per run).
   android-emulator:
-    needs: changes
+    needs: [changes, android]
     if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -369,16 +380,23 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: JDK 17, the Android SDK, the TV image and its emulator
+      - name: The test copy from the android job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-test-apk
+          path: dist/packages
+
+      # The SDK's tools run on JDK 17.
+      - name: The TV image and its emulator
         run: |
           test -n "$JAVA_HOME_17_X64" && test -n "$ANDROID_HOME"
-          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           (yes || true) | "$SDKMANAGER" --licenses > /dev/null
-          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" emulator platform-tools "system-images;android-28;android-tv;x86" > "$RUNNER_TEMP/sdk.log"
+          "$SDKMANAGER" --install emulator platform-tools "system-images;android-28;android-tv;x86" > "$RUNNER_TEMP/sdk.log"
           # One AVD folder for both tools: avdmanager follows the runner's XDG_CONFIG_HOME, the
           # emulator looks in ~/.android/avd (PR #100's first run: "Unknown AVD name").
           export ANDROID_AVD_HOME="$HOME/.android/avd"
@@ -392,8 +410,6 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-
-      - run: pnpm build:android:test
 
       # The guard needs port 53 (the emulator's -dns-server takes no port); systemd-resolved
       # listens on 127.0.0.53, so 127.0.0.1:53 is free, and the guard forwards other names there.

@@ -379,9 +379,11 @@ describe('the changes job', () => {
     const first = job('changes').split(/^ {4}steps:\n/m)[1]?.split(/^ {6}- /m)[1] ?? '';
     expect(first).toContain("if: github.event_name == 'pull_request' && github.event.repository.private");
     expect(first).toMatch(/^ {10}exit 1$/m);
-    // Each job but the secrets scan and gate waits for `changes`, so none starts on a private run.
+    // Each job but the secrets scan and gate waits for `changes`, so none starts on a private run
+    // (android-emulator also waits for the test copy `android` builds, step 101b).
     const ids = [...jobsText.matchAll(/^ {2}([\w-]+):$/gm)].map((m) => m[1] ?? '');
-    for (const id of ids.filter((id) => !['changes', 'secrets', 'gate'].includes(id))) expect(job(id), id).toMatch(/^ {4}needs: changes$/m);
+    for (const id of ids.filter((id) => !['changes', 'secrets', 'gate'].includes(id))) expect(job(id), id).toMatch(/^ {4}needs: (changes|\[changes(, [\w-]+)+\])$/m);
+    expect(job('android-emulator')).toMatch(/^ {4}needs: \[changes, android\]$/m);
   });
 
   it("names each of the job's outputs in the workflow, and gates only the TV e2e parts on tv (step 78ci)", () => {
