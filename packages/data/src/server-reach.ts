@@ -12,7 +12,10 @@
  *
  * TV code (the licence worker's bundle): no `split`, array destructuring or object spread.
  */
+import { NET_ROUTE, ROUTE_ERROR, providerUrl } from '@lablo/core';
 import { cachedBlocklist } from './blocklist';
+import type { FetchLike } from './bytes';
+import { NetworkError } from './bytes';
 import { CONFIG_KEY } from './config-constants';
 import { getValue } from './idb';
 import type { LicenceFailure } from './licence-service';
@@ -151,7 +154,18 @@ export async function otherHost(db: IDBDatabase, base: string, options: OtherHos
   });
 }
 
-/** The licence worker's `ask`: the root by `HEAD`, its answer unread (`no-cors`: a server that names no origins still answers). */
-export function askRoot(root: string): Promise<unknown> {
-  return fetch(root, { method: 'HEAD', mode: 'no-cors', cache: 'no-store', credentials: 'omit' });
+/**
+ * The licence worker's `ask`: the root by `HEAD`, its answer unread (`no-cors`: a server that names
+ * no origins still answers). On Android it goes through the shell's route (step 101d), where a
+ * server that never answered is the route's own failure (`X-Lablo-Error`), not an answer.
+ */
+export function askRoot(root: string, fetchFn: FetchLike = (url, init) => fetch(url, init)): Promise<unknown> {
+  const asked = fetchFn(providerUrl(root), { method: 'HEAD', mode: 'no-cors', cache: 'no-store', credentials: 'omit' });
+  // (On the TVs `NET_ROUTE` is '': the check leaves their bundles.)
+  return NET_ROUTE === ''
+    ? asked
+    : asked.then((res) => {
+        if (res.headers.get(ROUTE_ERROR) !== null) throw new NetworkError();
+        return res;
+      });
 }

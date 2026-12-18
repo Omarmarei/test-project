@@ -164,8 +164,11 @@ export function checkConfigXml(text: string, version: string, checkout: boolean)
  */
 const TIZEN_MARKERS = ['tvinputdevice', 'productinfo', 'application/avplayer', 'getTotalTrackInfo', 'getUserPurchaseList'];
 const WEBOS_MARKERS = ['PalmSystem', 'webOSRelaunch', 'com.webos.media', 'pwsmart'];
-/** The Android shell's bridge (ADR-020, decision 4) and its event handler, which only platform-android may hold (step 101c). */
-const ANDROID_MARKERS = ['LabloShell', '__labloShellEvent'];
+/**
+ * The Android shell's bridge (ADR-020, decision 4) and its event handler, which only platform-android
+ * may hold (step 101c); the shell's own host, which only Android's `__NET_ROUTE__` names (step 101d).
+ */
+const ANDROID_MARKERS = ['LabloShell', '__labloShellEvent', 'appassets.androidplatform.net'];
 /** The desktop's adapter. */
 const BROWSER_MARKER = 'Desktop browser';
 

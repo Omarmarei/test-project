@@ -5,11 +5,12 @@
  * `IngestService` over RPC; the UI talks to it through `createIngestClient`.
  */
 
-import { fetchTransport } from './bytes';
+import { providerTransport } from './bytes';
 import { openDatabase } from './idb';
 import { IngestService } from './ingest-service';
 import type { RpcPort } from './rpc';
 import { serveRpc } from './rpc';
 
-const service = new IngestService({ openDb: () => openDatabase(indexedDB), transport: fetchTransport() });
+// Every request here is a provider's (lists, panels, the connection check): through Android's route (step 101d).
+const service = new IngestService({ openDb: () => openDatabase(indexedDB), transport: providerTransport() });
 serveRpc(self as unknown as RpcPort, service.handlers());

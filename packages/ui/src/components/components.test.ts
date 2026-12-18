@@ -262,6 +262,24 @@ describe('Tile', () => {
     expect(one(one(el, 'z-tile__progress'), 'z-progress__fill').props.style).toEqual({ width: '50%' });
   });
 
+  it("loads a provider's picture through Android's native route in Android's build (step 101d), a tile's and a row's logo", async () => {
+    const route = 'https://appassets.androidplatform.net/net/?u=';
+    vi.stubGlobal('__NET_ROUTE__', route);
+    vi.resetModules();
+    try {
+      const routed = { tile: (await import('./Tile')).Tile, row: (await import('./ListRow')).ListRow };
+      const poster = 'http://p.example/images/1.jpg?token=x';
+      expect(one(expand(routed.tile({ title: 'Film', image: poster })), 'z-tile__image').props.src).toBe(route + encodeURIComponent(poster));
+      const row = expand(routed.row({ name: 'Lablo 1', logo: { size: 'small', src: poster } }));
+      expect(one(row, 'z-row__logo-img').props.src).toBe(route + encodeURIComponent(poster));
+      // A picture of the app's own stays as it is.
+      expect(one(expand(routed.tile({ title: 'Film', image: 'poster.jpg' })), 'z-tile__image').props.src).toBe('poster.jpg');
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
   it("marks a provider's subtitle (a programme on the live grid, RELAY step 82d) as the title is: its own direction, never translated", () => {
     const el = expand(Tile({ title: 'Channel', subtitle: 'نشرة الأخبار', providerSubtitle: true }));
     expect(text(one(el, 'z-tile__subtitle'))).toBe('نشرة الأخبار');

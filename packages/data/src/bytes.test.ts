@@ -1,7 +1,7 @@
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import type { ByteSource } from './bytes';
-import { Fnv1a, NetworkError, decodeUtf8, fetchTransport, tapBytes } from './bytes';
+import { Fnv1a, NetworkError, decodeUtf8, fetchTransport, providerTransport, routedTransport, tapBytes } from './bytes';
 import { GzipError, MaybeGunzip, hasNativeGunzip } from './gunzip';
 
 const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -175,6 +175,72 @@ describe('fetchTransport', () => {
     const res = await fetchTransport(async () => new Response(null, { status: 304 })).get('http://p.test/');
     expect(res.status).toBe(304);
     expect(await res.read()).toBeNull();
+  });
+
+  describe("providerTransport: Android's native route (step 101d)", () => {
+    const ROUTE = 'https://appassets.androidplatform.net/net/?u=';
+    const link = 'http://p.test/get.php?username=u&password=secret&type=m3u_plus';
+
+    it('asks the route for the address, with the request headers, and streams the answer', async () => {
+      const fetchFn = vi.fn(async () => new Response(stream([utf8('#EXT'), utf8('M3U')]), { status: 200, headers: { 'X-Lablo-Status': '200', ETag: '"v2"' } }));
+      const res = await routedTransport(fetchTransport(fetchFn), ROUTE).get(link, { headers: { 'If-None-Match': '"v1"' } });
+      expect(fetchFn).toHaveBeenCalledWith(ROUTE + encodeURIComponent(link), { method: 'GET', headers: { 'If-None-Match': '"v1"' }, credentials: 'omit' });
+      expect(res.status).toBe(200);
+      expect(res.header('etag')).toBe('"v2"');
+      expect(Buffer.from(await readAll(res)).toString()).toBe('#EXTM3U');
+    });
+
+    it("gives the provider's own status: a 304 that came as 200, a 404, a 3xx the route couldn't follow", async () => {
+      for (const [own, real] of [
+        [200, 304],
+        [404, 404],
+        [502, 302],
+      ] as const) {
+        const res = await routedTransport(fetchTransport(async () => new Response(own === 200 ? '' : 'x', { status: own, headers: { 'X-Lablo-Status': String(real) } })), ROUTE).get(link);
+        expect(res.status).toBe(real);
+      }
+    });
+
+    it("is a NetworkError, without the address, when the route itself failed, and lets that answer go", async () => {
+      let cancelled = 0;
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.enqueue(utf8('net-error: ConnectException'));
+        },
+        cancel() {
+          cancelled++;
+        },
+      });
+      const error = await routedTransport(fetchTransport(async () => new Response(body, { status: 502, headers: { 'X-Lablo-Error': 'net' } })), ROUTE)
+        .get(link)
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(NetworkError);
+      expect((error as Error).message).not.toContain('secret');
+      await new Promise((r) => setTimeout(r, 0));
+      expect(cancelled).toBe(1);
+    });
+
+    it("goes through the build's route in Android's build", async () => {
+      vi.stubGlobal('__NET_ROUTE__', ROUTE);
+      vi.resetModules();
+      try {
+        const android = await import('./bytes');
+        const fetchFn = vi.fn(async () => new Response('', { status: 200, headers: { 'X-Lablo-Status': '304' } }));
+        const res = await android.providerTransport(fetchFn).get(link);
+        expect(fetchFn).toHaveBeenCalledWith(ROUTE + encodeURIComponent(link), { method: 'GET', headers: {}, credentials: 'omit' });
+        expect(res.status).toBe(304);
+      } finally {
+        vi.unstubAllGlobals();
+        vi.resetModules();
+      }
+    });
+
+    it('is fetchTransport itself without a route (the TVs, the desktop, these tests)', async () => {
+      const fetchFn = vi.fn(async () => new Response('x', { status: 200, headers: { 'X-Lablo-Status': '304', 'X-Lablo-Error': 'net' } }));
+      const res = await providerTransport(fetchFn).get(link);
+      expect(fetchFn).toHaveBeenCalledWith(link, { method: 'GET', headers: {}, credentials: 'omit' });
+      expect(res.status).toBe(200);
+    });
   });
 });
 

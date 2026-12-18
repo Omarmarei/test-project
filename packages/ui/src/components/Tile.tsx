@@ -1,3 +1,4 @@
+import { providerUrl } from '@lablo/core';
 import type { ComponentChildren } from 'preact';
 import type { FocusableProps } from './focusable';
 import { focusClass } from './focusable';
@@ -68,7 +69,7 @@ export function Tile({ title, subtitle, providerSubtitle, image, progress, badge
       onMouseMove={onHover}
       onClick={onPress}
     >
-      {image !== undefined && <img class="z-tile__image" src={image} alt="" onLoad={onImageLoad} onError={onImageError} />}
+      {image !== undefined && <img class="z-tile__image" src={providerUrl(image)} alt="" onLoad={onImageLoad} onError={onImageError} />}
       {badge !== undefined && <span class="z-tile__badge">{badge}</span>}
       <div class="z-tile__caption">
         <span class="z-tile__title" dir={ours === true ? undefined : 'auto'} translate={ours === true ? undefined : false}>

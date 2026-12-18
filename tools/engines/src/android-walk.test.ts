@@ -1,6 +1,33 @@
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import type { AndroidRun } from './android-walk';
-import { ANDROID_ENGINE_MAJOR, FIRST_CHAR_TRIES, LAST_STEP, androidWalkSteps, appUrl, devtoolsRefused, devtoolsSocket, evaluateAndroidRun, forwardedPort, isPng, pidOf, typeWhenReady, typedLink, walkErrors, WALK_PAGE } from './android-walk';
+import { ANDROID_NET_ROUTE } from '../../../tv-defines.config';
+import type { AndroidRun, RouteCase, RouteSeen } from './android-walk';
+import {
+  ANDROID_ENGINE_MAJOR,
+  FIRST_CHAR_TRIES,
+  LAST_STEP,
+  NO_ANSWER,
+  androidWalkSteps,
+  appUrl,
+  devtoolsRefused,
+  devtoolsSocket,
+  directSeen,
+  evaluateAndroidRun,
+  fnvHex,
+  forwardedPort,
+  isPng,
+  pidOf,
+  routeCases,
+  routeFailures,
+  routeProbe,
+  runRouteChecks,
+  setupRouteFailures,
+  typeWhenReady,
+  typedLink,
+  walkErrors,
+  withFault,
+  WALK_PAGE,
+} from './android-walk';
 import type { CdpClient } from './cdp';
 import type { StepRecord, WalkState } from './onboarding';
 
@@ -239,5 +266,119 @@ describe('typing in the walk (PR #100: the first character lost on CI)', () => {
     const field = fieldDropping(0);
     await typeWhenReady(field.client, '', 20);
     expect(field.typed).toEqual([]);
+  });
+});
+
+describe("the network route's walk (step 101d)", () => {
+  const M3U = 'http://127.0.0.1:8080/get.php?username=lablo&password=lablo-test&type=m3u_plus&output=ts';
+  const ROUTE = ANDROID_NET_ROUTE;
+  // (This file's `URL` is the walk's page.)
+  const WebUrl = globalThis.URL;
+  const body = new TextEncoder().encode('#EXTM3U\n#EXTINF:-1,قناة\nhttp://p.test/1.ts\n');
+  const ok: RouteSeen = { error: false, status: 200, finalUrl: M3U, bytes: body.length, hash: fnvHex(body) };
+
+  /** Runs the page's expression as WebView would, with `fetch` given. */
+  const inPage = async (request: RouteCase, fetchFn: (url: string, init: RequestInit) => Promise<Response>): Promise<RouteSeen> =>
+    JSON.parse(await (runInNewContext(routeProbe(ROUTE, request), { fetch: fetchFn, JSON, Number, Math, Uint8Array, encodeURIComponent }) as Promise<string>)) as RouteSeen;
+
+  it('hashes bytes as FNV-1a', () => {
+    expect(fnvHex(new Uint8Array(0))).toBe('811c9dc5');
+    expect(fnvHex(new TextEncoder().encode('a'))).toBe('e40c292c');
+  });
+
+  it('asks the list, the panel and the guide, a 304 refresh, and each fault an answer can meet, each once', () => {
+    const cases = routeCases(M3U, '"abc"');
+    expect(cases.slice(0, 4).map((c) => c.name)).toEqual(['the M3U list', 'the panel', 'the guide', 'a refresh of an unchanged list (304)']);
+    expect(cases[3]).toEqual({ name: 'a refresh of an unchanged list (304)', url: M3U, headers: { 'If-None-Match': '"abc"' } });
+    const panel = new WebUrl(cases[1]!.url);
+    expect([panel.pathname, panel.searchParams.get('username'), panel.searchParams.get('password'), panel.searchParams.get('action')]).toEqual(['/player_api.php', 'lablo', 'lablo-test', 'get_live_categories']);
+    expect(new WebUrl(cases[2]!.url).pathname).toBe('/xmltv.php');
+    const faults = cases.map((c) => new WebUrl(c.url).searchParams.get('mock_fault')).filter((f) => f !== null);
+    for (const fault of ['status:401', 'status:509', 'redirect:hops=3', 'redirect:status=301:relative=true', 'gzip', 'gzip:mode=raw', 'truncate:fraction=0.6', 'reset', 'slow-headers:delay_ms=1500']) expect(faults).toContain(fault);
+    expect(new Set(cases.map((c) => c.name)).size).toBe(cases.length);
+    expect(routeCases(M3U, null).some((c) => c.headers !== undefined)).toBe(false);
+  });
+
+  it("reads an answer in the page as the data engine does: the provider's status from the route's header, the bytes whole", async () => {
+    const asked: Array<[string, RequestInit]> = [];
+    const seen = await inPage({ name: 'x', url: M3U, headers: { 'If-None-Match': '"abc"' } }, async (url, init) => {
+      asked.push([url, init]);
+      return new Response(body, { status: 200, headers: { 'X-Lablo-Status': '304', 'X-Lablo-Final-Url': 'http://cdn.test/list' } });
+    });
+    expect(seen).toEqual({ error: false, status: 304, finalUrl: 'http://cdn.test/list', bytes: body.length, hash: fnvHex(body) });
+    expect(asked).toEqual([[ROUTE + encodeURIComponent(M3U), { headers: { 'If-None-Match': '"abc"' }, credentials: 'omit' }]]);
+  });
+
+  it("is no answer in the page when the route failed, the fetch failed or the body broke", async () => {
+    const request: RouteCase = { name: 'x', url: M3U };
+    expect(await inPage(request, async () => new Response('net-error: ConnectException', { status: 502, headers: { 'X-Lablo-Error': 'net' } }))).toEqual(NO_ANSWER);
+    expect(await inPage(request, () => Promise.reject(new TypeError('Failed to fetch')))).toEqual(NO_ANSWER);
+    const broken = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(body);
+        controller.error(new Error('ERR_CONTENT_LENGTH_MISMATCH'));
+      },
+    });
+    expect(await inPage(request, async () => new Response(broken, { status: 200, headers: { 'X-Lablo-Status': '200' } }))).toEqual(NO_ANSWER);
+  });
+
+  it("reads the direct answer as a TV's fetch gets it", async () => {
+    const answer = { status: 404, url: `${M3U}&mock_hop=done`, arrayBuffer: async () => body.buffer } as unknown as Response;
+    expect(await directSeen({ name: 'x', url: M3U }, async () => answer)).toEqual({ error: false, status: 404, finalUrl: `${M3U}&mock_hop=done`, bytes: body.length, hash: fnvHex(body) });
+    expect(await directSeen({ name: 'x', url: M3U }, () => Promise.reject(new TypeError('fetch failed')))).toEqual(NO_ANSWER);
+    const cut = { status: 200, url: M3U, arrayBuffer: () => Promise.reject(new TypeError('terminated')) } as unknown as Response;
+    expect(await directSeen({ name: 'x', url: M3U }, async () => cut)).toEqual(NO_ANSWER);
+  });
+
+  it('passes when both sides agree, and names the case and both answers when they differ', () => {
+    expect(routeFailures([{ name: 'the list', direct: ok, routed: ok }, { name: 'reset', direct: NO_ANSWER, routed: NO_ANSWER }])).toEqual([]);
+    // The same address, spelled apart.
+    expect(routeFailures([{ name: 'the list', direct: ok, routed: { ...ok, finalUrl: M3U.replace('http:', 'HTTP:') } }])).toEqual([]);
+    expect(routeFailures([{ name: 'a 304', direct: { ...ok, status: 304, bytes: 0, hash: '811c9dc5' }, routed: ok }])).toEqual([`the route, a 304: 200, ${body.length} bytes; a TV's fetch: 304, 0 bytes`]);
+    expect(routeFailures([{ name: 'cut', direct: NO_ANSWER, routed: ok }])).toEqual([`the route, cut: 200, ${body.length} bytes; a TV's fetch: no answer`]);
+    expect(routeFailures([{ name: 'bytes', direct: ok, routed: { ...ok, hash: '1' } }])).toHaveLength(1);
+    expect(routeFailures([{ name: 'hops', direct: ok, routed: { ...ok, finalUrl: 'http://127.0.0.1:8080/other' } }])).toEqual([`the route, hops: ended at http://127.0.0.1:8080/other; a TV's fetch at ${M3U}`]);
+  });
+
+  it("knows setup's lists and guide came through the route, from the app's own process only", () => {
+    const origin = 'http://127.0.0.1:8080';
+    const line = (pid: number, path: string): string => `12-18 22:27:50.100 I/LabloNet( ${pid}): net GET ${origin}${path}?username=lablo&password=x`;
+    const routed = [line(3665, '/player_api.php'), line(3665, '/xmltv.php')].join('\n');
+    expect(setupRouteFailures(routed, 3665, origin)).toEqual([]);
+    expect(setupRouteFailures(line(3665, '/get.php') + '\n' + line(3665, '/xmltv.php'), 3665, origin)).toEqual([]);
+    // Fetched by the page itself: no line; or by an earlier run's process; or only the list.
+    expect(setupRouteFailures('', 3665, origin)).toEqual(["setup's lists did not come through the network route", "setup's guide did not come through the network route"]);
+    expect(setupRouteFailures(routed, 3501, origin)).toHaveLength(2);
+    expect(setupRouteFailures(routed, 366, origin)).toHaveLength(2);
+    expect(setupRouteFailures(line(3665, '/player_api.php'), 3665, origin)).toEqual(["setup's guide did not come through the network route"]);
+    // Another host's requests don't count.
+    expect(setupRouteFailures(routed.replace(/127\.0\.0\.1/g, '10.0.2.2'), 3665, origin)).toHaveLength(2);
+  });
+
+  it("asks each case directly and through the page's route, and counts a page that never answered as no answer", async () => {
+    const expressions: string[] = [];
+    const client = {
+      send: async (method: string, params: { expression: string; awaitPromise: boolean; returnByValue: boolean }) => {
+        expect([method, params.awaitPromise, params.returnByValue]).toEqual(['Runtime.evaluate', true, true]);
+        expressions.push(params.expression);
+        if (expressions.length === 2) throw new Error('Execution context was destroyed');
+        return { result: { value: JSON.stringify(ok) } };
+      },
+    } as unknown as CdpClient;
+    const cases = [
+      { name: 'one', url: M3U },
+      { name: 'two', url: withFault(M3U, 'reset') },
+    ];
+    const direct: string[] = [];
+    const checks = await runRouteChecks(client, ROUTE, cases, async (request) => {
+      direct.push(request.url);
+      return ok;
+    });
+    expect(checks).toEqual([
+      { name: 'one', direct: ok, routed: ok },
+      { name: 'two', direct: ok, routed: NO_ANSWER },
+    ]);
+    expect(direct).toEqual([M3U, `${M3U}&mock_fault=reset`]);
+    expect(expressions[1]).toContain(JSON.stringify(ROUTE));
   });
 });

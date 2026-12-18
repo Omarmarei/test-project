@@ -412,8 +412,14 @@ test('a backup without logins strips the channels a second viewer played last to
     await addXtreamAndWatch(remote, { host, username: U, password: P }, query);
     await appIdle(page);
 
-    // Zed, with nothing set (no `data`), picked: what it plays is its own.
-    await restartWith(page, { viewers: [{ id: 'main', name: null, colour: 0, kind: 'adult' }, { id: 'zed', name: 'Zephyrine', colour: 4, kind: 'adult' }] }, `/?${query}`);
+    // Zed, with nothing set (no `data`), picked: what it plays is its own. The prayer feature off: in
+    // Arabic, the first start after a channel played offers prayer times (step 96j3), a card that would
+    // take the keys meant for the header whenever the licence's first look settles.
+    await restartWith(
+      page,
+      { viewers: [{ id: 'main', name: null, colour: 0, kind: 'adult' }, { id: 'zed', name: 'Zephyrine', colour: 4, kind: 'adult' }], prayerOff: true },
+      `/?${query}`,
+    );
     await remote.expectFocus('who/viewers/0', 20_000);
     await remote.go('LEFT', 'who/viewers/1');
     await remote.press('OK');

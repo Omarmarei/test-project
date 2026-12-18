@@ -2,7 +2,9 @@
  * `pnpm android:walk <adb serial> <test apk> [--mock <origin>] [--out <folder>]`: the Android
  * emulator walk (RELAY step 101b; src/android-walk.ts says what it checks). It installs the test
  * copy, clears its data, lets the device reach the mock provider over `adb reverse`, opens the app,
- * finds its WebView's DevTools socket and forwards it, then walks setup to the live screen.
+ * finds its WebView's DevTools socket and forwards it, then walks setup to the live screen. From the
+ * app's page it then asks each of the mock's faults through the shell's network route and compares
+ * the answers with a TV's own fetch of the same address (step 101d, `routeCases`).
  *
  * It writes `report.json`, the steps' screenshots and the app's logcat to the out folder (default
  * `artifacts/android`) and fails unless every check passed. Needs adb on PATH, `pnpm mock` running
@@ -12,8 +14,9 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { AndroidRun, MockSource } from './src/android-walk';
-import { ACTIVITY, TEST_APP_ID, WALK_PAGE, appUrl, devtoolsRefused, devtoolsSocket, evaluateAndroidRun, forwardedPort, pidOf, runAndroidWalk, typedLink } from './src/android-walk';
+import { ANDROID_NET_ROUTE } from '../../tv-defines.config';
+import type { AndroidRun, MockSource, RouteCheck } from './src/android-walk';
+import { ACTIVITY, TEST_APP_ID, WALK_PAGE, appUrl, devtoolsRefused, devtoolsSocket, evaluateAndroidRun, forwardedPort, pidOf, routeCases, routeFailures, runAndroidWalk, runRouteChecks, setupRouteFailures, typedLink } from './src/android-walk';
 import type { CdpClient } from './src/cdp';
 import { connectToPage, waitForDevtools } from './src/cdp';
 import { delay } from './src/scenario';
@@ -87,6 +90,7 @@ async function main(): Promise<number> {
   let devPort: number | null = null;
   let run: AndroidRun | null = null;
   let source: MockSource | null = null;
+  let route: RouteCheck[] = [];
   const failures: string[] = [];
   try {
     must(serial, 'installing the test copy', ['install', '-r', apk], 180_000);
@@ -97,19 +101,26 @@ async function main(): Promise<number> {
     source = (await answer.json()) as MockSource;
     console.log(`mock: ${source.live} live channels, ${source.items} entries`);
 
-    let opened: { readonly pid: number; readonly browser: string } | null = null;
+    let opened: { readonly pid: number; readonly browser: string; readonly client: CdpClient } | null = null;
     for (let attempt = 1; opened === null; attempt += 1) {
       must(serial, 'opening the app', ['shell', 'am', 'start', '-n', `${TEST_APP_ID}/${ACTIVITY}`, '--es', 'page', `'${WALK_PAGE}'`]);
       const pid = await until('the app process', () => pidOf(adb(serial, ['shell', 'pidof', TEST_APP_ID]).out), 30_000);
       const socket = await until("the WebView's DevTools socket", () => devtoolsSocket(adb(serial, ['shell', 'cat', '/proc/net/unix']).out, pid), 30_000);
       devPort = forwardedPort(must(serial, 'forwarding DevTools', ['forward', 'tcp:0', `localabstract:${socket}`]));
       if (devPort === null) throw new Error('adb forward named no port');
+      let client: CdpClient | null = null;
       try {
-        opened = { pid, browser: (await waitForDevtools(devPort, 30_000)).Browser };
+        const browser = (await waitForDevtools(devPort, 30_000)).Browser;
+        // The page's socket and its domains too: in leg 677 `/json/version` answered and the page's
+        // socket then refused every connection, or closed at the first command.
+        client = await connect(devPort);
+        for (const domain of ['Page', 'Runtime', 'Console', 'Log']) await client.send(`${domain}.enable`);
+        opened = { pid, browser, client };
       } catch (error) {
-        // Only WebView's own "Cannot start http server for devtools", and only once: a new process brings it back.
+        client?.close();
+        // Only after WebView's own "Cannot start http server for devtools", and only once: a new process brings it back.
         if (attempt > 1 || !devtoolsRefused(adb(serial, ['logcat', '-d', '-v', 'time', 'chromium:E', '*:S']).out, pid)) throw error;
-        console.log(`DevTools never started in process ${pid} (WebView: "Cannot start http server for devtools"); the app's data cleared and the app opened again`);
+        console.log(`DevTools never answered in process ${pid} (WebView: "Cannot start http server for devtools"); the app's data cleared and the app opened again`);
         adb(serial, ['forward', '--remove', `tcp:${devPort}`]);
         devPort = null;
         must(serial, "clearing the app's data", ['shell', 'pm', 'clear', TEST_APP_ID]);
@@ -118,9 +129,8 @@ async function main(): Promise<number> {
     if (devPort === null) throw new Error('DevTools has no forwarded port');
     console.log(`DevTools: ${opened.browser} on port ${devPort} (process ${opened.pid})`);
 
-    const client = await connect(devPort);
+    const client = opened.client;
     try {
-      for (const domain of ['Page', 'Runtime', 'Console', 'Log']) await client.send(`${domain}.enable`);
       run = await runAndroidWalk(client, appUrl(WALK_PAGE), typedLink(source.m3u), {
         bootTimeoutMs: 90_000,
         keyTimeoutMs: 15_000,
@@ -130,10 +140,15 @@ async function main(): Promise<number> {
         capture: () => screencap(serial),
         save: (file, png) => writeFileSync(file, png),
       });
+      // The network route (step 101d): setup's own requests, then from the app's page each fault through the route against a TV's own fetch.
+      failures.push(...setupRouteFailures(adb(serial, ['logcat', '-d', '-v', 'time', 'LabloNet:I', '*:S']).out, opened.pid, new URL(source.m3u).origin));
+      const listed = await fetch(source.m3u);
+      await listed.arrayBuffer();
+      route = await runRouteChecks(client, ANDROID_NET_ROUTE, routeCases(source.m3u, listed.headers.get('etag')));
     } finally {
       client.close();
     }
-    failures.push(...evaluateAndroidRun(run, source));
+    failures.push(...evaluateAndroidRun(run, source), ...routeFailures(route));
   } catch (error) {
     // Node's fetch says only "fetch failed": the socket's own error is its cause.
     const cause = error instanceof Error && error.cause instanceof Error ? ` (${error.cause.message})` : '';
@@ -145,13 +160,14 @@ async function main(): Promise<number> {
     adb(serial, ['shell', 'am', 'force-stop', TEST_APP_ID]);
   }
 
-  writeFileSync(path.join(out, 'report.json'), `${JSON.stringify({ serial, apk, source, failures, run, durationMs: Date.now() - started }, null, 2)}\n`);
+  writeFileSync(path.join(out, 'report.json'), `${JSON.stringify({ serial, apk, source, failures, run, route, durationMs: Date.now() - started }, null, 2)}\n`);
   for (const step of run?.steps ?? []) console.log(`${step.met ? 'ok  ' : 'FAIL'} ${step.label} (${(step.ms / 1000).toFixed(1)} s)`);
+  for (const check of route) console.log(`route: ${check.name}: ${check.routed.error ? 'no answer' : check.routed.status} (a TV's fetch: ${check.direct.error ? 'no answer' : check.direct.status})`);
   if (failures.length > 0) {
     console.error(`android walk: ${failures.length} failure(s):\n${failures.map((failure) => `  - ${failure}`).join('\n')}`);
     return 1;
   }
-  console.log(`android walk: setup to the live screen on WebView 66 in ${((Date.now() - started) / 1000).toFixed(0)} s; report in ${path.relative(process.cwd(), out)}`);
+  console.log(`android walk: setup to the live screen on WebView 66 and ${route.length} route checks in ${((Date.now() - started) / 1000).toFixed(0)} s; report in ${path.relative(process.cwd(), out)}`);
   return 0;
 }
 
