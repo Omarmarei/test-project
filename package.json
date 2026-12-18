@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "pnpm --filter @lablo/app-tv dev",
     "build:tv": "tsx tools/build/build-tv.ts",
+    "build:android": "tsx tools/build/build-tv.ts --platform android --target app --target dev --target lab",
     "release:check": "tsx tools/build/release-check.ts",
     "device": "tsx tools/device/device.ts",
     "tv": "tsx tools/tv/tv.ts",

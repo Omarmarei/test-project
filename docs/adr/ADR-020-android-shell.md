@@ -3,7 +3,7 @@
 - **Status:** Accepted (RELAY step 100c, legs 672 and 673)
 - **Date:** 2026-12-18
 - **Source:** [PLAN-3](../PLAN-3.md) §2 ("Approach") and step 100c; the proof's answers in [docs/spikes/results.md](../spikes/results.md), "Android: the shell's probe on the emulator".
-- **Implemented in:** `platforms/android/` (the proof shell: `app/src/main/kotlin/net/lablo/player/MainActivity.kt`, the probe page `app/src/main/assets/probe/`); `tools/engines/src/dns-guard.ts` and `tools/engines/android-dns.ts` (`pnpm android:dns`). Steps 101a to 101f build the real shell on these decisions.
+- **Implemented in:** `platforms/android/` (the proof shell: `app/src/main/kotlin/net/lablo/player/MainActivity.kt`, the probe page `app/src/debug/assets/probe/`, a debug build's only since step 101a); `tools/engines/src/dns-guard.ts` and `tools/engines/android-dns.ts` (`pnpm android:dns`); the build, `pnpm build:android` (step 101a: `tools/build`, [android-build.md](../runbooks/android-build.md)). Steps 101a to 101f build the real shell on these decisions.
 
 ## Context
 - On Samsung and LG our pages are packaged `file://` pages: no CORS, plain `http://` allowed, video drawn by the TV under the page (AVPlay; ADR-004).
@@ -19,7 +19,7 @@
    - **Redirects** are followed natively. `X-Lablo-Final-Url` gives the last address (the TVs read it from `responseURL`).
    - **Request headers:** only a fixed list goes through (`If-None-Match`, `If-Modified-Since`, `Range`, `Accept`; 101d may add the user agent a provider expects).
    - **Errors:** a connection failure is 502 with `net-error: <exception>` in the body; the page treats it as the TVs treat a failed fetch.
-   - **Plain http** is allowed for this native code (`usesCleartextTraffic`), because providers are often http. The page itself never loads http. The proof's `MIXED_CONTENT_ALWAYS_ALLOW` is only there for the Lab's reports to the mock provider. Store builds keep the default (never), 101a.
+   - **Plain http** is allowed for this native code (`usesCleartextTraffic`), because providers are often http. The page itself never loads http. `MIXED_CONTENT_ALWAYS_ALLOW` is set in a debug build only (the lab's reports to the mock provider, the test copy's local API); a store build keeps the default, never (step 101a).
    - **What stays as it is:** ADR-005 holds, because this is the device fetching, never our servers. Our own API and relay answer any origin, so the page calls them directly over https and wss, not through the route. `download-limits.ts` still applies, and 101d streams the body, so one slow reader never fills memory.
 4. **The bridge** is one object, `LabloShell`, added with `addJavascriptInterface`. Commands go down as its methods (in the proof: `sinceCreate()`, `webViewPackage()`; from 101c: keys, lifecycle, device facts and ID, the player's commands). Events come up by `evaluateJavascript` into a handler the adapter registers. The global is read only in `packages/platform-android` (lint, like `tizen` and `webOS`). An interface object is visible to every frame the WebView loads, so the shell loads nothing but its own origin: no third-party frames, and every navigation elsewhere is refused (101c).
 5. **Keys** are mapped by `KeyboardEvent.key`, never by `keyCode`: on WebView 66 the colour keys, Info, captions and audio track arrive with `keyCode` 0, and Channel Up/Down as 33/34 (PageUp/PageDown). Back goes to the page (101c), not to `onBackPressed`. Volume stays with the system.

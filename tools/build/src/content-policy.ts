@@ -19,6 +19,12 @@
  * - **Paymentwall's screens** (the LG's store, step 75b): only in a webOS build with a project key,
  *   which must name their script's and stylesheets' host and let the script `eval` its answers and
  *   write its own `style` and handler attributes.
+ * - **Android** (step 101a, ADR-020): the page comes from the shell's own https address
+ *   (`https://appassets.androidplatform.net/assets/`), so `'self'` alone names its files: no `file:`,
+ *   no `<object>`, no `rtsp:`. The native route for providers (`/net/?u=`) is that same https
+ *   origin. `http:` stays for the debug builds (the lab and the test copy), whose WebView allows
+ *   mixed content so tests reach the mock provider and the local API; a store build's WebView keeps
+ *   its default and never loads http from the page, whatever the policy says.
  *
  * The lab and the vectors page have none: neither ships.
  */
@@ -54,15 +60,19 @@ function socketOrigin(relayBase: string): string {
   return relayBase.replace(/^http/, 'ws');
 }
 
+/** Android's own files: the page's https origin (ADR-020, decision 2). */
+const ANDROID_OWN_FILES = ["'self'"];
+
 /** The policy of `platform`'s page, whose one inline script is `bootScript`. */
 export function contentPolicy(platform: TvPlatform, bootScript: string, { relayBase, paymentwall }: PolicyOptions): string {
   const pays = platform === 'webos' && paymentwall;
+  const own = platform === 'android' ? ANDROID_OWN_FILES : OWN_FILES;
   const directives: string[][] = [
     ['default-src', "'none'"],
-    ['script-src', ...OWN_FILES, inlineScriptSource(bootScript), ...(pays ? [PAYMENTWALL_HOST, "'unsafe-eval'"] : [])],
+    ['script-src', ...own, inlineScriptSource(bootScript), ...(pays ? [PAYMENTWALL_HOST, "'unsafe-eval'"] : [])],
     ...(pays ? [['script-src-attr', "'unsafe-inline'"]] : []),
-    ['style-src', ...OWN_FILES, ...(pays ? [PAYMENTWALL_HOST, "'unsafe-inline'"] : [])],
-    ['font-src', ...OWN_FILES],
+    ['style-src', ...own, ...(pays ? [PAYMENTWALL_HOST, "'unsafe-inline'"] : [])],
+    ['font-src', ...own],
     ['worker-src', 'blob:'],
     ['connect-src', 'http:', 'https:', socketOrigin(relayBase)],
     ['img-src', 'http:', 'https:', 'data:'],

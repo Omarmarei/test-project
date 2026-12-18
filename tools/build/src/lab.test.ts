@@ -4,7 +4,7 @@ import path from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { LAB_IDS, checkLabServer, labConfigScript, labManifest, lanAddress, renderLabIndexHtml } from './lab';
-import { checkAppinfo, checkConfigXml, fillCheckout, fillTemplate } from './platform-files';
+import { ANDROID_VIEWPORT, checkAppinfo, checkConfigXml, fillCheckout, fillTemplate } from './platform-files';
 import { checkSyntax } from './syntax-gate';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
@@ -55,6 +55,11 @@ describe('the lab page', () => {
     expect(html).toContain('<title>Lablo Lab</title>');
     expect(html).not.toContain('webapis.js');
     expect(renderLabIndexHtml('tizen', PROBE)).toContain('<script src="$WEBAPIS/webapis/webapis.js"></script>');
+  });
+
+  it("is 1920 CSS px wide on Android, as the app's page (step 101a; it ran 981 px wide in step 100c)", () => {
+    expect(renderLabIndexHtml('android', PROBE)).toContain(`<meta charset="utf-8">\n${ANDROID_VIEWPORT}\n`);
+    for (const platform of ['tizen', 'webos'] as const) expect(renderLabIndexHtml(platform, PROBE), platform).not.toContain('name="viewport"');
   });
 
   it('keeps the native probe and the config within ES2016', () => {

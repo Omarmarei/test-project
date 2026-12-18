@@ -1,14 +1,35 @@
 /**
  * Per-platform files around the bundle: index.html, the platform manifest (config.xml or
  * appinfo.json) with the app version filled in, and checks that each bundle carries only
- * its own platform adapter.
+ * its own platform adapter. Android (RELAY step 101a) has no manifest here: its shell's
+ * (platforms/android, a Gradle project) takes the staged page as assets (src/package.ts).
  */
 import type { PolicyOptions } from './content-policy';
 import { contentPolicy, contentPolicyTag } from './content-policy';
 
-export type TvPlatform = 'tizen' | 'webos';
+export type TvPlatform = 'tizen' | 'webos' | 'android';
 
+/** The platforms whose manifest the build fills in from `platforms/<name>/`. */
+export type ManifestPlatform = Exclude<TvPlatform, 'android'>;
+
+/** `pnpm build:tv`'s platforms, the TVs' own stores (and its default). */
 export const TV_PLATFORMS: readonly TvPlatform[] = ['tizen', 'webos'];
+
+/** Every platform `build-tv --platform` takes: the TVs', and Android's (`pnpm build:android`, step 101a). */
+export const BUILD_PLATFORMS: readonly TvPlatform[] = ['tizen', 'webos', 'android'];
+
+/**
+ * Android's page is 1920 CSS px wide on any screen (ADR-020, decision 2): with the shell's
+ * `useWideViewPort` and `loadWithOverviewMode`, a 960 × 540 dp TV shows it at dpr 2, so the TV
+ * layout is unchanged. Without it the page took the screen's width (the Lab ran 981 px wide in
+ * step 100c). The TVs' browsers are 1920 wide already and have no such tag.
+ */
+export const ANDROID_VIEWPORT = '<meta name="viewport" content="width=1920">';
+
+/** The page's `<meta name="viewport">`, Android's only. */
+export function viewportTags(platform: TvPlatform): string[] {
+  return platform === 'android' ? [ANDROID_VIEWPORT] : [];
+}
 
 /**
  * Runs before the bundle. If the bundle fails to parse or throws during boot on an old TV,
@@ -36,6 +57,7 @@ export function renderIndexHtml(platform: TvPlatform, policy: PolicyOptions): st
     '<html lang="en" dir="ltr">',
     '<head>',
     '<meta charset="utf-8">',
+    ...viewportTags(platform),
     contentPolicyTag(contentPolicy(platform, BOOT_ERROR_SCRIPT, policy)),
     '<title>Lablo</title>',
     '<link rel="stylesheet" href="app.css">',
@@ -140,12 +162,22 @@ export function checkConfigXml(text: string, version: string, checkout: boolean)
  * Strings that prove another platform's adapter leaked into a bundle (the `__PLATFORM__`
  * define should have removed it).
  */
+const TIZEN_MARKERS = ['tvinputdevice', 'productinfo', 'application/avplayer', 'getTotalTrackInfo', 'getUserPurchaseList'];
+const WEBOS_MARKERS = ['PalmSystem', 'webOSRelaunch', 'com.webos.media', 'pwsmart'];
+/** The Android shell's bridge (ADR-020, decision 4), which only platform-android may read (step 101c). */
+const ANDROID_MARKERS = ['LabloShell'];
+/** The desktop's adapter. */
+const BROWSER_MARKER = 'Desktop browser';
+
 const FOREIGN_MARKERS: Record<TvPlatform, readonly string[]> = {
   // `com.webos.media`: the lab's luna selectTrack (S5, step 15c2); `pwsmart`: Paymentwall's SDK, LG's store (step 75a2).
-  tizen: ['PalmSystem', 'webOSRelaunch', 'com.webos.media', 'Desktop browser', 'pwsmart'],
+  tizen: [...WEBOS_MARKERS, ...ANDROID_MARKERS, BROWSER_MARKER],
   // `application/avplayer` and `getTotalTrackInfo`: the lab's AVPlay player (S4, S8, step 15c2);
   // `getUserPurchaseList`: Samsung Checkout's store (step 76a2), which only Tizen's licence.js may hold.
-  webos: ['tvinputdevice', 'productinfo', 'application/avplayer', 'getTotalTrackInfo', 'Desktop browser', 'getUserPurchaseList'],
+  webos: [...TIZEN_MARKERS, ...ANDROID_MARKERS, BROWSER_MARKER],
+  // Until platform-android exists (step 101c), Android's build runs the desktop's adapter, so
+  // `Desktop browser` joins this list there.
+  android: [...TIZEN_MARKERS, ...WEBOS_MARKERS],
 };
 
 export function foreignCode(platform: TvPlatform, code: string): string[] {

@@ -29,7 +29,13 @@
  * Then once, for both platforms, the crypto vectors page (apps/tv/src/vectors -> dist/tv-vectors:
  * @lablo/crypto's shared vectors through this pipeline, for the old engines; step 29b1, src/vectors.ts).
  *
- * Options: --platform tizen|webos (repeatable; default both), --target app|dev|lab|vectors
+ * Android (RELAY step 101a, `pnpm build:android`, which is `--platform android`) is built the same way
+ * into dist/tv/android, dist/tv-dev/android and dist/tv-lab/android, for Chromium 66 (Android 9's
+ * WebView; src/bundle.ts `engineFor`), with a 1920-wide page and no manifest of its own: its
+ * package step puts the staged page into the shell's assets and runs Gradle (src/android-package.ts):
+ * the app's release `.aab` and `.apk`, and the test copy's and the lab's debug `.apk`.
+ *
+ * Options: --platform tizen|webos|android (repeatable; default tizen and webos), --target app|dev|lab|vectors
  * (repeatable; default all four), --skip-package.
  * --release: a release build (step 40d): refuses while the legal text is still the draft for counsel
  * (src/legal-gate.ts) or a catalog is still the draft for its native reviewer (src/catalog-gate.ts,
@@ -64,10 +70,12 @@ import { checkAcg } from './src/acg';
 import { DEFAULT_LAB_WRITE_MB, checkLabServer, labConfigScript, labManifest, lanAddress, renderLabIndexHtml } from './src/lab';
 import type { PackageResult } from './src/package';
 import { packageTizen, packageWebos } from './src/package';
+import { packageAndroid } from './src/android-package';
 import type { PolicyOptions } from './src/content-policy';
 import type { TvPlatform } from './src/platform-files';
 import {
   BOOT_ERROR_SCRIPT,
+  BUILD_PLATFORMS,
   TV_PLATFORMS,
   assertAppVersion,
   checkAppinfo,
@@ -160,6 +168,9 @@ function stage(
     for (const [from, to] of LICENCES) cpSync(path.join(ROOT, from), path.join(dir, to));
   }
 
+  // Android's manifest is the shell's (platforms/android, a Gradle project), not a file beside the page.
+  if (platform === 'android') return { dir };
+
   // The Partner build declares Samsung Checkout's privileges (step 76a2: `SAMSUNG_CHECKOUT`); the lab never sells.
   const checkout = !lab && tvDefines('package').samsungCheckout;
   const platformDir = path.join(ROOT, 'platforms', platform);
@@ -227,7 +238,13 @@ async function buildPlatform(platform: TvPlatform, target: Target, options: Buil
   const css = await buildCss(bundle.css, `${target === 'lab' ? 'lab ' : target === 'dev' ? 'test copy ' : ''}app.css (${platform})`);
   const staged = stage(platform, target, code, bundle.lazy, css, options);
   let packaged: PackageResult | null = null;
-  if (!options.skipPackage && target !== 'dev') {
+  if (platform === 'android') {
+    // The test copy is packaged too: the emulator installs it (step 101b).
+    if (!options.skipPackage) {
+      const kind = target === 'app' ? 'release' : target === 'dev' ? 'test' : 'lab';
+      packaged = packageAndroid({ root: ROOT, stageDir: staged.dir, outDir: DIST_PACKAGES, version: target === 'lab' ? options.lab.version : options.version, kind });
+    }
+  } else if (!options.skipPackage && target !== 'dev') {
     packaged = staged.webosApp ? packageWebos(staged.dir, DIST_PACKAGES, staged.webosApp) : packageTizen(staged.dir, DIST_PACKAGES);
   }
   return {
@@ -287,8 +304,8 @@ async function main(): Promise<void> {
     throw new Error('--unsafe-no-polyfills must not write to dist/tv or dist/tv-dev');
   }
   const requested = values.platform ?? [...TV_PLATFORMS];
-  const unknown = requested.filter((p) => !(TV_PLATFORMS as readonly string[]).includes(p));
-  if (unknown.length > 0) throw new Error(`unknown --platform ${unknown.join(', ')} (expected tizen or webos)`);
+  const unknown = requested.filter((p) => !(BUILD_PLATFORMS as readonly string[]).includes(p));
+  if (unknown.length > 0) throw new Error(`unknown --platform ${unknown.join(', ')} (expected tizen, webos or android)`);
   const platforms = requested as TvPlatform[];
   // An --out build (the harness's unpolyfilled copy) is one app build: the app, or its test copy.
   const requestedTargets = values.target ?? (out === null ? [...TARGETS] : ['app']);
@@ -411,7 +428,7 @@ function printReport(report: PlatformReport, started: number): void {
   console.log(`  app.css: ${kb(report.css.bytes)} from ${report.css.files} files, ${report.css.assets} assets`);
   console.log(`  staged:  ${rel(path.join(report.outDir, report.platform))}/`);
   if (report.packaged === null) console.log('  package: skipped (--skip-package)');
-  else if (report.packaged.ok) console.log(`  package: ${rel(report.packaged.file)}`);
+  else if (report.packaged.ok) console.log(`  package: ${(report.packaged.files ?? [report.packaged.file]).map(rel).join(', ')}`);
   else console.log(`  package: skipped, ${report.packaged.skipped}`);
 }
 

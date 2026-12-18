@@ -1,15 +1,17 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import type { BundleResult, LazyCopy, StoreSwap } from './bundle';
-import { LAB_SWAPS, LAZY_COPIES, STORE_SWAPS, SyntaxGateError, UNUSED_POLYFILLS, bundleIife, checkChunks, isProfileSyncCycle, stringLiteral } from './bundle';
+import { LAB_SWAPS, LAZY_COPIES, STORE_SWAPS, SyntaxGateError, UNUSED_POLYFILLS, WEBVIEW_66_NATIVE, bundleIife, checkChunks, engineFor, isProfileSyncCycle, stringLiteral } from './bundle';
 import { DEFINE_NAME } from './amd-loader';
 import { scriptPage } from '../test/script-page';
 import { tvDefines } from '../../../tv-defines.config';
 import { checkSyntax } from './syntax-gate';
 import { parse } from 'acorn';
 
+const require = createRequire(import.meta.url);
 const FIXTURES = path.resolve(import.meta.dirname, '../test/fixtures');
 const fixture = (name: string): string => path.join(FIXTURES, name);
 
@@ -176,6 +178,32 @@ describe('bundleIife (Rollup IIFE + Babel chrome 68 + core-js)', () => {
     expect(coreJs(result.modules)).toEqual(expect.arrayContaining(['es.object.from-entries']));
   }, 60_000);
 
+  it("builds Android for Chromium 66, keeping WebView 66's own Promise and URL, and still fills the rest (step 101a)", async () => {
+    expect(engineFor('android')).toEqual({ targets: { chrome: '66' }, native: ['es.promise', 'es.promise.finally', 'web.url', 'web.url-search-params'] });
+    for (const platform of ['tizen', 'webos', 'browser'] as const) expect(engineFor(platform), platform).toEqual({ targets: { chrome: '68' }, native: [] });
+    const android = await bundleIife({ input: fixture('webview66.ts'), platform: 'android' });
+    const modules = coreJs(android.modules);
+    for (const name of WEBVIEW_66_NATIVE) expect(modules, name).not.toContain(name);
+    // core-js's replacement Promise refuses to resolve itself with this text; its URL names a bad scheme.
+    for (const text of ["Promise can't be resolved itself", 'Invalid scheme']) expect(android.code, text).not.toContain(text);
+    // What 66 lacks beside them is still filled, as on the TVs.
+    expect(modules).toContain('es.object.from-entries');
+    const webos = await bundleIife({ input: fixture('webview66.ts'), platform: 'webos' });
+    expect(modules.sort()).toEqual(coreJs(webos.modules).sort());
+    expect(checkSyntax(android.code, 'main.js (android)')).toBeNull();
+    const context = vm.createContext({ URL, URLSearchParams });
+    vm.runInContext(`${WITHOUT_CHROMIUM_68} ${android.code}`, context);
+    await expect((vm.runInContext('globalThis.fixture', context) as { run(): Promise<string> }).run()).resolves.toBe('yes|example.invalid|1');
+  }, 60_000);
+
+  it("keeps exactly the polyfills core-js asks for between Chromium 66 and 68 native on Android: a new one is decided, not slipped in (step 101a)", () => {
+    // core-js-compat comes with Babel's preset-env, which the build resolves the same way.
+    const compat = createRequire(require.resolve('@babel/preset-env'))('core-js-compat') as (options: { targets: { chrome: string } }) => { list: string[] };
+    const at68 = new Set(compat({ targets: { chrome: '68' } }).list);
+    const only66 = compat({ targets: { chrome: '66' } }).list.filter((name) => !at68.has(name) && !UNUSED_POLYFILLS.some((re) => re.test(name)));
+    expect(only66.sort()).toEqual([...WEBVIEW_66_NATIVE].sort());
+  });
+
   it('excludes only APIs that TV code cannot call: every bundled package compiles against lib ES2017', () => {
     expect(UNUSED_POLYFILLS.length).toBeGreaterThan(0);
     const root = path.resolve(import.meta.dirname, '../../..');
@@ -218,6 +246,9 @@ describe('bundleIife (Rollup IIFE + Babel chrome 68 + core-js)', () => {
     const given = { apiBase: 'http://api.test', version: '9.8.7', configKeys: ['k1', 'k2'], paymentwallKey: 't_key', samsungCheckout: true, relayBase: 'https://relay.test', neverOnlineLock: true };
     const other = await bundleIife({ input: fixture('app-defines.ts'), platform: 'tizen', defines: given });
     expect(runWithoutModernApis(other.code)).toEqual({ base: 'http://api.test', version: '9.8.7', keys: ['k1', 'k2'], appId: 'LabloIPTV1.Lablo', paymentwall: 't_key', checkout: true, relay: 'https://relay.test', neverOnline: true });
+    // Android's (step 101a): the shell's applicationId.
+    const android = await bundleIife({ input: fixture('app-defines.ts'), platform: 'android' });
+    expect((runWithoutModernApis(android.code) as { appId: string }).appId).toBe('net.lablo.player');
   }, 60_000);
 });
 

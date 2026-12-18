@@ -2,12 +2,16 @@ import type { Root } from 'postcss';
 
 /**
  * The CSS counterpart of the ES2019 syntax gate: the built app.css must not use CSS that
- * Chromium 68 (2020 LG webOS 5, the oldest TV engine since RELAY step 61a) lacks. An unknown
- * property or value is dropped silently there, so a layout that looks right on the desktop
+ * the oldest engine lacks. That was Chromium 68 (2020 LG webOS 5, RELAY step 61a); since step
+ * 101a it is Chromium 66, Android 9's WebView, because every platform ships the same app.css. An
+ * unknown property or value is dropped silently there, so a layout that looks right on the desktop
  * collapses on the TV with no error. CLAUDE.md's cheat sheet lists the rules; this gate enforces
  * them on the output, after postcss-rtlcss, so whatever produced a rule is checked. Versions are
- * caniuse's first full support in Chrome (grid 57, sticky 56, `#rgba` 62… pass).
+ * caniuse's first full support in Chrome (grid 57, sticky 56, `#rgba` 62… pass). caniuse's CSS
+ * entries that differ between Chrome 66 and 68 are three, each refused below: `overflow` with two
+ * values, unprefixed `grab` cursors, and `resolution` in `dppx` or `x`.
  */
+const OLDEST_ENGINE = 'Chromium 66';
 export interface CssViolation {
   /** `file:line:column` of the source rule, or `app.css` when it has no source. */
   readonly where: string;
@@ -27,7 +31,10 @@ const LOGICAL =
   'logical properties are Chromium 87+: write the physical property (margin-left, padding-right…); postcss-rtlcss makes the RTL rule';
 
 const DECLARATIONS: readonly DeclarationRule[] = [
-  { prop: /^display$/, value: /\bcontents\b/, reason: 'display: contents is only partly supported on Chromium 68: avoid it' },
+  { prop: /^display$/, value: /\bcontents\b/, reason: 'display: contents is only partly supported on Chromium 66 and 68: avoid it' },
+  // Two values (x then y) are Chromium 68; 66 drops the whole declaration.
+  { prop: /^overflow$/, value: /\S\s+\S/, reason: 'overflow with two values is Chromium 68+: write overflow-x and overflow-y' },
+  { prop: /^cursor$/, value: /^\s*grab(bing)?\s*$/, reason: 'cursor: grab and grabbing are Chromium 68+ unprefixed: write -webkit-grab or -webkit-grabbing' },
   // Grid's own `grid-gap` passes; plain `gap` is refused because in a flex box it needs 84.
   { prop: /^(gap|row-gap|column-gap)$/, reason: 'flex gap is Chromium 84+: use margins' },
   { prop: /^(margin|padding|border|inset|scroll-margin|scroll-padding|overflow|overscroll-behavior)-(inline|block)(-.+)?$/, reason: LOGICAL },
@@ -37,7 +44,7 @@ const DECLARATIONS: readonly DeclarationRule[] = [
   { prop: /^(float|clear)$/, value: /\binline-(start|end)\b/, reason: LOGICAL },
   { prop: /^aspect-ratio$/, reason: 'aspect-ratio is Chromium 88+: size from layout constants' },
   { prop: /^backdrop-filter$/, reason: 'backdrop-filter is Chromium 76+ (and slow on TVs)' },
-  { prop: /^(mask|mask-.+|appearance|box-decoration-break)$/, reason: 'Chromium 68 needs the -webkit- prefix: write -webkit-<property>' },
+  { prop: /^(mask|mask-.+|appearance|box-decoration-break)$/, reason: 'Chromium 66 and 68 need the -webkit- prefix: write -webkit-<property>' },
   { prop: /^(translate|rotate|scale)$/, reason: 'individual transform properties are Chromium 104+: use transform' },
   { prop: /^content-visibility$|^container(-.+)?$/, reason: 'Chromium 85+/105+' },
 ];
@@ -52,7 +59,7 @@ const VALUES: readonly ValueRule[] = [
   { value: /\benv\(/, reason: 'env() is Chromium 69+' },
   { value: /\b(lab|lch|oklab|oklch|hwb|color|color-mix|light-dark)\(/, reason: 'CSS Color 4/5 functions are Chromium 101+: use #rrggbb, rgb() or rgba()' },
   { value: /\bconic-gradient\(/, reason: 'conic-gradient() is Chromium 69+' },
-  { value: /(^|[^-])\bimage-set\(/, reason: 'image-set() needs -webkit-image-set() in Chromium 68' },
+  { value: /(^|[^-])\bimage-set\(/, reason: 'image-set() needs -webkit-image-set() in Chromium 66 and 68' },
   // vw, vh, vmin and vmax are fine (Chromium 26+).
   { value: /\d(s|d|l)v(i|b|h|w|min|max)\b|\dv(i|b)\b/, reason: 'small/large/dynamic viewport units (svh, dvh…) and vi/vb are Chromium 108+' },
   { value: /\d(cqw|cqh|cqi|cqb|cqmin|cqmax)\b/, reason: 'container query units are Chromium 105+' },
@@ -78,6 +85,9 @@ const AT_RULES: ReadonlySet<string> = new Set(['layer', 'container', 'property',
 /** Media features compared with < > <= >= (range syntax) are Chromium 104+. */
 const MEDIA_RANGE = /\([^)]*[<>]=?[^)]*\)/;
 
+/** `resolution` in `dppx` or `x` is Chromium 68+ (66 has `dpi` only). */
+const MEDIA_DPPX = /resolution\s*:\s*[\d.]+\s*(dppx|x)\b/i;
+
 function where(node: { source?: { input: { file?: string }; start?: { line: number; column: number } } }): string {
   const file = node.source?.input.file;
   const start = node.source?.start;
@@ -85,7 +95,7 @@ function where(node: { source?: { input: { file?: string }; start?: { line: numb
   return start === undefined ? name : `${name}:${start.line}:${start.column}`;
 }
 
-/** Every Chromium 68 incompatibility in `root`, in document order. */
+/** Every incompatibility with the oldest engine (`OLDEST_ENGINE`) in `root`, in document order. */
 export function checkCss(root: Root): CssViolation[] {
   const violations: CssViolation[] = [];
   root.walk((node) => {
@@ -110,9 +120,11 @@ export function checkCss(root: Root): CssViolation[] {
     } else if (node.type === 'atrule') {
       const name = node.name.toLowerCase();
       if (AT_RULES.has(name)) {
-        violations.push({ where: where(node), found: `@${node.name} ${node.params}`.trim(), reason: `@${name} is not supported by Chromium 68` });
+        violations.push({ where: where(node), found: `@${node.name} ${node.params}`.trim(), reason: `@${name} is not supported by ${OLDEST_ENGINE}` });
       } else if (name === 'media' && MEDIA_RANGE.test(node.params)) {
         violations.push({ where: where(node), found: `@media ${node.params}`, reason: 'media query range syntax is Chromium 104+: use min-width/max-width' });
+      } else if (name === 'media' && MEDIA_DPPX.test(node.params)) {
+        violations.push({ where: where(node), found: `@media ${node.params}`, reason: 'resolution in dppx or x is Chromium 68+: write it in dpi (96dpi = 1dppx)' });
       }
     }
   });
@@ -125,5 +137,5 @@ export class CssGateError extends Error {
 
 export function formatCssViolations(label: string, violations: readonly CssViolation[]): string {
   const lines = violations.map((v) => `  ${v.where}  ${v.found}\n    ${v.reason}`);
-  return `Chromium 68 CSS gate failed for ${label} (${violations.length}):\n${lines.join('\n')}`;
+  return `${OLDEST_ENGINE} CSS gate failed for ${label} (${violations.length}):\n${lines.join('\n')}`;
 }

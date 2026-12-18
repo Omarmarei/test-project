@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GATE_ECMA_VERSION, checkSyntax, formatViolation } from './syntax-gate';
 
 describe('ES2019 syntax gate', () => {
-  it('is ES2019: every syntax Chromium 68 runs, and nothing newer (RELAY step 61a)', () => {
+  it('is ES2019: every syntax Chromium 66 and 68 run, and nothing newer (RELAY steps 61a and 101a)', () => {
     expect(GATE_ECMA_VERSION).toBe(2019);
   });
 
@@ -51,6 +51,6 @@ describe('ES2019 syntax gate', () => {
     expect(violation?.excerpt).toContain('b?.c');
     const text = formatViolation(violation!);
     expect(text).toContain('ES2019 syntax gate failed for worker:hello at 1:210');
-    expect(text).toContain('newer than Chromium 68 supports');
+    expect(text).toContain('newer than Chromium 66 supports');
   });
 });

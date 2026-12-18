@@ -1,17 +1,18 @@
 import { parse } from 'acorn';
 
 /**
- * The newest syntax the TV bundles may contain. The oldest TV engine is Chromium 68 (2020 LG
- * webOS 5; RELAY step 61a, ADR-003), which runs every ES2019 syntax addition: async functions,
- * object rest/spread, async iteration, the regex `s` flag, lookbehind and named groups (ES2017-18,
- * Chromium 55-64), optional catch binding and line separators in strings (ES2019, Chromium 66).
- * ES2020 and newer (`?.`, `??`, BigInt literals, class fields, the regex `d` flag…) must never
- * reach the TV: Babel transpiles most of it, and this gate catches what it can't.
+ * The newest syntax the bundles may contain. The oldest engine is Chromium 66, Android 9's WebView
+ * (RELAY step 101a; the TVs' oldest is Chromium 68, 2020 LG webOS 5, step 61a, ADR-003). Both run
+ * every ES2019 syntax addition: async functions, object rest/spread, async iteration, the regex `s`
+ * flag, lookbehind and named groups (ES2017-18, Chromium 55-64), optional catch binding and line
+ * separators in strings (ES2019, Chromium 66). ES2020 and newer (`?.`, `??`, BigInt literals,
+ * class fields, the regex `d` flag…) must never reach a device: Babel transpiles most of it, and
+ * this gate catches what it can't.
  */
 export const GATE_ECMA_VERSION = 2019;
 
 /** The oldest engine the gate stands for, for its messages. */
-const OLDEST_ENGINE = 'Chromium 68';
+const OLDEST_ENGINE = 'Chromium 66';
 
 export interface GateViolation {
   readonly label: string;

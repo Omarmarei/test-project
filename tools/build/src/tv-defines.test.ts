@@ -136,16 +136,23 @@ describe("appIdFor (the backup salt's app id, step 32b)", () => {
     expect(appIdFor('browser')).toBe(webos);
     // Pinned: a TV's backup is salted with it, so a change orphans every backup (fine before step 45's release, never after).
     expect([appIdFor('tizen'), appIdFor('webos')]).toEqual(['LabloIPTV1.Lablo', 'com.lablo.iptv']);
+    // Android's (step 101a): the store's package name, fixed at the first Play upload; never the debug build's `.dev`.
+    expect(appIdFor('android')).toBe('net.lablo.player');
   });
 
   it('reads the manifests of the repo it is given', () => {
     const dir = repo({ production: [], dev: DEV });
     mkdirSync(path.join(dir, 'platforms/tizen'), { recursive: true });
     mkdirSync(path.join(dir, 'platforms/webos'), { recursive: true });
+    mkdirSync(path.join(dir, 'platforms/android/app'), { recursive: true });
     writeFileSync(path.join(dir, 'platforms/tizen/config.xml'), '<widget><tizen:application  id="Pkg1234567.App" package="Pkg1234567"/></widget>');
     writeFileSync(path.join(dir, 'platforms/webos/appinfo.json'), JSON.stringify({ id: 'com.example.app', version: '{{version}}' }));
+    // The suffix and a commented-out id come first: neither is the id.
+    const gradle = ['android {', '    buildTypes { debug { applicationIdSuffix = ".dev" } }', '    // applicationId = "com.example.old"', '    defaultConfig {', '        applicationId = "com.example.droid"', '    }', '}'];
+    writeFileSync(path.join(dir, 'platforms/android/app/build.gradle.kts'), gradle.join('\n'));
     expect(appIdFor('tizen', dir)).toBe('Pkg1234567.App');
     expect(appIdFor('webos', dir)).toBe('com.example.app');
+    expect(appIdFor('android', dir)).toBe('com.example.droid');
     expect(appIdFor('browser', dir)).toBe('com.example.app');
   });
 
@@ -153,10 +160,13 @@ describe("appIdFor (the backup salt's app id, step 32b)", () => {
     const dir = repo({ production: [], dev: DEV });
     mkdirSync(path.join(dir, 'platforms/tizen'), { recursive: true });
     mkdirSync(path.join(dir, 'platforms/webos'), { recursive: true });
+    mkdirSync(path.join(dir, 'platforms/android/app'), { recursive: true });
     writeFileSync(path.join(dir, 'platforms/tizen/config.xml'), '<widget><tizen:application package="Pkg1234567"/></widget>');
     writeFileSync(path.join(dir, 'platforms/webos/appinfo.json'), JSON.stringify({ id: '', version: '1.0.0' }));
+    writeFileSync(path.join(dir, 'platforms/android/app/build.gradle.kts'), 'android {\n    namespace = "com.example.droid"\n    buildTypes { debug { applicationIdSuffix = ".dev" } }\n}\n');
     expect(() => appIdFor('tizen', dir)).toThrow(/tizen:application id/);
     expect(() => appIdFor('webos', dir)).toThrow(/"id" is missing/);
+    expect(() => appIdFor('android', dir)).toThrow(/applicationId = "…" is missing/);
     writeFileSync(path.join(dir, 'platforms/webos/appinfo.json'), JSON.stringify({ version: '1.0.0' }));
     expect(() => appIdFor('browser', dir)).toThrow(/"id" is missing/);
   });

@@ -130,17 +130,24 @@ export function tvDefines(kind: TvBuildKind, root: string = import.meta.dirname)
 }
 
 /** A build's platform: `browser` is the desktop dev app. */
-export type TvPlatformName = 'tizen' | 'webos' | 'browser';
+export type TvPlatformName = 'tizen' | 'webos' | 'android' | 'browser';
 
 /**
  * The app's id as its platform knows it: Tizen `config.xml`'s `<tizen:application id>`
- * (`LabloIPTV1.Lablo`), webOS `appinfo.json`'s `id` (`com.lablo.iptv`); the desktop dev app takes
- * webOS's. The backup's salt takes it with the platform (step 32b).
+ * (`LabloIPTV1.Lablo`), webOS `appinfo.json`'s `id` (`com.lablo.iptv`), Android's `applicationId` in
+ * the shell's `app/build.gradle.kts` (`net.lablo.player`, RELAY step 101a: the store id, never the
+ * debug build's `.dev`); the desktop dev app takes webOS's. The backup's salt takes it with the
+ * platform (step 32b).
  */
 export function appIdFor(platform: TvPlatformName, root: string = import.meta.dirname): string {
   if (platform === 'tizen') {
     const id = /<tizen:application\s+id="([^"]+)"/.exec(readFileSync(join(root, 'platforms/tizen/config.xml'), 'utf8'))?.[1];
     if (id === undefined) throw new Error('platforms/tizen/config.xml: <tizen:application id="…"> is missing');
+    return id;
+  }
+  if (platform === 'android') {
+    const id = /^\s*applicationId\s*=\s*"([^"]+)"/m.exec(readFileSync(join(root, 'platforms/android/app/build.gradle.kts'), 'utf8'))?.[1];
+    if (id === undefined) throw new Error('platforms/android/app/build.gradle.kts: applicationId = "…" is missing');
     return id;
   }
   const { id } = JSON.parse(readFileSync(join(root, 'platforms/webos/appinfo.json'), 'utf8')) as { id?: unknown };

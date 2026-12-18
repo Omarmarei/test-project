@@ -1,5 +1,5 @@
-/** Replaced at build time: Vite (desktop) defines `browser`, tools/build `tizen` or `webos`. */
-declare const __PLATFORM__: 'tizen' | 'webos' | 'browser';
+/** Replaced at build time: Vite (desktop) defines `browser`, tools/build `tizen`, `webos` or `android`. */
+declare const __PLATFORM__: 'tizen' | 'webos' | 'android' | 'browser';
 /** Replaced at build time (tv-defines.config.ts): the backend's origin, without a trailing slash. */
 declare const __API_BASE__: string;
 /** Replaced at build time (tv-defines.config.ts `appIdFor`): the app's id in its manifest, part of the backup's salt. */
