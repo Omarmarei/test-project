@@ -1,0 +1,287 @@
+/**
+ * @lablo/platform-android: the Android adapter (RELAY step 101c, PLAN-3 §101c, ADR-020).
+ *
+ * The page runs in the shell's WebView (`platforms/android`), which gives it the `LabloShell` bridge
+ * (`shell.ts`): device facts and ID, the screensaver, TalkBack and speech, the media volume and
+ * leaving the app go down as its methods; Back, a relaunch and the system keyboard come up as events.
+ * The only package allowed to touch `LabloShell` (lint-enforced). Every call is feature-checked, so
+ * the bundle also boots in a desktop browser.
+ *
+ * - **Keys** are mapped by `KeyboardEvent.key`, never `keyCode`: on WebView 66 the colour keys, Info,
+ *   captions and audio track arrive with `keyCode` 0, and Channel Up/Down as 33/34, the codes of
+ *   PageUp/PageDown (ADR-020, decision 5; spike S10).
+ * - **Back** never reaches the page as a key: the shell takes it (a key on API 28–32, the system's back
+ *   callback from 33) and sends it up, and the adapter dispatches it as a `GoBack` key on the focused
+ *   element. On the first screen the app leaves (`platform-back`), as Google's TV checklist asks.
+ * - **Typing:** the app's own keyboard on a TV (it has Arabic; `?keyboard=native` hands over to the
+ *   system's), the system's on a phone or tablet.
+ * - **Tier:** always `full` (PLAN-3 §101c: a device under 2 GB isn't supported).
+ */
+import { chromiumMajorFromUserAgent } from '@lablo/core';
+import type { DeviceInfo, Intent, KeyLike, KeyRegistration, LifecycleEvent, Platform, PlatformCall, ScreenReaderState, TextKey, TvVolume } from '@lablo/platform-api';
+import { DIGIT_INTENTS, nativeKeyboardAsked } from '@lablo/platform-api';
+import { Html5Engine, createStageVideo } from '@lablo/player';
+import type { ShellBridge, ShellEventHandler } from './shell';
+import { SHELL_EVENT_HANDLER, readShell } from './shell';
+
+export type { ShellBridge, ShellEventHandler, ShellEventName } from './shell';
+export { SHELL_EVENT_HANDLER, readShell } from './shell';
+
+/** The key the adapter dispatches for the shell's Back (the UI Events name of Android's Back key). */
+export const BACK_KEY = 'GoBack';
+
+/** `KeyboardEvent.key` values on Android and the Intent each one stands for. */
+const ANDROID_KEYS: ReadonlyMap<string, Intent> = new Map<string, Intent>([
+  ['ArrowUp', 'UP'],
+  ['ArrowDown', 'DOWN'],
+  ['ArrowLeft', 'LEFT'],
+  ['ArrowRight', 'RIGHT'],
+  // The remote's OK (DPAD_CENTER) and Enter both arrive as `Enter`.
+  ['Enter', 'OK'],
+  [BACK_KEY, 'BACK'],
+  // What Chromium names Android's Back, should a WebView ever deliver it; and a keyboard's Escape.
+  ['BrowserBack', 'BACK'],
+  ['Escape', 'BACK'],
+  ['ChannelUp', 'CH_UP'],
+  ['ChannelDown', 'CH_DOWN'],
+  // A keyboard's (the key a remote's CH± borrows the codes of).
+  ['PageUp', 'CH_UP'],
+  ['PageDown', 'CH_DOWN'],
+  ['MediaPlayPause', 'PLAY_PAUSE'],
+  ['MediaPlay', 'PLAY_PAUSE'],
+  ['MediaPause', 'PLAY_PAUSE'],
+  ['MediaStop', 'STOP'],
+  ['MediaFastForward', 'FF'],
+  ['MediaRewind', 'RW'],
+  ['Info', 'INFO'],
+  ['Guide', 'GUIDE'],
+  ['ColorF0Red', 'RED'],
+  ['ColorF1Green', 'GREEN'],
+  ['ColorF2Yellow', 'YELLOW'],
+  ['ColorF3Blue', 'BLUE'],
+  // KEYCODE_LAST_CHANNEL.
+  ['MediaLast', 'PREV_CH'],
+  ['MediaAudioTrack', 'AUDIO'],
+  ['ClosedCaptionToggle', 'SUBTITLES'],
+]);
+
+/**
+ * The Intent for a key on Android, by its `key` (never `keyCode`). Presses with Ctrl, Alt or Meta (a
+ * keyboard's shortcuts) are left alone.
+ */
+export function androidKeyToIntent(event: KeyLike): Intent | null {
+  if (event.ctrlKey === true || event.altKey === true || event.metaKey === true) return null;
+  const key = event.key;
+  if (key === undefined) return null;
+  if (key.length === 1 && key >= '0' && key <= '9') return DIGIT_INTENTS[Number(key)] ?? null;
+  return ANDROID_KEYS.get(key) ?? null;
+}
+
+/** Keys that end a text edit: Enter (the remote's OK, the system keyboard's Done), Back, and up and down. */
+const ANDROID_TEXT_KEYS: ReadonlyMap<string, TextKey> = new Map<string, TextKey>([
+  ['Enter', 'done'],
+  [BACK_KEY, 'close'],
+  ['BrowserBack', 'close'],
+  ['Escape', 'close'],
+  ['ArrowUp', 'up'],
+  ['ArrowDown', 'down'],
+]);
+
+/** What a key does in a text field being edited (every other key types; Backspace deletes). */
+export function androidTextKey(event: KeyLike): TextKey | null {
+  if (event.ctrlKey === true || event.altKey === true || event.metaKey === true) return null;
+  return event.key === undefined ? null : (ANDROID_TEXT_KEYS.get(event.key) ?? null);
+}
+
+/** The facts the shell's `deviceInfo()` gives, as JSON (`Facts.kt`). */
+export interface AndroidFacts {
+  /** `Build.MODEL`. */
+  readonly model?: string;
+  /** `Build.MANUFACTURER`. */
+  readonly manufacturer?: string;
+  /** `Build.VERSION.RELEASE`, e.g. `9` or `16`. */
+  readonly release?: string;
+  /** `Build.VERSION.SDK_INT`, e.g. 28. */
+  readonly sdk?: number;
+  /** `Build.DISPLAY`: the build's own id. */
+  readonly build?: string;
+  /** A TV (leanback or the TV UI mode), not a phone or tablet. */
+  readonly tv?: boolean;
+  /** The WebView's package and version, e.g. `com.google.android.webview 66.0.3359.158`. */
+  readonly webView?: string;
+}
+
+/** The shell's facts, or none when the text isn't a JSON object (a missing shell, a broken answer). */
+export function parseAndroidFacts(text: string | null | undefined): AndroidFacts {
+  if (typeof text !== 'string' || text === '') return {};
+  try {
+    const value: unknown = JSON.parse(text);
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
+    const raw = value as Record<string, unknown>;
+    const facts: { -readonly [K in keyof AndroidFacts]: AndroidFacts[K] } = {};
+    if (typeof raw.model === 'string' && raw.model !== '') facts.model = raw.model;
+    if (typeof raw.manufacturer === 'string' && raw.manufacturer !== '') facts.manufacturer = raw.manufacturer;
+    if (typeof raw.release === 'string' && raw.release !== '') facts.release = raw.release;
+    if (typeof raw.sdk === 'number' && Number.isInteger(raw.sdk) && raw.sdk > 0) facts.sdk = raw.sdk;
+    if (typeof raw.build === 'string' && raw.build !== '') facts.build = raw.build;
+    if (typeof raw.tv === 'boolean') facts.tv = raw.tv;
+    if (typeof raw.webView === 'string' && raw.webView !== '') facts.webView = raw.webView;
+    return facts;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The device's facts for the app. Android has no model year; the tier is always `full`; the locale is
+ * the WebView's (it follows the system's); the country is null, as on the TVs.
+ */
+export function androidDeviceInfo(facts: AndroidFacts, userAgent: string, language: string): DeviceInfo {
+  const details: Record<string, string> = { device: facts.tv === false ? 'phone' : 'tv' };
+  if (facts.manufacturer !== undefined) details.manufacturer = facts.manufacturer;
+  if (facts.sdk !== undefined) details.sdk = String(facts.sdk);
+  if (facts.webView !== undefined) details.webView = facts.webView;
+  const osVersion = facts.release ?? 'unknown';
+  return {
+    platform: 'android',
+    model: facts.model ?? 'unknown',
+    modelYear: null,
+    osVersion,
+    firmware: facts.build ?? osVersion,
+    chromiumVersion: chromiumMajorFromUserAgent(userAgent),
+    tier: 'full',
+    locale: language || 'en-US',
+    country: null,
+    details,
+  };
+}
+
+/** The slice of `document` the adapter uses; tests pass a fake. */
+export interface AndroidDocument {
+  readonly hidden: boolean;
+  readonly activeElement: EventTarget | null;
+  readonly body: EventTarget | null;
+  addEventListener(type: 'visibilitychange', listener: () => void): void;
+  removeEventListener(type: 'visibilitychange', listener: () => void): void;
+  dispatchEvent(event: Event): boolean;
+}
+
+export interface AndroidEnv {
+  /** The shell's bridge, or null outside the shell. */
+  readonly shell: ShellBridge | null;
+  /** Where the shell's events arrive: the adapter puts its handler at `host.__labloShellEvent`. */
+  readonly host: Record<string, unknown>;
+  readonly document: AndroidDocument;
+  readonly userAgent: string;
+  /** The WebView's language, e.g. `ar-SA`. */
+  readonly language: string;
+  /** `location.search`, for `?keyboard=native`. */
+  readonly search: string;
+  /** Makes the key event the adapter dispatches for the shell's Back. */
+  readonly keyEvent: (type: 'keydown' | 'keyup', key: string) => Event;
+}
+
+function defaultEnv(): AndroidEnv {
+  return {
+    shell: readShell(window),
+    host: window as unknown as Record<string, unknown>,
+    document,
+    userAgent: navigator.userAgent,
+    language: navigator.language,
+    search: location.search,
+    keyEvent: (type, key) => new KeyboardEvent(type, { key, bubbles: true, cancelable: true }),
+  };
+}
+
+/** A shell call that may throw (a bridge method missing in an older shell, or failing in native code). */
+function ask<T>(call: () => T, fallback: T): T {
+  try {
+    return call();
+  } catch (error) {
+    console.warn('[lablo] the Android shell refused a call', error);
+    return fallback;
+  }
+}
+
+/** The shell's media volume (step 96x's TV volume), or none outside the shell. */
+function shellVolume(shell: ShellBridge | null): { readonly volume?: TvVolume } {
+  if (shell?.volume === undefined || shell.muted === undefined) return {};
+  const turn = (change: 'up' | 'down' | 'unmute'): boolean => ask(() => shell.volume?.(change) === true, false);
+  return { volume: { up: () => turn('up'), down: () => turn('down'), muted: () => ask(() => shell.muted?.() === true, false), unmute: () => turn('unmute') } };
+}
+
+export function createAndroidPlatform(env: AndroidEnv = defaultEnv()): Platform {
+  const shell = env.shell;
+  const relaunched = new Set<(event: LifecycleEvent) => void>();
+  const keyboards = new Set<(visible: boolean) => void>();
+  // The shell's events: Back as a key on the focused element (so a text field being edited takes it
+  // first), a relaunch from the launcher, and the system keyboard shown or hidden.
+  const onShellEvent: ShellEventHandler = (name, value) => {
+    if (name === 'keydown' || name === 'keyup') {
+      const target = env.document.activeElement ?? env.document.body ?? env.document;
+      target.dispatchEvent(env.keyEvent(name, value));
+    } else if (name === 'relaunch') {
+      for (const listener of [...relaunched]) listener('relaunch');
+    } else if (name === 'keyboard') {
+      for (const listener of [...keyboards]) listener(value === 'shown');
+    }
+  };
+  env.host[SHELL_EVENT_HANDLER] = onShellEvent;
+  const facts = (): AndroidFacts => parseAndroidFacts(ask(() => shell?.deviceInfo?.() ?? null, null));
+  // A phone or tablet types with the system's keyboard; a TV (or no shell: the TV build) with ours.
+  const television = ask(() => shell?.television?.() !== false, true);
+  return {
+    id: 'android',
+    // Until Media3 (step 101e), the WebView's own <video>.
+    createEngines: (stage) => [new Html5Engine(createStageVideo(stage))],
+    info: () => Promise.resolve(androidDeviceInfo(facts(), env.userAgent, env.language)),
+    registerKeys: (): KeyRegistration => ({ skipped: 'Android delivers every key the remote sends to an app', supported: null, registered: [], unsupported: [], refused: [] }),
+    keyToIntent: androidKeyToIntent,
+    ownKeyboard: television && !nativeKeyboardAsked(env.search),
+    textKey: androidTextKey,
+    onLifecycle(listener: (event: LifecycleEvent) => void): () => void {
+      // The shell pauses the WebView with the activity, so the page's visibility follows it.
+      const onVisibility = (): void => listener(env.document.hidden ? 'hidden' : 'visible');
+      env.document.addEventListener('visibilitychange', onVisibility);
+      relaunched.add(listener);
+      return () => {
+        env.document.removeEventListener('visibilitychange', onVisibility);
+        relaunched.delete(listener);
+      };
+    },
+    // No pointer on an Android TV; a touch shows nothing to hide.
+    onPointer: () => () => undefined,
+    onSoftKeyboard(listener: (visible: boolean) => void): () => void {
+      keyboards.add(listener);
+      return () => keyboards.delete(listener);
+    },
+    rootBackPolicy: () => 'platform-back',
+    deviceSecret: () => {
+      const id = ask(() => shell?.deviceId?.() ?? null, null);
+      return Promise.resolve(typeof id === 'string' && id !== '' ? id : null);
+    },
+    setScreenSaver(allowed: boolean): Promise<PlatformCall> {
+      if (shell?.keepScreenOn === undefined) return Promise.resolve('unsupported');
+      const kept = ask((): PlatformCall => {
+        shell.keepScreenOn?.(!allowed);
+        return 'done';
+      }, 'unsupported');
+      return Promise.resolve(kept);
+    },
+    screenReader(): Promise<ScreenReaderState> {
+      if (shell?.screenReader === undefined) return Promise.resolve({ on: null, detail: 'no Android shell' });
+      const on = ask((): boolean | null => shell.screenReader?.() === true, null);
+      return Promise.resolve({ on, detail: on === null ? 'the shell refused' : 'a screen reader with spoken feedback (TalkBack)' });
+    },
+    speak(text: string): Promise<PlatformCall> {
+      // An accessibility announcement: TalkBack says it; with no screen reader on, nobody does.
+      return Promise.resolve(ask((): PlatformCall => (shell?.speak?.(text) === true ? 'done' : 'unsupported'), 'unsupported'));
+    },
+    ...shellVolume(shell),
+    exitApp(): void {
+      // Outside the shell (a desktop browser) the tab may not close; nothing else to do there.
+      if (shell?.exit !== undefined) ask(() => shell.exit?.(), undefined);
+      else if (typeof window !== 'undefined') window.close();
+    },
+  };
+}

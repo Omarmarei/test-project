@@ -42,6 +42,12 @@ describe('package boundaries (boundaries/element-types)', () => {
     ['packages/platform-webos/src/f.ts', '@lablo/ui'],
     ['packages/platform-tizen/src/f.ts', '@lablo/data'],
     ['packages/platform-browser/src/f.ts', '@lablo/platform-webos'],
+    // The Android adapter (step 101c): an adapter like the others.
+    ['packages/platform-android/src/f.ts', '@lablo/ui'],
+    ['packages/platform-android/src/f.ts', '@lablo/data'],
+    ['packages/platform-android/src/f.ts', '@lablo/platform-webos'],
+    ['packages/platform-webos/src/f.ts', '@lablo/platform-android'],
+    ['packages/ui/src/f.ts', '@lablo/platform-android'],
     ['packages/platform-api/src/f.ts', '@lablo/ui'],
   ])('rejects %s importing %s', async (file, dep) => {
     const messages = await lint(file, `import '${dep}';\n`);
@@ -56,6 +62,9 @@ describe('package boundaries (boundaries/element-types)', () => {
     ['packages/ui/src/f.ts', '@lablo/platform-api'],
     ['packages/platform-tizen/src/f.ts', '@lablo/platform-api'],
     ['packages/platform-browser/src/f.ts', '@lablo/player'],
+    ['packages/platform-android/src/f.ts', '@lablo/platform-api'],
+    ['packages/platform-android/src/f.ts', '@lablo/player'],
+    ['apps/tv/src/f.ts', '@lablo/platform-android'],
   ])('allows %s importing %s', async (file, dep) => {
     expect(await lint(file, `import '${dep}';\n`)).toEqual([]);
   });
@@ -167,6 +176,14 @@ describe('platform globals (no-restricted-globals / no-restricted-properties)', 
     ['packages/platform-webos/src/f.ts', 'export const a = globalThis.tizen;\n', 'no-restricted-properties'],
     ['apps/tv/src/f.ts', 'export const a = typeof PalmServiceBridge;\n', 'no-restricted-globals'],
     ['apps/tv/src/f.ts', 'export const a = window.PalmServiceBridge;\n', 'no-restricted-properties'],
+    // The Android shell's bridge (step 101c): only platform-android, which may touch no other TV's.
+    ['apps/tv/src/f.ts', 'export const a = typeof LabloShell;\n', 'no-restricted-globals'],
+    ['packages/ui/src/f.ts', 'export const a = window.LabloShell;\n', 'no-restricted-properties'],
+    ['packages/platform-webos/src/f.ts', 'export const a = globalThis.LabloShell;\n', 'no-restricted-properties'],
+    ['packages/platform-tizen/src/f.ts', 'export const a = typeof LabloShell;\n', 'no-restricted-globals'],
+    ['packages/platform-browser/src/f.ts', 'export const a = self.LabloShell;\n', 'no-restricted-properties'],
+    ['packages/platform-android/src/f.ts', 'export const a = window.PalmSystem;\n', 'no-restricted-properties'],
+    ['packages/platform-android/src/f.ts', 'export const a = typeof tizen;\n', 'no-restricted-globals'],
   ])('rejects %s: %s', async (file, code, rule) => {
     const messages = await lint(file, code);
     expect(messages.some((m) => m.startsWith(rule))).toBe(true);
@@ -175,6 +192,9 @@ describe('platform globals (no-restricted-globals / no-restricted-properties)', 
   it.each([
     ['packages/platform-tizen/src/f.ts', 'export const a = typeof tizen + typeof webapis;\n'],
     ['packages/platform-webos/src/f.ts', 'export const a = typeof webOS + typeof PalmSystem + typeof PalmServiceBridge;\n'],
+    ['packages/platform-android/src/f.ts', 'export const a = typeof LabloShell + typeof window.LabloShell;\n'],
+    // The shell's own debug probe page (step 100c).
+    ['platforms/android/app/src/debug/assets/probe/f.js', 'export const a = typeof LabloShell;\n'],
   ])('allows %s to use its own platform globals', async (file, code) => {
     expect(await lint(file, code)).toEqual([]);
   });

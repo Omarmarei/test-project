@@ -81,8 +81,8 @@ function passingRun(counts: readonly [number, number, number] = [40, 100, 6]): A
 }
 
 describe('the Android walk', () => {
-  it('opens the app from the assets host with the intro on', () => {
-    expect(URL).toBe('https://appassets.androidplatform.net/assets/web/index.html?intro=on');
+  it("opens the app from the assets host with the intro on and the system's keyboard (step 101c)", () => {
+    expect(URL).toBe('https://appassets.androidplatform.net/assets/web/index.html?intro=on&keyboard=native');
   });
 
   it("finds the WebView's DevTools socket of the app's own process", () => {

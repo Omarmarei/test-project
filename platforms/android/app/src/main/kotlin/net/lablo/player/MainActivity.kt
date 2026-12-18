@@ -1,13 +1,21 @@
 package net.lablo.player
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.UiModeManager
+import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.SurfaceTexture
+import android.media.AudioManager
 import android.media.MediaPlayer
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
 import android.view.Surface
@@ -16,6 +24,10 @@ import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
+import android.window.OnBackInvokedDispatcher
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -39,6 +51,13 @@ import java.net.HttpURLConnection
  *   The answer keeps the real status code; a 304 can't be a WebResourceResponse (3xx is refused),
  *   so it comes back as 200 with `X-Lablo-Status: 304`.
  * - The page's console goes to logcat (tag `LabloConsole`), so a test reads the results with adb.
+ * - **The bridge** `LabloShell` (step 101c, ADR-020 decision 4) gives the page's adapter
+ *   (`@lablo/platform-android`) the device's facts and ID, the screensaver, TalkBack and speech, the
+ *   media volume and leaving; Back, a relaunch and the system keyboard go up as events
+ *   (`ShellRules.eventScript`). The WebView goes to our own pages only (`ShellRules.ownPage`), since
+ *   every frame it loads would see the bridge.
+ * - **Back** never leaves the app by itself: before Android 13 the key, from 13 the back callback,
+ *   goes to the page as a `GoBack` key; on its first screen the page calls `exit()`.
  * - **Only a debug build** (the lab and the test copy, `.dev`; step 101a) allows mixed content, so
  *   tests reach the mock provider and the local API over http, opens DevTools, and takes the
  *   proof's `page`, `video` and `play` extras. A store build keeps WebView's defaults (mixed content
@@ -48,6 +67,13 @@ class MainActivity : Activity() {
     private val createdAt = SystemClock.elapsedRealtime()
     private lateinit var web: WebView
     private val debuggable by lazy { (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
+    private val audio by lazy { getSystemService(AudioManager::class.java) }
+
+    /** A TV (the TV UI mode, or a leanback device), not a phone or tablet: the page types with its own keyboard there. */
+    private val television by lazy {
+        getSystemService(UiModeManager::class.java)?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    }
 
     // JavaScript runs our own pages only: the app's assets, never a provider's page (ADR-020).
     @SuppressLint("SetJavaScriptEnabled")
@@ -67,6 +93,8 @@ class MainActivity : Activity() {
         settings.mediaPlaybackRequiresUserGesture = false
         settings.useWideViewPort = true
         settings.loadWithOverviewMode = true
+        // The system's font size must not scale the TV layout (PLAN-3 §101c): the page sizes its own text.
+        settings.textZoom = 100
         // Debug builds only: the Lab posts its results to the mock provider over plain http, and the
         // test copy reaches the local API. A store build keeps the default, MIXED_CONTENT_NEVER_ALLOW.
         if (debuggable) settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
@@ -80,6 +108,13 @@ class MainActivity : Activity() {
                 Log.i(NET_TAG, "intercept ${request.method} $url main=${request.isForMainFrame}")
                 if (url.host == HOST && url.path == "/net/") return netRoute(request)
                 return assets.shouldInterceptRequest(url)
+            }
+
+            // Our own pages only: every frame the WebView loads would see the bridge (ADR-020, decision 4).
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val own = ShellRules.ownPage(request.url.toString())
+                if (!own) Log.w(NET_TAG, "navigation refused (main=${request.isForMainFrame})")
+                return !own
             }
         }
         web.webChromeClient = object : WebChromeClient() {
@@ -95,6 +130,26 @@ class MainActivity : Activity() {
         root.addView(web, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         setContentView(root)
 
+        // From Android 13, Back comes as this callback (the manifest opts in), never as a key.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
+                sendEvent("keydown", ShellRules.BACK_KEY)
+                sendEvent("keyup", ShellRules.BACK_KEY)
+            }
+        }
+        // The system keyboard shown or hidden (a phone's; a TV types with the page's own), from Android 11.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            var shown = false
+            root.setOnApplyWindowInsetsListener { view, insets ->
+                val now = insets.isVisible(WindowInsets.Type.ime())
+                if (now != shown) {
+                    shown = now
+                    sendEvent("keyboard", if (now) "shown" else "hidden")
+                }
+                view.onApplyWindowInsets(insets)
+            }
+        }
+
         val page = proofExtra("page") ?: "web/index.html"
         web.loadUrl("https://$HOST/assets/$page")
     }
@@ -102,14 +157,43 @@ class MainActivity : Activity() {
     /** An intent extra the proof reads (`page`, `video`), in a debug build only: any app can start this activity. */
     private fun proofExtra(name: String): String? = if (debuggable) intent?.getStringExtra(name) else null
 
+    /** Hands the page's adapter one event (on the UI thread, which every caller is on). */
+    private fun sendEvent(name: String, value: String) {
+        if (debuggable) Log.i(KEY_TAG, "event $name $value")
+        web.evaluateJavascript(ShellRules.eventScript(name, value), null)
+    }
+
+    // Before Android 13 Back is a key: it goes to the page, never to the system. From 13 the callback
+    // registered in onCreate takes it (ShellRules.backIsKey).
+    @SuppressLint("GestureBackNavigation")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        Log.i(KEY_TAG, "native ${KeyEvent.keyCodeToString(event.keyCode)} action=${event.action}")
+        if (debuggable) Log.i(KEY_TAG, "native ${KeyEvent.keyCodeToString(event.keyCode)} action=${event.action}")
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && ShellRules.backIsKey(Build.VERSION.SDK_INT)) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> sendEvent("keydown", ShellRules.BACK_KEY)
+                KeyEvent.ACTION_UP -> sendEvent("keyup", ShellRules.BACK_KEY)
+            }
+            return true
+        }
         return super.dispatchKeyEvent(event)
     }
 
-    @Deprecated("Back reaches the page in 101c; the proof leaves on Back.")
-    override fun onBackPressed() {
-        if (web.canGoBack()) web.goBack() else super.onBackPressed()
+    // The page's visibility follows the activity: a paused WebView reports the page hidden.
+    override fun onPause() {
+        super.onPause()
+        web.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        web.onResume()
+    }
+
+    // One activity (launchMode singleTask): the launcher opening the app again comes here.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        sendEvent("relaunch", "")
     }
 
     /** A SurfaceView (the window punches a hole for it), painted one known colour. */
@@ -201,6 +285,71 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun webViewPackage(): String = WebView.getCurrentWebViewPackage()?.let { "${it.packageName} ${it.versionName}" } ?: "unknown"
+
+        /** The device's facts as JSON (`AndroidFacts` in `@lablo/platform-android`). */
+        @JavascriptInterface
+        fun deviceInfo(): String =
+            ShellRules.factsJson(Build.MODEL, Build.MANUFACTURER, Build.VERSION.RELEASE, Build.VERSION.SDK_INT, Build.DISPLAY, television, webViewPackage())
+
+        @JavascriptInterface
+        fun television(): Boolean = television
+
+        // The device's own ID for the encrypted backup's key (architecture.md §3.3), as the TVs' DUID and
+        // LGUDID: one per device, user and signing key, never sent or logged as it is, never for ads.
+        @SuppressLint("HardwareIds")
+        @JavascriptInterface
+        fun deviceId(): String? = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
+
+        /** Keeps the screen on while the page asks (playback), or lets the screensaver come. */
+        @JavascriptInterface
+        fun keepScreenOn(on: Boolean) = runOnUiThread {
+            if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+
+        /** Whether a screen reader with spoken feedback (TalkBack) is on. */
+        @JavascriptInterface
+        fun screenReader(): Boolean {
+            val access = getSystemService(AccessibilityManager::class.java) ?: return false
+            return access.isEnabled &&
+                (access.isTouchExplorationEnabled || access.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_SPOKEN).isNotEmpty())
+        }
+
+        /** Has the screen reader say [text]; false when none is on. */
+        @JavascriptInterface
+        fun speak(text: String): Boolean {
+            if (!screenReader()) return false
+            // Deprecated from Android 16 for views that live regions serve; the page's own live regions do,
+            // and this stays for the screen readers that don't read our focus (architecture.md §5).
+            @Suppress("DEPRECATION")
+            runOnUiThread { web.announceForAccessibility(text) }
+            return true
+        }
+
+        /** Turns the media volume (`up`, `down`, `unmute`) and shows the system's volume bar. */
+        @JavascriptInterface
+        fun volume(change: String): Boolean {
+            val direction = when (change) {
+                "up" -> AudioManager.ADJUST_RAISE
+                "down" -> AudioManager.ADJUST_LOWER
+                "unmute" -> AudioManager.ADJUST_UNMUTE
+                else -> return false
+            }
+            return try {
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
+                true
+            } catch (e: SecurityException) {
+                // Do Not Disturb can refuse a change.
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun muted(): Boolean = audio.isStreamMute(AudioManager.STREAM_MUSIC)
+
+        /** Leaves the app, as Back on the page's first screen does (Google's TV checklist: Back to the home screen). */
+        @JavascriptInterface
+        fun exit() = runOnUiThread { finish() }
     }
 
     private fun netRoute(request: WebResourceRequest): WebResourceResponse {

@@ -48,6 +48,7 @@ lablo/
 │  ├─ platform-api/     Platform, EngineFactory and Intent interfaces only (no implementation)
 │  ├─ platform-tizen/   Keys (tvinputdevice), DUID, lifecycle, screensaver, AvplayEngine, TTS hook
 │  ├─ platform-webos/   Keys, LGUDID, Back policy, luna helpers, DB8 mirror, webOS track-switch strategy
+│  ├─ platform-android/ The shell's LabloShell bridge: keys by `key`, Back from the shell, ANDROID_ID, TalkBack, volume (ADR-020)
 │  ├─ platform-browser/ Desktop dev and test: keyboard as remote, fake device info, virtual remote overlay
 │  ├─ crypto/           tweetnacl + @noble/hashes wrappers: envelopes, KDFs, Ed25519 verify (shared by TV and web)
 │  └─ protocol/         zod schemas and types: config doc, pairing payload, backup envelope, telemetry events

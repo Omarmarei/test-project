@@ -164,8 +164,8 @@ export function checkConfigXml(text: string, version: string, checkout: boolean)
  */
 const TIZEN_MARKERS = ['tvinputdevice', 'productinfo', 'application/avplayer', 'getTotalTrackInfo', 'getUserPurchaseList'];
 const WEBOS_MARKERS = ['PalmSystem', 'webOSRelaunch', 'com.webos.media', 'pwsmart'];
-/** The Android shell's bridge (ADR-020, decision 4), which only platform-android may read (step 101c). */
-const ANDROID_MARKERS = ['LabloShell'];
+/** The Android shell's bridge (ADR-020, decision 4) and its event handler, which only platform-android may hold (step 101c). */
+const ANDROID_MARKERS = ['LabloShell', '__labloShellEvent'];
 /** The desktop's adapter. */
 const BROWSER_MARKER = 'Desktop browser';
 
@@ -175,9 +175,8 @@ const FOREIGN_MARKERS: Record<TvPlatform, readonly string[]> = {
   // `application/avplayer` and `getTotalTrackInfo`: the lab's AVPlay player (S4, S8, step 15c2);
   // `getUserPurchaseList`: Samsung Checkout's store (step 76a2), which only Tizen's licence.js may hold.
   webos: [...TIZEN_MARKERS, ...ANDROID_MARKERS, BROWSER_MARKER],
-  // Until platform-android exists (step 101c), Android's build runs the desktop's adapter, so
-  // `Desktop browser` joins this list there.
-  android: [...TIZEN_MARKERS, ...WEBOS_MARKERS],
+  // Since step 101c Android's build runs platform-android, so the desktop's adapter is foreign there too.
+  android: [...TIZEN_MARKERS, ...WEBOS_MARKERS, BROWSER_MARKER],
 };
 
 export function foreignCode(platform: TvPlatform, code: string): string[] {
