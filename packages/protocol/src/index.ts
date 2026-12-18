@@ -118,6 +118,9 @@ export type {
   WebProduct,
 } from './licence';
 
+export { TV_DATA_PAGE_MS, TV_DATA_TOKEN, TV_ERASE_KEPT, telemetryEraseRequestSchema, tvDataRequestSchema, tvEraseResponseSchema } from './tv-data';
+export type { TelemetryEraseRequest, TvDataRequest, TvDataResponse, TvEraseKept, TvEraseResponse, TvHeld, TvHeldAgreement, TvHeldCountry, TvHeldHousehold, TvHeldLicence, TvHeldRow, TvHeldSeat } from './tv-data';
+
 export { compareVersions, licenceRuleFor, matchesRule, offeredIn, RULE_DAY_MS, trialEndsAt, versionParts } from './rules';
 export type { OfferedCountries, RuleInput, RuleMatch } from './rules';
 

@@ -18,6 +18,9 @@ const COUNT_WORDS: Readonly<Record<string, readonly [string, string]>> = {
   subscribers: ['news sign-up deleted', 'news sign-ups deleted'],
   // Step 94c3b: the erase keeps a payment issue without its household and TV.
   paymentIssues: ['payment issue unlinked', 'payment issues unlinked'],
+  // Legal run Task 11: the erase clears its TVs' records as a TV's own erase does.
+  tvRecords: ['TV record cleared', 'TV records cleared'],
+  tvCountries: ['TV country deleted', 'TV countries deleted'],
   // Step 94d2: a batch closed.
   batches: ['batch closed', 'batches closed'],
 };

@@ -69,9 +69,12 @@ const DESK_GRANTS = [
   'Licence.householdId UPDATE',
   'Licence.tvIdHash UPDATE',
   'Household.movedTo UPDATE',
+  // `20261225100000_tv_erase` (legal run Task 11): the household erase clears its TVs' records.
+  'TvCountry DELETE',
+  ...['country', 'storeCountry', 'lastAppVersion', 'lastCheckAt', 'vpnSeenAt', 'failedCodes', 'failedTryAt'].map((column) => `Trial.${column} UPDATE`),
 ].sort();
 /** The tables `lablo_admin` may delete rows from. */
-const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'PaymentStart', 'Seat', 'Subscriber', 'SyncSlot'];
+const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'PaymentStart', 'Seat', 'Subscriber', 'SyncSlot', 'TvCountry'];
 /**
  * The tables it may insert into, on some columns only: `INSERT … DEFAULT VALUES` names no column,
  * so Postgres lets it through on any column's grant, and the row's NOT NULL key refuses it (23502).
@@ -209,7 +212,7 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
     ['a TV’s block', 'UPDATE "Trial" SET "blockedAt" = now() WHERE false', 'UPDATE "Trial" SET "lockCountry" = "lockCountry" WHERE false'],
     ['the lock on a TV row', 'SELECT "tvIdHash" FROM "Trial" WHERE false FOR UPDATE', 'SELECT "tvIdHash" FROM "TvCountry" WHERE false FOR UPDATE'],
     ['a household’s freeze', 'UPDATE "Household" SET "frozenAt" = now() WHERE false', 'UPDATE "Household" SET "refusedJoins" = 0 WHERE false'],
-    ['nothing on what a check records', 'SELECT "country" FROM "TvCountry" WHERE false', 'UPDATE "Trial" SET "country" = "country", "vpnSeenAt" = "vpnSeenAt" WHERE false'],
+    ['nothing on what a check records', 'SELECT "country" FROM "TvCountry" WHERE false', 'UPDATE "TvCountry" SET "checks" = "checks" WHERE false'],
     [
       'a new voucher’s failed tries, as Prisma writes them, and no later change to them',
       `INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses", "createdAt", "failedTries") SELECT 'x', 'one', 1, 0, now(), 0 WHERE false`,
@@ -225,6 +228,18 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
     ['an erased payment issue’s owners', 'UPDATE "PaymentIssue" SET "householdId" = NULL, "tvIdHash" = NULL WHERE false', 'UPDATE "PaymentIssue" SET "refHash" = "refHash" WHERE false'],
     ['reading payment issues, and no new or deleted one', 'SELECT "kind", "store", "at" FROM "PaymentIssue" WHERE false', 'DELETE FROM "PaymentIssue" WHERE false'],
   ])('94c3a grants %s, and nothing beside it', async (_what, granted, beside) => {
+    expect(await asAdmin(granted)).toBeNull();
+    expect(await asAdmin(beside)).toBe('42501');
+  });
+
+  it.each([
+    ['deleting a TV’s countries', 'DELETE FROM "TvCountry" WHERE false', `INSERT INTO "TvCountry" ("tvIdHash", "country") SELECT 'x', 'EG' WHERE false`],
+    [
+      'clearing a TV’s records, and nothing that keeps its trial from starting again',
+      'UPDATE "Trial" SET "country" = NULL, "storeCountry" = NULL, "lastAppVersion" = NULL, "lastCheckAt" = NULL, "vpnSeenAt" = NULL, "failedCodes" = 0, "failedTryAt" = NULL WHERE false',
+      'UPDATE "Trial" SET "lockFrom" = NULL, "lockCountry" = NULL WHERE false',
+    ],
+  ])('the legal run’s Task 11 grants %s, and nothing beside it', async (_what, granted, beside) => {
     expect(await asAdmin(granted)).toBeNull();
     expect(await asAdmin(beside)).toBe('42501');
   });
