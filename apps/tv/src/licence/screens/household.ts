@@ -96,6 +96,8 @@ export interface HouseholdHost {
    * `agreed`: the box beside the pay button (Task 10); none, the terms this TV agreed to last.
    */
   paymentStart?(product?: StoreProduct, agreed?: LicenceAgreed): Promise<LicencePaymentStartResult>;
+  /** Keeps the Buy screen's box's agreement as this TV's own (Task 10: main's `answerTv` with the terms' version). */
+  agree?(agreed: LicenceAgreed): Promise<unknown>;
   /** The country the TV's own store is in (main's; `null`: not known): the Buy screen's refund line where the shelf names none. */
   readonly country?: ReadonlySignal<string | null>;
   /** Lablo isn't offered in this TV's country (main's): the sync sends nothing, and its row says so. */

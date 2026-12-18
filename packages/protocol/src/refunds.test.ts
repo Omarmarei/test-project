@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { REFUND_RULES, refundLine, refundRule } from './refunds';
+import { REFUND_RULES, WARRANTY_FROM, refundLine, refundRule, warrantyLine } from './refunds';
 
 const NOW = Date.UTC(2026, 11, 17);
 /** Midnight in Riyadh on 26 May 2027. */
@@ -33,6 +33,14 @@ describe('the refund by country', () => {
 
   it('promises a number of days for the money wherever a used licence is paid back', () => {
     for (const [country, rule] of Object.entries(REFUND_RULES)) if (rule.used) expect(rule.moneyDays, country).toBeGreaterThan(0);
+  });
+
+  it("tells of Saudi Arabia's warranty from the day its 7 days start, by Riyadh's day; nowhere else, and not without a country", () => {
+    expect(WARRANTY_FROM).toEqual({ SA: REFUND_RULES.SA.from });
+    expect(warrantyLine('SA', SAUDI_START - 1)).toBeNull();
+    expect(warrantyLine('SA', SAUDI_START)).toBe('SA');
+    expect(warrantyLine('SA', SAUDI_START + 400 * 86_400_000)).toBe('SA');
+    for (const country of ['EG', 'QA', 'AE', 'US', 'constructor', 'toString', null]) expect(warrantyLine(country, SAUDI_START), String(country)).toBeNull();
   });
 
   it('imports nothing', () => {

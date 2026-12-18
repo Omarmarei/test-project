@@ -8,11 +8,12 @@ import { createNavigator } from '@lablo/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appI18n } from '../../i18n';
 import { AR } from '../../i18n/ar';
+import { ES } from '../../i18n/es';
 import { FR } from '../../i18n/fr';
 import { LOADED } from '../../i18n/loaded';
 import type { LicenceAsk, LicenceView } from '../licence-schedule';
 import { BuyScreenView } from './BuyScreens';
-import type { BuyChoice, BuyNotice } from './buy';
+import type { BuyChoice, BuyNotice, BuyStore } from './buy';
 import { CONFIRM_CHECKS, CONFIRM_EVERY_MS, HOME_FOCUS_TVS, LICENCE_BUY_SCREEN, OFFER_ORDER, buyActions, buyable, focusedOffer, homeFirst, paidArrived, paidFor, shelfFor, upgradeOffered } from './buy';
 import type { HouseholdHost } from './household';
 import { LICENCE_CODE_SCREEN } from './household';
@@ -108,7 +109,7 @@ const BASE = 'https://api.lablo.test';
  * `web` (step 78w4b2a): the licence's `web` switch with that value, and a host with the API's base
  * and the app's language (`base: false`: none).
  */
-function setup(options: { initial?: LicenceView | null; store?: Store | null; id?: boolean; shelf?: StoreShelf | null; restoring?: boolean; web?: boolean; base?: boolean | string; start?: boolean; country?: string | null } = {}) {
+function setup(options: { initial?: LicenceView | null; store?: Store | null; id?: boolean; shelf?: StoreShelf | null; restoring?: boolean; web?: boolean; base?: boolean | string; start?: boolean; country?: string | null; agree?: boolean; terms?: boolean } = {}) {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] },
     rootBack: 'exit-dialog',
@@ -126,12 +127,17 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
   /** What each payment start agreed to (Task 10). */
   const startsAgreed: (LicenceAgreed | undefined)[] = [];
   const pending =<T,>(list: Pending<T>[], args: unknown[]): Promise<T> => new Promise<T>((resolve, reject) => list.push({ args, resolve, reject }));
-  const store: Store = {
+  /** The box's agreements kept as this TV's (Task 10: `agree`), each held for the test. */
+  const agreements: Pending<unknown>[] = [];
+  /** Whether the store's last shelf was refused for this TV's kept terms (`terms`: Samsung's `agreeFirst`). */
+  const refusing = signal(false);
+  const store: BuyStore = {
     id: 'fake',
     products: () => pending(shelves, []),
     buy: (product: StoreProduct, customId: string) => pending(buys, [product, customId]),
     // (Step 76a2: `restoring` holds its answers for the test; otherwise none.)
     restore: (customId: string) => (options.restoring === true ? pending(restores, [customId]) : Promise.resolve(kept())),
+    ...(options.terms === true ? { agreeFirst: () => refusing.peek() } : {}),
   };
   const country = signal<string | null>(options.country ?? null);
   const host: HouseholdHost = {
@@ -146,6 +152,7 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
     ...(options.web === undefined || options.base === false ? {} : { base: typeof options.base === 'string' ? options.base : BASE, lang: () => lang.value }),
     // The payment start (step 90b1), held for the test; its product, when named (step 90c2), in its args.
     ...(options.start === true ? { paymentStart: (product?: StoreProduct, agreed?: LicenceAgreed) => (startsAgreed.push(agreed), pending(starts, product === undefined ? [] : [product])) } : {}),
+    ...(options.agree === true ? { agree: (agreed: LicenceAgreed) => pending(agreements, [agreed]) } : {}),
   };
   const web = signal(options.web === true);
   const lang = signal('en-US');
@@ -188,7 +195,7 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
     asks.at(-1)!.resolve(create);
     await settle();
   };
-  return { nav, shown, asks, shelves, buys, ids, restores, starts, startsAgreed, page, store, web, lang, country, openBuy, buyOffer };
+  return { nav, shown, asks, shelves, buys, ids, restores, starts, startsAgreed, agreements, refusing, page, store, web, lang, country, openBuy, buyOffer };
 }
 
 /** What the box's button agrees to (Task 10): the terms now published, in the app's language, at the press. */
@@ -2060,4 +2067,145 @@ describe('the Buy screen: the box beside the pay button (Task 10)', () => {
     await settle();
     expect([t.nav.top.id, t.page.buy!.chosen.value]).toEqual([LICENCE_PHONE_SCREEN, null]);
   });
+
+  it('the box’s button keeps what was agreed to as this TV’s own (`agree`), beside the purchase: an offer’s and the phone’s alike', async () => {
+    const t = setup({ agree: true });
+    await t.openBuy();
+    await t.buyOffer(1);
+    expect(t.agreements.map((a) => a.args)).toEqual([[AGREED]]);
+    const p = setup({ web: true, agree: true });
+    await p.openBuy();
+    p.nav.top.focus('actions', 0);
+    p.nav.handle('OK');
+    p.nav.handle('OK');
+    await settle();
+    expect(p.agreements.map((a) => a.args)).toEqual([[AGREED]]);
+  });
+
+  it('a shelf refused for this TV’s kept terms (Samsung’s `agree_first`): the box first, no price; its "I agree" keeps the terms, then the shelf loads again with the offers', async () => {
+    const t = setup({ agree: true, terms: true });
+    t.refusing.value = true;
+    await t.openBuy(null);
+    expect([t.page.buy!.phase.value, t.page.buy!.chosen.value, t.page.buy!.shelf.value, focusOf(t.nav), t.shelves.length]).toEqual(['agree', 'terms', null, 'licence-buy/actions/0', 1]);
+    t.nav.handle('OK');
+    await settle();
+    expect([t.page.buy!.phase.value, t.agreements.map((a) => a.args), t.shelves.length]).toEqual(['loading', [[AGREED]], 1]);
+    // The shelf is asked again only once the terms are kept.
+    t.agreements[0]!.resolve(undefined);
+    await settle();
+    expect(t.shelves).toHaveLength(2);
+    t.refusing.value = false;
+    t.shelves[1]!.resolve(SHELF);
+    await settle();
+    expect([t.page.buy!.phase.value, t.page.buy!.shelf.value, t.page.buy!.notice.value]).toEqual(['ready', SHOWN, null]);
+    // An offer opens the box beside the pay button as always.
+    t.nav.top.focus('offers', 0);
+    t.nav.handle('OK');
+    await settle();
+    expect([t.page.buy!.phase.value, t.page.buy!.chosen.value, t.asks.length]).toEqual(['agree', SHOWN.offers[0], 0]);
+  });
+
+  it('refused again after its "I agree": the app’s own terms are old, "update Lablo", no box again; a failed keep still loads the shelf', async () => {
+    const t = setup({ agree: true, terms: true });
+    t.refusing.value = true;
+    await t.openBuy(null);
+    t.nav.handle('OK');
+    await settle();
+    t.agreements[0]!.reject(new Error('IndexedDB'));
+    await settle();
+    t.shelves[1]!.resolve(null);
+    await settle();
+    expect([t.page.buy!.phase.value, t.page.buy!.chosen.value, t.page.buy!.notice.value, t.agreements.length]).toEqual(['ready', null, 'agree', 1]);
+    const tree = BuyScreenView({ i18n: en, phase: 'ready', shelf: null, notice: 'agree', row: () => idle, button: () => idle });
+    expect([byTestId(tree, 'licence-buy-line').length, textOf(byTestId(tree, 'licence-buy-notice'))]).toEqual([0, EN_AGREE]);
+  });
+
+  it('Cancel or Back on that box: no prices, a line saying why, the focus on the buttons; the next opening asks again', async () => {
+    for (const leave of ['cancel', 'back'] as const) {
+      const t = setup({ agree: true, terms: true });
+      t.refusing.value = true;
+      await t.openBuy(null);
+      if (leave === 'cancel') {
+        t.nav.top.focus('actions', 1);
+        t.nav.handle('OK');
+      } else t.nav.handle('BACK');
+      await settle();
+      expect([t.nav.top.id, t.page.buy!.phase.value, t.page.buy!.notice.value, t.page.buy!.chosen.value, focusOf(t.nav), t.agreements.length], leave).toEqual([LICENCE_BUY_SCREEN, 'ready', 'terms', null, 'licence-buy/actions/0', 0]);
+    }
+    const tree = BuyScreenView({ i18n: en, phase: 'ready', shelf: null, notice: 'terms', row: () => idle, button: () => idle });
+    expect([byTestId(tree, 'licence-buy-line').length, textOf(byTestId(tree, 'licence-buy-notice'))]).toEqual([
+      0,
+      "You haven't paid anything. The prices show once you agree to the terms of use: open “Buy a licence” again when you're ready.",
+    ]);
+  });
+
+  it('without a way to keep the terms (no `agree`), or a shelf refused for another cause: no box, the store’s "doesn’t sell here"', async () => {
+    for (const [agree, refusing] of [
+      [false, true],
+      [true, false],
+    ] as const) {
+      const t = setup({ agree, terms: true });
+      t.refusing.value = refusing;
+      await t.openBuy(null);
+      expect([t.page.buy!.phase.value, t.page.buy!.chosen.value, t.page.buy!.notice.value], String(agree)).toEqual(['ready', null, refusing ? 'agree' : null]);
+    }
+  });
+
+  it('draws the box for Samsung’s prices: no choice line, "I agree and see the prices", its own terms line; in every language', () => {
+    const box = (i18n = en) => BuyScreenView({ i18n, phase: 'agree', shelf: null, notice: null, country: 'AE', chosen: 'terms', row: () => idle, button: () => idle });
+    const tree = box();
+    expect(byTestId(tree, 'licence-buy-choice')).toHaveLength(0);
+    expect(byTestId(tree, 'licence-buy-line')).toHaveLength(0);
+    expect(textOf(byTestId(tree, 'licence-buy-licence'))).toContain('a licence, not ownership');
+    expect(textOf(byTestId(tree, 'licence-buy-terms'))).toBe('With “I agree and see the prices” you agree to the terms of use. Read them in Settings › About Lablo.');
+    expect(buttonsOf(tree)).toEqual([
+      ['licence-buy-pay', 'I agree and see the prices'],
+      ['licence-buy-back', 'Cancel'],
+    ]);
+    // The terms line names the button as it is written, in each language.
+    LOADED.fr = FR;
+    try {
+      for (const [i18n, catalog] of [
+        [ar, AR],
+        [appI18n('fr-CA', { isolate: false }), FR],
+      ] as const) {
+        expect(buttonsOf(box(i18n))[0]![1]).toBe(catalog['licence.agreeSee']);
+        expect(textOf(byTestId(box(i18n), 'licence-buy-terms'))).toBe(catalog['licence.boxTermsSee']);
+        expect(catalog['licence.boxTermsSee']).toContain(catalog['licence.agreeSee']);
+      }
+    } finally {
+      delete LOADED.fr;
+    }
+    expect(ES['licence.boxTermsSee']).toContain(ES['licence.agreeSee']);
+  });
+
+  it('in Saudi Arabia from 26 May 2027 (Riyadh’s day), the box tells of the warranty after the refund; not before, not elsewhere, not on the offers', () => {
+    const lines = (country: string, at: number, phase: 'agree' | 'ready' = 'agree', i18n = en): string[] => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(at);
+      try {
+        const tree = BuyScreenView({ i18n, phase, shelf: SHOWN, notice: null, country, chosen: SHOWN.offers[0]!, row: () => idle, button: () => idle });
+        return walk(tree)
+          .map((v) => propsOf(v)['data-testid'] as string | undefined)
+          .filter((id): id is string => id === 'licence-buy-refund' || id === 'licence-buy-warranty' || id === 'licence-buy-terms');
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+    const SAUDI_START = Date.UTC(2027, 4, 25, 21);
+    expect(lines('SA', SAUDI_START)).toEqual(['licence-buy-refund', 'licence-buy-warranty', 'licence-buy-terms']);
+    expect(lines('SA', SAUDI_START - 1)).toEqual(['licence-buy-refund', 'licence-buy-terms']);
+    expect(lines('AE', SAUDI_START)).toEqual(['licence-buy-refund', 'licence-buy-terms']);
+    expect(lines('SA', SAUDI_START, 'ready')).toEqual(['licence-buy-refund']);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(SAUDI_START);
+    try {
+      const tree = BuyScreenView({ i18n: ar, phase: 'agree', shelf: SHOWN, notice: null, country: 'SA', chosen: 'terms', row: () => idle, button: () => idle });
+      expect(textOf(byTestId(tree, 'licence-buy-warranty'))).toBe(AR['licence.boxWarrantySA']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
+
+const EN_AGREE = "You haven't paid anything. Lablo's terms of use have changed: update Lablo, then buy again.";

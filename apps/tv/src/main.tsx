@@ -1068,6 +1068,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       // LG's form and "Buy on your phone" (step 90b1): this TV as the household's payment start,
       // with the upgrade when that is what the form sells (step 90c2).
       paymentStart: (product, agreed) => dataEngine().licencePaymentStart({ base: configRequest.base, product, agreed }),
+      // The Buy screen's box (Task 10): its agreement kept as this TV's own, which Samsung's product list carries.
+      agree: (agreed) => dataEngine().answerTv({ questions: [], yes: true, lang: agreed.lang, texts: { agreed: agreed.version } }),
       // Your TVs' sync row (step 80f3): the schedule's last answer and "Keep this TV in sync".
       sync,
       country: offered.country,

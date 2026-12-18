@@ -388,6 +388,7 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
   'buy.refundEgypt': 'Remboursement sous 14 jours après l’achat, licence utilisée ou non. L’argent revient sous 7 jours.',
   'buy.refundQatar': 'Remboursement sous 3 jours après l’achat, si la licence n’a pas été utilisée.',
   'buy.refundSaudiArabia': 'Remboursement sous 7 jours après l’achat, licence utilisée ou non. L’argent revient sous 14 jours.',
+  'buy.boxWarrantySA': 'La loi saoudienne vous donne une garantie d’au moins 1 an : le défaut est réparé, le service est fourni de nouveau, ou l’argent vous est rendu.',
   'buy.refundNone': 'Pas de remboursement dans votre pays si vous changez d’avis. Si Lablo a un défaut, la garantie de la loi s’applique.',
   'buy.refundUnknown': 'Le remboursement dépend de votre pays : voir les conditions.',
   'buy.one': 'Licence One',

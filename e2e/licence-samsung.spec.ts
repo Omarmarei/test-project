@@ -18,7 +18,7 @@ import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
-import { agreeAndPay, answerShare } from './tv-answers';
+import { agreeAndPay, answerShare, storedAnswers, textsOnTv } from './tv-answers';
 
 /**
  * RELAY step 76a3: Samsung's store on the desktop. `?store=samsung` makes licence.js take
@@ -549,6 +549,71 @@ test("no shelf: a TV country that isn't two letters, then no key from the server
     await expect(buy).toHaveAttribute('data-count', '2');
     expect(statuses(LICENCE_SAMSUNG_PATH)).toEqual([503, 200]);
     expect((await samsungRecord(page)).products.map((p) => [p.country, p.checkValue])).toEqual([['US', productsKey('US')]]);
+  });
+
+  expect(errors).toEqual([]);
+});
+
+test('a TV whose kept terms are older (setup\'s "later"): no prices but the box first; Cancel says why; "I agree and see the prices" keeps the terms, then Samsung\'s prices and the box beside the pay button (en-US)', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  await onSamsung(page, remote, 'en-US', 'US');
+  const buy = page.getByTestId('licence-buy');
+  /** Terms older than the app's (legal Task 10): what a TV keeps after setup's "later" to new ones. */
+  const OLDER = '2026-01-01';
+  await textsOnTv(page, { agreed: { version: OLDER } });
+  await openLicence(remote, 'RIGHT');
+  const agreedSent = (): unknown[] => bodies(LICENCE_SAMSUNG_PATH).map((b) => (b.agreed as Record<string, unknown> | undefined)?.version);
+
+  /** The box before Samsung's prices: no product or price, its own words, its button focused; no list read. */
+  const box = async (): Promise<void> => {
+    await expect(buy).toHaveAttribute('data-phase', 'agree');
+    await remote.expectFocus('licence-buy/actions/0');
+    await expect(page.getByTestId('licence-buy-box')).toBeVisible();
+    await expect(page.getByTestId('licence-buy-choice')).toHaveCount(0);
+    await expect(page.getByTestId('licence-buy-line')).toHaveCount(0);
+    expect(await text(page, 'licence-buy-terms')).toBe(ENGLISH['licence.boxTermsSee']);
+    expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy-pay', 'licence-buy-back']);
+    expect(await text(page, 'licence-buy-pay')).toBe(ENGLISH['licence.agreeSee']);
+    expect((await samsungRecord(page)).products).toEqual([]);
+  };
+
+  await test.step('Buy: the product list refused for the older terms (403), then the box', async () => {
+    await toBuy(page, remote, 'licence-buy/actions/0');
+    await box();
+    expect(statuses(LICENCE_SAMSUNG_PATH)).toEqual([403]);
+    expect(agreedSent()).toEqual([OLDER]);
+    await page.screenshot({ path: path.join(SHOTS, 'licence-samsung-terms-box.png') });
+  });
+
+  await test.step('Back: no prices, the line saying why, nothing kept; Buy again: the box again', async () => {
+    await remote.go('BACK', 'licence-buy/actions/0');
+    await expect(buy).toHaveAttribute('data-phase', 'ready');
+    await expect(buy).toHaveAttribute('data-count', '0');
+    await expect(page.getByTestId('licence-buy-line')).toHaveCount(0);
+    expect(await text(page, 'licence-buy-notice')).toBe(ENGLISH['licence.buyTerms']);
+    expect((await storedAnswers(page)).agreed?.version).toBe(OLDER);
+    await remote.go('BACK', 'licence/actions/0');
+    await remote.go('OK', 'licence-buy/actions/0');
+    await box();
+    expect(statuses(LICENCE_SAMSUNG_PATH)).toEqual([403, 403]);
+  });
+
+  await test.step('"I agree and see the prices": the terms kept as this TV\'s, the list read again with them, the prices; an offer opens the box beside the pay button', async () => {
+    await remote.press('OK');
+    await expect(buy).toHaveAttribute('data-count', '2', { timeout: 30_000 });
+    await remote.expectFocus('licence-buy/offers/1');
+    expect((await storedAnswers(page)).agreed).toMatchObject({ version: TERMS_VERSION, lang: 'en' });
+    expect(statuses(LICENCE_SAMSUNG_PATH)).toEqual([403, 403, 200]);
+    expect(agreedSent()).toEqual([OLDER, OLDER, TERMS_VERSION]);
+    expect((await samsungRecord(page)).products.map((p) => [p.country, p.checkValue])).toEqual([['US', productsKey('US')]]);
+    await expect(page.getByTestId('licence-buy-notice')).toHaveCount(0);
+    await remote.press('OK');
+    await expect(buy).toHaveAttribute('data-phase', 'agree');
+    const us = FAKE_SAMSUNG_PRICES.US!;
+    expect(await text(page, 'licence-buy-pay')).toBe(ENGLISH['licence.agreePay'].replace('{price}', await samsungPriceText(page, us.one, us.currency)));
+    await page.screenshot({ path: path.join(SHOTS, 'licence-samsung-terms-first.png') });
   });
 
   expect(errors).toEqual([]);

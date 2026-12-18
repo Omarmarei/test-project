@@ -24,7 +24,7 @@
  * says the codes work only on TVs there, and another under "It's a gift" says so for a gift.
  */
 import type { LicenceProduct } from '@lablo/protocol';
-import type { RefundLine } from '@lablo/protocol/refunds';
+import type { RefundLine, WarrantyLine } from '@lablo/protocol/refunds';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BuyApi } from '../phone/api';
@@ -43,7 +43,7 @@ import type { KeptOrder, StorageOf } from './keep';
 import { forgetOrder, keepOrder, keptOrder, purgeKept } from './keep';
 import type { BuyOffer } from './order';
 import { isHouseholdId, isOrderId } from './order';
-import { REFUND_KEYS } from './refund-keys';
+import { REFUND_KEYS, WARRANTY_KEYS } from './refund-keys';
 import '../ui/page.css';
 import './buy.css';
 
@@ -65,6 +65,8 @@ export interface BuyPageProps {
   readonly locked?: string | null;
   /** The refund line of the country the prices are for; absent: the country isn't known. */
   readonly refund?: RefundLine;
+  /** The warranty line of that country, when its law gives one (`warrantyLine`); absent or null: none. */
+  readonly warranty?: WarrantyLine | null;
   /** Support's address, for a lost code. */
   readonly contact: string;
   /** The site's footer with the legal pages' links, drawn by the server (step 89e): the legal text stays out of the page's script. */
@@ -81,7 +83,7 @@ const LINE: Readonly<Record<LicenceProduct, MessageKey>> = { one: 'buy.oneLine',
 const localStore: StorageOf = () => window.localStorage;
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function BuyPage({ lang, model, order: givenOrder, household = null, nowhere = false, paid = false, mail = false, locked = null, refund = 'unknown', contact, footer, notice = null, api: givenApi }: BuyPageProps): ReactNode {
+export function BuyPage({ lang, model, order: givenOrder, household = null, nowhere = false, paid = false, mail = false, locked = null, refund = 'unknown', warranty = null, contact, footer, notice = null, api: givenApi }: BuyPageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createBuyApi(), [givenApi]);
   // A TV's QR (step 78w4a) wins over an order: no code, no poll.
   const tv = household !== null && isHouseholdId(household) ? household : null;
@@ -331,6 +333,7 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, nowh
                 <li data-testid="buy-promise">{t('buy.promise')}</li>
                 <li data-testid="buy-tax">{t('buy.boxTax')}</li>
                 <li data-testid="buy-refund">{t(REFUND_KEYS[refund])}</li>
+                {warranty === null ? null : <li data-testid="buy-warranty">{t(WARRANTY_KEYS[warranty])}</li>}
               </ul>
               <p className="site-page__p" data-testid="buy-box-terms">
                 {t('buy.boxTerms')}{' '}

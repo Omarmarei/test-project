@@ -46,3 +46,19 @@ export function refundLine(country: string | null, at: number): RefundLine {
   const rule = refundRule(country, at);
   return rule === 'unknown' ? 'unknown' : rule === null ? 'none' : (country as keyof typeof REFUND_RULES);
 }
+
+/**
+ * Where the law gives the buyer a warranty they are told of before paying (the terms' Saudi Arabia
+ * 7: at least a year), from that day (ISO, at midnight in that country, as a rule's `from`). The
+ * TV's box and the website's box say it in a line of their own, with the number in it.
+ */
+export const WARRANTY_FROM = { SA: '2027-05-26' } as const;
+
+export type WarrantyLine = keyof typeof WARRANTY_FROM;
+
+/** The warranty line for a purchase made in `country` at `at`; null: none (no such law there, not yet, or no country). */
+export function warrantyLine(country: string | null, at: number): WarrantyLine | null {
+  if (country === null || !Object.prototype.hasOwnProperty.call(WARRANTY_FROM, country)) return null;
+  const line = country as WarrantyLine;
+  return at < Date.parse(WARRANTY_FROM[line] + DAY_STARTS) ? null : line;
+}

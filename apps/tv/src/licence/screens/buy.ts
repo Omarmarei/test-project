@@ -45,6 +45,11 @@ import { createVoucher } from './voucher';
  *   agreement and the payment in one press; Back returns to the offers. The agreement (the terms'
  *   version, the language read, when) goes with the payment start and the store's purchase; the
  *   server refuses a start without the terms now published (`agree`), and the box shows again.
+ *   The press also keeps those terms as this TV's own (`host.agree`: `tv.answers`), which Samsung's
+ *   product list carries. A TV whose kept terms are older (setup's "later", or the old terms kept)
+ *   gets no Samsung shelf (`store.agreeFirst`): the box opens first, without a price (`terms`); its
+ *   "I agree" keeps them and loads the shelf again. Refused again, the app's own terms are old:
+ *   "update Lablo" (`agree`). Cancel there: no prices, a line says why (`terms`).
  * - **OK on the box's button**, in this order (Samsung's purchase takes the household's id before there is
  *   a receipt, RELAY 74a2): a create run (`checkNow({label})`, "Make a Lablo code"'s: harmless when
  *   this TV is on its code already), the household's id, the store's purchase with it, then a
@@ -88,13 +93,16 @@ export type BuyPhase = 'loading' | 'ready' | 'agree' | 'buying' | 'paying' | 'co
  * Why a purchase didn't happen: it failed; the create was refused (step 96k1, T10) for a full code
  * or for this TV on another one; the code may no longer upgrade (step 90c2); our server didn't
  * answer the payment start; Lablo isn't offered in this country; or our server wants terms other
- * than those this TV showed (`agree`: newer ones, which an update of the app brings).
+ * than those this TV showed (`agree`: newer ones, which an update of the app brings); or the
+ * viewer left the box that shows Samsung's prices (`terms`).
  */
-export type BuyNotice = 'failed' | 'full' | 'elsewhere' | 'replaced' | 'changed' | 'no-answer' | 'not-offered' | 'agree';
+export type BuyNotice = 'failed' | 'full' | 'elsewhere' | 'replaced' | 'changed' | 'no-answer' | 'not-offered' | 'agree' | 'terms';
 /** The screen's buttons; `pay` and `back` are the box's (Task 10). */
 export type BuyAction = 'phone' | 'see' | 'voucher' | 'retry' | 'again' | 'close' | 'pay' | 'back';
-/** What the box is for (Task 10): an offer, or "Buy on your phone". */
-export type BuyChoice = StoreOffer | 'phone';
+/** What the box is for (Task 10): an offer, "Buy on your phone", or Samsung's prices (`terms`: the server wants this TV's agreement first). */
+export type BuyChoice = StoreOffer | 'phone' | 'terms';
+/** The store, and whether its last shelf was refused for this TV's kept terms (Samsung's: `checkoutStore`). */
+export type BuyStore = Store & { readonly agreeFirst?: () => boolean };
 
 /**
  * The line of a create run that didn't work (`result`): refused (`conflict`), which the server
@@ -249,6 +257,8 @@ export interface BuyHost {
    * upgrade, when the form sells it (step 90c2). `agreed`: the box's (Task 10). None: the purchase goes on without it.
    */
   paymentStart?(product?: StoreProduct, agreed?: LicenceAgreed): Promise<LicencePaymentStartResult>;
+  /** Keeps the box's agreement as this TV's own (`tv.answers`' `agreed`, Task 10). None: Samsung's shelf waits for setup's. */
+  agree?(agreed: LicenceAgreed): Promise<unknown>;
   /** The country the TV's own store is in (`null`: not known), for the refund's line where the shelf names none (LG's). */
   readonly country?: ReadonlySignal<string | null>;
 }
@@ -258,7 +268,7 @@ export interface BuyOptions {
   readonly licence: LicenceSource;
   readonly host: BuyHost;
   /** The platform's store (none: nothing to buy here). */
-  readonly store?: Store;
+  readonly store?: BuyStore;
   /** The voucher's field. */
   readonly editor: Pick<TextEditor, 'open'>;
   /**
@@ -310,6 +320,8 @@ export function createBuy(options: BuyOptions): BuyScreen {
   const chosen = signal<BuyChoice | null>(null);
   /** The chosen offer's row, or "Buy on your phone"'s button: where Back and a line return. */
   let chosenAt = 0;
+  /** The box's "I agree" for Samsung's prices was pressed: a shelf refused again for the terms is the app's own terms being old. */
+  let termsKept = false;
   let screen: Screen | null = null;
   /** Bumps with each opening: an earlier opening's shelf is dropped. */
   let loads = 0;
@@ -344,10 +356,17 @@ export function createBuy(options: BuyOptions): BuyScreen {
 
   const shelved = (mine: number, found: StoreShelf | null, owned: readonly StoreProduct[] = []): void => {
     if (mine !== loads) return;
+    // Refused for this TV's kept terms (Task 10): the box first, once; after its "I agree", "update Lablo".
+    const terms = found === null && store?.agreeFirst?.() === true;
+    if (terms && !termsKept && host.agree !== undefined) {
+      agreeTo('terms', 0);
+      return;
+    }
     batch(() => {
       // A receipt's purchase names the country: a receipt store's shelf without one is none.
       if (found === null || (found.country === null && store?.id !== PAYMENTWALL_STORE)) shelf.value = null;
       else stock(found, owned);
+      if (terms) notice.value = 'agree';
       phase.value = 'ready';
     });
     if (offers().length > 0) show('offers', focusedOffer(offers(), licence.view.peek()));
@@ -544,15 +563,28 @@ export function createBuy(options: BuyOptions): BuyScreen {
   const unchoose = (): void => {
     const choice = chosen.peek();
     if (choice === 'phone') phoneBack(null, chosenAt);
+    else if (choice === 'terms') phoneBack('terms', 0);
     else back(null, chosenAt);
   };
 
-  /** The box's button: what the buyer agreed to, as the server keeps it, and the payment. */
+  /**
+   * The box's button: what the buyer agreed to, kept as this TV's own and as the server keeps it,
+   * and the payment; for Samsung's prices (`terms`), the shelf loaded again once they are kept.
+   */
   const pay = (): void => {
     const choice = chosen.peek();
     if (choice === null || phase.peek() !== 'agree') return;
     const agreed: LicenceAgreed = { version: TERMS_VERSION, lang: pageLang(host.lang === undefined ? 'en' : host.lang()), at: Date.now() };
-    if (choice === 'phone') void buyOnPhone(chosenAt, agreed);
+    const kept = host.agree === undefined ? Promise.resolve() : host.agree(agreed).catch((error: unknown) => console.warn('The agreement was not kept', error));
+    if (choice === 'terms') {
+      termsKept = true;
+      batch(() => {
+        chosen.value = null;
+        phase.value = 'loading';
+      });
+      show('actions', 0);
+      void kept.then(load);
+    } else if (choice === 'phone') void buyOnPhone(chosenAt, agreed);
     else void buy(choice, chosenAt, agreed);
   };
 

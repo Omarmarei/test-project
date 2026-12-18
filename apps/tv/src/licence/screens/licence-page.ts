@@ -1,11 +1,11 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { batch, signal } from '@preact/signals';
 import type { LicenceAgreed, LicenceResult } from '@lablo/data/client';
-import type { LifecycleEvent, Store, StoreProduct } from '@lablo/platform-api';
+import type { LifecycleEvent, StoreProduct } from '@lablo/platform-api';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
 import type { PairTimers } from '../../pairing/pair-state';
 import type { LicenceAsk, LicenceView } from '../licence-schedule';
-import type { BuyScreen } from './buy';
+import type { BuyScreen, BuyStore } from './buy';
 import { buyable, createBuy } from './buy';
 import type { HouseholdHost, HouseholdMaking } from './household';
 import { LICENCE_CODE_SCREEN, householdActions, seatLabel } from './household';
@@ -79,7 +79,7 @@ export interface LicencePageOptions {
   /** The app's hidden and shown (step 73b2a: the link screen's poll stops while hidden; step 73b2b2: "Add a TV"'s too). */
   readonly lifecycle?: (listener: (event: LifecycleEvent) => void) => () => void;
   /** The platform's store, for the Buy screen (step 74a3; none: it says so, and takes vouchers). */
-  readonly store?: Store;
+  readonly store?: BuyStore;
   /** Opens "Allow this TV's ID" (step 96y: allow.ts); none: no such button. */
   readonly allow?: () => void;
   /** Your TVs' sync row: its clock and redraws (step 80f3; default `Date.now` and `setTimeout`). */
@@ -324,6 +324,8 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
             // The TV about to pay at Paymentwall, which the One covers (step 90b1); the upgrade's
             // start, which the server may refuse (step 90c2).
             ...(host.paymentStart === undefined ? {} : { paymentStart: (product?: StoreProduct, agreed?: LicenceAgreed) => host.paymentStart!(product, agreed) }),
+            // The box's agreement kept as this TV's (Task 10).
+            ...(host.agree === undefined ? {} : { agree: (agreed: LicenceAgreed) => host.agree!(agreed) }),
             ...(host.country === undefined ? {} : { country: host.country }),
           },
           store: options.store,
