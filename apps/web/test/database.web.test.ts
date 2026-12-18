@@ -78,6 +78,7 @@ describe('the tables', () => {
       'BuyerMail',
       'BuyerReminder',
       'ConfigRelease',
+      'ConsentProof',
       'DailyStat',
       'DiagReport',
       'Household',
@@ -137,7 +138,9 @@ describe('the tables', () => {
     // blocklist that acts on it keeps only salted hashes. The table holds nothing else that names
     // a host or a person.
     expect(rows.filter((row) => row.table_name === 'Takedown').map((row) => row.column_name).sort()).toStrictEqual(['action', 'createdAt', 'host', 'id', 'receivedOn', 'reference', 'requester', 'ruleId']);
-    expect(rows.filter((row) => forbiddenColumn(row.column_name)).map((row) => `${row.table_name}.${row.column_name}`).sort()).toStrictEqual(['BuyerMail.email', 'Subscriber.email', 'Takedown.host']);
+    // The proof of an address's yes (legal task 12) keeps the address as a keyed hash only: no address, as `BuyerReminder.recipientHash`.
+    expect(rows.filter((row) => row.table_name === 'ConsentProof').map((row) => row.column_name).sort()).toStrictEqual(['confirmedAt', 'emailHash', 'id', 'lang', 'stoppedAt']);
+    expect(rows.filter((row) => forbiddenColumn(row.column_name)).map((row) => `${row.table_name}.${row.column_name}`).sort()).toStrictEqual(['BuyerMail.email', 'ConsentProof.emailHash', 'Subscriber.email', 'Takedown.host']);
   });
 
   it('keep a secret only as its hash: no tvId, secret, auth, token, receipt or code as it was sent', async () => {
@@ -178,6 +181,8 @@ describe('the tables', () => {
     expect(columns('PaymentIssue')).toStrictEqual(['id', 'kind', 'store', 'refHash', 'householdId', 'tvIdHash', 'at', 'amount', 'currency'].sort());
     expect(columns('TvCountry')).toStrictEqual(['tvIdHash', 'country', 'firstSeen', 'lastSeen', 'checks'].sort());
     expect(columns('TermsAgreement')).toStrictEqual(['tvIdHash', 'kind', 'version', 'lang', 'agreedAt', 'receivedAt', 'country', 'storeCountry'].sort());
+    // Legal task 12: a keyed hash, never the address.
+    expect(columns('ConsentProof')).toStrictEqual(['id', 'emailHash', 'lang', 'confirmedAt', 'stoppedAt'].sort());
     expect(columns('Seat')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'labelNonce', 'labelCt', 'addedAt', 'seenAt'].sort());
     // `coveredTvIdHash` from step 90b1 (decision 20): the TV a One covers; `PaymentStart` names it where the payment can't.
     // Step 94e: what the buyer paid (when the store says), its US dollar value, and the country of the request that set the price.
@@ -561,6 +566,13 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
     expect(await client.termsAgreement.count({ where: { tvIdHash: hash('y') } })).toBe(3);
     await client.trial.delete({ where: { tvIdHash: hash('y') } });
     expect(await client.termsAgreement.count({ where: { tvIdHash: hash('y') } })).toBe(0);
+  });
+
+  it('keep the proof of an address’s yes in a known language only (legal task 12)', async () => {
+    const ROW = 'INSERT INTO "ConsentProof" ("emailHash", "lang", "confirmedAt", "stoppedAt") VALUES ($1, $2, now(), now())';
+    expect(await refusal(ROW, [hash('e'), 'de'])).toStrictEqual({ code: '23514', constraint: 'ConsentProof_lang' });
+    for (const lang of ['en', 'ar', 'fr', 'es']) expect(await refusal(ROW, [hash('e'), lang]), lang).toStrictEqual({});
+    await client.consentProof.deleteMany({});
   });
 
   it('keep the terms of a purchase as a day with its time, both or neither, and a state or province only in the US and Canada', async () => {

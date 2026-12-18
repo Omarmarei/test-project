@@ -656,6 +656,21 @@ model Subscriber {
   @@index([createdAt])
 }
 
+/// The proof that an address for email updates had said yes (legal task 12): written when its
+/// `Subscriber` row goes after a confirmation (the stop link, or the daily job's end), kept 3 years
+/// after `stoppedAt`. No address: its keyed hash (`server/mail-token.ts`, label `consent-proof`).
+model ConsentProof {
+  id          BigInt   @id @default(autoincrement())
+  /// b64url(HMAC-SHA256(LABLO_MAIL_SECRET, "consent-proof:" + email)).
+  emailHash   String
+  /// The language its mails were in (CHECK `ConsentProof_lang`).
+  lang        String
+  confirmedAt DateTime
+  stoppedAt   DateTime
+  @@index([emailHash])
+  @@index([stoppedAt])
+}
+
 /// A buyer's email, given by choice (decision 16, RELAY step 87): the code by mail after paying,
 /// reminders before a pass ends, and "Lost your code?". Exactly one owner (CHECK
 /// `BuyerMail_one_owner`): a website order (its buy page's box), or a household (a TV-store buyer,

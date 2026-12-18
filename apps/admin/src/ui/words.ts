@@ -264,7 +264,7 @@ export const WORDS = {
   retention: {
     heading: 'Retention proof',
     help: (slackHours: number): string =>
-      `Each time limit the privacy text promises, read now. The daily job deletes what is past each one (most routes do too, as they go), so a row may outlive its limit by up to ${slackHours} hours until the next run; a row older than that is counted under “Past”, and its line is red (0 expected). Print the page to keep it with its date.`,
+      `Each time limit the privacy text promises, read now. The daily job deletes what is past each one (most routes do too, as they go), so a row may outlive its limit by up to ${slackHours} hours until the next run; a row older than that is counted under “Past”, and its line is red (0 expected). A line the daily job only counts (it deletes nothing there until the owner says yes) is never red: its last run says what it would have deleted. Print the page to keep it with its date.`,
     asOf: (at: string): string => `As of ${at}.`,
     runNever: 'Daily job: it has never run.',
     run: (started: string, ok: boolean | null): string => `Daily job: last run ${started}, ${ok === true ? 'ended well' : ok === false ? 'failed' : 'never ended'}.`,
@@ -281,8 +281,20 @@ export const WORDS = {
       subscribers: 'Email updates never confirmed',
       pairs: 'Phone pairings',
       'remote-codes': 'The phone remote’s typed codes',
+      trials: 'A TV’s record and its agreements (after its last check; not while a licence, a seat or a block names it)',
+      'vpn-seen': 'The day a TV’s address was on the VPN list',
+      'countries-next': 'A TV’s countries, the next text’s 90 days',
+      households: 'A Lablo code with no licence (after its last TV was seen)',
+      'payment-starts': 'Payments started and not finished',
+      'payment-issues': 'Notes about payments that went wrong',
+      'order-emails': 'The email of an order never paid',
+      'voucher-seals': 'The sealed copy of a used code for one use (after its use)',
+      'subscribers-confirmed': 'Email updates, confirmed (after the yes)',
+      'consent-proofs': 'Proofs of an email update’s yes (after it stopped)',
     } as Readonly<Record<string, string>>,
     swept: (route: boolean): string => (route ? 'the daily job and the route' : 'the daily job'),
+    counting: 'nothing yet: the daily job counts it until the owner says yes',
+    wouldDelete: (rows: number): string => `would have deleted ${rows}`,
     duration: (ms: number): string => (ms < 2 * 3_600_000 ? `${Math.round(ms / 60_000)} min` : ms < 2 * 86_400_000 ? `${Math.round(ms / 3_600_000)} h` : `${Math.floor(ms / 86_400_000)} days`),
     none: '-',
     notesHeading: 'Kept elsewhere, or checked when used',
@@ -291,7 +303,7 @@ export const WORDS = {
       `“Lost your code?” links work once, for ${hours} hours, checked when used. Working now: ${live}. Dead ones whose hash is kept until the next link or a reissue (they never work): ${dead}.`,
     relay: 'The phone remote’s sessions: nothing sent is stored. The relay keeps, for each live room, when it ends and hashes of its keys, and for each address, as a keyed hash, its rooms and the day’s use.',
     paymentStarts: (rows: number, oldest: string): string =>
-      `Payment starts (one a household: the price signed into its latest QR order or LG form, and its country): ${rows}${rows === 0 ? '' : `, the oldest ${oldest} old`}. Kept with the licence record, and erased with it.`,
+      `Payment starts (one a household: the price signed into its latest QR order or LG form, and its country): ${rows}${rows === 0 ? '' : `, the oldest ${oldest} old`}. Erased with the licence record. Its 30 days (the line above) are only counted until the owner says yes.`,
   },
   home: {
     healthHeading: 'Health',

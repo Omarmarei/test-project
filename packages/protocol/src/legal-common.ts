@@ -44,6 +44,30 @@ export const LEGAL_CONTACT = 'info@lablo.net';
  */
 export const RETENTION_DAYS = { backup: 180, telemetry: 90, report: 30, sync: 180, country: 365 } as const;
 
+/**
+ * The shorter limits the next privacy text states (legal task 12), beside the ones above: until the
+ * owner's yes to the daily job's deletes, `RETENTION_DAYS.country` still drives the check's own
+ * delete and the live text, the unpaid order's address goes with its order (30 days), and the buy
+ * page keeps a code 30 days (apps/web's `KEPT_FOR_MS`). The PR after that yes moves these into
+ * `RETENTION_DAYS` and the texts together.
+ */
+export const RETENTION_NEXT = { country: 90, orderEmail: 7, browserCode: 7 } as const;
+
+/**
+ * The end dates of the records that had none (legal task 12), in days: the daily job's end sweeps
+ * (apps/web's `record-ends.ts`) count what each would delete and delete nothing until the owner's
+ * yes. A month is counted short (24 months = 730 days): a limit is the longest a record stays.
+ * - `trial`: a TV's record and its agreements, after its last check (else its first);
+ * - `vpnSeen`: the day its address was on the VPN list (the date is emptied, the row stays);
+ * - `household`: a Lablo Code with no licence, after its last TV was seen;
+ * - `paymentStart`, `paymentIssue`: a payment started and not finished, a note about one that went wrong;
+ * - `voucherSeal`: the sealed copy of a code for one use, after that use;
+ * - `subscriber`: an address for email updates, after it was confirmed;
+ * - `consentProof`: the proof of that yes, after the updates stopped;
+ * - `takedown`: the sender of a notice and their reference (built after the owner's yes).
+ */
+export const RECORD_END_DAYS = { trial: 730, vpnSeen: 90, household: 730, paymentStart: 30, paymentIssue: 365, voucherSeal: 90, subscriber: 730, consentProof: 1095, takedown: 1095 } as const;
+
 /** How long an email address that was never confirmed is kept, in hours (RELAY step 83c; the server's `SUBSCRIBE_CONFIRM_MS`). */
 export const EMAIL_CONFIRM_HOURS = 48;
 

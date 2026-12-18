@@ -1119,10 +1119,16 @@ test('app health over a day picked, the retention proof, and the VAT export (ste
   await mainRows(
     `INSERT INTO "Subscriber" ("id", "email", "lang", "confirmTokenHash", "createdAt") VALUES ('s${'5b'.repeat(16)}', 'walk94f5@example.com', 'en', 'walk94f5-token-hash', now() - interval '5 days') RETURNING "id"`,
   );
+  // Legal task 12: a payment start 40 days old is past its 30 days, but the daily job only counts that rule until the owner's yes: never red.
+  await mainRows(`INSERT INTO "PaymentStart" ("householdId", "tvIdHash", "createdAt") VALUES ('walk94f5-household', 'walk94f5-tv', now() - interval '40 days') RETURNING "householdId"`);
   await page.goto('/');
   await page.getByTestId('to-retention').click();
   await expect(page).toHaveURL(/\/retention$/);
-  await expect(page.getByTestId('retention-rules').locator('tbody tr')).toHaveCount(11);
+  await expect(page.getByTestId('retention-rules').locator('tbody tr')).toHaveCount(21);
+  await expect(page.getByTestId('retention-payment-starts-past')).toHaveText('1');
+  await expect(page.getByTestId('retention-payment-starts')).toHaveAttribute('data-red', 'no');
+  await expect(page.getByTestId('retention-payment-starts')).not.toHaveCSS('color', 'rgb(179, 38, 30)');
+  await expect(page.getByTestId('retention-payment-starts')).toContainText('the daily job counts it until the owner says yes');
   await expect(page.getByTestId('retention-run')).toBeVisible();
   await expect(page.getByTestId('retention-lost-links')).toContainText('for 24 hours');
   await expect(page.getByTestId('retention-subscribers')).toHaveAttribute('data-red', 'yes');

@@ -1170,7 +1170,7 @@ store. Step 71a makes the tables; the routes come in step 71b, so nothing writes
 
 | Table | Holds | Notes |
 |---|---|---|
-| `Trial` | `tvIdHash`, `secretHash`, `platform`, `firstSeen`, `lockFrom` | One row per TV, kept for good (a deleted row would start that TV's trial again). `lockFrom` is the lock-on date, written once. |
+| `Trial` | `tvIdHash`, `secretHash`, `platform`, `firstSeen`, `lockFrom` | One row per TV, kept 24 months after its last check, and longer while a licence, a seat or a block names it (a deleted row would start that TV's trial again; the daily job's end sweeps only count until the owner's yes, `record-ends.ts`). `lockFrom` is the lock-on date, written once. |
 | `Household` | `id`, `authHash`, `createdAt` | `id` is the `householdId` the TV sends. |
 | `Seat` | `id`, `householdId`, `tvIdHash`, `labelNonce`, `labelCt`, `addedAt`, `seenAt` | A TV sits in one household (`tvIdHash` unique). The label is sealed on the TV. |
 | `Licence` | `id`, `householdId` or `tvIdHash`, `kind`, `until`, `store`, `receiptHash`, `voucherHash`, `refundedAt`, `createdAt` | One owner. `(store, receiptHash)` unique. |

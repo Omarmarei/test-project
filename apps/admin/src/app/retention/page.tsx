@@ -8,9 +8,13 @@ import { WORDS } from '../../ui/words';
 const words = WORDS.retention;
 const age = (ms: number | null): string => (ms === null ? words.none : words.duration(ms));
 
-/** One rule's row, red (the alert colour, `admin-warning`) when rows are past its limit by more than the slack. */
+/**
+ * One rule's row, red (the alert colour, `admin-warning`) when rows are past its limit by more than
+ * the slack; never for a rule the daily job only counts (legal task 12), whose last run says what it
+ * would have deleted.
+ */
 function Rule({ line }: { readonly line: RetentionLine }) {
-  const red = line.past > 0;
+  const red = line.past > 0 && !line.counting;
   return (
     <tr className={red ? 'admin-warning' : undefined} data-testid={`retention-${line.id}`} data-red={red ? 'yes' : 'no'}>
       <td>{words.rules[line.id] ?? line.id}</td>
@@ -19,8 +23,8 @@ function Rule({ line }: { readonly line: RetentionLine }) {
       <td>{line.rows}</td>
       <td>{age(line.oldestMs)}</td>
       <td data-testid={`retention-${line.id}-past`}>{line.past}</td>
-      <td>{line.went === null ? words.none : line.went}</td>
-      <td>{words.swept(line.route)}</td>
+      <td data-testid={`retention-${line.id}-went`}>{line.counting ? (line.would === null ? words.none : words.wouldDelete(line.would)) : line.went === null ? words.none : line.went}</td>
+      <td>{line.counting ? words.counting : words.swept(line.route)}</td>
     </tr>
   );
 }
@@ -66,7 +70,7 @@ export default async function RetentionPage() {
         <li>{words.phoneFile}</li>
         <li data-testid="retention-lost-links">{words.lostLinks(Math.round(facts.lostLinks.limitMs / 3_600_000), facts.lostLinks.live, facts.lostLinks.dead)}</li>
         <li>{words.relay}</li>
-        <li data-testid="retention-payment-starts">{words.paymentStarts(facts.paymentStarts.rows, age(facts.paymentStarts.oldestMs))}</li>
+        <li data-testid="retention-payment-starts-note">{words.paymentStarts(facts.paymentStarts.rows, age(facts.paymentStarts.oldestMs))}</li>
       </ul>
     </main>
   );
