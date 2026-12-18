@@ -1078,3 +1078,59 @@ html[data-large-text='on'] .settings__row > .settings__hint {
   width: 960px;
   margin-left: 360px;
 }
+
+/* "Your data" (legal run, Task 11): what is kept on the left, the buttons and the address on the right. */
+.your-data__body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.your-data__kept {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.your-data__side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+  width: 680px;
+  margin-left: var(--space-6);
+}
+
+.your-data__side > * + * {
+  margin-top: var(--space-4);
+}
+
+.your-data__heading {
+  margin: var(--space-4) 0 var(--space-2);
+  color: var(--color-text);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: 600;
+}
+
+.your-data__text {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  text-align: left;
+}
+
+.your-data__lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.your-data__done {
+  margin-top: var(--space-4);
+}
+
+.your-data__done .your-data__text {
+  color: var(--color-text);
+}

@@ -3,6 +3,7 @@ import { backupCodeText, householdKeys, licenceKeys, newBoxKeyPair, openHousehol
 import { LICENCE_DEV_SEED_LABEL, SAMSUNG_LIST_PAGES_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, licenceRefundRequestSchema, paymentStartRequestSchema, purchaseRequestSchema, samsungListRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
 import type { SealedPayloadWire } from '@lablo/protocol/pairing';
 import { sealedPayloadSchema } from '@lablo/protocol/pairing';
+import { tvDataRequestSchema } from '@lablo/protocol/tv-data';
 import { tvIdLabel } from '@lablo/protocol/tv-id';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BACKUP_MASTER_KEY, secretCheck } from './backup-master';
@@ -22,6 +23,7 @@ import {
   LICENCE_TOKEN_KEY,
   LICENCE_USED_KEY,
   LicenceService,
+  TV_DATA_ANSWER_MAX_BYTES,
   licenceHandlers,
 } from './licence-service';
 import type { RpcPort } from './rpc';
@@ -2288,6 +2290,110 @@ describe('LicenceService: the money asked back', () => {
     await expect(t.service.run({ ...REQUEST, refund: 'yes' as unknown as boolean })).rejects.toThrow(TypeError);
     expect((await t.service.run({ ...REQUEST, refund: true, policy: null })).failure).toBe('refused');
     expect(t.sent).toEqual([]);
+  });
+});
+
+describe('LicenceService: "Your data" (legal run, Task 11)', () => {
+  const KEPT_KEY = fakeHouseholdKey(CODES[0]!);
+  const kept = { code: CODES[0], key: toBase64Url(KEPT_KEY) };
+  const master = { source: 'seed', master: toBase64Url(SEED) };
+  const HOUSEHOLD = householdKeys(KEPT_KEY);
+  const PAGE = '/data/dkz3x1~' + 'A'.repeat(43) + '~' + 'B'.repeat(43) + '.' + 'C'.repeat(43);
+  const row = { platform: 'webos', firstSeen: T0, lockFrom: null, lockCountry: null, noTrial: false, blockedAt: null, lastCheckAt: T0, lastAppVersion: '1.2.0', country: 'AE', storeCountry: null, vpnSeenAt: null, failedCodes: 0, failedTryAt: null };
+  const country = (code: string) => ({ country: code, firstSeen: T0, lastSeen: T0, checks: 3 });
+  const licence = { id: 'L1', kind: 'home', store: 'web', until: null, createdAt: T0, refundedAt: null, amount: '24.99', currency: 'USD', usd: '24.99', country: 'AE', region: null, channel: null, termsVersion: '2026-12-16', agreedAt: T0, of: 'household' };
+  const agreement = { kind: 'agreed', version: '2026-12-16', lang: 'en', agreedAt: T0, receivedAt: T0, country: 'AE', storeCountry: null };
+  const home = { createdAt: T0, tvs: 2, syncCopies: 3, mails: 1, paymentStarted: null };
+  const held = (countries = [country('AE'), country('SA')], household: unknown = home) => ({ tv: row, countries, seat: { seat: 'S', addedAt: T0, seenAt: T0, labelSealed: true }, licences: [licence], agreements: [agreement], household });
+  const answer = (body: unknown): FakeResponse => ({ body: JSON.stringify(body) });
+
+  async function ready(respond: () => FakeResponse | 'offline', household: unknown = kept, withMaster = true) {
+    const t = setup({ respond });
+    if (withMaster) await put(t.factory, LICENCE_MASTER_KEY, master);
+    if (household !== null) await put(t.factory, LICENCE_HOUSEHOLD_KEY, household);
+    return t;
+  }
+
+  it('posts exactly the TV’s two fields, and the kept household’s two when there is one, to `/v1/tv/data`; answers the counts and the page', async () => {
+    const t = await ready(() => answer({ held: held(), page: PAGE }));
+    expect(await t.service.data({ base: BASE })).toEqual({ ok: true, held: { tv: true, countries: 2, seat: true, licences: 1, agreements: 1, household: { tvs: 2, syncCopies: 3, mails: 1 } }, page: PAGE });
+    expect(t.sent.map((s) => [s.url, s.method, s.headers])).toEqual([[BASE + '/v1/tv/data', 'POST', { 'content-type': 'application/json' }]]);
+    const body = JSON.parse(t.sent[0]!.body!) as Record<string, unknown>;
+    expect(body).toEqual({ tvId: SEED_KEYS.tvId, secret: SEED_KEYS.secret, householdId: HOUSEHOLD.householdId, auth: HOUSEHOLD.auth });
+    expect(Object.keys(body)).toEqual(['tvId', 'secret', 'householdId', 'auth']);
+    expect(tvDataRequestSchema.safeParse(body).success).toBe(true);
+    expect(t.sent[0]!.body).not.toContain(CODES[0]!);
+    // No code kept: the TV's two fields alone, and a TV that never checked is counted as such.
+    const n = await ready(() => answer({ held: { tv: null, countries: [], seat: null, licences: [], agreements: [], household: null }, page: null }), null);
+    expect(await n.service.data({ base: BASE })).toEqual({ ok: true, held: { tv: false, countries: 0, seat: false, licences: 0, agreements: 0, household: null }, page: null });
+    const alone = JSON.parse(n.sent[0]!.body!) as Record<string, unknown>;
+    expect(Object.keys(alone)).toEqual(['tvId', 'secret']);
+    expect(tvDataRequestSchema.safeParse(alone).success).toBe(true);
+  });
+
+  it('no TV key kept: nothing sent, nothing held with us; the erase likewise keeps nothing', async () => {
+    const t = await ready(() => answer({ held: held(), page: PAGE }), kept, false);
+    expect(await t.service.data({ base: BASE })).toEqual({ ok: true, held: null, page: null });
+    expect(await t.service.erase({ base: BASE })).toEqual({ ok: true, kept: [] });
+    expect(t.sent).toEqual([]);
+    await expect(t.service.data({ base: BASE + '/v1' })).rejects.toThrow(TypeError);
+    await expect(t.service.erase({ base: 'file://x' })).rejects.toThrow(TypeError);
+  });
+
+  it('reads an answer longer than the licence’s (many countries) up to its own limit; past it, `too-large`', async () => {
+    const many: ReturnType<typeof country>[] = [];
+    for (let i = 0; i < 100; i++) many.push(country(String.fromCharCode(65 + (i % 26)) + String.fromCharCode(65 + Math.floor(i / 26))));
+    const long = JSON.stringify({ held: held(many), page: PAGE });
+    expect(long.length).toBeGreaterThan(LICENCE_ANSWER_MAX_BYTES);
+    expect(long.length).toBeLessThan(TV_DATA_ANSWER_MAX_BYTES);
+    const t = await ready(() => ({ body: long }));
+    expect(await t.service.data({ base: BASE })).toMatchObject({ ok: true, held: { countries: 100 } });
+    const huge = await ready(() => ({ body: '{"pad":"' + 'x'.repeat(TV_DATA_ANSWER_MAX_BYTES) + '"}' }));
+    expect(await huge.service.data({ base: BASE })).toEqual({ ok: false, failure: 'too-large' });
+  });
+
+  it('an answer that isn’t one is `status`: a page that isn’t the server’s, a count that isn’t one, a list that isn’t one', async () => {
+    const bad: unknown[] = [
+      { held: held(), page: 'https://elsewhere.example/data/x' },
+      { held: held(), page: PAGE + 'x' },
+      { held: held(), page: '/data/' + PAGE },
+      { held: held(), page: 3 },
+      { held: held([], { ...home, tvs: -1 }), page: PAGE },
+      { held: held([], { ...home, mails: 1.5 }), page: PAGE },
+      { held: held([], { ...home, syncCopies: '3' }), page: PAGE },
+      { held: { ...held(), countries: {} }, page: PAGE },
+      { held: { ...held(), licences: null }, page: PAGE },
+      { held: { ...held(), agreements: 'none' }, page: PAGE },
+      { held: { ...held(), tv: [] }, page: PAGE },
+      { held: { ...held(), seat: 'S' }, page: PAGE },
+      { held: null, page: PAGE },
+      [],
+      'held',
+    ];
+    for (const body of bad) {
+      const t = await ready(() => answer(body));
+      expect(await t.service.data({ base: BASE }), JSON.stringify(body)).toEqual({ ok: false, failure: 'status' });
+    }
+  });
+
+  it('erases at `/v1/tv/erase` with the same fields; answers what stayed, `blocked` for the panel’s block, `status` for an answer that isn’t one', async () => {
+    const t = await ready(() => answer({ kept: ['trial-used', 'agreement', 'seat'] }));
+    expect(await t.service.erase({ base: BASE })).toEqual({ ok: true, kept: ['trial-used', 'agreement', 'seat'] });
+    expect(t.sent.map((s) => s.url)).toEqual([BASE + '/v1/tv/erase']);
+    const body = JSON.parse(t.sent[0]!.body!) as Record<string, unknown>;
+    expect(body).toEqual({ tvId: SEED_KEYS.tvId, secret: SEED_KEYS.secret, householdId: HOUSEHOLD.householdId, auth: HOUSEHOLD.auth });
+    expect(tvDataRequestSchema.safeParse(body).success).toBe(true);
+    const blocked = await ready(() => ({ status: 403, body: JSON.stringify({ error: 'blocked' }) }));
+    expect(await blocked.service.erase({ base: BASE })).toEqual({ ok: false, failure: 'blocked' });
+    expect(await blocked.service.data({ base: BASE })).toEqual({ ok: false, failure: 'blocked' });
+    for (const odd of [{ kept: ['everything'] }, { kept: 'seat' }, {}]) {
+      const o = await ready(() => answer(odd));
+      expect(await o.service.erase({ base: BASE }), JSON.stringify(odd)).toEqual({ ok: false, failure: 'status' });
+    }
+    const off = await ready(() => 'offline');
+    expect(await off.service.erase({ base: BASE })).toEqual({ ok: false, failure: 'network' });
+    const rate = await ready(() => ({ status: 429 }));
+    expect(await rate.service.data({ base: BASE })).toEqual({ ok: false, failure: 'rate' });
   });
 });
 

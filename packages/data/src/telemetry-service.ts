@@ -103,6 +103,13 @@ export type TelemetrySendResult =
   /** No connection, the time limit, or another status (`null` without one): every event is kept. */
   | { readonly state: 'failed'; readonly failure: 'network' | 'timeout' | 'status'; readonly status: number | null; readonly queued: number };
 
+/**
+ * The usage reports' erase ("Your data", legal run, Task 11): `erased` when the server answered 204
+ * or no number is kept (nothing sent), and the number, the queue and the funnel are gone here, so
+ * the next report starts a new number; else why not, with everything kept.
+ */
+export type TelemetryEraseResult = { readonly state: 'erased' } | { readonly state: 'failed'; readonly failure: 'network' | 'timeout' | 'status'; readonly status: number | null };
+
 export interface TelemetryServiceOptions {
   openDb: () => Promise<IDBDatabase>;
   transport: ByteTransport;
@@ -395,18 +402,35 @@ class TelemetryService {
     this.random = options.random ?? ((length) => crypto.getRandomValues(new Uint8Array(length)));
   }
 
+  /** Erases this install's usage reports on the server, by its number alone; see `TelemetryEraseResult`. */
+  async erase(request: { readonly base: string }): Promise<TelemetryEraseResult> {
+    if (typeof request.base !== 'string' || !/^https?:\/\/[^/?#]+$/.test(request.base)) throw new TypeError("An erase's base is the API's http(s) origin");
+    const db = await this.options.openDb();
+    try {
+      let id: unknown;
+      try {
+        id = await getValue<unknown>(db, STORE.kv, TELEMETRY_ID_KEY);
+      } catch {
+        id = undefined;
+      }
+      if (typeof id === 'string' && INSTALL_ID.test(id)) {
+        // (The number is checked: no escaping.)
+        const answer = await this.post(request.base + '/v1/telemetry/erase', '{"installId":"' + id + '"}');
+        if ('failure' in answer) return { state: 'failed', failure: answer.failure, status: null };
+        if (answer.status !== 204) return { state: 'failed', failure: 'status', status: answer.status };
+      }
+      await forgetInstall(db);
+      return { state: 'erased' };
+    } finally {
+      db.close();
+    }
+  }
+
   async send(request: TelemetrySendRequest): Promise<TelemetrySendResult> {
     const db = await this.options.openDb();
     try {
       if (!(await reportsOn(db))) {
-        await transact(db, STORE.kv, 'readwrite', (tx) => {
-          const kv = tx.objectStore(STORE.kv);
-          kv.delete(TELEMETRY_QUEUE_KEY);
-          kv.delete(TELEMETRY_ID_KEY);
-          kv.delete(TELEMETRY_ID_AT_KEY);
-          kv.delete(TELEMETRY_CAPABILITY_KEY);
-          kv.delete(TELEMETRY_FUNNEL_KEY);
-        });
+        await forgetInstall(db);
         return { state: 'off' };
       }
       const doc = await storedProfileDoc(db);
@@ -611,11 +635,24 @@ class TelemetryService {
   }
 }
 
-/** The telemetry worker's RPC methods: `send`, and `report` (step 33d2). */
+/** Forgets this install: its number, the queue and the funnel (the next send starts a new number). */
+function forgetInstall(db: IDBDatabase): Promise<void> {
+  return transact(db, STORE.kv, 'readwrite', (tx) => {
+    const kv = tx.objectStore(STORE.kv);
+    kv.delete(TELEMETRY_QUEUE_KEY);
+    kv.delete(TELEMETRY_ID_KEY);
+    kv.delete(TELEMETRY_ID_AT_KEY);
+    kv.delete(TELEMETRY_CAPABILITY_KEY);
+    kv.delete(TELEMETRY_FUNNEL_KEY);
+  });
+}
+
+/** The telemetry worker's RPC methods: `send`, `report` (step 33d2), and `erase` ("Your data", legal run, Task 11). */
 export function telemetryHandlers(options: TelemetryServiceOptions) {
   const service = new TelemetryService(options);
   return {
     send: (request: TelemetrySendRequest): Promise<TelemetrySendResult> => service.send(request),
     report: (request: DiagSendRequest): Promise<DiagSendResult> => service.report(request),
+    erase: (request: { readonly base: string }): Promise<TelemetryEraseResult> => service.erase(request),
   };
 }

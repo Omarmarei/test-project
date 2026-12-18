@@ -168,6 +168,10 @@ import type {
   UnlockAnswer,
   ViewerAnswer,
   TelemetrySendResult,
+  TelemetryEraseResult,
+  LicenceDataRequest,
+  LicenceDataResult,
+  LicenceEraseResult,
   ExtrasClient,
   GuideScanRequest,
   GuideScanResult,
@@ -1103,6 +1107,22 @@ export class DataEngine {
     const start = this.options.startLicenceWorker;
     if (start === undefined) return Promise.reject(new Error('This data engine has no licence worker'));
     return this.withWorker('licence', start, createLicenceClient, (client) => client.call('remove', request));
+  }
+
+  /**
+   * "Your data" (legal run, Task 11), each in a worker of its own: `data`, what the server keeps
+   * about this TV, counted, and the page's address, and `erase`, its erase, from a licence worker;
+   * `reports`, the usage reports' erase by the install's number alone, from a telemetry worker.
+   * One method for the three: main.js is at its budget.
+   */
+  yourData(what: 'data', request: LicenceDataRequest): Promise<LicenceDataResult>;
+  yourData(what: 'erase', request: LicenceDataRequest): Promise<LicenceEraseResult>;
+  yourData(what: 'reports', request: LicenceDataRequest): Promise<TelemetryEraseResult>;
+  yourData(what: 'data' | 'erase' | 'reports', request: LicenceDataRequest): Promise<LicenceDataResult | LicenceEraseResult | TelemetryEraseResult> {
+    const reports = what === 'reports';
+    const start = reports ? this.options.startTelemetryWorker : this.options.startLicenceWorker;
+    if (start === undefined) return Promise.reject(new Error('This data engine has no worker for ' + what));
+    return reports ? this.withWorker('telemetry', start, createTelemetryClient, (client) => client.call('erase', request)) : this.withWorker('licence', start, createLicenceClient, (client) => client.call(what, request));
   }
 
   /** Sends the kept Lablo code to a new TV's link code (step 73b2b2: "Add a TV"), in a licence worker of its own. */

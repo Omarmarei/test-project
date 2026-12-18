@@ -14,7 +14,7 @@
  * and addresses a row by its id: a new row, or a new order, moves no test.
  */
 
-export type SettingsItem = 'sources' | 'guides' | 'groups' | 'channels' | 'reminders' | 'follows' | 'prayer' | 'parental' | 'viewerList' | 'player' | 'appearance' | 'language' | 'remote' | 'helpers' | 'backup' | 'telemetry' | 'connection' | 'report' | 'help' | 'about' | 'licence' | 'viewers';
+export type SettingsItem = 'sources' | 'guides' | 'groups' | 'channels' | 'reminders' | 'follows' | 'prayer' | 'parental' | 'viewerList' | 'player' | 'appearance' | 'language' | 'remote' | 'helpers' | 'backup' | 'telemetry' | 'connection' | 'report' | 'help' | 'about' | 'licence' | 'viewers' | 'yourData';
 
 /** A section's id: its heading is `settings.section.<id>`. */
 export type SettingsSection = 'channels' | 'watching' | 'family' | 'extras' | 'help' | 'tv';
@@ -25,7 +25,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<{ readonly id: SettingsSection; re
   { id: 'family', items: ['viewerList', 'viewers', 'parental'] },
   { id: 'extras', items: ['reminders', 'follows', 'prayer', 'remote', 'helpers'] },
   { id: 'help', items: ['help', 'connection', 'report'] },
-  { id: 'tv', items: ['backup', 'telemetry', 'licence', 'about'] },
+  { id: 'tv', items: ['backup', 'telemetry', 'licence', 'yourData', 'about'] },
 ];
 
 /** Every row, the sections one after another. */

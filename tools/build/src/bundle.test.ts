@@ -409,6 +409,7 @@ describe('the split build (RELAY step 35e)', () => {
       const ROOT = path.resolve(import.meta.dirname, '../../..');
       expect(LAZY_COPIES).toEqual([
         { module: 'packages/core/src/qr.ts', from: 'apps/tv/src/licence/screens/', as: 'qr.licence.ts' },
+        { module: 'packages/core/src/qr.ts', from: 'apps/tv/src/your-data/', as: 'qr.yourdata.ts' },
         { module: 'packages/protocol/src/refunds.ts', from: 'apps/tv/src/licence/screens/', as: 'refunds.licence.ts' },
         { module: 'packages/data/src/viewers.ts', from: 'apps/tv/src/startup/', as: 'viewers.startup.ts' },
         { module: 'packages/data/src/parental.ts', from: 'packages/data/src/viewers.startup.ts', as: 'parental.startup.ts' },

@@ -33,6 +33,7 @@
     "./sync": "./src/sync.ts",
     "./sync-limits": "./src/sync-limits.ts",
     "./tv-id": "./src/tv-id.ts",
+    "./tv-data": "./src/tv-data.ts",
     "./mark": "./src/mark.ts"
   },
   "scripts": {

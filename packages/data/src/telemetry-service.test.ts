@@ -1,5 +1,5 @@
 import type { TelemetryEvent } from '@lablo/protocol';
-import { readTelemetryEvents, telemetryBatchSchema } from '@lablo/protocol';
+import { readTelemetryEvents, telemetryBatchSchema, telemetryEraseRequestSchema } from '@lablo/protocol';
 import { TELEMETRY_BODY_MAX_BYTES, TELEMETRY_ID_DAYS } from '@lablo/protocol/telemetry-buckets';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ByteRequest, ByteResponse, ByteTransport } from './bytes';
@@ -132,7 +132,7 @@ function setup(options: { answers?: Answer[]; limit?: 'never' | 'now'; factory?:
       return idBytes(randoms.length - 1);
     },
   });
-  return { factory, api, clock, randoms, send: (req: TelemetrySendRequest) => handlers.send(req), counts: () => ({ opens, closes }) };
+  return { factory, api, clock, randoms, send: (req: TelemetrySendRequest) => handlers.send(req), erase: (base: string) => handlers.erase({ base }), counts: () => ({ opens, closes }) };
 }
 
 async function kv(factory: IDBFactory, key: string): Promise<unknown> {
@@ -763,5 +763,54 @@ describe('the telemetry worker: send', () => {
     expect(await client.call('send', request([start(1)]))).toEqual({ state: 'sent', sent: 1, queued: 0 });
     expect(batchOf(api.posts[0]!).installId).toBe(idText(2));
     client.close();
+  });
+});
+
+describe('the telemetry worker: erase ("Your data", legal run, Task 11)', () => {
+  it('posts the install number alone to `/v1/telemetry/erase`; on 204 the number, the queue and the funnel go, and the next send starts a new number', async () => {
+    const t = setup({ answers: [200, 204] });
+    expect(await t.send(request([start(1)]))).toEqual({ state: 'sent', sent: 1, queued: 0 });
+    await putKv(t.factory, TELEMETRY_QUEUE_KEY, [start(2)]);
+    expect(await t.erase(BASE)).toEqual({ state: 'erased' });
+    expect(t.api.posts.map((p) => [p.url, p.method, p.headers])).toEqual([
+      [BASE + '/v1/telemetry', 'POST', { 'content-type': 'application/json' }],
+      [BASE + '/v1/telemetry/erase', 'POST', { 'content-type': 'application/json' }],
+    ]);
+    const body = JSON.parse(t.api.posts[1]!.body) as Record<string, unknown>;
+    expect(body).toEqual({ installId: idText(0) });
+    expect(telemetryEraseRequestSchema.safeParse(body).success).toBe(true);
+    for (const key of [TELEMETRY_ID_KEY, TELEMETRY_ID_AT_KEY, TELEMETRY_QUEUE_KEY, TELEMETRY_CAPABILITY_KEY, TELEMETRY_FUNNEL_KEY]) expect(await kv(t.factory, key), key).toBeUndefined();
+    expect(await t.send(request([start(3)]))).toEqual({ state: 'sent', sent: 1, queued: 0 });
+    expect(batchOf(t.api.posts[2]!).installId).toBe(idText(1));
+    expect(t.counts().opens).toBe(t.counts().closes);
+  });
+
+  it('no number kept: nothing sent, erased; a failure keeps the number and the queue', async () => {
+    const none = setup();
+    expect(await none.erase(BASE)).toEqual({ state: 'erased' });
+    expect(none.api.posts).toEqual([]);
+    for (const [answer, result] of [
+      ['network', { state: 'failed', failure: 'network', status: null }],
+      [200, { state: 'failed', failure: 'status', status: 200 }],
+      [429, { state: 'failed', failure: 'status', status: 429 }],
+    ] as const) {
+      const t = setup({ answers: [200, answer] });
+      await t.send(request([start(1)]));
+      await putKv(t.factory, TELEMETRY_QUEUE_KEY, [start(2)]);
+      expect(await t.erase(BASE), String(answer)).toEqual(result);
+      expect(await kv(t.factory, TELEMETRY_ID_KEY), String(answer)).toBe(idText(0));
+      expect(await kv(t.factory, TELEMETRY_QUEUE_KEY), String(answer)).toEqual([start(2)]);
+    }
+    const late = setup({ answers: ['hang'], limit: 'now' });
+    await putKv(late.factory, TELEMETRY_ID_KEY, idText(5));
+    expect(await late.erase(BASE)).toEqual({ state: 'failed', failure: 'timeout', status: null });
+    expect(await kv(late.factory, TELEMETRY_ID_KEY)).toBe(idText(5));
+    // A number that isn't one is sent nowhere, and forgotten.
+    const odd = setup();
+    await putKv(odd.factory, TELEMETRY_ID_KEY, 'x"}');
+    expect(await odd.erase(BASE)).toEqual({ state: 'erased' });
+    expect(odd.api.posts).toEqual([]);
+    expect(await kv(odd.factory, TELEMETRY_ID_KEY)).toBeUndefined();
+    await expect(none.erase('http://api.test/v1')).rejects.toThrow(TypeError);
   });
 });

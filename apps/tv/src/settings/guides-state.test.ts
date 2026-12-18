@@ -1177,7 +1177,7 @@ describe('the settings screen', () => {
     });
     expect(both.items).toEqual(['sources', 'guides', 'groups', 'channels', 'help', 'backup', 'telemetry', 'about']);
     // Step 96d (G1): six sections, "Who's watching?" under the profiles, "Licence" in "This TV".
-    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'player', 'appearance', 'language', 'viewerList', 'viewers', 'parental', 'reminders', 'follows', 'prayer', 'remote', 'helpers', 'help', 'connection', 'report', 'backup', 'telemetry', 'licence', 'about']);
+    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'player', 'appearance', 'language', 'viewerList', 'viewers', 'parental', 'reminders', 'follows', 'prayer', 'remote', 'helpers', 'help', 'connection', 'report', 'backup', 'telemetry', 'licence', 'yourData', 'about']);
     both.dispose();
   });
 
@@ -1768,8 +1768,8 @@ describe('the settings screen', () => {
       platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
     });
     // Step 96d (G1): in sections.
-    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'player', 'appearance', 'language', 'viewerList', 'viewers', 'parental', 'reminders', 'follows', 'prayer', 'remote', 'helpers', 'help', 'connection', 'report', 'backup', 'telemetry', 'licence', 'about']);
-    expect(SETTINGS_SCREENS).toEqual(['settings', 'guides', 'guide-menu', 'guide-offset', 'guide-matches', 'guide-add', 'unmatched', 'guide-map', 'sources', 'pair', 'source-login', 'source-menu', 'source-remove', 'source-rename', 'source-add', 'backup', 'backup-confirm', 'groups', 'group-menu', 'group-rename', 'group-delete', 'group-channels', 'group-channel-menu', 'channels', 'channel-edit', 'channel-rename', 'channel-number', 'reminders', 'reminder-menu', 'follows', 'follow-add', 'follow', 'follow-programme', 'prayer-times', 'prayer-time', 'prayer-calc', 'prayer-remove', 'parental', 'locked-groups', 'pin-pick', 'pin-check', 'pin-none', 'player-settings', 'player-access', 'appearance', 'language', 'connection-check', 'test-stream', 'help', 'help-topic', 'about', 'about-info', 'about-doc', 'helpers', 'helper-remove']);
+    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'player', 'appearance', 'language', 'viewerList', 'viewers', 'parental', 'reminders', 'follows', 'prayer', 'remote', 'helpers', 'help', 'connection', 'report', 'backup', 'telemetry', 'licence', 'yourData', 'about']);
+    expect(SETTINGS_SCREENS).toEqual(['settings', 'guides', 'guide-menu', 'guide-offset', 'guide-matches', 'guide-add', 'unmatched', 'guide-map', 'sources', 'pair', 'source-login', 'source-menu', 'source-remove', 'source-rename', 'source-add', 'backup', 'backup-confirm', 'groups', 'group-menu', 'group-rename', 'group-delete', 'group-channels', 'group-channel-menu', 'channels', 'channel-edit', 'channel-rename', 'channel-number', 'reminders', 'reminder-menu', 'follows', 'follow-add', 'follow', 'follow-programme', 'prayer-times', 'prayer-time', 'prayer-calc', 'prayer-remove', 'parental', 'locked-groups', 'pin-pick', 'pin-check', 'pin-none', 'player-settings', 'player-access', 'appearance', 'language', 'connection-check', 'test-stream', 'help', 'help-topic', 'about', 'about-info', 'about-doc', 'helpers', 'helper-remove', 'your-data', 'your-data-phone', 'your-data-confirm']);
     // Without a backup page (step 32d2b) there is no "Backup" row, nor without a switch "Usage and crash reports" (step 33b3).
     expect(settings.backup).toBeNull();
     expect(settings.telemetry).toBeNull();
