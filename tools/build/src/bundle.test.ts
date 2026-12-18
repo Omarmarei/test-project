@@ -411,6 +411,8 @@ describe('the split build (RELAY step 35e)', () => {
         { module: 'packages/core/src/qr.ts', from: 'apps/tv/src/licence/screens/', as: 'qr.licence.ts' },
         { module: 'packages/core/src/qr.ts', from: 'apps/tv/src/your-data/', as: 'qr.yourdata.ts' },
         { module: 'packages/protocol/src/refunds.ts', from: 'apps/tv/src/licence/screens/', as: 'refunds.licence.ts' },
+        { module: 'packages/protocol/src/legal-common.ts', from: 'apps/tv/src/licence/screens/', as: 'legal-common.licence.ts' },
+        { module: 'packages/protocol/src/refunds.ts', from: 'packages/protocol/src/legal-common.licence.ts', as: 'refunds.licence.ts' },
         { module: 'packages/data/src/viewers.ts', from: 'apps/tv/src/startup/', as: 'viewers.startup.ts' },
         { module: 'packages/data/src/parental.ts', from: 'packages/data/src/viewers.startup.ts', as: 'parental.startup.ts' },
         { module: 'apps/tv/src/onboarding/code-text.ts', from: 'apps/tv/src/onboarding/restore-code.ts', as: 'code-text.onboarding.ts' },

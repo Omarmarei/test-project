@@ -1,3 +1,4 @@
+import type { GalleryKey } from './en-gallery';
 import type { LicenceKey } from './en-licence';
 import type { OnboardingKey } from './en-onboarding';
 import type { RemoteKey } from './en-remote';
@@ -18,18 +19,7 @@ import type { ViewersKey } from './en-viewers';
  * settings.js. `MessageKey` has every part.
  */
 export const EN = {
-  // The component gallery (?screen=gallery).
-  'gallery.title': 'Components',
-  'gallery.channelCount': '{n, plural, one {# channel} other {# channels}}',
-  'gallery.selected': 'Selected: {what}',
-  'gallery.pressOk': 'Press OK on any item',
-  'gallery.guideTitle': 'TV guide',
-  'gallery.continueWatching': 'Continue watching',
-  'gallery.status': 'Progress and status',
-  'gallery.loading': 'Loading channels',
-  'gallery.guideUpdated': 'Guide updated',
-  'gallery.timeline': 'Media timeline',
-  'gallery.playMessage': 'Playback arrives with the player. This is the Dialog component.',
+  // The component gallery (?screen=gallery): its words are in ./en-gallery.ts, added by the developer screens.
 
   // Actions.
   'action.play': 'Play',
@@ -606,4 +596,4 @@ export const EN = {
 } as const;
 
 /** Every key of the app's catalogs: main's English, licence.js's (./en-licence.ts), remote.js's (./en-remote.ts), startup.js's (./en-viewers.ts), tips.js's (./en-tips.ts) and Settings' (./en-settings.ts); type-only imports, so no words come with them. */
-export type MessageKey = keyof typeof EN | LicenceKey | OnboardingKey | RemoteKey | SettingsKey | TipsKey | ViewersKey;
+export type MessageKey = keyof typeof EN | GalleryKey | LicenceKey | OnboardingKey | RemoteKey | SettingsKey | TipsKey | ViewersKey;

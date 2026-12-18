@@ -157,24 +157,27 @@ describe('block a TV (step 94c3b)', () => {
   const target = { tvIdHash: TV_1 };
 
   it('the preview counts it; the write blocks it at the clock, audited start then ok; an unblock clears it the same way', async () => {
-    expect(await actions.blockPreviewAction({ target })).toStrictEqual({ ok: true, counts: { tvs: 1 }, alone: [], notes: {} });
+    expect(await actions.blockPreviewAction({ target: { ...target, why: 'misuse' } })).toStrictEqual({ ok: true, counts: { tvs: 1 }, alone: [], notes: {} });
     expect(await auditRows()).toStrictEqual([]);
     clock += 60_000;
-    expect(await actions.blockAction({ target, counts: { tvs: 1 }, reason: `  ${REASON} ` })).toStrictEqual({ ok: true, counts: { tvs: 1 }, alone: [] });
+    expect(await actions.blockAction({ target: { ...target, why: 'misuse' }, counts: { tvs: 1 }, reason: `  ${REASON} ` })).toStrictEqual({ ok: true, counts: { tvs: 1 }, alone: [] });
     expect(await state()).toStrictEqual({ blocked: [new Date(clock), null, null], frozen: null });
+    // The reason is kept beside the block (legal Task 13), and cleared with it.
+    expect((await owner.trial.findUniqueOrThrow({ where: { tvIdHash: TV_1 } })).blockedWhy).toBe('misuse');
     await expectAudited('tv.block', `tv ${TV_1}`, { tvs: 1 }, 'ok', { counts: { tvs: 1 } });
 
     mark = await lastAudit();
     expect(await actions.unblockPreviewAction({ target })).toStrictEqual({ ok: true, counts: { tvs: 1 }, alone: [], notes: {} });
     expect(await actions.unblockAction({ target, counts: { tvs: 1 }, reason: REASON })).toStrictEqual({ ok: true, counts: { tvs: 1 }, alone: [] });
     expect(await state()).toStrictEqual({ blocked: [null, null, null], frozen: null });
+    expect((await owner.trial.findUniqueOrThrow({ where: { tvIdHash: TV_1 } })).blockedWhy).toBeNull();
     await expectAudited('tv.unblock', `tv ${TV_1}`, { tvs: 1 }, 'ok', { counts: { tvs: 1 } });
   });
 
   it('refuses a block of a blocked TV and an unblock of one not blocked (`already`), writing and auditing nothing', async () => {
     await owner.trial.update({ where: { tvIdHash: TV_1 }, data: { blockedAt: ago(1) } });
-    expect(await actions.blockPreviewAction({ target })).toStrictEqual({ ok: false, reason: 'already' });
-    expect(await actions.blockAction({ target, counts: { tvs: 1 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'already' });
+    expect(await actions.blockPreviewAction({ target: { ...target, why: 'misuse' } })).toStrictEqual({ ok: false, reason: 'already' });
+    expect(await actions.blockAction({ target: { ...target, why: 'misuse' }, counts: { tvs: 1 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'already' });
     expect(await actions.unblockPreviewAction({ target: { tvIdHash: TV_2 } })).toStrictEqual({ ok: false, reason: 'already' });
     expect(await actions.unblockAction({ target: { tvIdHash: TV_2 }, counts: { tvs: 1 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'already' });
     expect(await state()).toStrictEqual({ blocked: [ago(1), null, null], frozen: null });
@@ -182,17 +185,17 @@ describe('block a TV (step 94c3b)', () => {
   });
 
   it('a do whose count differs from what it would change writes nothing: refused, audited with the count', async () => {
-    expect(await actions.blockAction({ target, counts: { tvs: 0 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'changed' });
+    expect(await actions.blockAction({ target: { ...target, why: 'misuse' }, counts: { tvs: 0 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'changed' });
     expect(await state()).toStrictEqual({ blocked: [null, null, null], frozen: null });
     await expectAudited('tv.block', `tv ${TV_1}`, { tvs: 0 }, 'refused', { changed: 'tvs', expected: 0, found: 1 });
   });
 
   it('warns that its household is frozen (it answers blocked whatever its own block says); a TV seated nowhere has no such note', async () => {
     await owner.household.update({ where: { id: HOUSE }, data: { frozenAt: ago(1) } });
-    expect(await actions.blockPreviewAction({ target })).toStrictEqual({ ok: true, counts: { tvs: 1 }, alone: [], notes: { frozenHousehold: 1 } });
+    expect(await actions.blockPreviewAction({ target: { ...target, why: 'misuse' } })).toStrictEqual({ ok: true, counts: { tvs: 1 }, alone: [], notes: { frozenHousehold: 1 } });
     await owner.trial.update({ where: { tvIdHash: TV_1 }, data: { blockedAt: ago(1) } });
     expect(await actions.unblockPreviewAction({ target })).toStrictEqual({ ok: true, counts: { tvs: 1 }, alone: [], notes: { frozenHousehold: 1 } });
-    expect(await actions.blockPreviewAction({ target: { tvIdHash: TV_3 } })).toStrictEqual({ ok: true, counts: { tvs: 1 }, alone: [], notes: {} });
+    expect(await actions.blockPreviewAction({ target: { tvIdHash: TV_3, why: 'misuse' } })).toStrictEqual({ ok: true, counts: { tvs: 1 }, alone: [], notes: {} });
   });
 });
 
@@ -202,35 +205,37 @@ describe('freeze a household (step 94c3b)', () => {
   it('the preview counts it and its seated TVs and warns of one blocked on its own; the write freezes it, audited; an unfreeze clears it', async () => {
     await owner.trial.update({ where: { tvIdHash: TV_2 }, data: { blockedAt: ago(1) } });
     const counts = { households: 1, tvs: 2 };
-    expect(await actions.freezePreviewAction({ target })).toStrictEqual({ ok: true, counts, alone: [], notes: { blockedTvs: 1 } });
+    expect(await actions.freezePreviewAction({ target: { ...target, why: 'order' } })).toStrictEqual({ ok: true, counts, alone: [], notes: { blockedTvs: 1 } });
     clock += 60_000;
-    expect(await actions.freezeAction({ target, counts, reason: REASON })).toStrictEqual({ ok: true, counts, alone: [] });
+    expect(await actions.freezeAction({ target: { ...target, why: 'order' }, counts, reason: REASON })).toStrictEqual({ ok: true, counts, alone: [] });
     expect(await state()).toStrictEqual({ blocked: [null, ago(1), null], frozen: new Date(clock) });
+    expect((await owner.household.findUniqueOrThrow({ where: { id: HOUSE } })).frozenWhy).toBe('order');
     await expectAudited('household.freeze', `household ${HOUSE}`, counts, 'ok', { counts });
 
     mark = await lastAudit();
-    expect(await actions.freezePreviewAction({ target })).toStrictEqual({ ok: false, reason: 'already' });
+    expect(await actions.freezePreviewAction({ target: { ...target, why: 'order' } })).toStrictEqual({ ok: false, reason: 'already' });
     expect(await actions.unfreezePreviewAction({ target })).toStrictEqual({ ok: true, counts, alone: [], notes: { blockedTvs: 1 } });
     expect(await actions.unfreezeAction({ target, counts, reason: REASON })).toStrictEqual({ ok: true, counts, alone: [] });
     // TV 2's own block stays.
     expect(await state()).toStrictEqual({ blocked: [null, ago(1), null], frozen: null });
+    expect((await owner.household.findUniqueOrThrow({ where: { id: HOUSE } })).frozenWhy).toBeNull();
     await expectAudited('household.unfreeze', `household ${HOUSE}`, counts, 'ok', { counts });
     expect(await actions.unfreezeAction({ target, counts, reason: REASON })).toStrictEqual({ ok: false, reason: 'already' });
   });
 
   it('a stale preview writes nothing: a TV joined after it; a fresh one freezes the three', async () => {
-    expect(await actions.freezePreviewAction({ target })).toMatchObject({ counts: { households: 1, tvs: 2 } });
+    expect(await actions.freezePreviewAction({ target: { ...target, why: 'order' } })).toMatchObject({ counts: { households: 1, tvs: 2 } });
     await owner.seat.create({ data: { id: 'seat-q3', householdId: HOUSE, tvIdHash: TV_3, labelNonce: 'n', labelCt: 'c', addedAt: ago(0), seenAt: ago(0) } });
-    expect(await actions.freezeAction({ target, counts: { households: 1, tvs: 2 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'changed' });
+    expect(await actions.freezeAction({ target: { ...target, why: 'order' }, counts: { households: 1, tvs: 2 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'changed' });
     expect(await frozenAt()).toBeNull();
     await expectAudited('household.freeze', `household ${HOUSE}`, { households: 1, tvs: 2 }, 'refused', { changed: 'tvs', expected: 2, found: 3 });
-    expect(await actions.freezePreviewAction({ target })).toMatchObject({ counts: { households: 1, tvs: 3 } });
-    expect(await actions.freezeAction({ target, counts: { households: 1, tvs: 3 }, reason: REASON })).toMatchObject({ ok: true });
+    expect(await actions.freezePreviewAction({ target: { ...target, why: 'order' } })).toMatchObject({ counts: { households: 1, tvs: 3 } });
+    expect(await actions.freezeAction({ target: { ...target, why: 'order' }, counts: { households: 1, tvs: 3 }, reason: REASON })).toMatchObject({ ok: true });
     expect(await frozenAt()).toStrictEqual(new Date(clock));
   });
 
   it('a do whose household count differs writes nothing', async () => {
-    expect(await actions.freezeAction({ target, counts: { households: 0, tvs: 2 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'changed' });
+    expect(await actions.freezeAction({ target: { ...target, why: 'order' }, counts: { households: 0, tvs: 2 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'changed' });
     expect(await frozenAt()).toBeNull();
     await expectAudited('household.freeze', `household ${HOUSE}`, { households: 0, tvs: 2 }, 'refused', { changed: 'households', expected: 0, found: 1 });
   });
@@ -288,9 +293,9 @@ describe('move the licences of a replaced Lablo code', () => {
 
 describe('block and freeze, every write (step 94c3b)', () => {
   const WRITES = [
-    { name: 'block', write: actions.blockAction, input: { target: { tvIdHash: TV_1 }, counts: { tvs: 1 }, reason: REASON } },
+    { name: 'block', write: actions.blockAction, input: { target: { tvIdHash: TV_1, why: 'security' }, counts: { tvs: 1 }, reason: REASON } },
     { name: 'unblock', write: actions.unblockAction, input: { target: { tvIdHash: TV_2 }, counts: { tvs: 1 }, reason: REASON } },
-    { name: 'freeze', write: actions.freezeAction, input: { target: { householdId: HOUSE }, counts: { households: 1, tvs: 2 }, reason: REASON } },
+    { name: 'freeze', write: actions.freezeAction, input: { target: { householdId: HOUSE, why: 'notice' }, counts: { households: 1, tvs: 2 }, reason: REASON } },
     { name: 'unfreeze', write: actions.unfreezeAction, input: { target: { householdId: HOUSE }, counts: { households: 1, tvs: 2 }, reason: REASON } },
   ];
 
@@ -300,8 +305,8 @@ describe('block and freeze, every write (step 94c3b)', () => {
     expect(await state()).toStrictEqual({ blocked: [null, null, null], frozen: null });
     const rows = await auditRows();
     expect(rows.map((row) => `${row.action} ${row.outcome} ${row.reason}`)).toStrictEqual(['tv.block refused stepup', 'tv.unblock refused stepup', 'household.freeze refused stepup', 'household.unfreeze refused stepup']);
-    expect(await actions.blockPreviewAction({ target: { tvIdHash: TV_1 } })).toMatchObject({ ok: true });
-    expect(await actions.freezePreviewAction({ target: { householdId: HOUSE } })).toMatchObject({ ok: true });
+    expect(await actions.blockPreviewAction({ target: { tvIdHash: TV_1, why: 'misuse' } })).toMatchObject({ ok: true });
+    expect(await actions.freezePreviewAction({ target: { householdId: HOUSE, why: 'misuse' } })).toMatchObject({ ok: true });
   });
 
   it('a change the log can’t record never runs: the start row comes first', async () => {
@@ -314,12 +319,83 @@ describe('block and freeze, every write (step 94c3b)', () => {
     for (const input of [undefined, {}, { target: { tvIdHash: 'short' } }, { target: { householdId: HOUSE } }]) {
       expect(await actions.blockPreviewAction(input), JSON.stringify(input)).toStrictEqual({ ok: false, reason: 'bad-input' });
     }
-    expect(await actions.blockAction({ target: { tvIdHash: TV_1 }, counts: { tvs: 1, households: 1 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'bad-input' });
-    expect(await actions.freezeAction({ target: { householdId: HOUSE }, counts: { households: 1 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'bad-input' });
-    expect(await actions.blockAction({ target: { tvIdHash: TV_1 }, counts: { tvs: 1 }, reason: ' ' })).toStrictEqual({ ok: false, reason: 'no-reason' });
-    expect(await actions.blockPreviewAction({ target: { tvIdHash: 'Z'.repeat(43) } })).toStrictEqual({ ok: false, reason: 'not-found' });
-    expect(await actions.freezePreviewAction({ target: { householdId: 'Z'.repeat(43) } })).toStrictEqual({ ok: false, reason: 'not-found' });
+    expect(await actions.blockAction({ target: { tvIdHash: TV_1, why: 'misuse' }, counts: { tvs: 1, households: 1 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'bad-input' });
+    expect(await actions.freezeAction({ target: { householdId: HOUSE, why: 'misuse' }, counts: { households: 1 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'bad-input' });
+    // A block or a freeze needs a reason from the terms' closed list (legal Task 13); an unblock or an unfreeze takes none.
+    for (const why of [undefined, null, '', 'business', 'Misuse']) {
+      expect(await actions.blockPreviewAction({ target: { tvIdHash: TV_1, why } }), String(why)).toStrictEqual({ ok: false, reason: 'bad-input' });
+      expect(await actions.freezeAction({ target: { householdId: HOUSE, why }, counts: { households: 1, tvs: 2 }, reason: REASON }), String(why)).toStrictEqual({ ok: false, reason: 'bad-input' });
+    }
+    expect(await actions.unblockPreviewAction({ target: { tvIdHash: TV_1, why: 'misuse' } })).toStrictEqual({ ok: false, reason: 'bad-input' });
+    expect(await actions.unfreezePreviewAction({ target: { householdId: HOUSE, why: 'order' } })).toStrictEqual({ ok: false, reason: 'bad-input' });
+    expect(await actions.blockAction({ target: { tvIdHash: TV_1, why: 'misuse' }, counts: { tvs: 1 }, reason: ' ' })).toStrictEqual({ ok: false, reason: 'no-reason' });
+    expect(await actions.blockPreviewAction({ target: { tvIdHash: 'Z'.repeat(43), why: 'misuse' } })).toStrictEqual({ ok: false, reason: 'not-found' });
+    expect(await actions.freezePreviewAction({ target: { householdId: 'Z'.repeat(43), why: 'misuse' } })).toStrictEqual({ ok: false, reason: 'not-found' });
     expect(await state()).toStrictEqual({ blocked: [null, null, null], frozen: null });
     expect(await auditRows()).toStrictEqual([]);
+  });
+});
+
+describe('warn a TV or a household (terms 20.3, legal Task 13)', () => {
+  const warnOf = async (tvIdHash: string) => owner.trial.findUniqueOrThrow({ where: { tvIdHash }, select: { warnWhy: true, warnUntil: true } });
+  const houseWarn = async () => owner.household.findUniqueOrThrow({ where: { id: HOUSE }, select: { warnWhy: true, warnUntil: true } });
+
+  it('writes the reason and the days from the clock on a TV, audited start then ok; a new one replaces it; the end clears it', async () => {
+    const target = { tvIdHash: TV_3, why: 'notice', days: '14' };
+    expect(await actions.warnPreviewAction({ target })).toStrictEqual({ ok: true, counts: { warnings: 1 }, alone: [], notes: {} });
+    expect(await auditRows()).toStrictEqual([]);
+    clock += 60_000;
+    expect(await actions.warnAction({ target, counts: { warnings: 1 }, reason: REASON })).toStrictEqual({ ok: true, counts: { warnings: 1 }, alone: [] });
+    expect(await warnOf(TV_3)).toStrictEqual({ warnWhy: 'notice', warnUntil: new Date(clock + 14 * DAY) });
+    await expectAudited('warn.set', `tv ${TV_3} notice 14 days`, { warnings: 1 }, 'ok', { counts: { warnings: 1 } });
+
+    mark = await lastAudit();
+    expect(await actions.warnAction({ target: { ...target, why: 'misuse', days: '1' }, counts: { warnings: 1 }, reason: REASON })).toStrictEqual({ ok: true, counts: { warnings: 1 }, alone: [] });
+    expect(await warnOf(TV_3)).toStrictEqual({ warnWhy: 'misuse', warnUntil: new Date(clock + DAY) });
+
+    mark = await lastAudit();
+    expect(await actions.unwarnPreviewAction({ target: { tvIdHash: TV_3 } })).toStrictEqual({ ok: true, counts: { warnings: 1 }, alone: [] });
+    expect(await actions.unwarnAction({ target: { tvIdHash: TV_3 }, counts: { warnings: 1 }, reason: REASON })).toStrictEqual({ ok: true, counts: { warnings: 1 }, alone: [] });
+    expect(await warnOf(TV_3)).toStrictEqual({ warnWhy: null, warnUntil: null });
+    await expectAudited('warn.clear', `tv ${TV_3}`, { warnings: 1 }, 'ok', { counts: { warnings: 1 } });
+    // Nothing to end now: refused, nothing audited.
+    mark = await lastAudit();
+    expect(await actions.unwarnPreviewAction({ target: { tvIdHash: TV_3 } })).toStrictEqual({ ok: false, reason: 'already' });
+    expect(await auditRows()).toStrictEqual([]);
+  });
+
+  it('on a household says how many TVs it reaches, and that a frozen one’s TVs are told the freeze instead', async () => {
+    const target = { householdId: HOUSE, why: 'security', days: '30' };
+    expect(await actions.warnPreviewAction({ target })).toStrictEqual({ ok: true, counts: { warnings: 1 }, alone: [], notes: { warnedTvs: 2 } });
+    expect(await actions.warnAction({ target, counts: { warnings: 1 }, reason: REASON })).toStrictEqual({ ok: true, counts: { warnings: 1 }, alone: [] });
+    expect(await houseWarn()).toStrictEqual({ warnWhy: 'security', warnUntil: new Date(clock + 30 * DAY) });
+    // The TVs' own rows are untouched: the check reads the household's.
+    expect(await warnOf(TV_1)).toStrictEqual({ warnWhy: null, warnUntil: null });
+    await owner.household.update({ where: { id: HOUSE }, data: { frozenAt: ago(1) } });
+    expect(await actions.warnPreviewAction({ target })).toStrictEqual({ ok: true, counts: { warnings: 1 }, alone: [], notes: { warnedTvs: 2, warnBlocked: 1 } });
+    await owner.trial.update({ where: { tvIdHash: TV_3 }, data: { blockedAt: ago(1) } });
+    expect(await actions.warnPreviewAction({ target: { tvIdHash: TV_3, why: 'misuse', days: '7' } })).toStrictEqual({ ok: true, counts: { warnings: 1 }, alone: [], notes: { warnBlocked: 1 } });
+  });
+
+  it('refuses a reason off the terms’ list, days outside 1 to 60, both targets or none, and a TV that isn’t there', async () => {
+    for (const bad of [
+      { tvIdHash: TV_3, why: 'business', days: '7' },
+      { tvIdHash: TV_3, why: 'misuse', days: '0' },
+      { tvIdHash: TV_3, why: 'misuse', days: '61' },
+      { tvIdHash: TV_3, why: 'misuse', days: 7 },
+      { tvIdHash: TV_3, householdId: HOUSE, why: 'misuse', days: '7' },
+      { why: 'misuse', days: '7' },
+    ]) {
+      expect((await actions.warnPreviewAction({ target: bad })).ok, JSON.stringify(bad)).toBe(false);
+    }
+    expect(await actions.warnPreviewAction({ target: { tvIdHash: `q9${'Z'.repeat(41)}`, why: 'misuse', days: '7' } })).toMatchObject({ ok: false });
+    expect(await actions.warnPreviewAction({ target: { tvIdHash: TV_3, why: 'misuse', days: '60' } })).toMatchObject({ ok: true });
+    expect(await warnOf(TV_3)).toStrictEqual({ warnWhy: null, warnUntil: null });
+  });
+
+  it('a write without a fresh step-up is refused and writes nothing', async () => {
+    clock += STEP_UP_MS + 1;
+    expect(await actions.warnAction({ target: { tvIdHash: TV_3, why: 'misuse', days: '7' }, counts: { warnings: 1 }, reason: REASON })).toMatchObject({ ok: false });
+    expect(await warnOf(TV_3)).toStrictEqual({ warnWhy: null, warnUntil: null });
   });
 });

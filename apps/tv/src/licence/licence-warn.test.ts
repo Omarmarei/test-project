@@ -140,6 +140,9 @@ function harness(warned: TrialWarned | null | 'fails' | 'held' = null) {
     buy: () => {
       buys += 1;
     },
+    notice: () => {
+      events.push('notice');
+    },
     claim: () => {
       claims += 1;
       events.push('claim');
@@ -171,6 +174,62 @@ function harness(warned: TrialWarned | null | 'fails' | 'held' = null) {
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 5; i += 1) await Promise.resolve();
 };
+
+describe('a notice (legal Task 13: a licence from a stopped code, terms 9.3)', () => {
+  const stopping = (days: number): LicenceView => view('licensed', { kind: 'home', notice: { kind: 'stopping', until: endsIn(days) } });
+
+  it('is due once a day until its date, its days left the bucket, before any trial warning', () => {
+    expect(trialWarning(stopping(30), NOW, null)).toEqual({ days: 30, bucket: 30, page: true });
+    expect(trialWarning(stopping(30), NOW, { ends: endsIn(30), bucket: 30 })).toBeNull();
+    // The next day, the next one.
+    expect(trialWarning(stopping(30), NOW + DAY, { ends: endsIn(30), bucket: 30 })).toEqual({ days: 29, bucket: 29, page: true });
+    // Past its date, nothing; a trial's mark (another end) doesn't hold it back.
+    expect(trialWarning(stopping(30), NOW + 30 * DAY, null)).toBeNull();
+    expect(trialWarning(view('trial', { ends: endsIn(3), notice: { kind: 'stopping', until: endsIn(9) } }), NOW, { ends: endsIn(3), bucket: 3 })).toEqual({ days: 9, bucket: 9, page: true });
+  });
+
+  it('a warning (terms 20.3) is due the same way, in any state', () => {
+    const warned = (state: 'licensed' | 'trial' | 'locked' | 'exempt'): LicenceView => view(state, { ...(state === 'licensed' ? { kind: 'home' } : {}), notice: { kind: 'warn', why: 'misuse', until: endsIn(14) } });
+    for (const state of ['licensed', 'trial', 'locked', 'exempt'] as const) expect(trialWarning(warned(state), NOW, null), state).toEqual({ days: 14, bucket: 14, page: true });
+    expect(trialWarning(warned('locked'), NOW, { ends: endsIn(14), bucket: 14 })).toBeNull();
+    expect(trialWarning(warned('locked'), NOW + DAY, { ends: endsIn(14), bucket: 14 })).toEqual({ days: 13, bucket: 13, page: true });
+  });
+
+  it('opens the Licence page in place of a card, marks the day, and takes the start’s tip', async () => {
+    const t = harness();
+    t.licence.value = stopping(12);
+    await settle();
+    expect(t.shown).toHaveLength(0);
+    expect(t.events).toEqual(['claim', 'notice', 'settled']);
+    expect(t.marks).toEqual([{ ends: endsIn(12), bucket: 12 }]);
+    // Shown again the same day: nothing more.
+    t.lifecycle('visible');
+    await settle();
+    expect(t.events.filter((event) => event === 'notice')).toHaveLength(1);
+    // The next day, once more.
+    t.at(NOW + DAY);
+    t.lifecycle('visible');
+    await settle();
+    expect(t.events.filter((event) => event === 'notice')).toHaveLength(2);
+    expect(t.marks[t.marks.length - 1]).toEqual({ ends: endsIn(12), bucket: 11 });
+  });
+
+  it('comes with a later check too, not only the first view; a trial view after the first asks nothing', async () => {
+    const t = harness();
+    t.licence.value = trial(20);
+    await settle();
+    t.licence.value = trial(6);
+    await settle();
+    expect(t.shown).toHaveLength(0);
+    t.licence.value = stopping(12);
+    await settle();
+    expect(t.events.filter((event) => event === 'notice')).toHaveLength(1);
+    // The next check the same day: no second opening.
+    t.licence.value = stopping(12);
+    await settle();
+    expect(t.events.filter((event) => event === 'notice')).toHaveLength(1);
+  });
+});
 
 describe('startTrialWarn (RELAY step 96h2)', () => {
   it("shows nothing before the start's first view; then one low card with the days, and Later marks it", async () => {

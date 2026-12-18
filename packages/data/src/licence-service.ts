@@ -373,13 +373,13 @@ export type LicenceLinkProgress =
  * the old one may free no more seats: `until`), a Lablo code whose licences moved to a new one
  * (`replaced`, a create's or a join's 410), a 404 for a join, the seats, a purchase or a
  * voucher (`unknown`: no household has the code, the seat is gone, no such voucher), a used
- * voucher (`used`, a 409), a website code locked to another country (`country`, a voucher's 403,
+ * voucher (`used`, a 409), a code the panel closed (`stopped`, a 409 `{ error: 'stopped' }`, terms 9.3), a website code locked to another country (`country`, a voucher's 403,
  * step 90e), a blocked TV (`blocked`, a 403 `{ error: 'blocked' }` at any route, step 94c4), a country
  * where Lablo isn't offered (`not-offered`, a 403 `{ error: 'not_offered' }`), a payment start or
  * Samsung's product list without the terms now published (`agree`, a 403 `{ error: 'agree_first' }`), a long
  * answer, a bad token, or storage that can't keep the TV's key or its household.
  */
-export type LicenceFailure = 'network' | 'timeout' | 'status' | 'rate' | 'refused' | 'conflict' | 'unknown' | 'used' | 'country' | 'expired' | 'replaced' | 'blocked' | 'not-offered' | 'agree' | 'too-large' | 'bad-token' | 'storage';
+export type LicenceFailure = 'network' | 'timeout' | 'status' | 'rate' | 'refused' | 'conflict' | 'unknown' | 'used' | 'stopped' | 'country' | 'expired' | 'replaced' | 'blocked' | 'not-offered' | 'agree' | 'too-large' | 'bad-token' | 'storage';
 
 /** Where the state's token came from: this check, the cache, or none. */
 export type LicenceTokenSource = 'fresh' | 'cached' | 'none';
@@ -578,6 +578,12 @@ function parseJson(text: string): unknown {
 function refusalOf(value: unknown): LicenceFailure {
   const error = typeof value === 'object' && value !== null ? (value as { error?: unknown }).error : undefined;
   return error === 'blocked' ? 'blocked' : error === 'not_offered' ? 'not-offered' : error === 'agree_first' ? 'agree' : 'status';
+}
+
+/** A voucher's 409: a code the panel closed (`{ error: 'stopped' }`, terms 9.3) or one used up (any other body). */
+function conflictOf(text: string | undefined): 'stopped' | 'used' {
+  const value = text === undefined ? null : parseJson(text);
+  return typeof value === 'object' && value !== null && (value as { error?: unknown }).error === 'stopped' ? 'stopped' : 'used';
 }
 
 /**
@@ -787,7 +793,7 @@ export class LicenceService {
             // A 404 names a household, a voucher or a code the server doesn't know; a voucher's 409 is one used up,
             // its 403 a website code locked to another country (step 90e).
             const named = joining !== null || buying !== null || voucher !== null;
-            if (!blocked && !late) failure = made !== null && answer.status === 410 ? 'replaced' : named && answer.status === 404 ? 'unknown' : voucher !== null && answer.status === 409 ? 'used' : voucher !== null && answer.status === 403 ? 'country' : voucher !== null && answer.status === 410 ? 'expired' : answer.failure;
+            if (!blocked && !late) failure = made !== null && answer.status === 410 ? 'replaced' : named && answer.status === 404 ? 'unknown' : voucher !== null && answer.status === 409 ? conflictOf(answer.text) : voucher !== null && answer.status === 403 ? 'country' : voucher !== null && answer.status === 410 ? 'expired' : answer.failure;
             // The kept code, if it is this one, joins no more: this TV may make or type another.
             if (failure === 'replaced' && (await this.forgetHousehold(db, made!.code))) household = false;
           } else {

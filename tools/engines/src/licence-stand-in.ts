@@ -76,7 +76,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHmac, randomBytes } from 'node:crypto';
 import { sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
-import type { CodeLicence, SealedLabel, TokenRefund } from '@lablo/protocol/licence';
+import type { BlockReason, CodeLicence, SealedLabel, TokenRefund } from '@lablo/protocol/licence';
 import { LICENCE_DEV_SEED_LABEL, LICENCE_SEATS_MAX, SEAT_REMOVALS_DAYS, SEAT_REMOVALS_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, licenceRefundRequestSchema, paymentStartRequestSchema, purchaseRequestSchema, samsungListRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
 import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import type { StandInAnswer } from './pair-stand-in';
@@ -147,8 +147,14 @@ interface StandInToken {
   readonly codeLicence?: CodeLicence;
   /** A `locked` token's `blocked` (step 94c4): the panel blocked this TV or froze its household. */
   readonly blocked?: true;
+  /** A blocked token's `why` (legal Task 13), sent beside `blocked` only. */
+  readonly why?: BlockReason;
   /** The money back, on the token when it is `licensed` (the test's, or its household's licence). */
   readonly refund?: TokenRefund;
+  /** A `licensed` token's `stopping` (terms 9.3, legal Task 13): the licence came from a stopped code and ends then. */
+  readonly stopping?: number;
+  /** The token's `warn` (terms 20.3, legal Task 13), in any state: a warning with its reason, until its date. */
+  readonly warn?: { readonly why: BlockReason; readonly until: number };
 }
 
 /** What the next checks get: a token's state, or a status. */
@@ -283,8 +289,8 @@ export class LicenceStandIn {
   refund: LicenceStandInNext | null = null;
   /** The receipts taken, and the household each paid for (step 74a3). */
   readonly receipts = new Map<string, string>();
-  /** The vouchers the test gave: each one's licence (`lock`: a reviewer's, none; step 74b), `null` once used (step 74a3). */
-  readonly vouchers = new Map<string, StandInLicence | 'lock' | null>();
+  /** The vouchers the test gave: each one's licence (`lock`: a reviewer's, none; step 74b), `null` once used (step 74a3), `stopped` once the panel closed it (terms 9.3). */
+  readonly vouchers = new Map<string, StandInLicence | 'lock' | 'stopped' | null>();
   /** The TVs' own licences, by `tvId` (a voucher's, step 74a3). */
   readonly tvLicences = new Map<string, StandInLicence>();
   /** The households by id (step 73b1). */
@@ -502,6 +508,7 @@ export class LicenceStandIn {
     const licence = this.vouchers.get(code);
     if (licence === undefined) return [404, '{"error":"not_found"}'];
     if (licence === null) return [409, '{"error":"conflict"}'];
+    if (licence === 'stopped') return [409, '{"error":"stopped"}'];
     this.vouchers.set(code, null);
     if (licence !== 'lock') this.tvLicences.set(tvId, licence);
     return this.token(tvId, this.forTv(tvId, next));
@@ -564,8 +571,8 @@ export class LicenceStandIn {
     if (next === null) return [503, '{"error":"unavailable"}'];
     if ('status' in next) return [next.status, '{"error":"stand-in"}'];
     const serverNow = next.at ?? this.now();
-    const base = { v: 1, tvIdHash: tokenHash(tvId), state: next.state, seats: next.seats ?? 0, serverNow, expiresAt: serverNow + (next.holdMs ?? HOLD_MS), ...(next.codeLicence === undefined ? {} : { codeLicence: next.codeLicence }) };
-    const doc = next.state === 'trial' ? { ...base, trialEnds: next.trialEnds } : next.state === 'licensed' ? { ...base, licence: next.licence, ...(next.refund === undefined ? {} : { refund: next.refund }) } : next.state === 'locked' && next.blocked === true ? { ...base, blocked: true } : base;
+    const base = { v: 1, tvIdHash: tokenHash(tvId), state: next.state, seats: next.seats ?? 0, serverNow, expiresAt: serverNow + (next.holdMs ?? HOLD_MS), ...(next.codeLicence === undefined ? {} : { codeLicence: next.codeLicence }), ...(next.warn === undefined ? {} : { warn: next.warn }) };
+    const doc = next.state === 'trial' ? { ...base, trialEnds: next.trialEnds } : next.state === 'licensed' ? { ...base, licence: next.licence, ...(next.refund === undefined ? {} : { refund: next.refund }), ...(next.stopping === undefined ? {} : { stopping: next.stopping }) } : next.state === 'locked' && next.blocked === true ? { ...base, blocked: true, ...(next.why === undefined ? {} : { why: next.why }) } : base;
     return [200, JSON.stringify(signLicenceToken(JSON.stringify(doc), DEV_KEYS.secretKey))];
   }
 }

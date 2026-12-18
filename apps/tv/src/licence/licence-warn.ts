@@ -20,6 +20,8 @@ import type { LicenceView } from './licence-schedule';
  *   card (bucket 3), not three; a backup restored on another TV (another `ends`) warns there.
  * - **Not for a kids viewer:** main starts none then (nor writes a mark: the next adult start warns).
  * - Buy opens licence.js's Buy screen (`LicenceFileHost.buy`); Later does nothing.
+ * - **A notice** (legal Task 13: a licence from a stopped code, terms 9.3) opens the Licence page
+ *   instead, once a day until its date, under the same rules: its words are licence.js's.
  *
  * Main-bundle code.
  */
@@ -37,31 +39,34 @@ export interface TrialWarned {
   readonly bucket: number;
 }
 
-/** A warning due: the days left and its bucket. */
+/** A warning due: the days left and its bucket; `page`: a notice's, which opens the Licence page. */
 export interface TrialWarning {
   readonly days: number;
   readonly bucket: number;
+  readonly page?: true;
 }
 
 /**
  * The warning due for `view` at `clock` (the TV's), or null: a trial with `days` left of
  * `TRIAL_WARN_BUCKETS`' biggest or fewer, in the smallest bucket that holds them, unless `warned`
  * holds the same end with that bucket or a smaller one. Licensed, locked and exempt TVs: null.
+ * **A notice** (`view.notice`, legal Task 13: a licence from a stopped code, terms 9.3) comes
+ * first, once a day until its date: its bucket is its days left, so each day's is a new one.
  */
 export function trialWarning(view: LicenceView | null, clock: number, warned: TrialWarned | null): TrialWarning | null {
-  if (view === null || view.state !== 'trial' || view.ends === null) return null;
-  const days = licenceDaysLeft(view, clock);
+  if (view === null) return null;
+  const notice = view.notice;
+  const ends = notice !== undefined ? notice.until : view.state === 'trial' ? view.ends : null;
+  if (ends === null) return null;
+  const days = licenceDaysLeft({ ...view, ends }, clock);
   if (days === 0) return null;
-  let bucket = 0;
+  let bucket = notice !== undefined ? days : 0;
   for (const each of TRIAL_WARN_BUCKETS) {
-    if (days <= each) {
-      bucket = each;
-      break;
-    }
+    if (bucket === 0 && days <= each) bucket = each;
   }
   if (bucket === 0) return null;
-  if (warned !== null && warned.ends === view.ends && warned.bucket <= bucket) return null;
-  return { days, bucket };
+  if (warned !== null && warned.ends === ends && warned.bucket <= bucket) return null;
+  return notice !== undefined ? { days, bucket, page: true } : { days, bucket };
 }
 
 /** The card's words for `days` left. */
@@ -83,6 +88,8 @@ export interface TrialWarnOptions {
   readonly mark: (warned: TrialWarned) => void;
   /** Buy: licence.js's Buy screen. */
   readonly buy: () => void;
+  /** A notice's day (`TrialWarning.page`, legal Task 13): opens the Licence page, which says it. */
+  readonly notice?: () => void;
   /** Its card takes the start's one tip (step 96i1, tips/tip-budget.ts `claim`): called as each card is asked for. */
   readonly claim?: () => void;
   /**
@@ -124,7 +131,8 @@ export function startTrialWarn(options: TrialWarnOptions): () => void {
       (warned) => {
         const now = view.peek();
         const warning = stopped ? null : trialWarning(now, clock(), warned);
-        if (warning === null || now === null || now.ends === null) {
+        const ends = now?.notice?.until ?? now?.ends;
+        if (warning === null || typeof ends !== 'number') {
           busy = false;
           firstEnded();
           return;
@@ -134,8 +142,16 @@ export function startTrialWarn(options: TrialWarnOptions): () => void {
           busy = false;
           return;
         }
-        const mark: TrialWarned = { ends: now.ends, bucket: warning.bucket };
+        const mark: TrialWarned = { ends, bucket: warning.bucket };
         options.claim?.();
+        if (warning.page) {
+          // A notice: the Licence page says it (licence.js), marked as shown once it opens.
+          options.mark(mark);
+          options.notice?.();
+          firstEnded();
+          settle();
+          return;
+        }
         const handle = alerts.show({ id: TRIAL_WARN_ID, priority: ALERT_PRIORITY.low, actions: TRIAL_WARN_ACTIONS, text: (i18n) => trialWarnWords(i18n, warning.days) });
         shown = handle;
         firstEnded();
@@ -155,7 +171,11 @@ export function startTrialWarn(options: TrialWarnOptions): () => void {
     );
   };
 
-  const stopView = view.subscribe(() => run());
+  const stopView = view.subscribe((shown) => {
+    // A notice may come with any check, not only the start's first view (its day's mark holds it to one a day).
+    if (shown?.notice !== undefined) due = true;
+    run();
+  });
   const stopPlaying = playing.subscribe((open) => {
     // A card still queued behind another alert when the player opens: asked again after it closes.
     if (open) shown?.close();

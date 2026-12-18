@@ -3,9 +3,11 @@ import { notFound } from 'next/navigation';
 import { DESK_KEY, panelMainDb } from '../../../server/desk';
 import { requirePageSession } from '../../../server/guarded';
 import { DeskTable, LicenceTable, Mono, PaymentIssueTable, licenceText, yesNo } from '../../../ui/DeskParts';
+import { BlockReasonWrite } from '../../../ui/BlockReasonWrite';
 import { DeskWrite } from '../../../ui/DeskWrite';
 import { when } from '../../../ui/format';
 import { LicenceMove } from '../../../ui/LicenceMove';
+import { WarnWrite } from '../../../ui/WarnWrite';
 import { WORDS } from '../../../ui/words';
 
 /**
@@ -17,7 +19,8 @@ import { WORDS } from '../../../ui/words';
 export default async function TvPage({ params }: { readonly params: Promise<{ readonly tvIdHash: string }> }) {
   await requirePageSession();
   const { tvIdHash } = await params;
-  const desk = DESK_KEY.test(tvIdHash) ? await tvDesk(panelMainDb(), tvIdHash, Date.now()) : null;
+  const now = Date.now();
+  const desk = DESK_KEY.test(tvIdHash) ? await tvDesk(panelMainDb(), tvIdHash, now) : null;
   if (desk === null) notFound();
   const words = WORDS.tv;
   return (
@@ -59,10 +62,15 @@ export default async function TvPage({ params }: { readonly params: Promise<{ re
       <h2>{words.blockHeading}</h2>
       {desk.householdFrozenAt === null ? null : <p data-testid="tv-frozen">{words.householdFrozen(when(desk.householdFrozenAt))}</p>}
       {desk.blockedAt === null ? (
-        <DeskWrite write="block" target={{ tvIdHash: desk.tvIdHash }} label={WORDS.deskWrite.block} testId="block" />
+        <BlockReasonWrite write="block" target={{ tvIdHash: desk.tvIdHash }} label={WORDS.deskWrite.block} testId="block" />
       ) : (
         <DeskWrite write="unblock" target={{ tvIdHash: desk.tvIdHash }} label={WORDS.deskWrite.unblock} testId="unblock" />
       )}
+
+      <h2>{words.warnHeading}</h2>
+      <p data-testid="tv-warning">{desk.warnUntil === null ? WORDS.deskWrite.noWarning : WORDS.deskWrite.warning(WORDS.deskWrite.whys[desk.warnWhy ?? ''] ?? '', when(desk.warnUntil), desk.warnUntil.getTime() > now)}</p>
+      <WarnWrite target={{ tvIdHash: desk.tvIdHash }} label={WORDS.deskWrite.warnTv} testId="warn" />
+      {desk.warnUntil === null ? null : <DeskWrite write="unwarn" target={{ tvIdHash: desk.tvIdHash }} label={WORDS.deskWrite.unwarn} testId="unwarn" />}
 
       <h2>{words.countriesHeading}</h2>
       {desk.countries.length === 0 ? (

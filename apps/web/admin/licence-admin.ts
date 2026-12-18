@@ -236,6 +236,32 @@ export async function revokeVoucherIn(tx: MainTx, codeHash: string, now: number,
   return { vouchers, licences, buyerRows: counted('buyerRows', expected?.buyerRows, gone.count) };
 }
 
+/** What stopping a voucher changes (terms 9.3): the code closed, and the licences it gave marked stopped. */
+export type VoucherStopCounts = {
+  readonly vouchers: number;
+  readonly licences: number;
+};
+
+/** What stopping the voucher whose code hashes to `codeHash` would change now (the panel's preview). */
+export async function voucherStopScope(client: PrismaClient, codeHash: string): Promise<VoucherStopCounts> {
+  const vouchers = await client.voucher.count({ where: { codeHash } });
+  const licences = await client.licence.count({ where: { voucherHash: codeHash, refundedAt: null, stoppedAt: null } });
+  return { vouchers, licences };
+}
+
+/**
+ * Stops a seller's code (terms 9.2 and 9.3, legal Task 13), in the caller's transaction: it is
+ * closed as `revokeVoucherIn` closes one (a redeem answers `stopped`), and each licence it gave that
+ * isn't refunded or stopped already is marked `stoppedAt` = `now`. Nothing is refunded: each such
+ * licence goes on until 30 days after a check tells its TV (`stoppingOf`, the site's check). Throws
+ * `CountChanged` when a count differs from `expected`'s.
+ */
+export async function stopVoucherIn(tx: MainTx, codeHash: string, now: number, expected: VoucherStopCounts | null): Promise<VoucherStopCounts> {
+  const vouchers = counted('vouchers', expected?.vouchers, await tx.$executeRaw`UPDATE "Voucher" SET "uses" = "maxUses", "closedAt" = COALESCE("closedAt", ${new Date(now)}) WHERE "codeHash" = ${codeHash}`);
+  const stopped = await tx.licence.updateMany({ where: { voucherHash: codeHash, refundedAt: null, stoppedAt: null }, data: { stoppedAt: new Date(now) } });
+  return { vouchers, licences: counted('licences', expected?.licences, stopped.count) };
+}
+
 /** The CLI's voucher refund: `revokeVoucherIn` for the code, in a transaction of its own. Answers how many licences changed. */
 export async function revokeVoucher(client: PrismaClient, code: string, now: number): Promise<number> {
   const codeHash = voucherHash(code);

@@ -51,7 +51,7 @@
  *
  * TV code (a worker bundle): no `split`, array destructuring or object spread.
  */
-import type { CodeLicence, Licence, LicenceTokenDoc } from '@lablo/protocol/licence';
+import type { BlockReason, CodeLicence, Licence, LicenceTokenDoc } from '@lablo/protocol/licence';
 import { LICENCE_OFFLINE_DAYS, LICENCE_QUIET_DAYS, RULE_DAY_MS, trialEndsAt } from '@lablo/protocol/rules';
 import type { PolicyLicence } from './config-policy';
 
@@ -96,7 +96,24 @@ export interface LicenceStatus {
   code?: CodeLicence;
   /** A licence past its days without our server: `LicenceStatusInput.reach` decides whether it locks. Absent otherwise. */
   overdue?: true;
+  /** Why a `blocked` TV is blocked (legal Task 13: the token's `why`); absent when the token gives none. */
+  why?: BlockReason;
+  /**
+   * A TV our server locks `over` while this install's own trial would still run (terms 12.5, legal
+   * Task 13): its free trial went before, perhaps with an earlier owner. Absent otherwise.
+   */
+  before?: true;
+  /**
+   * A notice the TV shows once a day until its date (legal Task 13): `stopping`, this licence came
+   * from a code the panel stopped and ends then (terms 9.3; the token's `stopping`); `warn`, the
+   * panel warned this TV or its household, with the reason, to put things right by then (terms
+   * 20.3; the token's `warn`). A stop comes first. Absent otherwise, and on a blocked TV.
+   */
+  notice?: LicenceNotice;
 }
+
+/** A notice on the licence (`LicenceStatus.notice`). */
+export type LicenceNotice = { readonly kind: 'stopping'; readonly until: number } | { readonly kind: 'warn'; readonly why: BlockReason; readonly until: number };
 
 /** The kinds of licence that cover a TV (protocol's token `licence`). */
 export type LicenceHeld = Licence['kind'];
@@ -138,6 +155,24 @@ function status(state: LicenceViewState, ends: number | null, reason: LicenceLoc
   return { state, ends, reason, seats, now, changesAt };
 }
 
+/**
+ * `found` with the token's warning (terms 20.3, legal Task 13) as its notice while it runs, unless
+ * it has one already (a stop) or is blocked; the state changes again at its date.
+ */
+function withWarn(found: LicenceStatus, token: LicenceTokenDoc): LicenceStatus {
+  const warn = token.warn;
+  if (warn === undefined || found.now >= warn.until || found.notice !== undefined || found.reason === 'blocked') return found;
+  found.notice = { kind: 'warn', why: warn.why, until: warn.until };
+  found.changesAt = earlier(warn.until, found.changesAt);
+  return found;
+}
+
+/** `found` with a blocked token's reason (`why`, legal Task 13) when it has one. */
+function withWhy(found: LicenceStatus, token: LicenceTokenDoc): LicenceStatus {
+  if (token.state === 'locked' && token.blocked === true && token.why !== undefined) found.why = token.why;
+  return found;
+}
+
 /** The earlier of `a` and `b` (`b` may be `null`: none). */
 function earlier(a: number, b: number | null): number {
   return b !== null && b < a ? b : a;
@@ -164,15 +199,21 @@ function fromToken(token: LicenceTokenDoc, now: number, holds: number | null, re
   }
   if (token.state === 'licensed') {
     const licence = token.licence;
+    const stopping = token.stopping;
     let found: LicenceStatus;
-    // Only a pass ends (decision 20: a One and a Home are paid once).
+    // Only a pass ends (decision 20: a One and a Home are paid once), and a licence from a stopped code (terms 9.3).
+    if (stopping !== undefined && now >= stopping) return withCode(status('locked', null, 'over', seats, now, holds), code);
     if (licence.kind !== 'pass') found = status('licensed', null, null, seats, now, holds);
     else if (now >= licence.until) return withCode(status('locked', null, 'over', seats, now, holds), code);
     else found = status('licensed', licence.until, null, seats, now, earlier(licence.until, holds));
     found.kind = licence.kind;
+    if (stopping !== undefined) {
+      found.notice = { kind: 'stopping', until: stopping };
+      found.changesAt = earlier(stopping, found.changesAt);
+    }
     return withCode(found, code);
   }
-  if (token.state === 'locked') return withCode(status('locked', null, token.blocked === true ? 'blocked' : refused, seats, now, holds), code);
+  if (token.state === 'locked') return withWhy(withCode(status('locked', null, token.blocked === true ? 'blocked' : refused, seats, now, holds), code), token);
   return withCode(status('exempt', null, null, seats, now, holds), code);
 }
 
@@ -199,6 +240,16 @@ function notLocking(answered: number, contact: number | null | undefined, policy
   return now < until ? status('exempt', null, null, seats, now, until) : status('locked', null, 'unchecked', seats, now, null);
 }
 
+/**
+ * `found` marked `before` (terms 12.5) when the server's trial or lock ended it `over` while this
+ * install's own trial days, from its first start, would still run by more than a day (the server
+ * counts its trial from the first check, a little after the first start). A pass that ended is no trial.
+ */
+function withBefore(found: LicenceStatus, token: LicenceTokenDoc, first: number, policy: PolicyLicence): LicenceStatus {
+  if (found.reason === 'over' && token.state !== 'licensed' && found.now - first < (policy.trialDays - 1) * RULE_DAY_MS) found.before = true;
+  return found;
+}
+
 /** The licence's state for the app; see the module's comment. */
 export function licenceStatus(input: LicenceStatusInput): LicenceStatus {
   const { policy, token, now } = input;
@@ -207,11 +258,11 @@ export function licenceStatus(input: LicenceStatusInput): LicenceStatus {
   const noTrial = input.trial === false && policy.neverOnline !== true;
   if (token !== null) {
     const holds = holdOf(token, policy, input.contact);
-    if (now < holds) return fromToken(token, now, holds, noTrial ? 'no-trial' : 'over');
-    if (token.state === 'licensed') return overdue(token, now, input.reach);
+    if (now < holds) return withWarn(withBefore(fromToken(token, now, holds, noTrial ? 'no-trial' : 'over'), token, input.first, policy), token);
+    if (token.state === 'licensed') return withWarn(overdue(token, now, input.reach), token);
     // The server's lock (a `trial` or `locked` token) outlives a config whose country has it off (step 78x3).
     if (policy.lockFrom === null && token.state !== 'trial' && token.state !== 'locked') return notLocking(token.serverNow, input.contact, policy, token.seats, now);
-    return status('locked', null, token.state === 'locked' && token.blocked === true ? 'blocked' : 'unchecked', token.seats, now, null);
+    return withWhy(status('locked', null, token.state === 'locked' && token.blocked === true ? 'blocked' : 'unchecked', token.seats, now, null), token);
   }
   if (policy.lockFrom === null) return notLocking(input.first, input.contact, policy, 0, now);
   const ends = trialEndsAt(input.first, policy.lockFrom, noTrial ? 0 : policy.trialDays);

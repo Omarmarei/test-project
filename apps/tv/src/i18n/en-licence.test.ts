@@ -8,6 +8,7 @@ import { pseudoLocalize } from '@lablo/ui';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AR } from './ar';
 import { EN } from './en';
+import { EN_GALLERY } from './en-gallery';
 import { EN_LICENCE } from './en-licence';
 import { EN_ONBOARDING } from './en-onboarding';
 import { EN_REMOTE } from './en-remote';
@@ -136,7 +137,7 @@ describe("remote.js's English words (step 78a1)", () => {
   it("share no key with main's English or licence.js's, and Arabic has every one", () => {
     expect(Object.keys(EN_REMOTE).filter((key) => key in EN || key in EN_LICENCE)).toEqual([]);
     expect(Object.keys(ENGLISH).sort()).toEqual(
-      [...Object.keys(EN), ...Object.keys(EN_LICENCE), ...Object.keys(EN_REMOTE), ...Object.keys(EN_VIEWERS), ...Object.keys(EN_SETTINGS), ...Object.keys(EN_ONBOARDING), ...Object.keys(EN_TIPS)].sort(),
+      [...Object.keys(EN), ...Object.keys(EN_GALLERY), ...Object.keys(EN_LICENCE), ...Object.keys(EN_REMOTE), ...Object.keys(EN_VIEWERS), ...Object.keys(EN_SETTINGS), ...Object.keys(EN_ONBOARDING), ...Object.keys(EN_TIPS)].sort(),
     );
     expect(Object.keys(EN_REMOTE).filter((key) => !(key in AR))).toEqual([]);
   });
@@ -263,6 +264,16 @@ describe("tips.js's words (step 96i2)", () => {
   });
 });
 
+describe("the developer gallery's words (./en-gallery.ts, legal Task 13)", () => {
+  const read = readers(Object.keys(ENGLISH));
+
+  it('are read by the galleries alone, every one of them, and main.js keeps none', () => {
+    expect(Object.keys(EN_GALLERY).filter((key) => read.get(key)!.length === 0 || read.get(key)!.some((file) => file.indexOf('gallery/') !== 0))).toEqual([]);
+    expect(Object.keys(EN).filter((key) => key.indexOf('gallery.') === 0)).toEqual([]);
+    expect(Object.keys(EN_GALLERY).filter((key) => key in EN || key in EN_LICENCE || key in EN_REMOTE || key in EN_VIEWERS || key in EN_SETTINGS || key in EN_ONBOARDING || key in EN_TIPS || !(key in AR))).toEqual([]);
+  });
+});
+
 describe('addEnglish', () => {
   const kept = LOADED.en;
   afterEach(() => {
@@ -310,6 +321,10 @@ describe('addEnglish', () => {
     expect(appI18n('en-US').t('tips.showMe')).toBe('tips.showMe');
     addEnglish(EN_TIPS);
     expect(before.t('tips.showMe')).toBe('Show me');
+    // And the developer gallery's (legal Task 13: out of main.js).
+    expect(appI18n('en-US').t('gallery.title')).toBe('gallery.title');
+    addEnglish(EN_GALLERY);
+    expect(before.t('gallery.title')).toBe('Components');
     expect(LOADED.en).toEqual(ENGLISH);
   });
 

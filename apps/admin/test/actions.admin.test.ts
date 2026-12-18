@@ -177,9 +177,10 @@ describe('the Origin check on every action', () => {
     // 94d3's key rotation (a preview and a write), step 94e2's five price writes (a preview and a write each),
     // step 94e3's portal tick (a preview and a write), step 94f3's red-list Close, step 94g2b's draft
     // start, save and discard, step 94g3's rollback and upload, step 94g4's takedown, step 94h2's store
-    // status, step 94h3's notice set and end, step 94h5b's reports setting, and the licence move (a
-    // preview and a write).
-    expect(names.length).toBe(71);
+    // status, step 94h3's notice set and end, step 94h5b's reports setting, the licence move (a
+    // preview and a write), legal Task 13's takedown event and its code's stop (a preview and a write), and a warning's set and end
+    // (a preview and a write each).
+    expect(names.length).toBe(78);
     // A live, stepped-up session: only the Origin can refuse.
     for (const origin of [EVIL, null, `${SITE.origin}/`, 'http://joudy.lablo.example']) {
       request.origin = origin;

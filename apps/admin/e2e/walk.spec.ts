@@ -7,6 +7,7 @@ import type { BrowserContext, CDPSession, Page, TestInfo } from '@playwright/tes
 import type * as Pg from 'pg';
 import { hotp, totpStep } from '../src/server/totp';
 import { CONSOLE_LINKS } from '../src/ui/links';
+import { noticeReplyText } from '../src/ui/notice-replies';
 import { WORDS } from '../src/ui/words';
 import { EMAIL } from '../test/access-token';
 import { ADMIN } from '../test/admin-db';
@@ -658,7 +659,7 @@ test('a TV blocked and unblocked, a household frozen, and the abuse watch with o
    * One desk write on the page: the preview's counts, a reason, "Do it". The write refreshes the
    * page, which swaps the form for its opposite (`then`: Block for Unblock, Freeze for Unfreeze).
    */
-  async function write(name: 'block' | 'unblock' | 'freeze', then: 'block' | 'unblock' | 'unfreeze', label: string, counts: Readonly<Record<string, number>>, reason: string): Promise<void> {
+  async function write(name: 'block' | 'unblock' | 'freeze' | 'unwarn', then: 'block' | 'unblock' | 'unfreeze' | 'warn', label: string, counts: Readonly<Record<string, number>>, reason: string): Promise<void> {
     const form = page.getByTestId(name);
     await form.getByRole('button', { name: label }).click();
     await expect(page.getByTestId(`${name}-counts`)).toHaveText(WORDS.deskWrite.counts(counts, false, name));
@@ -684,6 +685,24 @@ test('a TV blocked and unblocked, a household frozen, and the abuse watch with o
   expect(await mainRows(blocked)).toStrictEqual([{ blocked: false }]);
   await page.reload();
   await expect(checksRow.first()).toHaveText(WORDS.desk.dash);
+
+  // A warning (terms 20.3, legal Task 13): a reason and the days to put it right, then its end.
+  await expect(page.getByTestId('tv-warning')).toHaveText(WORDS.deskWrite.noWarning);
+  await expect(page.getByTestId('unwarn')).toHaveCount(0);
+  await page.getByTestId('warn-why').selectOption('notice');
+  await page.getByTestId('warn-days').fill('7');
+  const warnForm = page.getByTestId('warn');
+  await warnForm.getByRole('button', { name: WORDS.deskWrite.warnTv }).click();
+  await expect(page.getByTestId('warn-counts')).toHaveText(WORDS.deskWrite.counts({ warnings: 1 }, false, 'warn'));
+  await warnForm.getByRole('textbox').fill('A notice names a source used on this TV');
+  await warnForm.getByRole('button', { name: WORDS.deskWrite.confirm }).click();
+  await expect(page.getByTestId('unwarn')).toBeVisible();
+  await expect(page.getByTestId('tv-warning')).toHaveText(new RegExp(`^Warned \\(${WORDS.deskWrite.whys.notice ?? ''}\\) until .* UTC\\.$`));
+  expect(await mainRows(`SELECT "warnWhy", ("warnUntil" - now() BETWEEN interval '6 days 23 hours' AND interval '7 days') AS "days" FROM "Trial" WHERE "tvIdHash" = '${WATCH_TV}'`)).toStrictEqual([{ warnWhy: 'notice', days: true }]);
+  await shot(page, info, '15b-tv-warned');
+  await write('unwarn', 'warn', WORDS.deskWrite.unwarn, { warnings: 1 }, 'Put right');
+  await expect(page.getByTestId('tv-warning')).toHaveText(WORDS.deskWrite.noWarning);
+  expect(await mainRows(`SELECT "warnWhy" FROM "Trial" WHERE "tvIdHash" = '${WATCH_TV}'`)).toStrictEqual([{ warnWhy: null }]);
 
   // The household's page: Freeze counts it and its seated TV; its TV's page then says it is frozen.
   await page.goto(`/household/${WATCH_HOUSEHOLD}`);
@@ -1345,7 +1364,7 @@ test('the control room’s publishing: the expiry warning, a rollback drafted fr
   }
 });
 
-test('the takedown register: a notice recorded once its host is blocked in the draft, a kill rule that isn’t there refused (step 94g4)', async ({ page, context }, info) => {
+test('the takedown register: a notice recorded once its host is blocked in the draft, with its hour, a kill rule that isn’t there refused, then the hour it went live (step 94g4, legal Task 13)', async ({ page, context }, info) => {
   if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
   const key = app;
   test.setTimeout(90_000);
@@ -1353,6 +1372,7 @@ test('the takedown register: a notice recorded once its host is blocked in the d
   await behindAccess(context);
   const words = WORDS.takedowns;
   await asOwner('DELETE FROM "ConfigDraft"');
+  await mainRows('DELETE FROM "TakedownEvent"');
   await mainRows('DELETE FROM "Takedown"');
   try {
     await page.goto('/login');
@@ -1378,15 +1398,19 @@ test('the takedown register: a notice recorded once its host is blocked in the d
     await form.getByTestId('takedown-requester').fill('Northwind Rights Agency');
     await form.getByTestId('takedown-reference').fill('NW-2026-0042');
     await form.getByTestId('takedown-receivedOn').fill('2026-12-12');
+    await form.getByTestId('takedown-receivedAt').fill('2026-12-12T10:30');
     await form.getByTestId('takedown-action').selectOption('blocklist');
+    await form.getByTestId('takedown-by').fill('Duty officer');
     await form.getByTestId('takedown-record').click();
     await expect(page.getByTestId('takedown-note')).toHaveText(words.recorded);
     const rows = page.getByTestId('takedowns').locator('tbody tr');
     await expect(rows).toHaveCount(1);
-    await expect(rows.nth(0).locator('td').nth(0)).toHaveText('2026-12-12');
+    // The hour it came, typed in Cairo time (UTC+2 in December), shown in UTC.
+    await expect(rows.nth(0).locator('td').nth(0)).toHaveText('2026-12-12 08:30 UTC');
     await expect(rows.nth(0).locator('td').nth(1)).toHaveText('nw.example.net');
-    await expect(rows.nth(0).locator('td').nth(4)).toHaveText(words.actions.blocklist ?? '');
-    await expect(rows.nth(0).locator('td').nth(6)).toHaveText(words.states.draft ?? '');
+    await expect(rows.nth(0).locator('td').nth(5)).toHaveText(words.actions.blocklist ?? '');
+    await expect(rows.nth(0).locator('td').nth(7)).toHaveText(words.states.draft ?? '');
+    await expect(rows.nth(0).getByTestId('takedown-clock')).toHaveText(/^Decided after \d+ h$/);
     await expect(page.getByTestId('takedowns-count')).toHaveText(words.count(1, 1));
     // The form was cleared: a kill rule the draft doesn't hold is refused, and nothing is stored.
     await expect(form.getByTestId('takedown-host')).toHaveValue('');
@@ -1394,20 +1418,49 @@ test('the takedown register: a notice recorded once its host is blocked in the d
     await form.getByTestId('takedown-requester').fill('Northwind Rights Agency');
     await form.getByTestId('takedown-reference').fill('NW-2026-0043');
     await form.getByTestId('takedown-receivedOn').fill('2026-12-12');
+    await form.getByTestId('takedown-receivedAt').fill('2026-12-12T11:00');
     await form.getByTestId('takedown-action').selectOption('kill');
     await form.getByTestId('takedown-ruleId').fill('nw-missing');
+    await form.getByTestId('takedown-by').fill('Duty officer');
     await form.getByTestId('takedown-record').click();
     await expect(page.getByTestId('takedown-note')).toHaveText(words.notLinked('kill'));
     await expect(rows).toHaveCount(1);
+    // What happened next, under the row: the block went live, which is then offered no more.
+    const next = page.getByTestId('takedown-next');
+    await expect(next).toHaveCount(1);
+    const later = next.getByTestId('takedown-event-form');
+    const kinds = later.locator('select[name="kind"] option');
+    await expect(kinds).toHaveText([words.kinds.live ?? '', words.kinds.objection ?? '', words.kinds.removed ?? '']);
+    await later.locator('select[name="kind"]').selectOption('live');
+    await later.locator('input[name="by"]').fill('Duty officer');
+    await later.getByTestId('takedown-event-add').click();
+    await expect(later.getByTestId('takedown-event-note')).toHaveText(words.recorded);
+    await expect(rows.nth(0).getByTestId('takedown-events')).toHaveText(/^Came 2026-12-12 08:30 UTC \(Duty officer\) · Decided .+ \(Duty officer\) · Live .+ \(Duty officer\)$/);
+    await expect(kinds).toHaveText([words.kinds.objection ?? '', words.kinds.removed ?? '']);
+    // The six ready answers in four languages, closed until opened, the reference and the day filled in (legal Task 13).
+    await expect(next.getByTestId('takedown-replies').locator('details')).toHaveCount(4);
+    const arabic = next.getByTestId('takedown-replies-ar');
+    await expect(arabic.getByTestId('takedown-reply-ar-first-text')).toBeHidden();
+    await arabic.locator('summary').click();
+    await expect(arabic.locator('textarea')).toHaveCount(6);
+    const first = arabic.getByTestId('takedown-reply-ar-first-text');
+    await expect(first).toHaveAttribute('dir', 'rtl');
+    expect(await first.inputValue()).toBe(noticeReplyText('ar', 'first', { ref: 'NW-2026-0042', date: '2026-12-12' }));
     await shot(page, info, '31-takedowns');
     expect(await mainRows(`SELECT "host" AS "host", "action" AS "action", "ruleId" AS "ruleId" FROM "Takedown"`)).toStrictEqual([{ host: 'nw.example.net', action: 'blocklist', ruleId: null }]);
+    expect(await mainRows(`SELECT "kind" AS "kind", "by" AS "by" FROM "TakedownEvent" ORDER BY "at", "kind"`)).toStrictEqual([
+      { kind: 'received', by: 'Duty officer' },
+      { kind: 'decided', by: 'Duty officer' },
+      { kind: 'live', by: 'Duty officer' },
+    ]);
     expect(await ownerRows(`SELECT "outcome" AS "outcome", "after" AS "after" FROM "AdminAudit" WHERE "action" = 'takedown.add' AND "outcome" <> 'start' ORDER BY "id"`)).toStrictEqual([
-      { outcome: 'ok', after: { action: 'blocklist', ruleId: null, receivedOn: '2026-12-12' } },
+      { outcome: 'ok', after: { action: 'blocklist', ruleId: null, about: 'host', source: 'notice', receivedOn: '2026-12-12' } },
       { outcome: 'refused', after: { reason: 'not-linked' } },
     ]);
     expect(problems).toEqual([]);
   } finally {
     await asOwner('DELETE FROM "ConfigDraft"');
+    await mainRows('DELETE FROM "TakedownEvent"');
     await mainRows('DELETE FROM "Takedown"');
   }
 });

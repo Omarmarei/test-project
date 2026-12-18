@@ -62,7 +62,10 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { sha256, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
 import type { CodeLicence, Licence, LicencePolicy, LicenceProduct, LicenceTokenDoc, LicenceTokenResponse, OfferedCountries, RuleInput, Seat, SeatRemoveRefusal, TokenRefund } from '@lablo/protocol';
+import type { BlockReason, LicenceWarn } from '@lablo/protocol';
 import {
+  BLOCK_REASONS,
+  STOP_NOTICE_DAYS,
   bytes32,
   householdSeatRequestSchema,
   LICENCE_SEATS_MAX,
@@ -445,6 +448,21 @@ export async function refusalOf(client: Pick<PrismaClient, '$queryRaw'>, tvIdHas
   return rows[0]!.blocked;
 }
 
+/**
+ * Why a refused TV is refused (legal Task 13), for its token: its own block's reason
+ * (`Trial.blockedWhy`) first, else the reason its household was frozen (`Household.frozenWhy`);
+ * null when neither was given one (a block from before the reasons were kept).
+ */
+export async function blockWhyOf(client: Pick<PrismaClient, '$queryRaw'>, tvIdHash: string): Promise<BlockReason | null> {
+  const rows = await client.$queryRaw<{ why: string | null }[]>`
+    SELECT COALESCE(
+      (SELECT "blockedWhy" FROM "Trial" WHERE "tvIdHash" = ${tvIdHash}::text AND "blockedAt" IS NOT NULL),
+      (SELECT h."frozenWhy" FROM "Seat" AS s JOIN "Household" AS h ON h."id" = s."householdId" WHERE s."tvIdHash" = ${tvIdHash}::text AND h."frozenAt" IS NOT NULL)
+    ) AS "why"`;
+  const why = rows[0]?.why ?? null;
+  return BLOCK_REASONS.find((reason) => reason === why) ?? null;
+}
+
 /** A route's answer to a refused TV (step 94c3a): 403 `blocked`, and nothing more. */
 function blockedAnswer(): Response {
   return apiError(403, 'blocked', TV_CORS);
@@ -572,8 +590,28 @@ export function trialStateAt(lockFrom: number, noTrial: boolean, trialDays: numb
  * `now` under the rule the request's `input` matches (with the trial's country once its trial
  * began: `ruleInputOf`), signed with the server's key. A seated TV's "last seen" moves to `now`.
  * A TV `refusalOf` refuses (step 94c3a) is `locked` with `blocked: true`, whatever it holds, and
- * its trial's lock-on date isn't written.
+ * its trial's lock-on date isn't written; `why` (legal Task 13, `blockWhyOf`) when the block has one.
+ * A licence from a code the panel stopped counts until its end and carries `stopping` (terms 9.3,
+ * `stoppingOf`; the first such answer starts its 30 days). A warning (terms 20.3, `warnOf`) rides
+ * in any other answer while it runs.
  */
+/**
+ * The warning on a TV while it runs (terms 20.3, legal Task 13), for its token: its own
+ * (`Trial.warnWhy`, `warnUntil`) first, else its household's; null when neither runs past `now`.
+ */
+export async function warnOf(client: Pick<PrismaClient, '$queryRaw'>, tvIdHash: string, householdId: string | null, now: number): Promise<LicenceWarn | null> {
+  const at = new Date(now);
+  const rows = await client.$queryRaw<{ why: string; until: Date }[]>`
+    SELECT "why", "until" FROM (
+      SELECT 0 AS "rank", "warnWhy" AS "why", "warnUntil" AS "until" FROM "Trial" WHERE "tvIdHash" = ${tvIdHash}::text AND "warnUntil" > ${at}
+      UNION ALL
+      SELECT 1 AS "rank", "warnWhy" AS "why", "warnUntil" AS "until" FROM "Household" WHERE "id" = ${householdId}::text AND "warnUntil" > ${at}
+    ) AS "warns" ORDER BY "rank" LIMIT 1`;
+  const row = rows[0];
+  const why = row === undefined ? undefined : BLOCK_REASONS.find((reason) => reason === row.why);
+  return row === undefined || why === undefined ? null : { why, until: row.until.getTime() };
+}
+
 export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput, now: number): Promise<LicenceTokenResponse> {
   const client = deps.db();
   const seated = await client.seat.updateManyAndReturn({ where: { tvIdHash: tv.tvIdHash }, data: { seenAt: new Date(now) }, select: { householdId: true } });
@@ -582,29 +620,40 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
   let licence: Licence | null = null;
   let seats = 0;
   let codeLicence: CodeLicence | null = null;
+  // Asked only when the answer is `licensed`: a TV the stop takes nothing from, or that isn't shown its licence, isn't told.
+  let stoppingNow: () => Promise<number | null> = () => Promise.resolve(null);
   if (refused) {
     // A refused TV's licences aren't read: `licenceStateAt` answers blocked whatever it holds.
   } else if (householdId === null) {
-    licence = licenceAt(await ownerLicence(client, [{ tvIdHash: tv.tvIdHash }]), now);
+    const rows = notEnded(await client.licence.findMany({ where: { refundedAt: null, tvIdHash: tv.tvIdHash }, select: { id: true, kind: true, until: true, createdAt: true, stoppedAt: true, stopEnds: true } }), now);
+    licence = countingLicence(rows, now);
+    stoppingNow = () => stoppingOf(client, rows, (kept) => countingLicence(kept, now) !== null, now);
   } else {
-    const { tvs, cover } = await coverOfCode(client, householdId, now);
+    const { tvs, blocked, rows, cover } = await coverOfCode(client, householdId, now);
     seats = Math.min(LICENCE_SEATS_MAX, tvs.length);
     licence = cover.covers.get(tv.tvIdHash) ?? null;
     codeLicence = cover.code;
+    stoppingNow = () => stoppingOf(client, rows, (kept) => codeCover(tvs, householdId, kept, now, blocked).covers.has(tv.tvIdHash), now);
   }
 
   const step = licenceStateAt({ refused, licence, rule: tvRuleOf(deps.policy, tv, input) });
   if (step.state === 'blocked') {
-    const doc: LicenceTokenDoc = { v: 1, tvIdHash: tv.tvIdHash, seats: 0, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, state: 'locked', blocked: true };
+    const why = await blockWhyOf(client, tv.tvIdHash);
+    const doc: LicenceTokenDoc = { v: 1, tvIdHash: tv.tvIdHash, seats: 0, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, state: 'locked', blocked: true, ...(why === null ? {} : { why }) };
     return signLicenceToken(JSON.stringify(doc), deps.signer.secretKey);
   }
-  const base = { v: 1 as const, tvIdHash: tv.tvIdHash, seats, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, ...(codeLicence === null ? {} : { codeLicence }) };
+  // Terms 20.3: a warning on this TV or its household rides in every state but a block.
+  const warn = await warnOf(client, tv.tvIdHash, householdId, now);
+  const base = { v: 1 as const, tvIdHash: tv.tvIdHash, seats, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, ...(codeLicence === null ? {} : { codeLicence }), ...(warn === null ? {} : { warn }) };
   let doc: LicenceTokenDoc;
   if (step.state === 'licensed') {
     const paid = await paidLicencesOf(client, tv.tvIdHash, householdId);
     const refund = refundOf(deps, tv, paid, input, now);
     const receipt = receiptOfPaid(deps, paid);
-    doc = { ...base, state: 'licensed', licence: step.licence, ...(refund === null ? {} : { refund }), ...(receipt === null ? {} : { receipt }) };
+    // Terms 9.3: a licence from a stopped code says when it ends, and the token holds no longer.
+    const stopping = await stoppingNow();
+    const stop = stopping === null ? {} : { stopping, expiresAt: Math.min(base.expiresAt, stopping) };
+    doc = { ...base, state: 'licensed', licence: step.licence, ...(refund === null ? {} : { refund }), ...(receipt === null ? {} : { receipt }), ...stop };
   } else if (step.state === 'exempt') {
     doc = { ...base, state: 'exempt' };
   } else {
@@ -853,12 +902,15 @@ async function useVoucher(
   now: number,
   country: string | null,
   where: string | null,
-): Promise<'given' | { readonly ended: Date; readonly country: string | null } | 'unknown' | 'used' | 'elsewhere' | 'expired'> {
-  const found = await client.voucher.findUnique({ where: { codeHash }, select: { kind: true, redeemBy: true } });
+): Promise<'given' | { readonly ended: Date; readonly country: string | null } | 'unknown' | 'used' | 'elsewhere' | 'expired' | 'stopped'> {
+  const found = await client.voucher.findUnique({ where: { codeHash }, select: { kind: true, redeemBy: true, closedAt: true, batch: { select: { closedAt: true } } } });
   if (found === null) return 'unknown';
+  // The panel closed the code or its batch (terms 9.3, legal Task 13): `stopped`, never `used`.
+  const stopped = found.closedAt !== null || (found.batch !== null && found.batch.closedAt !== null);
   const expired = found.redeemBy !== null && now >= found.redeemBy.getTime();
-  if (found.kind === 'lock') return expired ? 'expired' : endTrial(client, tvIdHash, codeHash, now, country);
+  if (found.kind === 'lock') return stopped ? 'stopped' : expired ? 'expired' : endTrial(client, tvIdHash, codeHash, now, country);
   const receiptHash = voucherReceiptHash(codeHash, tvIdHash);
+  if (stopped) return (await client.licence.count({ where: { store: 'voucher', receiptHash } })) > 0 ? 'given' : 'stopped';
   if (expired) return (await client.licence.count({ where: { store: 'voucher', receiptHash } })) > 0 ? 'given' : 'expired';
   // An order's `lockedTo` is written with it and never changes, so reading it apart is safe.
   const order = await client.webOrder.findUnique({ where: { codeHash }, select: { lockedTo: true } });
@@ -934,7 +986,8 @@ async function countRefusedRedeem(client: PrismaClient, tvIdHash: string, codeHa
 
 /**
  * `POST /v1/licence/redeem`: a voucher's licence for the TV (or its household), then its token.
- * 404 for an unknown voucher, 409 for one used up, 403 (`other_country`, step 90e) for a website
+ * 404 for an unknown voucher, 409 for one used up (`stopped` for one the panel closed, or of a closed
+ * batch, unless this TV holds its licence already), 403 (`other_country`, step 90e) for a website
  * code locked to a country other than the TV's licence country (`ruleInputOf`'s: its trial's
  * country once its trial began, else the request's), 410 (`expired`, step 94d1) for one past its
  * redeem-by date; the same TV again gets its token.
@@ -951,9 +1004,11 @@ export async function redeemLicence(deps: LicenceDeps, request: Request): Promis
   const input = ruleInput(request, body.value);
   const codeHash = voucherHash(body.value.code);
   const used = await useVoucher(deps.db(), tv.tvIdHash, codeHash, now, input.country, ruleInputOf(tv, input).country);
-  if (used === 'unknown' || used === 'used' || used === 'elsewhere' || used === 'expired') await countRefusedRedeem(deps.db(), tv.tvIdHash, used === 'unknown' ? null : codeHash, now);
+  if (used === 'unknown' || used === 'used' || used === 'elsewhere' || used === 'expired' || used === 'stopped') await countRefusedRedeem(deps.db(), tv.tvIdHash, used === 'unknown' ? null : codeHash, now);
   if (used === 'unknown') return apiError(404, 'not_found', TV_CORS);
   if (used === 'used') return apiError(409, 'conflict', TV_CORS);
+  // A 409 still: an app from before reads it as a code used up.
+  if (used === 'stopped') return apiError(409, 'stopped', TV_CORS);
   if (used === 'elsewhere') return apiError(403, 'other_country', TV_CORS);
   if (used === 'expired') return apiError(410, 'expired', TV_CORS);
   // A lock voucher moved the lock-on date the TV's row was read with, and may have written its country.
@@ -1054,15 +1109,43 @@ async function coverOfCode(
   client: PrismaClient,
   householdId: string,
   now: number,
-): Promise<{ readonly tvs: readonly string[]; readonly blocked: ReadonlySet<string>; readonly cover: ReturnType<typeof codeCover> }> {
+): Promise<{ readonly tvs: readonly string[]; readonly blocked: ReadonlySet<string>; readonly rows: readonly (CoverRow & StopRow)[]; readonly cover: ReturnType<typeof codeCover> }> {
   const seatRows = await client.seat.findMany({ where: { householdId }, select: { tvIdHash: true, trial: { select: { blockedAt: true } } }, orderBy: [{ addedAt: 'asc' }, { id: 'asc' }] });
   const tvs = seatRows.map((seat) => seat.tvIdHash);
   const blocked = new Set(seatRows.filter((seat) => seat.trial.blockedAt !== null).map((seat) => seat.tvIdHash));
-  const rows = await client.licence.findMany({
-    where: { refundedAt: null, OR: [{ householdId }, { tvIdHash: { in: tvs } }] },
-    select: { id: true, householdId: true, tvIdHash: true, coveredTvIdHash: true, kind: true, until: true, createdAt: true },
-  });
-  return { tvs, blocked, cover: codeCover(tvs, householdId, rows, now, blocked) };
+  const rows = notEnded(
+    await client.licence.findMany({
+      where: { refundedAt: null, OR: [{ householdId }, { tvIdHash: { in: tvs } }] },
+      select: { id: true, householdId: true, tvIdHash: true, coveredTvIdHash: true, kind: true, until: true, createdAt: true, stoppedAt: true, stopEnds: true },
+    }),
+    now,
+  );
+  return { tvs, blocked, rows, cover: codeCover(tvs, householdId, rows, now, blocked) };
+}
+
+/** A licence row's stop (terms 9.3, legal Task 13): when the panel stopped its code, and its end once a TV was told. */
+export type StopRow = { readonly id: bigint; readonly stoppedAt: Date | null; readonly stopEnds: Date | null };
+
+/** The rows that still count at `now`: a stopped licence until its end (`stopEnds`), then no longer. */
+export function notEnded<T extends StopRow>(rows: readonly T[], now: number): T[] {
+  return rows.filter((row) => row.stopEnds === null || row.stopEnds.getTime() > now);
+}
+
+/**
+ * When this TV's licence ends because the panel stopped the code that gave it (terms 9.3), or
+ * null: `rows` count at `now` (`notEnded`) and cover it, and `covers` says whether the rows that
+ * aren't stopped would cover it alone. When they would, the TV loses nothing and isn't told.
+ * Otherwise this check tells it: each stopped row without an end gets one now, `STOP_NOTICE_DAYS`
+ * from now (a row another check ended first keeps its own), and the licence ends at the latest of
+ * the stopped rows' ends.
+ */
+export async function stoppingOf<T extends StopRow>(client: PrismaClient, rows: readonly T[], covers: (kept: readonly T[]) => boolean, now: number): Promise<number | null> {
+  const stopped = rows.filter((row) => row.stoppedAt !== null);
+  if (stopped.length === 0 || covers(rows.filter((row) => row.stoppedAt === null))) return null;
+  const ends = now + STOP_NOTICE_DAYS * DAY_MS;
+  const fresh = stopped.filter((row) => row.stopEnds === null).map((row) => row.id);
+  if (fresh.length > 0) await client.licence.updateMany({ where: { id: { in: fresh }, stopEnds: null }, data: { stopEnds: new Date(ends) } });
+  return Math.max(...stopped.map((row) => row.stopEnds?.getTime() ?? ends));
 }
 
 /**

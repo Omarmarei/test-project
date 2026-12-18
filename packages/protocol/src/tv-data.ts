@@ -38,6 +38,11 @@ export interface TvHeldRow {
   readonly lockCountry: string | null;
   readonly noTrial: boolean;
   readonly blockedAt: At;
+  /** Why it is blocked (legal Task 13: `BLOCK_REASONS`), or null. */
+  readonly blockedWhy: string | null;
+  /** A warning on it (terms 20.3, legal Task 13): its reason (`BLOCK_REASONS`) and the date it runs to, both or neither. */
+  readonly warnWhy: string | null;
+  readonly warnUntil: At;
   readonly lastCheckAt: At;
   readonly lastAppVersion: string | null;
   readonly country: string | null;
@@ -71,6 +76,9 @@ export interface TvHeldLicence {
   readonly until: At;
   readonly createdAt: number;
   readonly refundedAt: At;
+  /** When the code that gave it was stopped (terms 9.3), and its end once a TV was told. */
+  readonly stoppedAt: At;
+  readonly stopEnds: At;
   readonly amount: string | null;
   readonly currency: string | null;
   readonly usd: string | null;

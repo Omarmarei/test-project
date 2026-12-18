@@ -28,6 +28,8 @@ export type ApiError =
   /** A refund asked for where the purchase's country gives none for a change of mind, or after its days (a 409). */
   | 'none_here'
   | 'too_late'
+  /** A code the admin panel closed, or one of a closed batch (terms 9.3): a 409, which an older app reads as used up. */
+  | 'stopped'
   | 'rate_limited'
   | 'unavailable';
 

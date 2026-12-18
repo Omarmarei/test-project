@@ -35,6 +35,9 @@ const POLICIES: Readonly<Record<string, 'public' | 'session' | 'write'>> = {
   refundAction: 'write',
   voucherClosePreviewAction: 'session',
   voucherCloseAction: 'write',
+  // Terms 9.3 (legal Task 13): a seller's code stopped, its licences ending 30 days after their TVs are told.
+  voucherStopPreviewAction: 'session',
+  voucherStopAction: 'write',
   seatRemovePreviewAction: 'session',
   seatRemoveAction: 'write',
   removalsResetPreviewAction: 'session',
@@ -59,6 +62,11 @@ const POLICIES: Readonly<Record<string, 'public' | 'session' | 'write'>> = {
   freezeAction: 'write',
   unfreezePreviewAction: 'session',
   unfreezeAction: 'write',
+  // Terms 20.3 (legal Task 13): a warning on a TV or a household, and its end.
+  warnPreviewAction: 'session',
+  warnAction: 'write',
+  unwarnPreviewAction: 'session',
+  unwarnAction: 'write',
   licenceMovePreviewAction: 'session',
   licenceMoveAction: 'write',
   // Voucher batches (step 94d2): make and close as the desk's writes; showing a code is a reveal.
@@ -96,6 +104,8 @@ const POLICIES: Readonly<Record<string, 'public' | 'session' | 'write'>> = {
   uploadReleaseAction: 'write',
   // Step 94g4: a takedown recorded in the main database, audited.
   addTakedownAction: 'write',
+  // Legal Task 13: what happens to a notice later (a decision, live, an objection, a lift), audited.
+  addTakedownEventAction: 'write',
   // Step 94h2: a version's store status, in the panel's own database, audited.
   setReleaseStatusAction: 'write',
   // Step 94h3: the website notice set and ended, in the main database, audited without its text.

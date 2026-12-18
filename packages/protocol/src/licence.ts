@@ -85,6 +85,31 @@ export const PURCHASE_STORES = ['samsung', 'fake'] as const;
 export type PurchaseStore = (typeof PURCHASE_STORES)[number];
 /** The token's states. */
 export const LICENCE_STATES = ['trial', 'licensed', 'locked', 'exempt'] as const;
+
+/**
+ * Why the admin panel blocked a TV or froze a household (legal Task 13): the terms' closed list
+ * (article 19.2): an official `order` or a law, a `notice` or our clear knowledge, `security`, or
+ * `misuse` (a business showing Lablo to the public is one). Kept beside the block
+ * (`Trial.blockedWhy`, `Household.frozenWhy`) and sent in a blocked TV's token, which shows it.
+ */
+export const BLOCK_REASONS = ['order', 'notice', 'security', 'misuse'] as const;
+export type BlockReason = (typeof BLOCK_REASONS)[number];
+
+/**
+ * The days a licence from a stopped code goes on after the TV was first told (terms 9.3: "A Licence
+ * that already works goes on for 30 days from then, and then ends").
+ */
+export const STOP_NOTICE_DAYS = 30;
+
+/**
+ * The longest time a warning gives to put things right (terms 20.3: "a reasonable time"): the
+ * panel's warning on a TV or a household runs 1 to this many days.
+ */
+export const WARN_DAYS_MAX = 60;
+
+/** A warning on the TV (terms 20.3, legal Task 13): its reason and the date it runs to. */
+export const licenceWarnSchema = z.object({ why: z.enum(BLOCK_REASONS), until: epochMs });
+export type LicenceWarn = z.infer<typeof licenceWarnSchema>;
 export type LicenceState = (typeof LICENCE_STATES)[number];
 
 /** The languages a TV asks in (./legal-common.ts's `LegalLang`). */
@@ -321,6 +346,8 @@ const tokenFields = {
   expiresAt: epochMs,
   /** What the TV's code holds (decision 20, RELAY step 90b1), whether or not it covers this TV. */
   codeLicence: z.optional(codeLicenceSchema),
+  /** A warning on this TV or its household while it runs (terms 20.3, legal Task 13); a build that doesn't know it drops it. */
+  warn: z.optional(licenceWarnSchema),
 };
 
 const MAX_TOKEN_MS = LICENCE_TOKEN_MAX_DAYS * 86400000;
@@ -330,13 +357,21 @@ const MAX_TOKEN_MS = LICENCE_TOKEN_MAX_DAYS * 86400000;
  * lock is off for this TV's store and country) nothing more. A field an older app doesn't know
  * is dropped; a new state needs a new `v`. **`blocked`** (RELAY step 94c3a): the admin panel
  * blocked this TV or froze its household, so it is `locked` with `blocked: true`, never a new
- * state: a build that doesn't know the field drops it and locks.
+ * state: a build that doesn't know the field drops it and locks. **`why`** (legal Task 13) beside
+ * it: the block's reason (`BLOCK_REASONS`), which the lock card says; a build that doesn't know it
+ * drops it, and a token without it (a block with no reason) reads as before. **`stopping`**
+ * (terms 9.3, legal Task 13) on a licence: it came from a code the panel stopped (a seller's code
+ * sold against the terms), and this TV's licence ends then (`STOP_NOTICE_DAYS` after the first
+ * check that said so); the token's `expiresAt` is no later, so a build that doesn't know the field
+ * checks again then and is locked. **`warn`** (terms 20.3, legal Task 13), in any state: the panel
+ * warned this TV or its household, with the reason and the date it runs to; sent only while it
+ * runs, never to a blocked TV.
  */
 export const licenceTokenDocSchema = z
   .discriminatedUnion('state', [
     z.object({ ...tokenFields, state: z.literal('trial'), trialEnds: epochMs }),
-    z.object({ ...tokenFields, state: z.literal('licensed'), licence: licenceSchema, refund: z.optional(tokenRefundSchema), receipt: z.optional(z.string().check(z.regex(RECEIPT_TOKEN))) }),
-    z.object({ ...tokenFields, state: z.literal('locked'), blocked: z.optional(z.literal(true)) }),
+    z.object({ ...tokenFields, state: z.literal('licensed'), licence: licenceSchema, refund: z.optional(tokenRefundSchema), receipt: z.optional(z.string().check(z.regex(RECEIPT_TOKEN))), stopping: z.optional(epochMs) }),
+    z.object({ ...tokenFields, state: z.literal('locked'), blocked: z.optional(z.literal(true)), why: z.optional(z.enum(BLOCK_REASONS)) }),
     z.object({ ...tokenFields, state: z.literal('exempt') }),
   ])
   .check(

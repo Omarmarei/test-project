@@ -1,6 +1,7 @@
 import type { VNode } from 'preact';
 import { signal } from '@preact/signals';
 import type { LicenceResult } from '@lablo/data/client';
+import { LEGAL_CONTACT } from '@lablo/protocol/legal-common';
 import { LICENCE_SEATS_MAX } from '@lablo/protocol/licence';
 import type { ItemBinding } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
@@ -225,6 +226,34 @@ describe('the Licence page’s words', () => {
     // A TV with no free trial (step 78x1b).
     expect(licenceText(en, view('locked', { reason: 'no-trial' }), T0)).toEqual({ heading: 'Lablo is locked', line: "You chose not to use this TV's ID at setup, so it has no free trial.", seats: null, elsewhere: null });
     expect(licenceText(ar, view('locked', { reason: 'no-trial' }), T0).line).toBe('اخترت عدم استخدام معرّف هذا التلفاز عند الإعداد، فليست له فترة تجريبية مجانية.');
+    // A used TV: its trial went before (terms 12.5); only a lock `over` says so.
+    expect(licenceText(en, view('locked', { reason: 'over', before: true }), T0).line).toBe('This TV had its free trial before, perhaps with an earlier owner.');
+    expect(licenceText(ar, view('locked', { reason: 'over', before: true }), T0).line).toBe(AR['licence.trialBefore']);
+    expect(licenceText(en, view('locked', { reason: 'unchecked', before: true }), T0).line).toBe("Lablo couldn't check your licence for too long. Connect the TV to the internet, then choose Check now.");
+  });
+
+  it('says that a licence from a stopped code ends, on which day and where to write (terms 9.3, legal Task 13), for a One, a Home and a pass', () => {
+    const until = T0 + 20 * 86_400_000;
+    const notice = { kind: 'stopping', until } as const;
+    const date = en.date(new Date(until), 'full');
+    const words = `This licence came from a code that was sold against our terms, so it ends on ${date}. Until then, write to ${LEGAL_CONTACT}, tell us where the offer came from, and remove the sources that came with it. If we were paid for the code, we give you a new one or pay back what we received for it.`;
+    expect(licenceText(en, view('licensed', { kind: 'home', notice }), T0)).toEqual({ heading: 'Home licence', line: words, seats: null, elsewhere: null });
+    expect(licenceText(en, view('licensed', { kind: 'one', notice }), T0).line).toBe(words);
+    expect(licenceText(en, view('licensed', { kind: 'pass', ends: until + 86_400_000, notice }), T0).line).toBe(words);
+    expect(licenceText(ar, view('licensed', { kind: 'home', notice }), T0).line).toContain(LEGAL_CONTACT);
+    expect(licenceText(en, view('licensed', { kind: 'home' }), T0).line).not.toBe(words);
+  });
+
+  it('says a warning’s reason, its date, what may follow and where to write (terms 20.3, legal Task 13), in any state; a locked TV keeps its own line first', () => {
+    const until = T0 + 14 * 86_400_000;
+    const date = en.date(new Date(until), 'full');
+    const after = `Please put this right by ${date}. If it goes on, we may block this TV or end its licence. If you think this is a mistake, write to ${LEGAL_CONTACT} with this TV's number.`;
+    const warn = (why: 'order' | 'notice' | 'security' | 'misuse') => ({ kind: 'warn', why, until }) as const;
+    expect(licenceText(en, view('licensed', { kind: 'home', notice: warn('misuse') }), T0)).toEqual({ heading: 'Home licence', line: `We have seen misuse on this TV, as our terms describe it. ${after}`, seats: null, elsewhere: null });
+    expect(licenceText(en, view('trial', { ends: T0 + 30 * 86_400_000, notice: warn('notice') }), T0).line).toBe(`We have a notice, or facts we hold, that a source used on this TV offers content without the right to do so. ${after}`);
+    expect(licenceText(en, view('exempt', { notice: warn('security') }), T0).line).toBe(`A use of Lablo on this TV puts the security of its users, of Lablo or of others at risk. ${after}`);
+    expect(licenceText(en, view('locked', { reason: 'over', notice: warn('order') }), T0).line).toBe(`Your free trial has ended. An official order or a law obliges us to ask you to stop a use of Lablo on this TV. ${after}`);
+    expect(licenceText(ar, view('licensed', { kind: 'one', notice: warn('misuse') }), T0).line).toBe(`${AR['licence.warnMisuse']} ${AR['licence.warnUntil'].replace('{date}', ar.date(new Date(until), 'full')).replace('{email}', LEGAL_CONTACT)}`);
   });
 
   it('says that our server is down, in place of the failed check’s line, on a TV with a licence only; never with a lock', () => {

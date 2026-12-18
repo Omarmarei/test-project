@@ -10,6 +10,8 @@ import * as telemetryEraseRouteModule from '../src/app/v1/telemetry/erase/route'
 import * as tvDataRouteModule from '../src/app/v1/tv/data/route';
 import * as tvEraseRouteModule from '../src/app/v1/tv/erase/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
+import { dataSections } from '../src/data/view';
+import { receiptDate } from '../src/receipt/view';
 import { MemoryBlobStore } from '../src/server/blob-store';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
@@ -140,10 +142,10 @@ describe('what the server keeps about a TV (POST /v1/tv/data)', () => {
     const columns = (table: string): string[] => rows.filter((row) => row.table_name === table).map((row) => row.column_name).sort();
     // Listed: each column's field in `TvHeld` (a seat's two label columns are `labelSealed`, a licence's owners `of`).
     const LISTED: Readonly<Record<string, readonly string[]>> = {
-      Trial: ['platform', 'firstSeen', 'lockFrom', 'lockCountry', 'noTrial', 'blockedAt', 'lastCheckAt', 'lastAppVersion', 'country', 'storeCountry', 'vpnSeenAt', 'failedCodes', 'failedTryAt'],
+      Trial: ['platform', 'firstSeen', 'lockFrom', 'lockCountry', 'noTrial', 'blockedAt', 'blockedWhy', 'warnWhy', 'warnUntil', 'lastCheckAt', 'lastAppVersion', 'country', 'storeCountry', 'vpnSeenAt', 'failedCodes', 'failedTryAt'],
       TvCountry: ['country', 'firstSeen', 'lastSeen', 'checks'],
       Seat: ['id', 'addedAt', 'seenAt', 'labelNonce', 'labelCt'],
-      Licence: ['id', 'kind', 'store', 'until', 'createdAt', 'refundedAt', 'amount', 'currency', 'usd', 'country', 'region', 'channel', 'termsVersion', 'agreedAt', 'householdId', 'tvIdHash'],
+      Licence: ['id', 'kind', 'store', 'until', 'createdAt', 'refundedAt', 'stoppedAt', 'stopEnds', 'amount', 'currency', 'usd', 'country', 'region', 'channel', 'termsVersion', 'agreedAt', 'householdId', 'tvIdHash'],
       TermsAgreement: ['kind', 'version', 'lang', 'agreedAt', 'receivedAt', 'country', 'storeCountry'],
     };
     // Left out: a hash of the TV's number or of a secret, the household's id, a store's reference, a code's hash.
@@ -168,7 +170,7 @@ describe('what the server keeps about a TV (POST /v1/tv/data)', () => {
     const got = await data({ ...tvBody(tv), ...homeBody(home) });
     expect(got.status).toBe(200);
     const { held, page } = got.body as TvDataResponse;
-    expect(held.tv).toMatchObject({ platform: 'webos', lockCountry: 'SA', country: 'SA', storeCountry: 'SA', lastAppVersion: '1.1.0', failedCodes: 2, noTrial: false, blockedAt: null });
+    expect(held.tv).toMatchObject({ platform: 'webos', lockCountry: 'SA', country: 'SA', storeCountry: 'SA', lastAppVersion: '1.1.0', failedCodes: 2, noTrial: false, blockedAt: null, blockedWhy: null, warnWhy: null, warnUntil: null });
     for (const key of ['firstSeen', 'lockFrom', 'lastCheckAt', 'vpnSeenAt', 'failedTryAt'] as const) expect(typeof held.tv?.[key], key).toBe('number');
     expect(held.countries).toStrictEqual([{ country: 'SA', firstSeen: T0, lastSeen: T0, checks: 3 }]);
     expect(held.seat).toMatchObject({ addedAt: T0, seenAt: T0, labelSealed: true });
@@ -181,6 +183,38 @@ describe('what the server keeps about a TV (POST /v1/tv/data)', () => {
     const text = JSON.stringify(held);
     for (const secret of [hashOf(tv), tokenHash(tv.secret)!, home.householdId, tokenHash(home.auth)!, 'r1']) expect(text).not.toContain(secret);
     expect(page).toMatch(/^\/data\/d[0-9a-z]+~/);
+  });
+
+  it('gives a stopped code’s licence its stop and its end (terms 9.3, legal Task 13), and the page says both', async () => {
+    const tv = newTv();
+    await checked(tv, 'SA');
+    await client.voucher.create({ data: { codeHash: 'c'.repeat(43), kind: 'home', maxUses: 1, uses: 1 } });
+    await client.licence.create({ data: { tvIdHash: hashOf(tv), kind: 'home', store: 'voucher', receiptHash: 'r2', voucherHash: 'c'.repeat(43), createdAt: new Date(T0), stoppedAt: new Date(T0 + DAY), stopEnds: new Date(T0 + 31 * DAY) } });
+    const got = await data(tvBody(tv));
+    const { held } = got.body as TvDataResponse;
+    expect(held.licences).toStrictEqual([expect.objectContaining({ store: 'voucher', stoppedAt: T0 + DAY, stopEnds: T0 + 31 * DAY, refundedAt: null, of: 'tv' })]);
+    const rows = dataSections('en', held).flatMap((section) => section.rows);
+    const id = held.licences[0]!.id;
+    expect(rows.filter((row) => row.id === `stopped-${id}` || row.id === `stopEnds-${id}`).map((row) => row.label)).toStrictEqual(['Its code stopped (sold against our terms)', 'It ends']);
+  });
+
+  it('gives a block its reason and a warning its reason and date (terms 19.2 and 20.3, legal Task 13), and the page says them in each language', async () => {
+    const tv = newTv();
+    await checked(tv, 'SA');
+    await client.trial.update({ where: { tvIdHash: hashOf(tv) }, data: { blockedAt: new Date(T0), blockedWhy: 'notice', warnWhy: 'misuse', warnUntil: new Date(T0 + 14 * DAY) } });
+    const { held } = (await data(tvBody(tv))).body as TvDataResponse;
+    expect(held.tv).toMatchObject({ blockedAt: T0, blockedWhy: 'notice', warnWhy: 'misuse', warnUntil: T0 + 14 * DAY });
+    const shown = (lang: 'en' | 'ar' | 'fr' | 'es') => new Map(dataSections(lang, held).flatMap((section) => section.rows).map((row) => [row.id, `${row.label} ${row.value}`.replace(/[\u2066-\u2069]/g, '')]));
+    const en = shown('en');
+    expect(en.get('blocked')).toMatch(/^Blocked by us on .+: a notice, or facts we hold, about a source$/);
+    expect(en.get('warned')).toMatch(/^Warned by us, until .+: misuse, as our terms describe it$/);
+    expect(shown('ar').get('warned')).toContain('إساءة الاستخدام كما تصفها شروطنا');
+    expect(shown('fr').get('blocked')).toContain('un avis, ou des faits que nous détenons');
+    expect(shown('es').get('warned')).toContain('un uso indebido');
+    // A block from before the reasons were kept shows its date only.
+    await client.trial.update({ where: { tvIdHash: hashOf(tv) }, data: { blockedWhy: null } });
+    const plain = ((await data(tvBody(tv))).body as TvDataResponse).held;
+    expect(dataSections('en', plain).flatMap((section) => section.rows).find((row) => row.id === 'blocked')?.value).toBe(receiptDate('en', T0));
   });
 
   it('refuses another TV’s secret and another household’s auth (401); shows the household only to a TV that proved it', async () => {

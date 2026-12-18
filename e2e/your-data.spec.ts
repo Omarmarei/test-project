@@ -51,13 +51,13 @@ const NOW = Date.now();
 /** Everything kept: the TV (2 lines: its record and its countries), its seat, a licence, an agreement, the household. */
 const BEFORE: TvDataResponse = {
   held: {
-    tv: { platform: 'browser', firstSeen: NOW - 3 * DAY, lockFrom: null, lockCountry: null, noTrial: false, blockedAt: null, lastCheckAt: NOW, lastAppVersion: '1.1.0', country: 'SA', storeCountry: null, vpnSeenAt: null, failedCodes: 0, failedTryAt: null },
+    tv: { platform: 'browser', firstSeen: NOW - 3 * DAY, lockFrom: null, lockCountry: null, noTrial: false, blockedAt: null, blockedWhy: null, warnWhy: null, warnUntil: null, lastCheckAt: NOW, lastAppVersion: '1.1.0', country: 'SA', storeCountry: null, vpnSeenAt: null, failedCodes: 0, failedTryAt: null },
     countries: [
       { country: 'SA', firstSeen: NOW - 3 * DAY, lastSeen: NOW, checks: 4 },
       { country: 'AE', firstSeen: NOW - 2 * DAY, lastSeen: NOW - DAY, checks: 1 },
     ],
     seat: { seat: 's1', addedAt: NOW - 2 * DAY, seenAt: NOW, labelSealed: true },
-    licences: [{ id: 'l1', kind: 'one', store: 'web', until: null, createdAt: NOW - DAY, refundedAt: null, amount: '12.99', currency: 'USD', usd: '12.99', country: 'SA', region: null, channel: null, termsVersion: '2026-12', agreedAt: NOW - DAY, of: 'household' }],
+    licences: [{ id: 'l1', kind: 'one', store: 'web', until: null, createdAt: NOW - DAY, refundedAt: null, stoppedAt: null, stopEnds: null, amount: '12.99', currency: 'USD', usd: '12.99', country: 'SA', region: null, channel: null, termsVersion: '2026-12', agreedAt: NOW - DAY, of: 'household' }],
     agreements: [{ kind: 'terms', version: '2026-12', lang: 'en', agreedAt: NOW - 3 * DAY, receivedAt: NOW - 3 * DAY, country: 'SA', storeCountry: null }],
     household: { createdAt: NOW - 2 * DAY, tvs: 2, syncCopies: 1, syncBytes: 2048, mails: 1, paymentStarted: null },
   },

@@ -16,7 +16,7 @@ import { loginStart, loginWithCode, loginWithPasskey, setupFinish, setupStart } 
 import { closeRed } from '../server/home';
 import { closeFlag } from '../server/watch';
 import { discardDraft, panelOnVercel, rollbackDraft, saveDraft, startDraft, uploadRelease } from '../server/control';
-import { addTakedown } from '../server/takedowns';
+import { addTakedown, addTakedownEvent } from '../server/takedowns';
 import { setSubmission } from '../server/releases';
 import { endNotice, setNotice } from '../server/site-notice';
 import { setReportSettings } from '../server/settings';
@@ -58,6 +58,10 @@ export const refundAction = guardedAction('write', 'licence.refund', ({ deps, se
 export const voucherClosePreviewAction = guardedAction('session', 'voucher.close.preview', (_context, input) => previewWrite('voucher', panelMainDb(), input));
 
 export const voucherCloseAction = guardedAction('write', 'voucher.close', ({ deps, session }, input) => doWrite('voucher', deps, session, panelMainDb(), input));
+
+export const voucherStopPreviewAction = guardedAction('session', 'voucher.stop.preview', (_context, input) => previewWrite('voucherStop', panelMainDb(), input));
+
+export const voucherStopAction = guardedAction('write', 'voucher.stop', ({ deps, session }, input) => doWrite('voucherStop', deps, session, panelMainDb(), input));
 
 export const seatRemovePreviewAction = guardedAction('session', 'seat.remove.preview', (_context, input) => previewWrite('seats', panelMainDb(), input));
 
@@ -107,6 +111,16 @@ export const freezeAction = guardedAction('write', 'household.freeze', ({ deps, 
 export const unfreezePreviewAction = guardedAction('session', 'household.unfreeze.preview', (_context, input) => previewWrite('unfreeze', panelMainDb(), input));
 
 export const unfreezeAction = guardedAction('write', 'household.unfreeze', ({ deps, session }, input) => doWrite('unfreeze', deps, session, panelMainDb(), input));
+
+// A warning on a TV or a household before a licence may end for a breach (terms 20.3, legal Task 13).
+
+export const warnPreviewAction = guardedAction('session', 'warn.set.preview', (_context, input) => previewWrite('warn', panelMainDb(), input));
+
+export const warnAction = guardedAction('write', 'warn.set', ({ deps, session }, input) => doWrite('warn', deps, session, panelMainDb(), input));
+
+export const unwarnPreviewAction = guardedAction('session', 'warn.clear.preview', (_context, input) => previewWrite('unwarn', panelMainDb(), input));
+
+export const unwarnAction = guardedAction('write', 'warn.clear', ({ deps, session }, input) => doWrite('unwarn', deps, session, panelMainDb(), input));
 
 export const licenceMovePreviewAction = guardedAction('session', 'licence.move.preview', (_context, input) => previewWrite('move', panelMainDb(), input));
 
@@ -179,6 +193,8 @@ export const uploadReleaseAction = guardedAction('write', 'control.upload', ({ d
 
 // The takedown register (step 94g4): a notice recorded in the main database, once its rule is in the draft or the live config.
 export const addTakedownAction = guardedAction('write', 'takedown.add', ({ deps, session }, input) => addTakedown(deps, session, panelMainDb(), panelOnVercel(), input));
+// What happens to a notice later (legal Task 13): a decision, the hour its block went live, an objection, a lifted block.
+export const addTakedownEventAction = guardedAction('write', 'takedown.event', ({ deps, session }, input) => addTakedownEvent(deps, session, panelMainDb(), panelOnVercel(), input));
 
 // The release tracker (step 94h2): a version's store status, in the panel's own database.
 export const setReleaseStatusAction = guardedAction('write', 'release.status', ({ deps, session }, input) => setSubmission(deps, session, input));
