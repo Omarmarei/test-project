@@ -158,6 +158,33 @@ export interface AndroidWalkOptions {
 /** Before a screenshot: the step's last animation ends. */
 const SETTLE_MS = 400;
 
+/** The focused field's text, as JSON (null when the focus isn't on a field). */
+export const FIELD_VALUE = 'JSON.stringify((function(){var e=document.activeElement;return e&&typeof e.value==="string"?e.value:null})())';
+
+/** How long the first character may take to show in the field before it is typed again, and how many times. */
+export const FIRST_CHAR_WAIT_MS = 1_000;
+export const FIRST_CHAR_TRIES = 3;
+
+/**
+ * Types `text` into the focused field once the field takes a character. On CI's software-GL emulator
+ * the first character typed straight after OK can be lost while the field opens for editing (PR #100's
+ * run: `27.0.0.1:8080/…` for `127.0.0.1:8080/…`); no person types that fast. So the first character
+ * goes alone, the walk waits until the field shows it (typing it again if it never does), then types
+ * the rest. A field that never takes it is left for the step's own check to report.
+ */
+export async function typeWhenReady(client: CdpClient, text: string, waitMs = FIRST_CHAR_WAIT_MS): Promise<void> {
+  const first = text.slice(0, 1);
+  if (first === '') return;
+  for (let tries = 0; tries < FIRST_CHAR_TRIES; tries += 1) {
+    await typeText(client, first);
+    const shown = await waitForProbe<string | null>(client, FIELD_VALUE, (value) => value === first, waitMs);
+    if (shown.met) break;
+    // Typed but not shown: an empty field takes it again; one that kept something is left as it is.
+    if (shown.state !== null && shown.state !== '') break;
+  }
+  await typeText(client, text.slice(1));
+}
+
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 /** Starts with a PNG file's eight bytes (`adb shell`, unlike `exec-out`, turns `\n` into `\r\n` and breaks them). */
@@ -185,7 +212,7 @@ export async function runAndroidWalk(client: CdpClient, url: string, link: strin
       }
       if (step.before !== undefined) await readProbe<unknown>(client, step.before);
       for (const key of step.keys ?? []) await pressKey(client, key);
-      if (step.type !== undefined) await typeText(client, step.type);
+      if (step.type !== undefined) await typeWhenReady(client, step.type);
       const landed = await waitForProbe<WalkState>(
         client,
         WALK_EXPRESSION,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AndroidRun } from './android-walk';
-import { ANDROID_ENGINE_MAJOR, LAST_STEP, androidWalkSteps, appUrl, devtoolsSocket, evaluateAndroidRun, forwardedPort, isPng, pidOf, typedLink, walkErrors, WALK_PAGE } from './android-walk';
+import { ANDROID_ENGINE_MAJOR, FIRST_CHAR_TRIES, LAST_STEP, androidWalkSteps, appUrl, devtoolsSocket, evaluateAndroidRun, forwardedPort, isPng, pidOf, typeWhenReady, typedLink, walkErrors, WALK_PAGE } from './android-walk';
+import type { CdpClient } from './cdp';
 import type { StepRecord, WalkState } from './onboarding';
 
 const URL = appUrl(WALK_PAGE);
@@ -176,5 +177,53 @@ describe('the Android walk', () => {
       'page error: TypeError: x is undefined',
       'a screenshot failed: no image',
     ]);
+  });
+});
+
+/** A field behind DevTools that loses the first `drop` characters typed while it is empty. */
+function fieldDropping(drop: number): { client: CdpClient; typed: string[]; value: () => string } {
+  let value = '';
+  let dropped = 0;
+  const typed: string[] = [];
+  const send = (method: string, params?: { text?: string }): Promise<unknown> => {
+    if (method === 'Input.dispatchKeyEvent') {
+      const char = params?.text ?? '';
+      typed.push(char);
+      if (value === '' && dropped < drop) dropped += 1;
+      else value += char;
+      return Promise.resolve({});
+    }
+    if (method === 'Runtime.evaluate') return Promise.resolve({ result: { value: JSON.stringify(value) } });
+    return Promise.resolve({});
+  };
+  return { client: { send } as unknown as CdpClient, typed, value: () => value };
+}
+
+describe('typing in the walk (PR #100: the first character lost on CI)', () => {
+  it('types the first character again when the field never showed it, then the rest', async () => {
+    const field = fieldDropping(1);
+    await typeWhenReady(field.client, '127.0.0.1', 50);
+    expect(field.value()).toBe('127.0.0.1');
+    expect(field.typed.join('')).toBe('1127.0.0.1');
+  });
+
+  it('types each character once when the field takes the first', async () => {
+    const field = fieldDropping(0);
+    await typeWhenReady(field.client, 'abc', 50);
+    expect(field.typed).toEqual(['a', 'b', 'c']);
+    expect(field.value()).toBe('abc');
+  });
+
+  it(`gives up on the first character after ${FIRST_CHAR_TRIES} tries and leaves the field for the step's check`, async () => {
+    const field = fieldDropping(99);
+    await typeWhenReady(field.client, 'xyz', 20);
+    expect(field.typed).toEqual([...Array<string>(FIRST_CHAR_TRIES).fill('x'), 'y', 'z']);
+    expect(field.value()).toBe('');
+  });
+
+  it('types nothing for an empty text', async () => {
+    const field = fieldDropping(0);
+    await typeWhenReady(field.client, '', 20);
+    expect(field.typed).toEqual([]);
   });
 });
