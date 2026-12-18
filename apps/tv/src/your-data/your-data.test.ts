@@ -4,7 +4,7 @@ import type { LicenceDataResult, LicenceEraseResult, LicenceHeldCount, Telemetry
 import { createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import { TV_DATA_PAGE_MS } from '@lablo/protocol/tv-data';
-import { YOUR_DATA_CANCEL, YOUR_DATA_CONFIRM, YOUR_DATA_LINK_MINUTES, YOUR_DATA_PHONE, YOUR_DATA_SCREEN, YOUR_DATA_YES, createYourDataPage, yourDataLink } from './your-data';
+import { YOUR_DATA_CANCEL, YOUR_DATA_CONFIRM, YOUR_DATA_DONE, YOUR_DATA_LINK_MINUTES, YOUR_DATA_PHONE, YOUR_DATA_SCREEN, YOUR_DATA_YES, createYourDataPage, yourDataLink } from './your-data';
 import type { YourDataHost } from './your-data';
 import { YOUR_DATA_SCREENS } from '../settings/your-data-screens';
 import { CLEAR_WAIT_MS, YOUR_DATA_DB, yourDataHost, yourDataLang } from './your-data-host';
@@ -126,10 +126,41 @@ describe('"Your data": the page', () => {
     expect(t.calls).toEqual(['data']);
     await t.press(1);
     await t.press(YOUR_DATA_YES);
-    expect(t.nav.top.id).toBe(YOUR_DATA_SCREEN);
+    // What it did, in its dialog over the page; "Close" returns to the page and forgets it.
+    expect(t.nav.top.id).toBe(YOUR_DATA_DONE);
     expect(t.calls).toEqual(['data', 'erase', 'reports', 'backup', 'data']);
     expect(t.page.done.value).toEqual({ erased: ['trial-used', 'agreement'] });
     expect(t.page.pending.value).toBe(0);
+    await t.press(0);
+    expect(t.nav.top.id).toBe(YOUR_DATA_SCREEN);
+    expect(t.page.done.value).toBeNull();
+    // BACK closes it too.
+    await t.press(1);
+    await t.press(YOUR_DATA_YES);
+    expect(t.nav.top.id).toBe(YOUR_DATA_DONE);
+    t.nav.handle('BACK');
+    expect(t.nav.top.id).toBe(YOUR_DATA_SCREEN);
+    expect(t.page.done.value).toBeNull();
+  });
+
+  it('an erase answered after the page closed opens no dialog', async () => {
+    let answer: (value: LicenceEraseResult) => void = () => undefined;
+    const hanging = new Promise<LicenceEraseResult>((resolve) => {
+      answer = resolve;
+    });
+    // (`Promise.resolve` of a promise waits for it.)
+    const t = setup({ erase: [hanging as unknown as LicenceEraseResult] });
+    t.page.open();
+    await flush();
+    await t.press(1);
+    await t.press(YOUR_DATA_YES);
+    expect(t.nav.top.id).toBe(YOUR_DATA_SCREEN);
+    t.nav.handle('BACK');
+    expect(t.page.screen.value).toBeNull();
+    answer({ ok: true, kept: ['trial-used'] });
+    await flush();
+    expect(t.nav.top.id).toBe('settings');
+    expect(t.page.done.value).toBeNull();
   });
 
   it('a blocked TV erases nothing more and says to write; a failed server erase says so; the reports’ or the backup’s failure is `partial`', async () => {
@@ -166,6 +197,8 @@ describe('"Your data": the page', () => {
     await t.press(YOUR_DATA_YES);
     expect(t.calls).toEqual(['data', 'clear']);
     expect(t.page.done.value).toBe('clear-failed');
+    expect(t.nav.top.id).toBe(YOUR_DATA_DONE);
+    await t.press(0);
     await t.press(2);
     await t.press(YOUR_DATA_YES);
     expect(t.calls).toEqual(['data', 'clear', 'clear']);
@@ -176,7 +209,7 @@ describe('"Your data": the page', () => {
     expect(yourDataLink(BASE, PAGE, 'ar')).toBe(BASE + PAGE + '?lang=ar');
     expect(YOUR_DATA_LINK_MINUTES * 60_000).toBe(TV_DATA_PAGE_MS);
     // Settings' own list of the page's screens (settings.js holds nothing of yourdata.js).
-    expect(YOUR_DATA_SCREENS).toEqual([YOUR_DATA_SCREEN, YOUR_DATA_PHONE, YOUR_DATA_CONFIRM]);
+    expect(YOUR_DATA_SCREENS).toEqual([YOUR_DATA_SCREEN, YOUR_DATA_PHONE, YOUR_DATA_CONFIRM, YOUR_DATA_DONE]);
     expect(setup().page.email).toBe(EMAIL);
   });
 });

@@ -443,7 +443,7 @@ export const WORDS = {
     orderColumns: ['Order', 'Kind', 'Paid', 'Refunded'],
     timelineHeading: 'Timeline',
     eraseHeading: 'Erase',
-    eraseHelp: 'For a deletion request: its sync data, its buyer emails and those of the orders whose codes gave its licences, its licences, its TVs’ seats and the household go. The TVs’ trials, the website orders and their codes stay.',
+    eraseHelp: 'For a deletion request: its sync data, its buyer emails and those of the orders whose codes gave its licences, its licences, its TVs’ seats and the household go, and its TVs’ records are cleared (the countries they checked from, their last check and app version). The TVs’ trials, the website orders and their codes stay.',
     timelineColumns: ['When', 'What'],
     timeline: {
       'household-made': 'Household made',
@@ -945,7 +945,7 @@ export const WORDS = {
     freeze: 'Freeze this household (every TV in it answers “blocked”; no TV can join)',
     unfreeze: 'Unfreeze this household (its TVs answer as before at their next check)',
     notes: (notes: Readonly<Record<string, number>>): string[] => [
-      ...((notes.paidLicences ?? 0) > 0 ? [`${notes.paidLicences} of its licences aren’t refunded: erasing deletes the only record of those sales here (the store, kind and dates).`] : []),
+      ...((notes.paidLicences ?? 0) > 0 ? [`${notes.paidLicences} of its licences aren’t refunded: erasing deletes their licence rows (the store, kind and dates); a website sale’s order and its code stay.`] : []),
       ...((notes.recentPayments ?? 0) > 0 ? ['A payment was started in the last 7 days. If it is paid after the erase, Paymentwall’s message finds no household and is sent again every 30 minutes.'] : []),
       ...((notes.frozenHousehold ?? 0) > 0 ? ['Its household is frozen: this TV answers “blocked” until the household is unfrozen, whatever its own block says.'] : []),
       ...((notes.lostKey ?? 0) > 0

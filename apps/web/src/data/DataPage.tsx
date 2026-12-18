@@ -28,9 +28,10 @@ export interface DataPageProps {
   readonly notice?: NoticeShown | null;
 }
 
-function Contact({ contact }: { readonly contact: string }): ReactNode {
+/** Support's address: inline in a note, or (`own`) a link of its own under a paragraph, a whole tap high (the lost-code page's). */
+function Contact({ contact, own = false }: { readonly contact: string; readonly own?: boolean }): ReactNode {
   return (
-    <a href={`mailto:${contact}`} dir="ltr" translate="no" data-testid="data-contact">
+    <a className={own ? 'site-page__back site-page__mail' : undefined} href={`mailto:${contact}`} dir="ltr" translate="no" data-testid="data-contact">
       {contact}
     </a>
   );
@@ -77,8 +78,9 @@ export function DataPage({ lang, token, held, contact, footer, notice = null }: 
               {t(lang, 'data.erase')}
             </p>
             <p className="site-page__p" data-testid="data-write">
-              {t(lang, 'data.write')} <Contact contact={contact} />
+              {t(lang, 'data.write')}
             </p>
+            <Contact contact={contact} own />
             <PrintButton label={t(lang, 'receipt.print')} testId="data-print" />
           </>
         )}

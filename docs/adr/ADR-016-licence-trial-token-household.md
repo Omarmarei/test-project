@@ -370,7 +370,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - **A licence has one owner:** a household, or the TV that redeemed a voucher before it had a Lablo code (the redeem request carries no household). It moves to the household that TV makes or joins, so it outlives the TV.
   - **A voucher's licence** has store `voucher`, and its receipt hash is the hash of the voucher's code hash and the redeeming TV, so the same TV redeeming twice uses the voucher once.
   - **Refunded is a date** (`refundedAt`), which also says when.
-  - **No row is deleted by another's delete:** every foreign key refuses. The admin CLI (step 71d) deletes seats only; anything else (a household's erasure, if counsel's text offers one) goes by hand in the order docs/runbooks/licence.md gives.
+  - **No row is deleted by another's delete:** every foreign key refuses. The admin CLI (step 71d) deletes seats only; anything else (a household's erasure, if counsel's text offers one) goes by hand in the order docs/runbooks/licence.md gives. *(Since step 94 the admin panel erases a household, `apps/web/admin/compliance.ts`; since the legal run's Task 11 a TV erases its own records, `POST /v1/tv/erase`. Both clear the TV's record and keep its `Trial` row, marked "had its trial".)*
   - **A `Trial` row is kept for good:** deleting it would start that TV's trial again. Counsel's privacy text says so (a hash per TV, with no end date).
 
 ## Options not taken

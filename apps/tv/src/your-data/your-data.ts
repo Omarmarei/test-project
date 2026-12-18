@@ -17,6 +17,9 @@ import type { Navigator, Screen } from '@lablo/ui';
  *   phone    (`YOUR_DATA_PHONE`: the page's QR, good for 10 minutes, and "Close")
  *   confirm  (`YOUR_DATA_CONFIRM`: the question before an erase or a clear, saying what stays or
  *            goes; its first button does it, "Cancel" is focused first)
+ *   done     (`YOUR_DATA_DONE`: what the erase or the clear did, and "OK"; a dialog over the page,
+ *            whose server part, read again, is under it: the list of what stays didn't fit beside
+ *            it in French with Larger text)
  *
  * - **Erase** asks the server first (`erase`): `blocked` (the panel's block or a frozen household)
  *   stops there and the page says to write to us. Then the usage reports, by their own number
@@ -30,8 +33,9 @@ import type { Navigator, Screen } from '@lablo/ui';
 export const YOUR_DATA_SCREEN = 'your-data';
 export const YOUR_DATA_PHONE = 'your-data-phone';
 export const YOUR_DATA_CONFIRM = 'your-data-confirm';
+export const YOUR_DATA_DONE = 'your-data-done';
 /** The screens the page puts on the live navigator. */
-export const YOUR_DATA_SCREENS: readonly string[] = [YOUR_DATA_SCREEN, YOUR_DATA_PHONE, YOUR_DATA_CONFIRM];
+export const YOUR_DATA_SCREENS: readonly string[] = [YOUR_DATA_SCREEN, YOUR_DATA_PHONE, YOUR_DATA_CONFIRM, YOUR_DATA_DONE];
 
 /** The page's buttons, in order; "phone" only while there is a page to show. */
 export type YourDataAction = 'phone' | 'erase' | 'clear';
@@ -78,6 +82,7 @@ export interface YourDataPage {
   readonly actions: ReadonlySignal<readonly YourDataAction[]>;
   /** The question on screen. */
   readonly asking: ReadonlySignal<'erase' | 'clear' | null>;
+  /** What the last erase or clear did, while its dialog shows (`YOUR_DATA_DONE`). */
   readonly done: ReadonlySignal<YourDataDone | null>;
   readonly pending: ReadonlySignal<number>;
   open(): void;
@@ -146,12 +151,35 @@ export function createYourDataPage(nav: Navigator, host: YourDataHost): YourData
     );
   };
 
+  const closeDone = (): void => {
+    done.value = null;
+    nav.pop();
+  };
+
+  /** What opening `mine`'s erase or clear did, in its dialog (nothing once the page has closed). */
+  const showDone = (mine: number, what: YourDataDone): void => {
+    if (mine !== opening) return;
+    // (A second result over the first: one dialog, the newer words.)
+    if (done.peek() !== null && nav.top.id === YOUR_DATA_DONE) nav.pop();
+    done.value = what;
+    nav.push({
+      id: YOUR_DATA_DONE,
+      zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: 1 }],
+      onSelect: closeDone,
+      onIntent: (intent) => {
+        if (intent !== 'BACK') return false;
+        closeDone();
+        return true;
+      },
+    });
+  };
+
   /** The server's erase, then the reports' and the backup's, then the server's part read again. */
   const erase = async (mine: number): Promise<void> => {
     const server = await host.erase();
     if (mine !== opening) return;
     if (!server.ok) {
-      done.value = server.failure === 'blocked' ? 'blocked' : 'failed';
+      showDone(mine, server.failure === 'blocked' ? 'blocked' : 'failed');
       return;
     }
     const reports = await host.eraseReports().then(
@@ -160,7 +188,7 @@ export function createYourDataPage(nav: Navigator, host: YourDataHost): YourData
     );
     const backup = await host.eraseBackup().catch(() => false);
     if (mine !== opening) return;
-    done.value = reports && backup ? { erased: server.kept } : 'partial';
+    showDone(mine, reports && backup ? { erased: server.kept } : 'partial');
     read(mine);
   };
 
@@ -185,12 +213,12 @@ export function createYourDataPage(nav: Navigator, host: YourDataHost): YourData
             ? erase(mine)
             : host.clear().then(undefined, (error: unknown) => {
                 console.warn('This TV could not be cleared', error);
-                if (mine === opening) done.value = 'clear-failed';
+                showDone(mine, 'clear-failed');
               });
         void run
           .catch((error: unknown) => {
             console.warn('What the server keeps could not be erased', error);
-            if (mine === opening) done.value = 'failed';
+            showDone(mine, 'failed');
           })
           .then(() => {
             pending.value -= 1;

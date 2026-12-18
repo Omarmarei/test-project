@@ -1105,6 +1105,24 @@ html[data-large-text='on'] .settings__row > .settings__hint {
   margin-top: var(--space-4);
 }
 
+/*
+ * The buttons' words wrap, never cut: "Erase what you keep about this TV" is longer than the column
+ * in French and Spanish, and in English with Larger text. A button grows to two lines; one line
+ * keeps the 72 px height.
+ */
+.your-data__side > .z-button {
+  height: auto;
+  min-height: 72px;
+  max-width: none;
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+  white-space: normal;
+}
+
+.your-data__side > .z-button > .z-button__label {
+  overflow: visible;
+}
+
 .your-data__heading {
   margin: var(--space-4) 0 var(--space-2);
   color: var(--color-text);
@@ -1125,12 +1143,4 @@ html[data-large-text='on'] .settings__row > .settings__hint {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.your-data__done {
-  margin-top: var(--space-4);
-}
-
-.your-data__done .your-data__text {
-  color: var(--color-text);
 }
