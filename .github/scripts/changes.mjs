@@ -30,7 +30,7 @@ const ENGINES = /^apps\/(tv|relay)\/|^packages\/[^/]+\/src\/|^packages\/crypto\/
  * (core, crypto, protocol), and the player through Chromium (player, platform-api,
  * platform-browser; the TV app's player, prayer (step 69e2b), lab and data folders, and the pages the media specs
  * open). Left to the nightly run: the screens (packages/ui and the rest of apps/tv/src, covered by
- * the chromium e2e) and the TVs' own platforms (platform-tizen, platform-webos), which Chromium
+ * the chromium e2e) and the TVs' own platforms (platform-tizen, platform-webos, platform-android), which Chromium
  * never runs.
  */
 const MEDIA =

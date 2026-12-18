@@ -2,17 +2,6 @@
 <issues format="6" by="lint 9.5.3" type="baseline" client="gradle" dependencies="false" name="AGP (9.5.3)" variant="all" version="9.5.3">
 
     <issue
-        id="GestureBackNavigation"
-        message="`onBackPressed` is no longer called for back gestures; migrate to AndroidX&apos;s backward compatible `OnBackPressedDispatcher`"
-        errorLine1="    override fun onBackPressed() {"
-        errorLine2="                 ~~~~~~~~~~~~~">
-        <location
-            file="src/main/kotlin/net/lablo/player/MainActivity.kt"
-            line="111"
-            column="18"/>
-    </issue>
-
-    <issue
         id="MissingTvBanner"
         message="Expecting `android:banner` with the `&lt;application>` tag or each Leanback launcher activity"
         errorLine1="    &lt;application"

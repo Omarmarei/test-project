@@ -175,6 +175,9 @@ importers:
       '@lablo/data':
         specifier: workspace:*
         version: link:../../packages/data
+      '@lablo/platform-android':
+        specifier: workspace:*
+        version: link:../../packages/platform-android
       '@lablo/platform-api':
         specifier: workspace:*
         version: link:../../packages/platform-api
@@ -302,6 +305,18 @@ importers:
       fast-check:
         specifier: ^4.10.2
         version: 4.10.2
+
+  packages/platform-android:
+    dependencies:
+      '@lablo/core':
+        specifier: workspace:*
+        version: link:../core
+      '@lablo/platform-api':
+        specifier: workspace:*
+        version: link:../platform-api
+      '@lablo/player':
+        specifier: workspace:*
+        version: link:../player
 
   packages/platform-api:
     dependencies:

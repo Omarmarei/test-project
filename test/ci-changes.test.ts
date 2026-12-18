@@ -14,7 +14,7 @@ const root = join(import.meta.dirname, '..');
 
 /** The packages whose source the media job's tests exercise, and those left to the nightly run. */
 const MEDIA_PACKAGES = ['core', 'crypto', 'data', 'player', 'platform-api', 'platform-browser', 'protocol'];
-const NIGHTLY_PACKAGES = ['platform-tizen', 'platform-webos', 'ui'];
+const NIGHTLY_PACKAGES = ['platform-android', 'platform-tizen', 'platform-webos', 'ui'];
 
 /** A relative import or re-export, `import()` or side-effect import; a query (`?raw`, `?worker`) dropped. */
 const RELATIVE_IMPORT = /(?:^(?:import|export)\b[^;]*?\bfrom\s*|^import\s*|\bimport\(\s*)['"](\.{1,2}\/[^'"?]+)(?:\?[^'"]*)?['"]/gm;

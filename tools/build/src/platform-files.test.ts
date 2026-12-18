@@ -214,8 +214,12 @@ describe('foreignCode', () => {
     const webos = 'window.PalmSystem.deviceInfo;document.addEventListener("webOSRelaunch",f);"luna://com.webos.media/selectTrack";"pwsmart.1.4.js"';
     expect(foreignCode('android', tizen)).toEqual(['tvinputdevice', 'productinfo', 'application/avplayer', 'getTotalTrackInfo', 'getUserPurchaseList']);
     expect(foreignCode('android', webos)).toEqual(['PalmSystem', 'webOSRelaunch', 'com.webos.media', 'pwsmart']);
-    for (const platform of ['tizen', 'webos'] as const) expect(foreignCode(platform, 'window.LabloShell.sinceCreate()'), platform).toEqual(['LabloShell']);
-    // Until platform-android (step 101c), Android's build runs the desktop's adapter.
-    expect(foreignCode('android', 'model:"Desktop browser";window.LabloShell')).toEqual([]);
+    for (const platform of ['tizen', 'webos'] as const) {
+      expect(foreignCode(platform, 'window.LabloShell.sinceCreate()'), platform).toEqual(['LabloShell']);
+      expect(foreignCode(platform, 'h.__labloShellEvent=f'), platform).toEqual(['__labloShellEvent']);
+    }
+    // Since platform-android (step 101c), the desktop's adapter is foreign in Android's build; the bridge is its own.
+    expect(foreignCode('android', 'model:"Desktop browser";window.LabloShell')).toEqual(['Desktop browser']);
+    expect(foreignCode('android', 'window.LabloShell.deviceInfo();h.__labloShellEvent=f')).toEqual([]);
   });
 });

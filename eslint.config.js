@@ -24,9 +24,10 @@ const PACKAGES = [
   'platform-api',
   'platform-tizen',
   'platform-webos',
+  'platform-android',
   'platform-browser',
 ];
-const PLATFORM_ADAPTERS = ['platform-tizen', 'platform-webos', 'platform-browser'];
+const PLATFORM_ADAPTERS = ['platform-tizen', 'platform-webos', 'platform-android', 'platform-browser'];
 
 const ELEMENTS = [
   ...PACKAGES.map((name) => ({ type: name, pattern: `packages/${name}`, mode: /** @type {const} */ ('folder') })),
@@ -75,7 +76,7 @@ const restrictGlobalGroups = (groups) => ({
     ),
   ],
 });
-const PLATFORM_MESSAGE = 'Platform globals are only allowed in their platform adapter package (platform-tizen / platform-webos).';
+const PLATFORM_MESSAGE = 'Platform globals are only allowed in their platform adapter package (platform-tizen / platform-webos / platform-android).';
 /**
  * Platform globals may only be touched inside their own adapter package.
  * @param {string[]} names
@@ -83,6 +84,9 @@ const PLATFORM_MESSAGE = 'Platform globals are only allowed in their platform ad
 const restrictGlobals = (names) => restrictGlobalGroups([{ names, message: PLATFORM_MESSAGE }]);
 const TIZEN_GLOBALS = ['tizen', 'webapis'];
 const WEBOS_GLOBALS = ['webOS', 'PalmSystem', 'PalmServiceBridge'];
+/** The Android shell's bridge (ADR-020, decision 4; RELAY step 101c). */
+const ANDROID_GLOBALS = ['LabloShell'];
+const PLATFORM_GLOBALS = [...TIZEN_GLOBALS, ...WEBOS_GLOBALS, ...ANDROID_GLOBALS];
 
 /**
  * No outbound network from the backend (RELAY step 29a; PLAN.md "Backend", ADR-005): our servers
@@ -122,7 +126,7 @@ const OUTBOUND_MODULE = `^((node:)?(${OUTBOUND_BUILTINS.join('|')})|${OUTBOUND_L
  */
 const noOutboundRules = (app, message) => ({
   ...restrictGlobalGroups([
-    { names: [...TIZEN_GLOBALS, ...WEBOS_GLOBALS], message: PLATFORM_MESSAGE },
+    { names: PLATFORM_GLOBALS, message: PLATFORM_MESSAGE },
     { names: OUTBOUND_GLOBALS, message },
     // ESM only: CommonJS's `require` (or `module.require`) could load any module past the import rules.
     { names: ['require', 'module'], message: `No require() in ${app}: use import. ${message}` },
@@ -162,7 +166,7 @@ const ADMIN_OUTBOUND_MESSAGE =
 const ADMIN_NO_OUTBOUND_RULES = noOutboundRules('apps/admin', ADMIN_OUTBOUND_MESSAGE);
 const ADMIN_FETCH_ALLOWED_RULES = {
   ...restrictGlobalGroups([
-    { names: [...TIZEN_GLOBALS, ...WEBOS_GLOBALS], message: PLATFORM_MESSAGE },
+    { names: PLATFORM_GLOBALS, message: PLATFORM_MESSAGE },
     { names: OUTBOUND_GLOBALS.filter((name) => name !== 'fetch'), message: ADMIN_OUTBOUND_MESSAGE },
     { names: ['require', 'module'], message: `No require() in apps/admin: use import. ${ADMIN_OUTBOUND_MESSAGE}` },
   ]),
@@ -199,7 +203,7 @@ const ADMIN_FETCH_ALLOWED_RULES = {
  */
 const FETCH_ALLOWED_RULES = {
   ...restrictGlobalGroups([
-    { names: [...TIZEN_GLOBALS, ...WEBOS_GLOBALS], message: PLATFORM_MESSAGE },
+    { names: PLATFORM_GLOBALS, message: PLATFORM_MESSAGE },
     { names: OUTBOUND_GLOBALS.filter((name) => name !== 'fetch'), message: OUTBOUND_MESSAGE },
     { names: ['require', 'module'], message: `No require() in apps/web: use import. ${OUTBOUND_MESSAGE}` },
   ]),
@@ -215,7 +219,7 @@ const FETCH_ALLOWED_RULES = {
  */
 const WEBSOCKET_ALLOWED_RULES = {
   ...restrictGlobalGroups([
-    { names: [...TIZEN_GLOBALS, ...WEBOS_GLOBALS], message: PLATFORM_MESSAGE },
+    { names: PLATFORM_GLOBALS, message: PLATFORM_MESSAGE },
     { names: OUTBOUND_GLOBALS.filter((name) => name !== 'WebSocket'), message: OUTBOUND_MESSAGE },
     { names: ['require', 'module'], message: `No require() in apps/web: use import. ${OUTBOUND_MESSAGE}` },
   ]),
@@ -436,16 +440,21 @@ export default defineConfig(
           ],
         },
       ],
-      ...restrictGlobals([...TIZEN_GLOBALS, ...WEBOS_GLOBALS]),
+      ...restrictGlobals(PLATFORM_GLOBALS),
     },
   },
   {
     files: ['packages/platform-tizen/**'],
-    rules: restrictGlobals(WEBOS_GLOBALS),
+    rules: restrictGlobals([...WEBOS_GLOBALS, ...ANDROID_GLOBALS]),
   },
   {
     files: ['packages/platform-webos/**'],
-    rules: restrictGlobals(TIZEN_GLOBALS),
+    rules: restrictGlobals([...TIZEN_GLOBALS, ...ANDROID_GLOBALS]),
+  },
+  {
+    // The adapter, and the shell's own debug probe page (step 100c), which the shell gives the bridge.
+    files: ['packages/platform-android/**', 'platforms/android/**'],
+    rules: restrictGlobals([...TIZEN_GLOBALS, ...WEBOS_GLOBALS]),
   },
   {
     // The backend runs on Node (Vercel).

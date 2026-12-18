@@ -1,3 +1,4 @@
+import { createAndroidPlatform } from '@lablo/platform-android';
 import type { Platform, PlatformOptions } from '@lablo/platform-api';
 import { BROWSER_KEY_HELP, createBrowserPlatform } from '@lablo/platform-browser';
 import { createTizenPlatform } from '@lablo/platform-tizen';
@@ -9,10 +10,12 @@ import { createPaymentwallStore, createWebosPlatform, paymentwallPage } from '@l
  * `options.redirects`: where Tizen's redirect probe keeps its answers (the profile, step 20c1).
  * webOS sells through Paymentwall with the build's project key (step 75a2); the desktop takes
  * Paymentwall's store in place of its fake with `?store=paymentwall` (e2e serve a fake SDK).
+ * Android talks to its shell's bridge (step 101c, ADR-020); it sells nothing yet.
  */
 export function createPlatform(options: PlatformOptions = {}): Platform {
   if (__PLATFORM__ === 'tizen') return createTizenPlatform(options);
   if (__PLATFORM__ === 'webos') return createWebosPlatform({ paymentwallKey: __PAYMENTWALL_KEY__ });
+  if (__PLATFORM__ === 'android') return createAndroidPlatform();
   const browser = createBrowserPlatform();
   const key = __PAYMENTWALL_KEY__;
   // (A regex, not URLSearchParams: its constructor would bring polyfills into every TV build's main.js.)

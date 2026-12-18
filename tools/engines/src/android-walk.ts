@@ -25,8 +25,12 @@ export const ACTIVITY = 'net.lablo.player.MainActivity';
 /** The host WebViewAssetLoader serves the app's pages from (MainActivity.kt). */
 export const ASSET_HOST = 'appassets.androidplatform.net';
 
-/** The page the walk opens: the app, with the one viewer's intro the test copy shows only on request. */
-export const WALK_PAGE = 'web/index.html?intro=on';
+/**
+ * The page the walk opens: the app, with the one viewer's intro the test copy shows only on request,
+ * and the system's keyboard (`keyboard=native`, as the old-engine walks): since step 101c a TV types
+ * with the app's own, and the walk types the link as characters into the field.
+ */
+export const WALK_PAGE = 'web/index.html?intro=on&keyboard=native';
 
 /** The address of an asset page, as the shell loads it. */
 export const appUrl = (page: string): string => `https://${ASSET_HOST}/assets/${page}`;

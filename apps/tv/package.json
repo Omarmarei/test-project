@@ -12,6 +12,7 @@
     "@lablo/core": "workspace:*",
     "@lablo/crypto": "workspace:*",
     "@lablo/data": "workspace:*",
+    "@lablo/platform-android": "workspace:*",
     "@lablo/platform-api": "workspace:*",
     "@lablo/platform-browser": "workspace:*",
     "@lablo/platform-tizen": "workspace:*",

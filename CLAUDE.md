@@ -42,7 +42,7 @@ Lablo IPTV is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen
 - **Packages are consumed as TypeScript source.** Each `@lablo/*` package points `main`, `types` and `exports` at `./src/index.ts`; there is no per-package build step. Import other packages only through `@lablo/<name>` (the entry point); deep imports are a lint error. A subpath entry (data's workers, the `check-*` pages, a few protocol and crypto modules) needs the package's `exports` and the eslint entry-point allow-list; a new data worker also needs `WorkerName` and `apps/tv/src/data/workers.ts`.
 - **Declare workspace dependencies** (`"@lablo/core": "workspace:*"`) for every allowed import. The root `tsconfig.json` maps `@lablo/*` to every package only so that the boundary lint can resolve (and reject) forbidden imports.
 - **`core` is pure:** `lib: ["ES2017"]`, no DOM, no `fetch`, no platform globals. It must run unchanged in Node, in workers and on the TV. Its typecheck reads its shipped files a second time without Node's types (`tsconfig.src.json`); tests may use them.
-- **Platform globals** (`tizen`, `webapis`, `webOS`, `PalmSystem`) are lint errors outside their adapter: `tizen`/`webapis` only in `platform-tizen`, `webOS`/`PalmSystem` only in `platform-webos`.
+- **Platform globals** (`tizen`, `webapis`, `webOS`, `PalmSystem`, `LabloShell`) are lint errors outside their adapter: `tizen`/`webapis` only in `platform-tizen`, `webOS`/`PalmSystem` only in `platform-webos`, the Android shell's bridge `LabloShell` only in `platform-android` (ADR-020).
 - **Tests:** Vitest. Tests sit next to the code (`src/**/*.test.ts`) or in a package `test/` folder. No placeholder tests: every test must be able to fail. Before every commit, the whole `pnpm test` and `pnpm typecheck` (which covers `e2e/`) pass, not only the touched files.
 - **e2e covers the wiring:** check each new effect end to end, including its follow-on states after a later change. Unit tests on each side still pass when the wire between them is cut.
 - **CI retries a failed e2e test once** (Omar, 2026-12-11, decision 3; RELAY step 95b). A test that passes only on the retry is listed in its job's summary (`e2e/retry-summary-reporter.ts`) and becomes a RELAY item to fix; the same test flaky twice is fixed before the next feature PR. Local runs never retry.
@@ -51,7 +51,7 @@ Lablo IPTV is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen
 - **Shell:** the Bash tool is Git Bash on Windows. Use POSIX syntax there, never PowerShell syntax.
 - **Windows Smart App Control is on** (Omar's choice, 2026-11-02). It blocks unsigned native binaries that are too new to have reputation, which shows as "Resolve error"s in lint or "An Application Control policy has blocked this file". `unrs-resolver` (ESLint's import resolver) is pinned to 1.12.2 in `pnpm-workspace.yaml` for that reason, and its WASM build is no fallback on Windows. For the next blocked module, pin an older version or use a pure-JS fallback. Never turn SAC off, and never weaken lint to get around it.
 - **Workers:** import them as `import X from './x.worker?worker'` and start them with `new X()`. Vite serves them in dev; the TV build inlines them as Blob-URL IIFEs (no `type: 'module'`, no worker files on disk).
-- **Platform choice:** `apps/tv/src/platform.ts` branches on the `__PLATFORM__` define (`tizen`, `webos`, `browser`). Keep platform-specific code behind those branches or inside the adapters, so the other adapters are tree-shaken out; `pnpm build:tv` fails if one leaks.
+- **Platform choice:** `apps/tv/src/platform.ts` branches on the `__PLATFORM__` define (`tizen`, `webos`, `android`, `browser`). Keep platform-specific code behind those branches or inside the adapters, so the other adapters are tree-shaken out; `pnpm build:tv` fails if one leaks.
 - **Nothing important in localStorage** (webOS wipes it on app updates; see architecture.md §1.3).
 - **ContentKeys are stored data** ([ADR-009](docs/adr/ADR-009-m3u-content-keys.md)): `normalizeName`, `hash53` and the key layout in `packages/core` are frozen, and golden tests pin their output. Changing them needs a profile migration, so never "fix" a golden key value to make a test pass.
 - **Property tests:** `fast-check` (devDependency of `core`) for parsers and normalization: chunk-split invariance, never-throw on arbitrary input, round trips.
@@ -100,7 +100,7 @@ Enforced by `eslint-plugin-boundaries` (`boundaries/element-types`, `boundaries/
 | `player` | `core` | `platform-api` (ADR-008), concrete platforms, `ui`, `data` |
 | `platform-api` | `core`; `player` **types only** (`import type`) | `ui`, `data`, concrete platforms |
 | `ui` | `core`, `player`, `data` (client only), `platform-api` | concrete platforms |
-| `platform-tizen`, `platform-webos`, `platform-browser` | `platform-api`, `player`, `core` | `ui`, `data`, each other |
+| `platform-tizen`, `platform-webos`, `platform-android`, `platform-browser` | `platform-api`, `player`, `core` | `ui`, `data`, each other |
 | `apps/tv` | every package | other apps, tools |
 | `apps/web` | `protocol`, `crypto` | `core`, `data`, and outbound `fetch` to user-supplied URLs |
 | `apps/relay` | `protocol`, `crypto` | everything else, and any outbound request (it only forwards sealed frames, ADR-017) |

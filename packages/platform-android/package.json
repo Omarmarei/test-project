@@ -1,0 +1,21 @@
+{
+  "name": "@lablo/platform-android",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Android adapter: the shell's LabloShell bridge for keys, Back, lifecycle, device facts and ID, screensaver, TalkBack, speech and volume (ADR-020).",
+  "sideEffects": false,
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@lablo/core": "workspace:*",
+    "@lablo/platform-api": "workspace:*",
+    "@lablo/player": "workspace:*"
+  }
+}

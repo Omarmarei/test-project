@@ -1,0 +1,75 @@
+package net.lablo.player
+
+/**
+ * The shell's rules for the page and its bridge (ADR-020, decisions 4–5; RELAY step 101c), kept free
+ * of Android classes so the JVM tests (`app/src/test`) cover them.
+ */
+internal object ShellRules {
+    /** The host `WebViewAssetLoader` serves our pages from. */
+    const val HOST = "appassets.androidplatform.net"
+
+    /** Where the page's adapter (`@lablo/platform-android`, `SHELL_EVENT_HANDLER`) takes the shell's events. */
+    const val HANDLER = "__labloShellEvent"
+
+    /** The first Android version whose Back comes as a callback (`OnBackInvokedCallback`), not as a key. */
+    const val BACK_CALLBACK_SDK = 33
+
+    /** The name of the key the page gets for Back (UI Events' name for Android's Back key). */
+    const val BACK_KEY = "GoBack"
+
+    /**
+     * Whether the WebView may go to [url]: only our own pages, https on the asset host under
+     * `/assets/`. The bridge is visible to every frame the WebView loads, so it loads nothing else:
+     * every other navigation (a provider's page, a link in a description, `javascript:`, `file:`) is refused.
+     */
+    fun ownPage(url: String?): Boolean {
+        if (url == null) return false
+        val rest = url.removePrefix("https://$HOST/")
+        if (rest.length == url.length) return false
+        return rest.startsWith("assets/") && !rest.contains("..")
+    }
+
+    /** Back arrives as KEYCODE_BACK before Android 13; from 13 the shell registers a back callback instead. */
+    fun backIsKey(sdk: Int): Boolean = sdk < BACK_CALLBACK_SDK
+
+    /**
+     * The script that hands the page one event: `name` and its text `value`, both as JSON strings,
+     * to the adapter's handler if the page has one yet.
+     */
+    fun eventScript(name: String, value: String): String =
+        "window.$HANDLER&&window.$HANDLER(${jsonString(name)},${jsonString(value)})"
+
+    /** [value] as a JSON string literal, safe inside a script (U+2028 and U+2029 escaped too). */
+    fun jsonString(value: String): String {
+        val out = StringBuilder(value.length + 2).append('"')
+        for (char in value) {
+            when (char) {
+                '"' -> out.append("\\\"")
+                '\\' -> out.append("\\\\")
+                '\n' -> out.append("\\n")
+                '\r' -> out.append("\\r")
+                '\t' -> out.append("\\t")
+                '\u2028' -> out.append("\\u2028")
+                '\u2029' -> out.append("\\u2029")
+                else -> if (char < ' ') out.append("\\u").append(char.code.toString(16).padStart(4, '0')) else out.append(char)
+            }
+        }
+        return out.append('"').toString()
+    }
+
+    /** The device's facts as the page's `deviceInfo()` reads them (`AndroidFacts` in platform-android). */
+    fun factsJson(model: String?, manufacturer: String?, release: String?, sdk: Int, build: String?, tv: Boolean, webView: String?): String {
+        val fields = ArrayList<String>()
+        fun text(name: String, value: String?) {
+            if (!value.isNullOrEmpty()) fields.add("${jsonString(name)}:${jsonString(value)}")
+        }
+        text("model", model)
+        text("manufacturer", manufacturer)
+        text("release", release)
+        fields.add("\"sdk\":$sdk")
+        text("build", build)
+        fields.add("\"tv\":$tv")
+        text("webView", webView)
+        return fields.joinToString(",", "{", "}")
+    }
+}
