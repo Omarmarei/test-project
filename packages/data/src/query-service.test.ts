@@ -9,6 +9,7 @@ import type { RpcPort } from './rpc';
 import { CancelSource, serveRpc } from './rpc';
 import { emptyProfile, saveProfile } from './profile';
 import { STORE } from './schema';
+import { TV_ANSWERS_KEY } from './tv-answers';
 import { favItem, freshFactory, ingest, item } from './test-support';
 
 const opened: MessagePort[] = [];
@@ -247,8 +248,12 @@ describe('QueryService', () => {
     expect(await client.call('profile')).toMatchObject({ migratedFrom: 3, doc: { v: 10, sources: [source], guides: [{ id: 's1', url: 'http://g.test/b.xml' }], progress: {}, shows: {}, channels: [] } });
     // A profile from a newer app version is shown and never written over.
     await transact(db, STORE.profile, 'readwrite', (tx) => tx.objectStore(STORE.profile).put({ id: 'current', savedAt: 0, doc: { v: 11, sources: [] } }));
-    expect(await client.call('editProfile', { kind: 'answers', answers: { consent: true } })).toBe(false);
+    expect(await client.call('editProfile', { kind: 'answers', answers: { disclaimerAt: 9 } })).toBe(false);
     expect(await client.call('profile')).toEqual({ doc: { v: 11, sources: [] }, newer: true, migratedFrom: null });
+    // This TV's own answers come beside the profile as they are stored, a newer app's profile too.
+    const answers = { v: 1, backup: { yes: true, at: 5, lang: 'ar' } };
+    await transact(db, STORE.kv, 'readwrite', (tx) => tx.objectStore(STORE.kv).put(answers, TV_ANSWERS_KEY));
+    expect(await client.call('profile')).toEqual({ doc: { v: 11, sources: [] }, newer: true, migratedFrom: null, tv: answers });
     db.close();
   });
 

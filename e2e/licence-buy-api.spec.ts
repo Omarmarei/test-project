@@ -22,8 +22,10 @@ import { doc } from './config-server';
 import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
+import { fromSettingsRow, openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
+import { misfits } from './text-fit';
 import { checkNow, makeCode, tvOn } from './two-tvs';
+import { agreeAndPay, answerShare } from './tv-answers';
 
 /**
  * RELAY step 74a3: the Buy screen against the real API (`next start` and `lablo_e2e`, through the
@@ -204,6 +206,8 @@ for (const { locale, tag } of [
         await openBuy();
         await remote.go('UP', 'licence-buy/offers/0');
         await remote.press('OK');
+        // The box beside the pay button (legal Task 10).
+        await agreeAndPay(remote);
         await expect.poll(() => focus(page), { timeout: 60_000 }).toBe('licence-code/actions/0');
         code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
         expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
@@ -222,15 +226,57 @@ for (const { locale, tag } of [
 
       await test.step('"Done": licensed with no end, thanks, and no "Buy a licence"', async () => {
         await remote.press('OK');
+        await answerShare(remote, false, next);
         await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
         expect(await text(page, 'licence-heading')).toBe(words['licence.home']);
         expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
-        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+        // "Your copy" (legal run Task 10 step 3): the purchase's copy of the contract, before "Check now".
+        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-renew', 'licence-copy', 'licence-check', 'licence-close']);
+        expect(await text(page, 'licence-copy')).toBe(words['licence.copy']);
         expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
         // The focus where "Buy a licence" was: the first button, "Show the Lablo code" now; "Close" last (step 96k2).
         await remote.expectFocus('licence/actions/0');
-        for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
+        for (let i = 1; i <= 5; i++) await remote.go(next, `licence/actions/${i}`);
         await goSettingsRow(remote, 'OK', 'licence');
+      });
+
+      await test.step('"Your copy": the QR code of the site\'s copy of the Home, which opens on the real server; Done is back on the page', async () => {
+        await remote.go('OK', 'licence/actions/0');
+        for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
+        await remote.go('OK', 'licence-copy/actions/0');
+        expect(await text(page, 'licence-copy-title')).toBe(words['licence.copyTitle']);
+        expect(await text(page, 'licence-copy-body')).toBe(words['licence.copyBody']);
+        await expect(page.getByTestId('pair-qr')).toBeVisible();
+        const link = (await page.getByTestId('licence-copy-page').getAttribute('data-link')) ?? '';
+        expect(link).toMatch(new RegExp(`^${front.origin.replace(/[.]/g, '\\.')}/receipt/[1-9][0-9]*\\.[A-Za-z0-9_-]{43}(\\?lang=${tag})?$`));
+        // The page behind it, on the site itself: the Home bought with the fake store.
+        const copy = await page.request.get(`${API}${new URL(link).pathname}?lang=en`);
+        expect(copy.status()).toBe(200);
+        const html = await copy.text();
+        expect(html).toContain('data-testid="receipt-en-number"');
+        expect(html).toContain('Home licence');
+        await remote.go('OK', 'licence/actions/3');
+        await goSettingsRow(remote, 'BACK', 'licence');
+      });
+
+      await test.step('"Larger text": the page with its six buttons and the copy\'s screen still fit (text-fit\'s walks run on the stand-in, which names no copy)', async () => {
+        await fromSettingsRow(remote, 'licence', 'appearance');
+        await remote.go('OK', 'appearance/rows/0');
+        await remote.go('DOWN', 'appearance/rows/1');
+        await remote.press('OK');
+        await expect(page.locator('html')).toHaveAttribute('data-large-text', 'on');
+        await goSettingsRow(remote, 'BACK', 'appearance');
+        await fromSettingsRow(remote, 'appearance', 'licence');
+        await remote.go('OK', 'licence/actions/0');
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        expect(await misfits(page, '[data-testid=licence]')).toEqual([]);
+        await page.screenshot({ path: `artifacts/screenshots/licence-copy-page-large-${tag}.png` });
+        for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
+        await remote.go('OK', 'licence-copy/actions/0');
+        expect(await misfits(page, '[data-testid=licence-copy-screen]')).toEqual([]);
+        await page.screenshot({ path: `artifacts/screenshots/licence-copy-large-${tag}.png` });
+        await remote.go('OK', 'licence/actions/3');
+        await goSettingsRow(remote, 'BACK', 'licence');
       });
     });
     expect(errors).toEqual([]);
@@ -279,6 +325,7 @@ test('a full code on the real API (step 96k1, T10): "You haven\'t paid anything"
       await a.remote.go('LEFT', 'licence/actions/0');
       await a.remote.go('OK', 'licence-buy/offers/1');
       await a.remote.press('OK');
+      await agreeAndPay(a.remote);
       const buy = page.getByTestId('licence-buy');
       await expect(buy).toHaveAttribute('data-notice', 'full', { timeout: 60_000 });
       expect(await text(page, 'licence-buy-notice')).toBe(ENGLISH['licence.buyFull']);

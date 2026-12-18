@@ -259,6 +259,11 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'config.licence-four-token-keys', schema: 'configDoc', input: withLicence({ tokenKeys: [KEY, KEY_2, KEY, KEY_2] }), issues: [] },
   { name: 'config.licence-five-token-keys', schema: 'configDoc', input: withLicence({ tokenKeys: [KEY, KEY_2, KEY, KEY_2, KEY] }), issues: ['too_big@licence.tokenKeys'] },
   { name: 'config.licence-token-key-short', schema: 'configDoc', input: withLicence({ tokenKeys: [ID] }), issues: ['invalid_format@licence.tokenKeys.0'] },
+  // Where Lablo is offered: optional, two capital letters each.
+  { name: 'config.offer', schema: 'configDoc', input: config({ offer: { countries: ['US', 'EG'] } }), issues: [] },
+  { name: 'config.offer-empty', schema: 'configDoc', input: config({ offer: { countries: [] } }), issues: ['too_small@offer.countries'] },
+  { name: 'config.offer-lower', schema: 'configDoc', input: config({ offer: { countries: ['us'] } }), issues: ['invalid_format@offer.countries.0'] },
+  { name: 'config.offer-any', schema: 'configDoc', input: config({ offer: { countries: ['*'] } }), issues: ['invalid_format@offer.countries.0'] },
   { name: 'config.licence-no-rules-field', schema: 'configDoc', input: config({ licence: { trialDays: 42, graceDays: 14, tokenKeys: [KEY] } }), issues: ['invalid_type@licence.rules'] },
   // The website's QR on the TV (step 78w4b1): optional, the first rule that matches decides.
   {
@@ -331,6 +336,7 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'pair.poll-unknown-state', schema: 'pairPollResponse', input: { state: 'gone' }, issues: ['invalid_union@state'] },
   { name: 'pair.status', schema: 'pairStatusRequest', input: { status: 'auth_failed' }, issues: [] },
   { name: 'pair.status-unknown', schema: 'pairStatusRequest', input: { status: 'failed' }, issues: ['invalid_value@status'] },
+  { name: 'pair.status-declined', schema: 'pairStatusRequest', input: { status: 'declined' }, issues: [] },
   { name: 'pair.status-match', schema: 'pairStatusRequest', input: { status: 'match' }, issues: [] },
   { name: 'pair.status-no-match', schema: 'pairStatusRequest', input: { status: 'no_match' }, issues: [] },
   { name: 'pair.status-tizen', schema: 'pairStatusRequest', input: { status: 'ok', platform: 'tizen' }, issues: [] },
@@ -410,6 +416,10 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'licence.check-store-country', schema: 'licenceCheckRequest', input: { ...tv, platform: 'tizen', appVersion: '1.1.0', storeCountry: 'SA' }, issues: [] },
   { name: 'licence.check-store-country-lower', schema: 'licenceCheckRequest', input: { ...tv, platform: 'tizen', appVersion: '1.1.0', storeCountry: 'sa' }, issues: ['invalid_format@storeCountry'] },
   { name: 'licence.check-store-country-long', schema: 'licenceCheckRequest', input: { ...tv, platform: 'tizen', appVersion: '1.1.0', storeCountry: 'SAU' }, issues: ['invalid_format@storeCountry'] },
+  { name: 'licence.check-agreed', schema: 'licenceCheckRequest', input: { ...tv, platform: 'webos', appVersion: '1.1.0', agreed: { version: '2026-12-16', lang: 'ar', at: 1_797_000_000_000 }, abroad: { version: '2026-12-16', lang: 'en', at: 0 } }, issues: [] },
+  { name: 'licence.check-agreed-version', schema: 'licenceCheckRequest', input: { ...tv, platform: 'webos', appVersion: '1.1.0', agreed: { version: '2026-12', lang: 'ar', at: 5 } }, issues: ['invalid_format@agreed.version'] },
+  { name: 'licence.check-agreed-lang', schema: 'licenceCheckRequest', input: { ...tv, platform: 'webos', appVersion: '1.1.0', agreed: { version: '2026-12-16', lang: 'de', at: 5 } }, issues: ['invalid_value@agreed.lang'] },
+  { name: 'licence.check-abroad-time', schema: 'licenceCheckRequest', input: { ...tv, platform: 'webos', appVersion: '1.1.0', abroad: { version: '2026-12-16', lang: 'en', at: -1 } }, issues: ['too_small@abroad.at'] },
   { name: 'licence.check-trial-text', schema: 'licenceCheckRequest', input: { ...tv, platform: 'webos', appVersion: '1.1.0', trial: 'no' }, issues: ['invalid_type@trial'] },
   { name: 'licence.check-secret-short', schema: 'licenceCheckRequest', input: { ...tv, secret: ID, platform: 'webos', appVersion: '1.1.0' }, issues: ['invalid_format@secret'] },
   { name: 'licence.check-tv-id-panel', schema: 'licenceCheckRequest', input: { ...tv, tvId: PANEL, platform: 'webos', appVersion: '1.1.0' }, issues: ['invalid_format@tvId'] },

@@ -3,8 +3,11 @@ import { notFound } from 'next/navigation';
 import { DESK_KEY, panelMainDb } from '../../../server/desk';
 import { requirePageSession } from '../../../server/guarded';
 import { BuyerTable, DeskTable, LicenceTable, Mono, PaymentIssueTable, codeText, licenceText, yesNo } from '../../../ui/DeskParts';
+import { BlockReasonWrite } from '../../../ui/BlockReasonWrite';
 import { DeskWrite } from '../../../ui/DeskWrite';
 import { kilobytes, when } from '../../../ui/format';
+import { LicenceMove } from '../../../ui/LicenceMove';
+import { WarnWrite } from '../../../ui/WarnWrite';
 import { WORDS } from '../../../ui/words';
 
 /**
@@ -17,7 +20,8 @@ import { WORDS } from '../../../ui/words';
 export default async function HouseholdPage({ params }: { readonly params: Promise<{ readonly id: string }> }) {
   await requirePageSession();
   const { id } = await params;
-  const desk = DESK_KEY.test(id) ? await householdDesk(panelMainDb(), id, Date.now()) : null;
+  const now = Date.now();
+  const desk = DESK_KEY.test(id) ? await householdDesk(panelMainDb(), id, now) : null;
   if (desk === null) notFound();
   const words = WORDS.household;
   return (
@@ -30,6 +34,15 @@ export default async function HouseholdPage({ params }: { readonly params: Promi
       <p>
         <a href="/">{WORDS.desk.back}</a>
       </p>
+
+      {desk.movedTo === null ? null : (
+        <p data-testid="household-moved">
+          {words.movedTo}{' '}
+          <a className="admin-mono" href={`/household/${desk.movedTo}`}>
+            {desk.movedTo}
+          </a>
+        </p>
+      )}
 
       <h2>{words.tvsHeading}</h2>
       {desk.tvs.length === 0 ? (
@@ -74,6 +87,13 @@ export default async function HouseholdPage({ params }: { readonly params: Promi
           <DeskWrite key={String(row.id)} write="refund" target={{ by: 'licence', id: String(row.id) }} label={WORDS.deskWrite.refund(String(row.id))} testId={`refund-${String(row.id)}`} />
         ))}
 
+      {desk.licences.some((row) => row.refundedAt === null && row.householdId === desk.id) ? (
+        <>
+          <h2>{WORDS.move.heading}</h2>
+          <LicenceMove from={{ householdId: desk.id }} />
+        </>
+      ) : null}
+
       <h2>{words.removalsHeading}</h2>
       <p data-testid="removals">{words.removals(desk.removals.counted.length, desk.removals.kept)}</p>
       <p>{desk.removals.until === null ? words.removalsOpen : words.removalsUntil(when(desk.removals.until))}</p>
@@ -115,10 +135,15 @@ export default async function HouseholdPage({ params }: { readonly params: Promi
       <h2>{words.freezeHeading}</h2>
       <p data-testid="household-frozen">{desk.frozenAt === null ? words.notFrozen : words.frozen(when(desk.frozenAt))}</p>
       {desk.frozenAt === null ? (
-        <DeskWrite write="freeze" target={{ householdId: desk.id }} label={WORDS.deskWrite.freeze} testId="freeze" />
+        <BlockReasonWrite write="freeze" target={{ householdId: desk.id }} label={WORDS.deskWrite.freeze} testId="freeze" />
       ) : (
         <DeskWrite write="unfreeze" target={{ householdId: desk.id }} label={WORDS.deskWrite.unfreeze} testId="unfreeze" />
       )}
+
+      <h2>{words.warnHeading}</h2>
+      <p data-testid="household-warning">{desk.warnUntil === null ? WORDS.deskWrite.noWarning : WORDS.deskWrite.warning(WORDS.deskWrite.whys[desk.warnWhy ?? ''] ?? '', when(desk.warnUntil), desk.warnUntil.getTime() > now)}</p>
+      <WarnWrite target={{ householdId: desk.id }} label={WORDS.deskWrite.warnHousehold} testId="warn" />
+      {desk.warnUntil === null ? null : <DeskWrite write="unwarn" target={{ householdId: desk.id }} label={WORDS.deskWrite.unwarn} testId="unwarn" />}
 
       <h2>{words.timelineHeading}</h2>
       <DeskTable testId="timeline" columns={words.timelineColumns} rows={desk.timeline.map((entry) => [when(entry.at), entry.detail === '' ? words.timeline[entry.what] : `${words.timeline[entry.what]}: ${entry.detail}`])} />

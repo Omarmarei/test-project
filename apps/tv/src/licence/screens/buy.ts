@@ -1,8 +1,9 @@
 import type { ReadonlySignal } from '@preact/signals';
-import { batch, signal } from '@preact/signals';
-import type { LicencePaymentStartResult, LicencePurchase, LicenceResult } from '@lablo/data/client';
+import { batch, computed, signal } from '@preact/signals';
+import type { LicenceAgreed, LicencePaymentStartResult, LicencePurchase, LicenceResult } from '@lablo/data/client';
 import type { DeviceInfo, Store, StoreOffer, StoreProduct, StoreReceipt, StoreShelf } from '@lablo/platform-api';
 import { PAYMENTWALL_STORE } from '@lablo/platform-api';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
 import type { LicenceView } from '../licence-schedule';
 import { seatLabel } from './household';
@@ -38,7 +39,18 @@ import { createVoucher } from './voucher';
  *   country) and a Lablo code kept, the household's id and `restore(id)` before the offers; each
  *   posted as a purchase run (`buying`). One the server doesn't take is `unconfirmed` ("Try again";
  *   the rest wait for the next opening); all taken: `done` and the thanks.
- * - **OK on an offer**, in this order (Samsung's purchase takes the household's id before there is
+ * - **The box beside the pay button** (Task 10, Q3): OK on an offer, or on "Buy on your phone",
+ *   opens the box (`agree`) for it: what the licence is, the 60 days, one payment, tax, the refund
+ *   where the buyer is, and the way to the terms. Its button ("I agree and pay {price}") is the
+ *   agreement and the payment in one press; Back returns to the offers. The agreement (the terms'
+ *   version, the language read, when) goes with the payment start and the store's purchase; the
+ *   server refuses a start without the terms now published (`agree`), and the box shows again.
+ *   The press also keeps those terms as this TV's own (`host.agree`: `tv.answers`), which Samsung's
+ *   product list carries. A TV whose kept terms are older (setup's "later", or the old terms kept)
+ *   gets no Samsung shelf (`store.agreeFirst`): the box opens first, without a price (`terms`); its
+ *   "I agree" keeps them and loads the shelf again. Refused again, the app's own terms are old:
+ *   "update Lablo" (`agree`). Cancel there: no prices, a line says why (`terms`).
+ * - **OK on the box's button**, in this order (Samsung's purchase takes the household's id before there is
  *   a receipt, RELAY 74a2): a create run (`checkNow({label})`, "Make a Lablo code"'s: harmless when
  *   this TV is on its code already), the household's id, the store's purchase with it, then a
  *   purchase run (`checkNow({purchase})`) posting the receipt. While it runs: a line and "Close"
@@ -57,11 +69,14 @@ import { createVoucher } from './voucher';
  *   `CONFIRM_EVERY_MS`, `CONFIRM_CHECKS` in all) until the licence the purchase gives shows
  *   (`paidArrived`), from these checks or any other; then `done` as above. After the checks, `late`:
  *   "Check again" runs one more. Close leaves; the wait goes on, and the screen opens on it.
+ * - **The payment start** (step 90b1), before Paymentwall's form or the QR: the server has to know
+ *   this TV, and may refuse. Anything but its yes stops there, with nothing paid, and the line says
+ *   why (`startNotice`): no answer, a country where Lablo isn't offered, or a failure.
  * - **"Buy on your phone"** (step 78w4b2a, where the config's `licence.web` holds at the opening and
  *   the host has the API's base): the create run as an offer's and the household's id, then the
  *   QR screen (phone.ts) over this one, which waits
  *   for the licence a payment on the website gives; its arrival is `done` as a purchase's. The
- *   create refused or failing, or no id: a line here.
+ *   create or the payment start refused or failing, or no id: a line here.
  *
  * One ask at a time: nothing more is sent while a purchase runs. licence.js code (a lazy file).
  */
@@ -73,24 +88,46 @@ export const LICENCE_BUY_SCREEN = 'licence-buy';
  * confirmed yet; for a store that tells the server itself (step 75a2), its screens open, the
  * licence awaited, or not come after the checks.
  */
-export type BuyPhase = 'loading' | 'ready' | 'buying' | 'paying' | 'confirming' | 'late' | 'unconfirmed';
+export type BuyPhase = 'loading' | 'ready' | 'agree' | 'buying' | 'paying' | 'confirming' | 'late' | 'unconfirmed';
 /**
  * Why a purchase didn't happen: it failed; the create was refused (step 96k1, T10) for a full code
- * or for this TV on another one; or the code may no longer upgrade (step 90c2).
+ * or for this TV on another one; the code may no longer upgrade (step 90c2); our server didn't
+ * answer the payment start; Lablo isn't offered in this country; or our server wants terms other
+ * than those this TV showed (`agree`: newer ones, which an update of the app brings); or the
+ * viewer left the box that shows Samsung's prices (`terms`).
  */
-export type BuyNotice = 'failed' | 'full' | 'elsewhere' | 'changed';
-/** The screen's buttons. */
-export type BuyAction = 'phone' | 'see' | 'voucher' | 'retry' | 'again' | 'close';
+export type BuyNotice = 'failed' | 'full' | 'elsewhere' | 'replaced' | 'changed' | 'no-answer' | 'not-offered' | 'agree' | 'terms';
+/** The screen's buttons; `pay` and `back` are the box's (Task 10). */
+export type BuyAction = 'phone' | 'see' | 'voucher' | 'retry' | 'again' | 'close' | 'pay' | 'back';
+/** What the box is for (Task 10): an offer, "Buy on your phone", or Samsung's prices (`terms`: the server wants this TV's agreement first). */
+export type BuyChoice = StoreOffer | 'phone' | 'terms';
+/** The store, and whether its last shelf was refused for this TV's kept terms (Samsung's: `checkoutStore`). */
+export type BuyStore = Store & { readonly agreeFirst?: () => boolean };
 
 /**
  * The line of a create run that didn't work (`result`): refused (`conflict`), which the server
  * sends for a full code and for this TV on another one alike, told apart as a join tells them
  * (`joinNotice`, ./seats.ts) by the view held at the start: a TV with a seat is on another code,
- * else its code is full; any other failure, or no answer, `failed`.
+ * else its code is full; a code replaced by a new one (`replaced`); any other failure, or no
+ * answer, `failed`.
  */
 export function createNotice(result: LicenceResult | null, held: LicenceView | null): BuyNotice {
+  if (result !== null && result.failure === 'replaced') return 'replaced';
   if (result === null || result.failure !== 'conflict') return 'failed';
   return held !== null && held.seats > 0 ? 'elsewhere' : 'full';
+}
+
+/**
+ * The line of a payment start that didn't work (`null`: it did), for what is being bought: the
+ * upgrade's `conflict` is the code that may no longer upgrade; no answer, or one our server gives
+ * when it can't (`rate`, `status`), is worth another try; the rest `failed`.
+ */
+export function startNotice(result: LicencePaymentStartResult, product: StoreProduct | undefined): BuyNotice | null {
+  if (result.ok) return null;
+  const why = result.failure;
+  if (why === 'not-offered' || why === 'replaced' || why === 'agree') return why;
+  if (why === 'network' || why === 'timeout' || why === 'rate' || why === 'status') return 'no-answer';
+  return why === 'conflict' && product === 'upgrade' ? 'changed' : 'failed';
 }
 
 /** The checks after a purchase the store tells the server itself (step 75a2): at once, then every `CONFIRM_EVERY_MS`. */
@@ -107,6 +144,7 @@ export function buyActions(phase: BuyPhase, phone = false, notice: BuyNotice | n
   if (phase === 'buying' || phase === 'confirming') return ['close'];
   if (phase === 'unconfirmed') return ['retry', 'close'];
   if (phase === 'late') return ['again', 'close'];
+  if (phase === 'agree') return ['pay', 'back'];
   if (phase !== 'ready') return ['voucher', 'close'];
   const actions: BuyAction[] = phone ? ['phone'] : [];
   if (notice === 'full') actions.push('see');
@@ -215,10 +253,14 @@ export interface BuyHost {
   /**
    * Tells the server this TV is about to pay at Paymentwall (decision 20, step 90b1: the licence
    * worker's `paymentStart`), before its form opens or "Buy on your phone"'s QR shows, so the One
-   * paid covers this TV. None, or a failure: the purchase goes on all the same. `product`: the
-   * upgrade, when the form sells it (step 90c2), whose `conflict` stops it.
+   * paid covers this TV. Anything but its yes stops the purchase (`startNotice`). `product`: the
+   * upgrade, when the form sells it (step 90c2). `agreed`: the box's (Task 10). None: the purchase goes on without it.
    */
-  paymentStart?(product?: StoreProduct): Promise<LicencePaymentStartResult>;
+  paymentStart?(product?: StoreProduct, agreed?: LicenceAgreed): Promise<LicencePaymentStartResult>;
+  /** Keeps the box's agreement as this TV's own (`tv.answers`' `agreed`, Task 10). None: Samsung's shelf waits for setup's. */
+  agree?(agreed: LicenceAgreed): Promise<unknown>;
+  /** The country the TV's own store is in (`null`: not known), for the refund's line where the shelf names none (LG's). */
+  readonly country?: ReadonlySignal<string | null>;
 }
 
 export interface BuyOptions {
@@ -226,7 +268,7 @@ export interface BuyOptions {
   readonly licence: LicenceSource;
   readonly host: BuyHost;
   /** The platform's store (none: nothing to buy here). */
-  readonly store?: Store;
+  readonly store?: BuyStore;
   /** The voucher's field. */
   readonly editor: Pick<TextEditor, 'open'>;
   /**
@@ -247,6 +289,8 @@ export interface BuyScreen {
   /** The store's shelf (`null`: nothing for sale here, or still loading). */
   readonly shelf: ReadonlySignal<StoreShelf | null>;
   readonly notice: ReadonlySignal<BuyNotice | null>;
+  /** The country the buyer is in, as far as this TV knows: the shelf's, else the TV's store's (`null`: not known). */
+  readonly country: ReadonlySignal<string | null>;
   /** The store's own screens are in English only (Paymentwall's, step 75a2). */
   readonly english: boolean;
   /** "Buy on your phone" is offered at this opening (step 78w4b2a). */
@@ -255,6 +299,8 @@ export interface BuyScreen {
   readonly view: ReadonlySignal<LicenceView | null>;
   /** The store account holds a One for the household already, so the shelf has none (step 90b3b): a line says so. */
   readonly oneOwned: ReadonlySignal<boolean>;
+  /** What the box is open for (Task 10; `null`: none chosen). */
+  readonly chosen: ReadonlySignal<BuyChoice | null>;
   readonly voucher: VoucherScreen;
   /** "Buy on your phone"'s QR screen. */
   readonly phone: PhoneScreen;
@@ -271,6 +317,11 @@ export function createBuy(options: BuyOptions): BuyScreen {
   const notice = signal<BuyNotice | null>(null);
   const web = signal(false);
   const oneOwned = signal(false);
+  const chosen = signal<BuyChoice | null>(null);
+  /** The chosen offer's row, or "Buy on your phone"'s button: where Back and a line return. */
+  let chosenAt = 0;
+  /** The box's "I agree" for Samsung's prices was pressed: a shelf refused again for the terms is the app's own terms being old. */
+  let termsKept = false;
   let screen: Screen | null = null;
   /** Bumps with each opening: an earlier opening's shelf is dropped. */
   let loads = 0;
@@ -305,10 +356,17 @@ export function createBuy(options: BuyOptions): BuyScreen {
 
   const shelved = (mine: number, found: StoreShelf | null, owned: readonly StoreProduct[] = []): void => {
     if (mine !== loads) return;
+    // Refused for this TV's kept terms (Task 10): the box first, once; after its "I agree", "update Lablo".
+    const terms = found === null && store?.agreeFirst?.() === true;
+    if (terms && !termsKept && host.agree !== undefined) {
+      agreeTo('terms', 0);
+      return;
+    }
     batch(() => {
       // A receipt's purchase names the country: a receipt store's shelf without one is none.
       if (found === null || (found.country === null && store?.id !== PAYMENTWALL_STORE)) shelf.value = null;
       else stock(found, owned);
+      if (terms) notice.value = 'agree';
       phase.value = 'ready';
     });
     if (offers().length > 0) show('offers', focusedOffer(offers(), licence.view.peek()));
@@ -378,6 +436,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
     batch(() => {
       notice.value = found;
       phase.value = 'ready';
+      chosen.value = null;
     });
     show('offers', index);
   };
@@ -461,24 +520,16 @@ export function createBuy(options: BuyOptions): BuyScreen {
   /**
    * This TV as the household's payment start (step 90b1), awaited before Paymentwall's form opens
    * or the QR shows, so the server has it before any payment; with the upgrade named when that is
-   * what the form sells (step 90c2). `false` only for the upgrade refused (`conflict`: the code may
-   * no longer upgrade). Any other failure, a throw or no host member changes nothing: the purchase
-   * goes on.
+   * what the form sells (step 90c2). Why the purchase must stop here (`null`: it goes on); a throw
+   * is its caller's.
    */
-  const startPayment = (product?: StoreProduct): Promise<boolean> =>
+  const startPayment = (product: StoreProduct | undefined, agreed: LicenceAgreed): Promise<BuyNotice | null> =>
     host.paymentStart === undefined
-      ? Promise.resolve(true)
-      : (product === undefined ? host.paymentStart() : host.paymentStart(product)).then(
-          (got) => {
-            if (got.ok) return true;
-            console.warn('The payment start failed', got.failure);
-            return product !== 'upgrade' || got.failure !== 'conflict';
-          },
-          (error: unknown) => {
-            console.warn('The payment start failed', error);
-            return true;
-          },
-        );
+      ? Promise.resolve(null)
+      : host.paymentStart(product, agreed).then((got) => {
+          if (!got.ok) console.warn('The payment start failed', got.failure);
+          return startNotice(got, product);
+        });
 
   /**
    * The upgrade refused at its start (step 90c2): its line, then a check, which brings the code's
@@ -497,9 +548,49 @@ export function createBuy(options: BuyOptions): BuyScreen {
       });
   };
 
-  const buy = async (offer: StoreOffer, index: number): Promise<void> => {
+  /** The box for `choice` (Task 10), its button focused; `found`: its line (the server wanted other terms). */
+  const agreeTo = (choice: BuyChoice, index: number, found: BuyNotice | null = null): void => {
+    chosenAt = index;
+    batch(() => {
+      chosen.value = choice;
+      notice.value = found;
+      phase.value = 'agree';
+    });
+    show('actions', 0);
+  };
+
+  /** Back from the box, on what opened it. */
+  const unchoose = (): void => {
+    const choice = chosen.peek();
+    if (choice === 'phone') phoneBack(null, chosenAt);
+    else if (choice === 'terms') phoneBack('terms', 0);
+    else back(null, chosenAt);
+  };
+
+  /**
+   * The box's button: what the buyer agreed to, kept as this TV's own and as the server keeps it,
+   * and the payment; for Samsung's prices (`terms`), the shelf loaded again once they are kept.
+   */
+  const pay = (): void => {
+    const choice = chosen.peek();
+    if (choice === null || phase.peek() !== 'agree') return;
+    const agreed: LicenceAgreed = { version: TERMS_VERSION, lang: pageLang(host.lang === undefined ? 'en' : host.lang()), at: Date.now() };
+    const kept = host.agree === undefined ? Promise.resolve() : host.agree(agreed).catch((error: unknown) => console.warn('The agreement was not kept', error));
+    if (choice === 'terms') {
+      termsKept = true;
+      batch(() => {
+        chosen.value = null;
+        phase.value = 'loading';
+      });
+      show('actions', 0);
+      void kept.then(load);
+    } else if (choice === 'phone') void buyOnPhone(chosenAt, agreed);
+    else void buy(choice, chosenAt, agreed);
+  };
+
+  const buy = async (offer: StoreOffer, index: number, agreed: LicenceAgreed): Promise<void> => {
     const sold = shelf.peek();
-    if (store === undefined || sold === null || phase.peek() !== 'ready') return;
+    if (store === undefined || sold === null || phase.peek() !== 'agree') return;
     batch(() => {
       phase.value = 'buying';
       notice.value = null;
@@ -521,8 +612,11 @@ export function createBuy(options: BuyOptions): BuyScreen {
         return;
       }
       if (store.id === PAYMENTWALL_STORE) {
-        if (!(await startPayment(offer.product === 'upgrade' ? 'upgrade' : undefined))) {
-          upgradeGone();
+        const refused = await startPayment(offer.product === 'upgrade' ? 'upgrade' : undefined, agreed);
+        if (refused !== null) {
+          if (refused === 'changed') upgradeGone();
+          else if (refused === 'agree') agreeTo(offer, index, refused);
+          else back(refused, index);
           return;
         }
         // Its own screens take the keys until they close.
@@ -543,7 +637,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
         return;
       }
       // (A receipt store's shelf names its country: `shelved`.)
-      pending = { country: sold.country!, store: store.id, product: offer.product, receipt: bought.receipt };
+      pending = { country: sold.country!, store: store.id, product: offer.product, receipt: bought.receipt, agreed };
       made = making;
     } catch (error) {
       console.warn('The purchase failed', error);
@@ -557,7 +651,8 @@ export function createBuy(options: BuyOptions): BuyScreen {
     nav,
     licence,
     editor: options.editor,
-    redeemed: (licensed) => options.done(false, screen, licensed),
+    info: () => host.info(),
+    redeemed: (licensed, made) => options.done(made, screen, licensed),
   });
 
   /** A showing of "Buy on your phone" made the Lablo code (none was kept before): shown once the licence comes. */
@@ -573,10 +668,11 @@ export function createBuy(options: BuyOptions): BuyScreen {
   });
 
   /** Back on the buttons, "Buy on your phone" focused, with `found`'s line. */
-  const phoneBack = (found: BuyNotice, index: number): void => {
+  const phoneBack = (found: BuyNotice | null, index: number): void => {
     batch(() => {
       notice.value = found;
       phase.value = 'ready';
+      chosen.value = null;
     });
     show('actions', index);
   };
@@ -586,9 +682,9 @@ export function createBuy(options: BuyOptions): BuyScreen {
    * this TV as its payment start (step 90b1), then the QR screen with the website's page for it,
    * awaiting the licence a payment there gives (`paidArrived`).
    */
-  const buyOnPhone = async (index: number): Promise<void> => {
+  const buyOnPhone = async (index: number, agreed: LicenceAgreed): Promise<void> => {
     const base = host.base;
-    if (base === undefined || phase.peek() !== 'ready') return;
+    if (base === undefined || phase.peek() !== 'agree') return;
     batch(() => {
       phase.value = 'buying';
       notice.value = null;
@@ -610,8 +706,16 @@ export function createBuy(options: BuyOptions): BuyScreen {
       }
       const lang = pageLang(host.lang === undefined ? 'en' : host.lang());
       // (The phone picks the product: none named.)
-      await startPayment();
-      phase.value = 'ready';
+      const refused = await startPayment(undefined, agreed);
+      if (refused !== null) {
+        if (refused === 'agree') agreeTo('phone', index, refused);
+        else phoneBack(refused, index);
+        return;
+      }
+      batch(() => {
+        phase.value = 'ready';
+        chosen.value = null;
+      });
       show('actions', index);
       // A covered TV (step 90c2) waits for its code's holding to grow.
       if (!phone.open(phoneLink(base, id, lang), phoneAddress(base), (shown) => paidArrived(shown, held))) {
@@ -629,17 +733,24 @@ export function createBuy(options: BuyOptions): BuyScreen {
     phase,
     shelf,
     notice,
+    country: computed(() => shelf.value?.country ?? host.country?.value ?? null),
     english: store?.id === PAYMENTWALL_STORE,
     web,
     view: licence.view,
     oneOwned,
+    chosen,
     voucher,
     phone,
     get screen() {
       return screen;
     },
     open() {
-      notice.value = null;
+      batch(() => {
+        notice.value = null;
+        // A box left open by Close is closed.
+        if (phase.peek() === 'agree') phase.value = 'ready';
+        chosen.value = null;
+      });
       // A purchase running, a receipt not taken yet, or a licence awaited, shows as such; otherwise the shelf afresh.
       const busy = phase.peek() === 'buying' || pending !== null || awaited !== null;
       // "Buy on your phone" where the config's `licence.web` holds now (step 78w4b2a), on a host with the API's base.
@@ -651,15 +762,24 @@ export function createBuy(options: BuyOptions): BuyScreen {
         zones: zones(),
         initial: 'actions',
         // The store's own screens are open: every key is theirs.
-        onIntent: () => phase.peek() === 'paying',
+        onIntent: (intent) => {
+          // Back from the box returns to the offers (Task 10).
+          if (intent === 'BACK' && phase.peek() === 'agree') {
+            unchoose();
+            return true;
+          }
+          return phase.peek() === 'paying';
+        },
         onSelect: (focus) => {
           if (focus.zone === 'offers') {
             const offer = offers()[focus.index];
-            if (offer !== undefined) void buy(offer, focus.index);
+            if (offer !== undefined) agreeTo(offer, focus.index);
             return;
           }
           const action = buyActions(phase.peek(), web.peek(), notice.peek())[focus.index];
-          if (action === 'phone') void buyOnPhone(focus.index);
+          if (action === 'phone') agreeTo('phone', focus.index);
+          else if (action === 'pay') pay();
+          else if (action === 'back') unchoose();
           else if (action === 'see') options.seeTvs?.();
           else if (action === 'voucher') voucher.open();
           else if (action === 'retry') void post();

@@ -80,8 +80,8 @@ export const STATS_FRESH_DAYS = 2;
 /** How far back a run writes a day that has no `day.done`. */
 export const STATS_BACK_DAYS = 7;
 
-/** A TV is active while its latest licence check is this recent. */
-export const ACTIVE_TV_DAYS = 14;
+/** A TV is active while its latest licence check is this recent: one that needs no licence checks once in 30 days (`LICENCE_QUIET_DAYS`). */
+export const ACTIVE_TV_DAYS = 35;
 
 /** The crashes of one day read for their signatures, at most. */
 export const CRASHES_READ = 5000;
@@ -259,7 +259,9 @@ async function writeSales(tx: Tx, day: string, from: Date, to: Date): Promise<nu
 
 /**
  * The telemetry of `day`, by the instant the server received it, written again, then the day's
- * marker with the count of its rows (`sales` of them from `writeSales`).
+ * marker with the count of its rows (`sales` of them from `writeSales`). A TV's number lasts 30 days:
+ * on the day it changes, a TV that sent under both counts twice in `telemetry.tvs`, and each number
+ * sends its `capability` once, so those keys count a TV again every 30 days.
  */
 async function writeTelemetry(tx: Tx, day: string, from: Date, to: Date, sales: number): Promise<void> {
   await lockStats(tx);

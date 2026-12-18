@@ -64,7 +64,7 @@ function setup(initial: LicenceView | null = view(), options: { pin?: boolean; c
   const shown = signal<LicenceView | null>(initial);
   const asks: Array<{ create: LicenceCreate | undefined; resolve: (r: LicenceResult | null) => void; reject: (e: unknown) => void }> = [];
   const pads: Array<() => void> = [];
-  const reads = { code: 0, pin: 0, pulls: 0 };
+  const reads = { code: 0, pin: 0 };
   let code = options.code === undefined ? CODE : options.code;
   const host: HouseholdHost = {
     code: () => {
@@ -82,8 +82,6 @@ function setup(initial: LicenceView | null = view(), options: { pin?: boolean; c
     },
     seats: () => Promise.resolve({ ok: true, seats: [] }),
     remove: () => Promise.resolve({ ok: true, seats: [] }),
-    // Main's sync schedule (step 80g: a pull on joining), when asked for.
-    ...(options.sync === true ? { sync: { last: signal(null), at: signal(0), idle: () => true, keep: () => undefined, pull: () => void (reads.pulls += 1) } } : {}),
   };
   const licence = {
     view: shown,
@@ -119,7 +117,7 @@ describe('the household’s button and label', () => {
     expect(householdActions(view())).toEqual(['make', 'join']);
     // A code kept with no seat (a create that failed, a restored code, this TV removed): "Add this TV" seats the TV with it.
     expect(householdActions(view({ household: true }))).toEqual(['add', 'join']);
-    expect(householdActions(view({ seats: 2, household: true }))).toEqual(['show', 'tvs']);
+    expect(householdActions(view({ seats: 2, household: true }))).toEqual(['show', 'tvs', 'renew']);
     expect(householdActions(view({ seats: 2 }))).toEqual(['join']);
     for (const state of ['licensed', 'locked', 'exempt'] as const) expect(householdActions(view({ state }))).toEqual(['make', 'join']);
   });
@@ -127,7 +125,7 @@ describe('the household’s button and label', () => {
   it('puts the buttons before "Check now" and "Close" (step 96k2)', () => {
     expect(licenceActions(view(), true)).toEqual(['make', 'join', 'check', 'close']);
     expect(licenceActions(view({ household: true }), true)).toEqual(['add', 'join', 'check', 'close']);
-    expect(licenceActions(view({ seats: 1, household: true }), true)).toEqual(['show', 'tvs', 'check', 'close']);
+    expect(licenceActions(view({ seats: 1, household: true }), true)).toEqual(['show', 'tvs', 'renew', 'check', 'close']);
     expect(licenceActions(view({ seats: 1 }), true)).toEqual(['join', 'check', 'close']);
     expect(licenceActions(null, true)).toEqual(['check', 'close']);
     // Without a household host (a page made without one): the two buttons.
@@ -170,7 +168,7 @@ describe('"Make a Lablo code"', () => {
     t.nav.handle('OK');
     expect(t.nav.top.id).toBe(LICENCE_SCREEN);
     expect(t.page.code.value).toBeNull();
-    expect(licenceActions(t.page.view.value, true)).toEqual(['show', 'tvs', 'check', 'close']);
+    expect(licenceActions(t.page.view.value, true)).toEqual(['show', 'tvs', 'renew', 'check', 'close']);
   });
 
   it.each([
@@ -225,31 +223,6 @@ describe('"Make a Lablo code"', () => {
     none.asks[0]!.resolve(answer(null));
     await settle();
     expect([none.nav.top.id, none.page.code.value]).toEqual([LICENCE_CODE_SCREEN, CODE]);
-  });
-
-  it('asks main’s schedule for a pull once this TV is on the code, its first sync (step 80g): after a make or an add that worked, none for one that failed', async () => {
-    const t = setup(view(), { sync: true });
-    t.page.open();
-    t.nav.handle('OK');
-    await settle();
-    t.asks[0]!.resolve(answer('network', 0));
-    await settle();
-    expect([t.page.making.value, t.reads.pulls]).toEqual(['failed', 0]);
-    t.nav.handle('OK');
-    await settle();
-    expect(t.reads.pulls).toBe(0);
-    t.shown.value = view({ seats: 1, household: true });
-    t.asks[1]!.resolve(answer(null));
-    await settle();
-    expect([t.nav.top.id, t.reads.pulls]).toEqual([LICENCE_CODE_SCREEN, 1]);
-    // "Add this TV" with the kept code.
-    const add = setup(view({ household: true }), { sync: true });
-    add.page.open();
-    add.nav.handle('OK');
-    await settle();
-    add.asks[0]!.resolve(answer(null));
-    await settle();
-    expect([add.nav.top.id, add.reads.pulls]).toEqual([LICENCE_CODE_SCREEN, 1]);
   });
 
   it('says it couldn’t when the run throws', async () => {
@@ -339,8 +312,9 @@ describe('the page’s zone follows the buttons', () => {
     t.page.open();
     expect(t.nav.top.zone('actions')).toMatchObject({ count: 3 });
     t.shown.value = view({ seats: 1, household: true });
-    expect(t.nav.top.zone('actions')).toMatchObject({ count: 4 });
+    expect(t.nav.top.zone('actions')).toMatchObject({ count: 5 });
     // "Close" is the last button: OK there closes the page.
+    t.nav.handle('RIGHT');
     t.nav.handle('RIGHT');
     t.nav.handle('RIGHT');
     t.nav.handle('RIGHT');
@@ -351,7 +325,7 @@ describe('the page’s zone follows the buttons', () => {
 
 describe('the household’s words and the code screen as drawn', () => {
   it('says what the code is for with no seat, that it isn’t kept here with a seat and none, and how making went', () => {
-    expect(householdLine(en, view(), 'idle')).toEqual({ text: 'A Lablo code links your TVs: a Home licence covers them and they share favourites. No account needed.', tone: null });
+    expect(householdLine(en, view(), 'idle')).toEqual({ text: 'A Lablo code links your TVs: a Home licence covers them, and they can share sources, favourites and settings. No account needed.', tone: null });
     expect(householdLine(en, view({ seats: 2 }), 'idle')).toEqual({ text: "This TV's Lablo code isn't kept on it. You'll find it on your other TVs, in Settings › Licence.", tone: null });
     expect(householdLine(en, view({ seats: 2, household: true }), 'idle')).toBeNull();
     expect(householdLine(en, null, 'idle')).toBeNull();
@@ -368,7 +342,7 @@ describe('the household’s words and the code screen as drawn', () => {
     // Only while it has a seat: this TV removed afterwards (Your TVs) reads as a code kept with no seat (found by the e2e).
     expect(householdLine(en, view({ household: true }), 'joined')).toEqual({ text: "This TV keeps a Lablo code but isn't on it. Add it again, or type another code.", tone: null });
     expect(householdLine(ar, view({ seats: 1, household: true }), 'joined')!.text).toMatch(ARABIC);
-    for (const making of ['idle', 'making', 'failed', 'conflict', 'joined'] as const) {
+    for (const making of ['idle', 'making', 'failed', 'conflict', 'replaced', 'joined', 'renewed'] as const) {
       expect(householdLine(ar, view(), making)!.text).toMatch(ARABIC);
       expect(householdLine(ar, view({ household: true }), making, true)!.text).toMatch(ARABIC);
     }
@@ -386,12 +360,12 @@ describe('the household’s words and the code screen as drawn', () => {
     ]);
     const add = LicencePageView({ i18n: en, view: view({ household: true }), check: 'idle', clock: T0, button: () => idle, household: true, making: 'idle' });
     expect(buttonsOf(add).map((b) => b[1])).toEqual(['Add this TV', 'I already have a licence', 'Check now', 'Close']);
-    expect(textOf(byTestId(tree, 'licence-household-line'))).toBe('A Lablo code links your TVs: a Home licence covers them and they share favourites. No account needed.');
+    expect(textOf(byTestId(tree, 'licence-household-line'))).toBe('A Lablo code links your TVs: a Home licence covers them, and they can share sources, favourites and settings. No account needed.');
     const making = LicencePageView({ i18n: en, view: view(), check: 'idle', clock: T0, button: () => idle, household: true, making: 'failed' });
     expect(propsOf(byTestId(making, 'licence-household-line')[0])['data-tone']).toBe('warn');
     expect(propsOf(byTestId(making, 'licence-household-line')[0])['role']).toBe('status');
     const show = LicencePageView({ i18n: ar, view: view({ seats: 1, household: true }), check: 'idle', clock: T0, button: () => idle, household: true, making: 'idle' });
-    expect(buttonsOf(show).map((b) => b[0])).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+    expect(buttonsOf(show).map((b) => b[0])).toEqual(['licence-show', 'licence-tvs', 'licence-renew', 'licence-check', 'licence-close']);
     expect(byTestId(show, 'licence-household-line')).toHaveLength(0);
     // A seat and no code kept: it has a licence, so it types the code it's on (step 96l3, T12).
     const seated = LicencePageView({ i18n: en, view: view({ seats: 1 }), check: 'idle', clock: T0, button: () => idle, household: true, making: 'idle' });

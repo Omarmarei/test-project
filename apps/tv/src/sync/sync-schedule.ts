@@ -55,6 +55,8 @@ export interface SyncScheduleOptions {
   readonly engine: SyncScheduleEngine;
   /** Every run's request: the API's origin. */
   readonly request: SyncRunRequest;
+  /** The app's language now, kept with "Keep this TV in sync"'s answer. */
+  readonly lang: () => string;
   /** Subscribes to the app's visibility (`Platform.onLifecycle`). */
   readonly lifecycle?: (listener: (event: LifecycleEvent) => void) => () => void;
   readonly now?: () => number;
@@ -76,14 +78,8 @@ export interface SyncSchedule {
   idle(): boolean;
   /** No more runs until `start` (a run in progress finishes); changes stay pending. */
   stop(): void;
-  /** "Keep this TV in sync" turned on or off: a run carries it now, or right after the one in progress. */
+  /** "Keep this TV in sync" turned on or off, or the question once this TV is on a code answered: a run carries it now, or right after the one in progress (a yes's is the first sync). */
   keep(on: boolean): void;
-  /**
-   * This TV joined a household, or made one (step 80g): a pull now, or right after the run in
-   * progress, which makes its first sync. Nothing while stopped or switched off (an `off` answer);
-   * while hidden, once the app is visible again.
-   */
-  pull(): void;
 }
 
 const defaultTimers: SchedulerTimers = {
@@ -154,7 +150,7 @@ export function createSyncSchedule(options: SyncScheduleOptions): SyncSchedule {
     // This run sends the changes so far; one made during it is pending for the next.
     const since = changedAt;
     changedAt = null;
-    const request = turn === null ? options.request : { base: options.request.base, on: turn };
+    const request = turn === null ? options.request : { base: options.request.base, on: turn, lang: options.lang() };
     turn = null;
     let answer: SyncRunResult | null = null;
     try {
@@ -222,12 +218,6 @@ export function createSyncSchedule(options: SyncScheduleOptions): SyncSchedule {
     keep(on) {
       turn = on;
       if (!running) void run();
-    },
-    pull() {
-      if (!started) return;
-      // Due now: `arm` times it at once, or the run in progress (whose start set `pullAt`) does as it ends.
-      pullAt = now();
-      if (!hidden) arm();
     },
   };
 }

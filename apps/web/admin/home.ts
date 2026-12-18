@@ -11,8 +11,11 @@
  * - **The red list**, newest first, at most `RED_READ` of each kind: code mails that keep failing,
  *   second payments of a paid order, Samsung licences refunded on the desk (to cancel in Samsung's
  *   portal too; not those the daily job ended because Samsung cancelled the sale, step 98c3),
- *   upgrades with no One left, and payments the server couldn't apply (a blocked TV or a
- *   frozen household; under the product's floor). The panel leaves out what it closed (its own
+ *   paid upgrades with no One left (their price goes back too), payments the server couldn't apply
+ *   (a blocked TV or a frozen household; under the product's floor; of a household, an order or a
+ *   product it doesn't have), orders paid so late that the code may never have been seen, and the
+ *   money a buyer asked back on a TV. An issue leaves the list by itself once its licence is
+ *   refunded or Samsung took the payment back. The panel leaves out what it closed (its own
  *   database's `WatchClosed`, kinds `red-*`).
  */
 import type { PrismaClient } from '../src/generated/prisma/client';
@@ -20,6 +23,7 @@ import { addDays, CAIRO_ZONE, dayIn, dayStartIn } from '../src/server/cairo-day'
 import type { DailyConfig, DailyMail } from '../src/server/daily';
 import type { ServicesStatus } from '../src/server/health';
 import { DAILY_JOB } from '../src/server/job-run';
+import type { PaymentIssueKind } from '../src/server/licence';
 import { SAMSUNG_CANCELLED } from '../src/server/samsung-recheck';
 
 const HOUR_MS = 3_600_000;
@@ -33,7 +37,7 @@ export const CONFIG_RED_DAYS = 30;
 export const RED_READ = 200;
 
 /** The red list's kinds, as the panel's `WatchClosed` keeps them. */
-export const RED_KINDS = ['red-code-mail', 'red-paid-twice', 'red-samsung-refund', 'red-upgrade-alone', 'red-blocked', 'red-under-floor'] as const;
+export const RED_KINDS = ['red-refund-asked', 'red-code-mail', 'red-paid-twice', 'red-unknown-order', 'red-paid-late', 'red-samsung-refund', 'red-upgrade-alone', 'red-blocked', 'red-under-floor'] as const;
 export type RedKind = (typeof RED_KINDS)[number];
 /** A red item's subject: a code mail's id, an issue's or a licence's number. */
 export const RED_SUBJECT = /^[A-Za-z0-9_-]{1,64}$/;
@@ -73,7 +77,7 @@ export interface RedItem {
   readonly at: number;
   /** The desk page to look at, if one is known. */
   readonly link: string | null;
-  /** A short fact beside it: the tries, the store, the reference's hash. */
+  /** A short fact beside it: the tries, the store, the reference's hash, what was paid. */
   readonly note: string;
 }
 
@@ -157,7 +161,17 @@ async function dayTotals(client: PrismaClient, day: string, zone: string): Promi
 /** A desk page for a household or a TV's own licence or issue. */
 const ownerLink = (householdId: string | null, tvIdHash: string | null): string | null => (householdId !== null ? `/household/${householdId}` : tvIdHash !== null ? `/tv/${tvIdHash}` : null);
 
-const ISSUE_KINDS: Readonly<Record<string, RedKind>> = { paid_twice: 'red-paid-twice', blocked: 'red-blocked', under_floor: 'red-under-floor' };
+/** What was paid, after a note's other words; nothing when the store didn't say. */
+const paidNote = (amount: string | null, currency: string | null): string => (amount === null || currency === null ? '' : `, ${amount} ${currency}`);
+
+const ISSUE_KINDS: Readonly<Partial<Record<PaymentIssueKind, RedKind>>> = {
+  refund_asked: 'red-refund-asked',
+  paid_twice: 'red-paid-twice',
+  unknown_order: 'red-unknown-order',
+  paid_late: 'red-paid-late',
+  blocked: 'red-blocked',
+  under_floor: 'red-under-floor',
+};
 
 /**
  * Every red item, newest first, at most `RED_READ` of each kind, as the main database holds it (the
@@ -180,8 +194,21 @@ export async function redItems(client: PrismaClient): Promise<Record<RedKind, Re
     note: `${row.mailTries} ${row.mailTries === 1 ? 'try' : 'tries'}${row.sealedCode === null ? ', code expired' : ''}`,
   }));
   for (const [issueKind, kind] of Object.entries(ISSUE_KINDS)) {
-    const issues = await client.paymentIssue.findMany({ where: { kind: issueKind }, orderBy: { id: 'desc' }, take: RED_READ, select: { id: true, store: true, refHash: true, householdId: true, tvIdHash: true, at: true } });
-    red[kind] = issues.map((row) => ({ kind, subject: row.id.toString(), at: row.at.getTime(), link: ownerLink(row.householdId, row.tvIdHash), note: `${row.store} ${row.refHash.slice(0, 8)}` }));
+    // A website order's payment links to the order, where its code and its refund are.
+    const issues = await client.$queryRaw<{ id: bigint; store: string; refHash: string; householdId: string | null; tvIdHash: string | null; at: Date; amount: string | null; currency: string | null; orderId: string | null }[]>`
+      SELECT i."id", i."store", i."refHash", i."householdId", i."tvIdHash", i."at", i."amount", i."currency", o."id" AS "orderId"
+      FROM "PaymentIssue" AS i LEFT JOIN "WebOrder" AS o ON i."store" = 'paymentwall' AND o."refHash" = i."refHash"
+      WHERE i."kind" = ${issueKind} AND o."refundedAt" IS NULL
+        AND NOT EXISTS (SELECT 1 FROM "Licence" AS l WHERE l."refundedAt" IS NOT NULL AND ((l."store" = i."store" AND l."receiptHash" = i."refHash") OR l."voucherHash" = o."codeHash"))
+        AND NOT EXISTS (SELECT 1 FROM "PaymentIssue" AS c WHERE c."kind" = ${SAMSUNG_CANCELLED} AND c."store" = i."store" AND c."refHash" = i."refHash")
+      ORDER BY i."id" DESC LIMIT ${RED_READ}`;
+    red[kind] = issues.map((row) => ({
+      kind,
+      subject: row.id.toString(),
+      at: row.at.getTime(),
+      link: row.orderId === null ? ownerLink(row.householdId, row.tvIdHash) : `/order/${row.orderId}`,
+      note: `${row.store} ${row.refHash.slice(0, 8)}${paidNote(row.amount, row.currency)}`,
+    }));
   }
   // Samsung licences refunded here: Samsung refunds only from its own portal (the interpretation, RELAY 94f "Assumptions").
   // Not those the daily job ended because Samsung cancelled the sale (step 98c3): nothing is left to do there.
@@ -192,13 +219,13 @@ export async function redItems(client: PrismaClient): Promise<Record<RedKind, Re
     ORDER BY l."refundedAt" DESC LIMIT ${RED_READ}`;
   red['red-samsung-refund'] = samsung.map((row) => ({ kind: 'red-samsung-refund', subject: row.id.toString(), at: row.refundedAt.getTime(), link: ownerLink(row.householdId, row.tvIdHash), note: row.kind }));
   // `upgradesAlone`'s rule for every licence (licence-admin.ts): an upgrade counts only beside a One of its owner.
-  const alone = await client.$queryRaw<{ id: bigint; householdId: string | null; tvIdHash: string | null; createdAt: Date }[]>`
-    SELECT u."id", u."householdId", u."tvIdHash", u."createdAt" FROM "Licence" AS u
+  const alone = await client.$queryRaw<{ id: bigint; householdId: string | null; tvIdHash: string | null; createdAt: Date; amount: string | null; currency: string | null }[]>`
+    SELECT u."id", u."householdId", u."tvIdHash", u."createdAt", u."amount", u."currency" FROM "Licence" AS u
     WHERE u."kind" = 'upgrade' AND u."refundedAt" IS NULL AND NOT EXISTS (
       SELECT 1 FROM "Licence" AS o WHERE o."kind" = 'one' AND o."refundedAt" IS NULL
         AND ((u."householdId" IS NOT NULL AND o."householdId" = u."householdId") OR (u."householdId" IS NULL AND o."householdId" IS NULL AND o."tvIdHash" = u."tvIdHash")))
     ORDER BY u."id" DESC LIMIT ${RED_READ}`;
-  red['red-upgrade-alone'] = alone.map((row) => ({ kind: 'red-upgrade-alone', subject: row.id.toString(), at: row.createdAt.getTime(), link: ownerLink(row.householdId, row.tvIdHash), note: 'upgrade' }));
+  red['red-upgrade-alone'] = alone.map((row) => ({ kind: 'red-upgrade-alone', subject: row.id.toString(), at: row.createdAt.getTime(), link: ownerLink(row.householdId, row.tvIdHash), note: `upgrade${paidNote(row.amount, row.currency)}` }));
   return red;
 }
 

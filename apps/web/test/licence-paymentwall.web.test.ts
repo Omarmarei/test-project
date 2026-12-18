@@ -19,6 +19,7 @@ import { resetServices } from '../src/server/services';
 import { storeRefHash } from '../src/server/stores/products';
 import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
 import { resetPaymentwallSetup } from '../src/server/stores/paymentwall';
+import { AGREED_NOW } from './web-db';
 
 /**
  * Paymentwall's pingback (RELAY step 71c2, ADR-016 §F and §G): `GET /v1/licence/paymentwall`
@@ -182,6 +183,18 @@ const bookDown = (): PrismaClient =>
     get: (target, name) => (name === 'priceBook' ? { findMany: () => Promise.reject(Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:5432'), { code: 'ECONNREFUSED' })) } : Reflect.get(target, name)),
   });
 
+/** The test database with the payment issues alone: anything else read of it throws. */
+const issuesOnly = (): LicenceDeps =>
+  deps({
+    db: () =>
+      new Proxy(client, {
+        get: (_target, name) => {
+          if (name !== 'paymentIssue') throw new Error(`the database was read (${String(name)})`);
+          return client.paymentIssue;
+        },
+      }),
+  });
+
 const issueRows = () => client.paymentIssue.findMany({ orderBy: { id: 'asc' }, select: { kind: true, store: true, refHash: true, householdId: true, tvIdHash: true } });
 
 beforeAll(async () => {
@@ -334,19 +347,19 @@ describe('the price (REVENUE_PAYMENT, step 75a1)', () => {
     expect(await send(fields(home.householdId, 'one', 'b-one2', '0', { REVENUE_PAYMENT: '2.99' }))).toStrictEqual(refused(400, 'bad_request'));
   });
 
-  it('takes a payment of at least two-thirds of the price in its household’s country (step 98c2): its payment start’s, else its TV’s, else the default', async () => {
+  it('takes a payment of at least two-thirds of the price in its household’s country (step 98c2): its payment start’s, else its TV’s; not known: the least anyone pays', async () => {
     const { tv, home } = await seatedHome();
     await raw.query('DELETE FROM "PriceBook"');
     try {
       // Qatar's own price ended 13 days ago: LG's dashboard may still hold it.
-      for (const [n, country, currency, amount, usd, validTo] of [[1, '*', 'USD', '24.99', '24.99', null], [2, 'EG', 'EGP', '499.00', '10.00', null], [3, 'QA', 'USD', '9.00', '9.00', new Date(T0 - 13 * DAY)]] as const)
+      for (const [n, country, currency, amount, usd, validTo] of [[1, 'SA', 'USD', '24.99', '24.99', null], [2, 'EG', 'EGP', '499.00', '10.00', null], [3, 'QA', 'USD', '9.00', '9.00', new Date(T0 - 13 * DAY)]] as const)
         await client.priceBook.create({ data: { id: `p98c2${String(n).padStart(28, '0')}`, product: 'home', channel: 'lg', country, currency, amount, usd, validFrom: new Date(T0 - 30 * DAY), validTo } });
       resetPriceBook();
       let refs = 0;
       const pays = async (usd: string): Promise<number> => (await send(fields(home.householdId, 'home', `c${(refs += 1)}`, '0', { REVENUE_PAYMENT: usd }))).status;
       const body = { tvId: tv.tvId, secret: tv.secret };
-      // Nothing known of its country: the default's price.
-      expect([await pays('16.65'), await pays('16.66')]).toStrictEqual([400, 200]);
+      // Nothing known of its country: the least LG charges anywhere.
+      expect([await pays('5.99'), await pays('6.00')]).toStrictEqual([400, 200]);
       // Its TV checked from Egypt.
       expect((await checkLicence(deps(), post('check', { ...body, ...APP }, { 'x-vercel-ip-country': 'EG' }))).status).toBe(200);
       expect([await pays('6.65'), await pays('6.66')]).toStrictEqual([400, 200]);
@@ -355,7 +368,7 @@ describe('the price (REVENUE_PAYMENT, step 75a1)', () => {
       expect((await checkLicence(deps(), post('check', { ...body, ...APP }, { 'x-vercel-ip-country': 'QA' }))).status).toBe(200);
       expect([await pays('5.99'), await pays('6.00')]).toStrictEqual([400, 200]);
       // The TV about to pay is in Saudi Arabia.
-      expect((await startPayment(deps(), post('payment', { ...body, householdId: home.householdId, auth: home.auth }, { 'x-vercel-ip-country': 'SA' }))).status).toBe(204);
+      expect((await startPayment(deps(), post('payment', { ...body, householdId: home.householdId, auth: home.auth, ...AGREED_NOW }, { 'x-vercel-ip-country': 'SA' }))).status).toBe(204);
       expect([await pays('10.00'), await pays('16.66')]).toStrictEqual([400, 200]);
       // Each refusal is kept for the panel.
       expect((await issueRows()).map((issue) => [issue.kind, issue.householdId])).toStrictEqual(Array(4).fill(['under_floor', home.householdId]));
@@ -392,15 +405,10 @@ describe('the uid as hex (step 75a1)', () => {
     expect(logged).toStrictEqual([]);
   });
 
-  it('reads capitals, 63 or 65 characters as an unknown household (404), without the database', async () => {
+  it('reads capitals, 63 or 65 characters as an unknown household (404), without looking for one', async () => {
     const { home } = await seatedHome();
     const uid = hexOf(home.householdId);
-    const noDb = deps({
-      db: () => {
-        throw new Error('the database was read');
-      },
-    });
-    for (const other of [uid.toUpperCase(), uid.slice(1), `${uid}0`]) expect(await send(fields(other, 'home', 'b31'), noDb), other).toStrictEqual(refused(404, 'not_found'));
+    for (const other of [uid.toUpperCase(), uid.slice(1), `${uid}0`]) expect(await send(fields(other, 'home', 'b31'), issuesOnly()), other).toStrictEqual(refused(404, 'not_found'));
     expect(await licences()).toStrictEqual([]);
   });
 });
@@ -408,7 +416,7 @@ describe('the uid as hex (step 75a1)', () => {
 describe('a payment for a frozen household or from a blocked TV (step 94c3a)', () => {
   const issues = () => client.paymentIssue.findMany({ orderBy: { id: 'asc' }, select: { kind: true, store: true, refHash: true, householdId: true, tvIdHash: true, at: true } });
   const start = async (tv: LicenceKeys, home: HouseholdKeys): Promise<void> => {
-    expect((await startPayment(deps(), post('payment', { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth }))).status).toBe(204);
+    expect((await startPayment(deps(), post('payment', { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth, ...AGREED_NOW }))).status).toBe(204);
   };
 
   it('answers OK (no resends), writes no licence and keeps a payment issue; a resend adds nothing; its refund is still recorded', async () => {
@@ -450,7 +458,7 @@ describe('what was paid (step 94e4, review line 8)', () => {
   /** LG's start of a payment (`startPayment`) from a TV whose request Vercel's edge places in `country`. */
   const start = async (tv: LicenceKeys, home: HouseholdKeys, country: string | null): Promise<void> => {
     const geo: Record<string, string> = country === null ? {} : { 'x-vercel-ip-country': country };
-    expect((await startPayment(deps(), post('payment', { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth }, geo))).status).toBe(204);
+    expect((await startPayment(deps(), post('payment', { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth, ...AGREED_NOW }, geo))).status).toBe(204);
   };
   const columns = (ref: string, tv: LicenceKeys | null, values: { amount?: string; currency?: string; usd?: string; country?: string; refundedAt?: number; channel?: 'web' | 'lg' }) => ({
     receiptHash: storeRefHash(ref),
@@ -575,7 +583,7 @@ describe('other types', () => {
 });
 
 describe('an unknown household or product', () => {
-  it('answers 404 when live, logged by reason only, and writes nothing', async () => {
+  it('answers 404 when live, logged by reason only, and writes no licence', async () => {
     const { home } = await seatedHome();
     const stranger = newHome().householdId;
     for (const type of ['0', '2']) {
@@ -588,12 +596,8 @@ describe('an unknown household or product', () => {
     }
     // The product is read first: neither known reads as the product.
     expect(await send(fields(stranger, 'lablo_home', 'b9'))).toStrictEqual(refused(404, 'not_found'));
-    // Neither an unknown product nor a uid that can't be a household id needs the database.
-    const noDb = deps({
-      db: () => {
-        throw new Error('the database was read');
-      },
-    });
+    // Neither an unknown product nor a uid that can't be a household id looks for a household.
+    const noDb = issuesOnly();
     expect(await send(fields(home.householdId, 'LABLO_PASS', 'b9'), noDb)).toStrictEqual(refused(404, 'not_found'));
     // The ids of the products before decision 20 are no product of ours.
     for (const old of ['LABLO_PASS_1Y', 'LABLO_LIFETIME']) expect(await send(fields(home.householdId, old, 'b9', '0', { REVENUE_PAYMENT: '49.99' }), noDb), old).toStrictEqual(refused(404, 'not_found'));

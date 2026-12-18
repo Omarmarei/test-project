@@ -275,7 +275,7 @@ export interface DeskTvChecks {
 const TV_CHECK_FIELDS = { blockedAt: true, lastCheckAt: true, lastAppVersion: true, country: true, storeCountry: true, vpnSeenAt: true } as const;
 const NO_CHECKS: DeskTvChecks = { blockedAt: null, lastCheckAt: null, lastAppVersion: null, country: null, storeCountry: null, vpnSeenAt: null };
 
-/** A payment refused (step 94c3a: paid at its store, no licence written), or cancelled at Samsung (step 98c3). */
+/** A payment that needed a person (`licence.ts`'s PAYMENT_ISSUES): no licence written, the money asked back, or cancelled at Samsung. */
 export interface DeskPaymentIssue {
   readonly id: bigint;
   readonly kind: string;
@@ -283,9 +283,12 @@ export interface DeskPaymentIssue {
   readonly householdId: string | null;
   readonly tvIdHash: string | null;
   readonly at: Date;
+  /** What was paid, both or neither. */
+  readonly amount: string | null;
+  readonly currency: string | null;
 }
 
-const PAYMENT_ISSUE_FIELDS = { id: true, kind: true, store: true, householdId: true, tvIdHash: true, at: true } as const;
+const PAYMENT_ISSUE_FIELDS = { id: true, kind: true, store: true, householdId: true, tvIdHash: true, at: true, amount: true, currency: true } as const;
 
 /** A trial row's check fields, and nothing else of it. */
 const checksOf = (trial: DeskTvChecks): DeskTvChecks => ({
@@ -324,6 +327,11 @@ export interface DeskHousehold {
   readonly createdAt: Date;
   /** Frozen (step 94c3a): every TV seated in it answers blocked. */
   readonly frozenAt: Date | null;
+  /** Its warning (terms 20.3, legal Task 13): the reason and the date it runs to, both or neither; kept after the date until the panel ends it. */
+  readonly warnWhy: string | null;
+  readonly warnUntil: Date | null;
+  /** The household its licences moved to: its code was replaced (moving.ts); null while it wasn't. */
+  readonly movedTo: string | null;
   readonly tvs: readonly DeskTv[];
   /** Its payments' issues and its TVs' own, oldest first (`paymentIssuesOf`). */
   readonly paymentIssues: readonly DeskPaymentIssue[];
@@ -357,7 +365,7 @@ function licenceLabel(row: LicenceRow): string {
 
 /** The household page's data at `now` (step 94b1); null when no row has the id. */
 export async function householdDesk(client: PrismaClient, householdId: string, now: number): Promise<DeskHousehold | null> {
-  const household = await client.household.findUnique({ where: { id: householdId }, select: { id: true, createdAt: true, seatRemovals: true, syncFloor: true, frozenAt: true } });
+  const household = await client.household.findUnique({ where: { id: householdId }, select: { id: true, createdAt: true, seatRemovals: true, syncFloor: true, frozenAt: true, warnWhy: true, warnUntil: true, movedTo: true } });
   if (household === null) return null;
   const seats = await client.$queryRaw<{ id: string; tvIdHash: string; addedAt: Date; seenAt: Date }[]>`
     SELECT "id", "tvIdHash", "addedAt", "seenAt" FROM "Seat" WHERE "householdId" = ${householdId} ORDER BY "addedAt", "id" COLLATE "C"`;
@@ -428,6 +436,9 @@ export async function householdDesk(client: PrismaClient, householdId: string, n
     id: household.id,
     createdAt: household.createdAt,
     frozenAt: household.frozenAt,
+    warnWhy: household.warnWhy,
+    warnUntil: household.warnUntil,
+    movedTo: household.movedTo,
     tvs,
     paymentIssues,
     licences: deskLicences,
@@ -448,6 +459,20 @@ export interface DeskTvCountry {
   readonly checks: number;
 }
 
+/** What a TV agreed to (`TermsAgreement`): which text and version, in which language, when by its own clock and by ours, and where. */
+export interface DeskAgreement {
+  readonly kind: string;
+  readonly version: string;
+  readonly lang: string;
+  readonly agreedAt: Date;
+  readonly receivedAt: Date;
+  readonly country: string | null;
+  readonly storeCountry: string | null;
+}
+
+/** The most agreements a TV's page lists: one for each published version of two texts, so more than this is years away. */
+const AGREEMENTS_SHOWN = 50;
+
 export interface DeskTvAlone extends DeskTvChecks {
   readonly tvIdHash: string;
   readonly tvId: string;
@@ -460,8 +485,13 @@ export interface DeskTvAlone extends DeskTvChecks {
   readonly householdId: string | null;
   /** When its household was frozen (it answers blocked then, whatever its own block), or null. */
   readonly householdFrozenAt: Date | null;
+  /** Its warning (terms 20.3, legal Task 13): the reason and the date it runs to, both or neither; kept after the date until the panel ends it. */
+  readonly warnWhy: string | null;
+  readonly warnUntil: Date | null;
   /** The countries of its checks, the latest first. */
   readonly countries: readonly DeskTvCountry[];
+  /** What it agreed to, the latest first. */
+  readonly agreements: readonly DeskAgreement[];
   /** Its payments refused by a block or a freeze, oldest first. */
   readonly paymentIssues: readonly DeskPaymentIssue[];
   /** Its own licences, oldest first. */
@@ -474,16 +504,20 @@ export interface DeskTvAlone extends DeskTvChecks {
 export async function tvDesk(client: PrismaClient, tvIdHash: string, now: number): Promise<DeskTvAlone | null> {
   const trial = await client.trial.findUnique({
     where: { tvIdHash },
-    select: { tvIdHash: true, platform: true, firstSeen: true, lockFrom: true, lockCountry: true, noTrial: true, ...TV_CHECK_FIELDS, seat: { select: { householdId: true, household: { select: { frozenAt: true } } } } },
+    select: { tvIdHash: true, platform: true, firstSeen: true, lockFrom: true, lockCountry: true, noTrial: true, warnWhy: true, warnUntil: true, ...TV_CHECK_FIELDS, seat: { select: { householdId: true, household: { select: { frozenAt: true } } } } },
   });
   if (trial === null) return null;
   const licences = await client.licence.findMany({ where: { householdId: null, tvIdHash }, orderBy: { id: 'asc' }, select: DESK_LICENCE_FIELDS });
   const countries = await client.tvCountry.findMany({ where: { tvIdHash }, orderBy: [{ lastSeen: 'desc' }, { country: 'asc' }], select: { country: true, firstSeen: true, lastSeen: true, checks: true } });
+  const agreements = await client.termsAgreement.findMany({ where: { tvIdHash }, orderBy: [{ receivedAt: 'desc' }, { kind: 'desc' }], take: AGREEMENTS_SHOWN, select: { kind: true, version: true, lang: true, agreedAt: true, receivedAt: true, country: true, storeCountry: true } });
   const paymentIssues = await client.paymentIssue.findMany({ where: { tvIdHash }, orderBy: { id: 'asc' }, select: PAYMENT_ISSUE_FIELDS });
   return {
     ...checksOf(trial),
     householdFrozenAt: trial.seat?.household.frozenAt ?? null,
+    warnWhy: trial.warnWhy,
+    warnUntil: trial.warnUntil,
     countries,
+    agreements,
     paymentIssues,
     tvIdHash,
     tvId: tvIdLabel(tvIdHash) ?? '',

@@ -305,14 +305,24 @@ export interface LazyCopy {
  * reader: startup.js's own copy for the "Who's watching?" picker (step 81c2), which it imports as
  * `@lablo/data/viewers`, and a copy of the parental.ts that copy imports (`from` names the first
  * copy's id): settings.js holds parental.ts, and a module both files import is a shared chunk.
+ * The refund by country: settings.js holds it with the terms' facts (legal-common.ts), and licence.js's
+ * Buy screen gets its own copy. licence.js's blocked card gets its own copy of the terms' facts too
+ * (the address to write to, legal Task 13), with the same refunds copy.
  * The backup code's typing, grouping and reading (step 96a): licence.js holds them; onboarding.js's
  * "Restore with a backup code" gets its own copies (a `from` may name an earlier copy's id; two
  * entries with one `as` share one copy), and settings.js's Backup page its own of the grouping.
+ * The legal documents' page and what it reads (apps/tv/src/legal/, protocol's legal-common.ts) and the QR
+ * encoder: settings.js and remote.js hold them; onboarding.js gets its own copies for the agreement.
+ * "Your data"'s QR (legal run, Task 11): yourdata.js gets its own copy of the encoder, which remote.js holds.
  * The day's prayer times and core's maths (step 96a, imported as `@lablo/core/prayer-times`):
  * prayer.js holds them; settings.js's "Prayer times" page gets its own copies.
  */
 export const LAZY_COPIES: readonly LazyCopy[] = [
   { module: 'packages/core/src/qr.ts', from: 'apps/tv/src/licence/screens/', as: 'qr.licence.ts' },
+  { module: 'packages/core/src/qr.ts', from: 'apps/tv/src/your-data/', as: 'qr.yourdata.ts' },
+  { module: 'packages/protocol/src/refunds.ts', from: 'apps/tv/src/licence/screens/', as: 'refunds.licence.ts' },
+  { module: 'packages/protocol/src/legal-common.ts', from: 'apps/tv/src/licence/screens/', as: 'legal-common.licence.ts' },
+  { module: 'packages/protocol/src/refunds.ts', from: 'packages/protocol/src/legal-common.licence.ts', as: 'refunds.licence.ts' },
   { module: 'packages/data/src/viewers.ts', from: 'apps/tv/src/startup/', as: 'viewers.startup.ts' },
   { module: 'packages/data/src/parental.ts', from: 'packages/data/src/viewers.startup.ts', as: 'parental.startup.ts' },
   { module: 'apps/tv/src/onboarding/code-text.ts', from: 'apps/tv/src/onboarding/restore-code.ts', as: 'code-text.onboarding.ts' },
@@ -320,6 +330,17 @@ export const LAZY_COPIES: readonly LazyCopy[] = [
   { module: 'apps/tv/src/backup/code-groups.ts', from: 'apps/tv/src/settings/BackupPage.tsx', as: 'code-groups.settings.ts' },
   { module: 'packages/crypto/src/backup-code.ts', from: 'apps/tv/src/onboarding/code-text.onboarding.ts', as: 'backup-code.onboarding.ts' },
   { module: 'packages/crypto/src/backup-code.ts', from: 'apps/tv/src/onboarding/RestoreCodePage.tsx', as: 'backup-code.onboarding.ts' },
+  { module: 'apps/tv/src/legal/doc-page.ts', from: 'apps/tv/src/onboarding/', as: 'doc-page.onboarding.ts' },
+  { module: 'apps/tv/src/legal/doc-page.ts', from: 'apps/tv/src/legal/DocPage.onboarding.tsx', as: 'doc-page.onboarding.ts' },
+  { module: 'apps/tv/src/legal/DocPage.tsx', from: 'apps/tv/src/onboarding/', as: 'DocPage.onboarding.tsx' },
+  { module: 'apps/tv/src/legal/legal-text.ts', from: 'apps/tv/src/onboarding/', as: 'legal-text.onboarding.ts' },
+  { module: 'apps/tv/src/legal/legal-text.ts', from: 'apps/tv/src/legal/doc-page.onboarding.ts', as: 'legal-text.onboarding.ts' },
+  { module: 'apps/tv/src/legal/legal-text.ts', from: 'apps/tv/src/legal/DocPage.onboarding.tsx', as: 'legal-text.onboarding.ts' },
+  { module: 'packages/protocol/src/legal-common.ts', from: 'apps/tv/src/onboarding/', as: 'legal-common.onboarding.ts' },
+  { module: 'packages/protocol/src/legal-common.ts', from: 'apps/tv/src/legal/legal-text.onboarding.ts', as: 'legal-common.onboarding.ts' },
+  { module: 'packages/protocol/src/legal-common.ts', from: 'apps/tv/src/legal/DocPage.onboarding.tsx', as: 'legal-common.onboarding.ts' },
+  { module: 'packages/protocol/src/refunds.ts', from: 'packages/protocol/src/legal-common.onboarding.ts', as: 'refunds.onboarding.ts' },
+  { module: 'packages/core/src/qr.ts', from: 'apps/tv/src/onboarding/', as: 'qr.onboarding.ts' },
   { module: 'apps/tv/src/prayer/day-times.ts', from: 'apps/tv/src/settings/prayer-page.ts', as: 'day-times.settings.ts' },
   { module: 'packages/core/src/prayer-times.ts', from: 'apps/tv/src/prayer/day-times.settings.ts', as: 'prayer-times.settings.ts' },
 ];

@@ -5,22 +5,25 @@ import { expect, test } from '@playwright/test';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
-import { addM3uAndWatch, trackErrors } from './onboard';
+import { addM3uAndWatch, agree, answerQuestions, lookForBackup, trackErrors, welcomeBack } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { fromSettingsRow, goSettingsRow, openSettings, toSettingsRow } from './settings-rows';
+import { answersOnTv } from './tv-answers';
 
 /**
  * The backup's look-up and upload in the app (RELAY step 32c2), against the stand-in API on the
  * test's config server (`?api=`), with a test device ID (`?device=`, the browser platform's):
- * - a first start finds no backup and shows onboarding; a source added, an upload sends the
- *   profile (`PUT`, after the first send's `GET`);
+ * - "New here" looks for nothing: no request, whatever the TV's ID; a source added, an upload sends
+ *   the profile (`PUT`, after the first send's `GET`);
  * - the TV wiped (the `lablo` database deleted from the gallery page, which starts no data
- *   worker), the next start shows "Looking for your backup" (its `GET` held), then "Welcome back"
- *   in the profile's language, then the live screen fills, with no key pressed;
+ *   worker), "I used Lablo on this TV before" shows "Looking for your backup" (its `GET` held), then
+ *   the app starts again: "Welcome back" in the profile's language, "Your choices", the live screen.
+ *   The backup brings no answer of this TV's: nothing is sent before they are given;
+ * - "Continue" with the backup left off deletes the server's copy, as the screen says;
  * - a copy whose lists hold entries that don't read (step 98f2): the ones that do come back, and
  *   Settings › Sources and › Guides list them; the next upload sends the lists as they are now;
- * - "Skip" ends the look-up: onboarding, nothing kept;
- * - without `?device=` there is nothing to look for: onboarding at once, no request.
+ * - "Skip" ends the look-up, and so does none found: the two rows again, nothing kept;
+ * - without `?device=` there is nothing to look under: the rows say so, and nothing is asked.
  * Screenshots in English and Arabic go to artifacts/screenshots.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
@@ -129,13 +132,13 @@ const SAYS = {
 
 // The backup's language, and the TV's at the restore: an English TV restoring an Arabic backup
 // loads ar.js before "Welcome back" (RELAY step 84a2).
-for (const [language, tv] of [
-  ['en', 'en'],
-  ['ar', 'ar'],
-  ['ar', 'en'],
+for (const [language, tv, keeps] of [
+  ['en', 'en', true],
+  ['ar', 'ar', false],
+  ['ar', 'en', true],
 ] as const) {
   const name = tv === language ? language : `${language}-on-${tv}`;
-  test(`restores the profile after a wipe with no key pressed, "Welcome back" in its language (${name})`, async ({ page }) => {
+  test(`"I used Lablo on this TV before" brings the profile back after a wipe, "Welcome back" in its language; the backup ${keeps ? 'kept' : 'deleted'} as answered (${name})`, async ({ page }) => {
     test.setTimeout(90_000);
     const errors = trackErrors(page);
     const remote = new RemoteDriver(page);
@@ -143,35 +146,31 @@ for (const [language, tv] of [
       const query = `device=${DEVICE}&api=${server.origin}&locale=${SAYS[language].locale}`;
       const link = `${server.origin.replace(/^http:\/\//, '')}/list.m3u`;
 
-      // A fresh install: the look-up finds nothing, then onboarding.
+      // "New here": nothing is looked for, though the TV has an ID to give.
       await addM3uAndWatch(remote, link, query);
-      expect(server.backup.requests.map((r) => `${r.method} ${r.status}`)).toEqual(['GET 404']);
-      const lookupId = server.backup.requests[0]!.lookupId;
+      expect(server.backup.requests).toEqual([]);
 
       // An upload now (the schedule's would come 60 s on): the first send asks GET, then PUT.
       expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('sent');
-      expect(server.backup.requests.map((r) => `${r.method} ${r.status} ${r.token}`)).toEqual(['GET 404 false', 'GET 404 false', 'PUT 200 true']);
-      // The look-up and the upload use the same lookup ID: the device ID after "Allow".
-      for (const r of server.backup.requests) expect(r.lookupId).toBe(lookupId);
+      expect(server.backup.requests.map((r) => `${r.method} ${r.status} ${r.token}`)).toEqual(['GET 404 false', 'PUT 200 true']);
+      const lookupId = server.backup.requests[0]!.lookupId;
       expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('same');
-      expect(server.backup.requests).toHaveLength(3);
+      expect(server.backup.requests).toHaveLength(2);
 
       await wipe(page);
       const release = server.backup.holdGets();
-      await page.goto(`/?device=${DEVICE}&api=${server.origin}&locale=${SAYS[tv].locale}`);
-      const start = page.getByTestId('backup-start');
-      // Looking: the TV's language (nobody has picked one yet).
-      await expect(start).toHaveAttribute('data-screen', 'looking');
-      await expect(start).toHaveAttribute('data-language', tv);
-      await expect(page.getByTestId('backup-title')).toHaveText(SAYS[tv].looking);
-      // scrypt done, the GET held: the screen waits.
-      await expect(start).toHaveAttribute('data-progress', '1');
+      await lookForBackup(remote, `device=${DEVICE}&api=${server.origin}&locale=${SAYS[tv].locale}`);
+      // Looking, in the language just picked: the TV's.
+      const onboarding = page.getByTestId('onboarding');
+      await expect(onboarding).toHaveAttribute('data-language', tv);
+      await expect(page.getByTestId('onboarding-title')).toHaveText(SAYS[tv].looking);
+      // scrypt done, the GET held: the screen waits. It asks under the ID the upload used.
       await expect.poll(() => server.backup.held()).toBe(1);
       expect(await page.evaluate(() => window.__LABLO_TEST__!.backupIdle())).toBe(false);
-      await remote.expectFocus('looking/actions/0');
       await shoot(page, `backup-looking-${name}`);
       release();
 
+      const start = page.getByTestId('backup-start');
       await expect(start).toHaveAttribute('data-screen', 'welcome');
       await expect(start).toHaveAttribute('data-language', language);
       await expect(start).toHaveAttribute('data-sources', '1');
@@ -179,7 +178,15 @@ for (const [language, tv] of [
       await expect(page.locator('html')).toHaveAttribute('dir', language === 'ar' ? 'rtl' : 'ltr');
       await shoot(page, `backup-welcome-${name}`);
 
-      // No key: the live screen after 5 s, its catalog read at once.
+      // What this TV answers is in no backup: "Your choices" comes next, by itself after 5 s, and nothing is sent before it.
+      await answerQuestions(remote, language === 'ar', keeps ? 'allow' : 'not-now', async (screen) => {
+        expect(screen).toBe('choices');
+        await expect(onboarding).toHaveAttribute('data-language', language);
+        await expect(page.getByTestId('step-dots')).toHaveCount(0);
+        await shoot(page, `backup-choices-${name}`);
+        expect(await answersOnTv(page)).toEqual({});
+        expect(server.backup.requests.slice(2).map((r) => `${r.method} ${r.status} ${r.lookupId === lookupId}`)).toEqual(['GET 200 true']);
+      });
       const live = page.getByTestId('live');
       await expect(live).toHaveAttribute('data-status', 'ready', { timeout: 20_000 });
       await expect(live).toContainText('Family News');
@@ -188,11 +195,18 @@ for (const [language, tv] of [
       // once the focus rests, step 67b.)
       await expect(page.getByTestId('player')).toHaveCount(0);
       expect(await storedNames(page)).toEqual(['127.0.0.1']);
-      expect(server.backup.requests.slice(3).map((r) => `${r.method} ${r.status}`)).toEqual(['GET 200']);
       await shoot(page, `backup-restored-live-${name}`);
-      // Restored: the next upload sends nothing new (the send record came with it).
       await appIdle(page);
-      expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toMatch(/^(same|sent)$/);
+      expect(await answersOnTv(page)).toEqual({ backup: keeps, reports: false });
+      if (keeps) {
+        // The next upload sends nothing new (the send record came with the restore).
+        expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toMatch(/^(same|sent)$/);
+        expect(server.backup.blobs.has(lookupId)).toBe(true);
+      } else {
+        expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('off');
+        expect(server.backup.requests.slice(3).map((r) => `${r.method} ${r.status}`)).toEqual(['DELETE 200']);
+        expect(server.backup.blobs.has(lookupId)).toBe(false);
+      }
     });
     expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
   });
@@ -210,8 +224,9 @@ test('a copy whose lists hold entries that don’t read comes back with the ones
     expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('sent');
 
     await wipe(page);
-    await page.goto(`/?${query}`);
+    await lookForBackup(remote, query);
     await expect(page.getByTestId('backup-start')).toHaveAttribute('data-sources', '1', { timeout: 20_000 });
+    await welcomeBack(remote, false);
     const live = page.getByTestId('live');
     await expect(live).toHaveAttribute('data-status', 'ready', { timeout: 20_000 });
     await expect(live).toContainText('Family News');
@@ -238,55 +253,68 @@ test('a copy whose lists hold entries that don’t read comes back with the ones
   expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
 });
 
-test('"Skip" ends the look-up: onboarding, nothing kept', async ({ page }) => {
+test('"Skip", and a look-up that finds nothing, go back to the two rows: nothing kept, and the next try looks again', async ({ page }) => {
   const errors = trackErrors(page);
   const remote = new RemoteDriver(page);
   await withServer(async (server) => {
     const release = server.backup.holdGets();
-    await page.goto(`/?device=${DEVICE}&api=${server.origin}&locale=en-US`);
-    const start = page.getByTestId('backup-start');
-    await expect(start).toHaveAttribute('data-screen', 'looking');
+    await lookForBackup(remote, `device=${DEVICE}&api=${server.origin}&locale=en-US`);
     await expect.poll(() => server.backup.held()).toBe(1);
-    await remote.expectFocus('looking/actions/0');
-    await remote.press('OK');
-    const onboarding = page.getByTestId('onboarding');
-    await expect(onboarding).toHaveAttribute('data-ready', 'true');
-    await remote.expectFocus('language/languages/0');
+    await remote.go('OK', 'used/rows/1');
+    await expect(page.getByTestId('used-notice')).toHaveCount(0);
     release();
     await appIdle(page);
-    expect(await storedNames(page)).toBeNull();
+    // Again: none on the server.
+    await remote.press('OK');
+    await expect(page.getByTestId('used-notice')).toHaveAttribute('data-notice', 'none', { timeout: 20_000 });
+    await expect(page.getByTestId('used-notice')).toContainText('No backup was found for this TV.');
+    await remote.expectFocus('used/rows/0');
+    await shoot(page, 'backup-used-none-en');
+    await appIdle(page);
+    // Onboarding's language, and no source.
+    expect(await storedNames(page)).toEqual([]);
+    expect(await answersOnTv(page)).toEqual({});
   });
-  expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
+  expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1 && !/status of 404/.test(e))).toEqual([]);
 });
 
-test('startup.js not loaded (step 81c1): no look-up, onboarding at once, as with no device ID', async ({ page }) => {
+test('startup.js not loaded (step 81c1): no "Welcome back", but the questions all the same, then the live screen', async ({ page }) => {
+  test.setTimeout(90_000);
   const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
   await withServer(async (server) => {
+    const query = `device=${DEVICE}&api=${server.origin}&locale=en-US`;
+    await addM3uAndWatch(remote, `${server.origin.replace(/^http:\/\//, '')}/list.m3u`, query);
+    await appIdle(page);
+    expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('sent');
+    await wipe(page);
     let asked = 0;
     await page.route(/\/src\/startup\/startup\.ts(\?.*)?$/, (route) => {
       asked += 1;
       return route.abort();
     });
-    await page.goto(`/?device=${DEVICE}&api=${server.origin}&locale=en-US`);
-    const onboarding = page.getByTestId('onboarding');
-    await expect(onboarding).toHaveAttribute('data-ready', 'true');
-    await expect(onboarding).toHaveAttribute('data-screen', 'language');
-    await expect(page.getByTestId('backup-start')).toHaveCount(0);
+    await lookForBackup(remote, query);
+    await answerQuestions(remote, false, 'allow', undefined, 30_000);
+    await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready', { timeout: 20_000 });
     expect(asked).toBe(1);
-    // The look-up's flag is down again: the app goes idle.
-    await appIdle(page);
-    expect(server.backup.requests).toEqual([]);
   });
   // (The aborted file's own console line.)
   expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1 && !/Failed to load resource/.test(e))).toEqual([]);
 });
 
-test('without a device ID there is nothing to look for: onboarding at once, no request', async ({ page }) => {
+test('a TV that gives no ID: the rows say so, and nothing is asked of the server', async ({ page }) => {
   const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
   await withServer(async (server) => {
     await page.goto(`/?api=${server.origin}&locale=en-US`);
     await expect(page.getByTestId('onboarding')).toHaveAttribute('data-ready', 'true');
-    await expect(page.getByTestId('backup-start')).toHaveCount(0);
+    await remote.press('OK');
+    await agree(remote, false);
+    await remote.expectFocus('used/rows/0');
+    await remote.go('DOWN', 'used/rows/1');
+    await remote.press('OK');
+    await expect(page.getByTestId('used-notice')).toHaveAttribute('data-notice', 'no-id');
+    await remote.expectFocus('used/rows/0');
     await appIdle(page);
     expect(server.backup.requests).toEqual([]);
   });

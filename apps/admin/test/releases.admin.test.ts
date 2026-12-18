@@ -175,7 +175,7 @@ describe('the release tracker’s rows', () => {
     const trial = (tvIdHash: string, platform: string, version: string, checked: number) => ({ tvIdHash, secretHash: 's', platform, firstSeen: new Date(START - 100 * DAY), lastCheckAt: new Date(START - checked * DAY), lastAppVersion: version });
     const before = await releasesView(db, reader, false, START);
     await owner.trial.createMany({
-      data: [trial(TVS[0] ?? '', 'webos', '7.7.2', 1), trial(TVS[1] ?? '', 'webos', '7.7.2', 2), trial(TVS[2] ?? '', 'webos', '7.10.0', 1), trial(TVS[3] ?? '', 'webos', '7.7.9', 20)],
+      data: [trial(TVS[0] ?? '', 'webos', '7.7.2', 1), trial(TVS[1] ?? '', 'webos', '7.7.2', 2), trial(TVS[2] ?? '', 'webos', '7.10.0', 1), trial(TVS[3] ?? '', 'webos', '7.7.9', 40)],
     });
     await actions.setReleaseStatusAction(status({ version: '7.11.0', status: 'review' }));
     await actions.setReleaseStatusAction(status({ version: '7.7.2', status: 'live' }));
@@ -183,7 +183,7 @@ describe('the release tracker’s rows', () => {
     expect(view.platforms.map((one) => one.platform)).toStrictEqual(['tizen', 'webos']);
     const webos = view.platforms[1];
     const row = (version: string) => webos?.rows.find((one) => one.version === version);
-    // Newest first by version (7.11 after 7.10, not before 7.2); the TV last checked 20 days ago isn't active.
+    // Newest first by version (7.11 after 7.10, not before 7.2); the TV last checked 40 days ago isn't active.
     const ours = webos?.rows.filter((one) => ['7.11.0', '7.10.0', '7.7.2', '7.7.9'].includes(one.version)).map((one) => one.version);
     expect(ours).toStrictEqual(['7.11.0', '7.10.0', '7.7.2']);
     expect(row('7.7.2')).toMatchObject({ tvs: 2, submission: { status: 'live', note: '' }, crashes: null });

@@ -143,7 +143,7 @@ describe('the home page’s keys (step 89b)', () => {
   });
 
   it('fill their numbers from LICENCE_TERMS and the site’s languages', () => {
-    expect(HOME_PARAMS).toEqual({ weeks: LICENCE_TERMS.trialDays / 7, tvs: LICENCE_TERMS.tvs, days: LICENCE_TERMS.refundDays, langs: LANGS.length });
+    expect(HOME_PARAMS).toEqual({ weeks: LICENCE_TERMS.trialDays / 7, tvs: LICENCE_TERMS.tvs, langs: LANGS.length });
     expect(Number.isInteger(HOME_PARAMS.weeks), 'the trial is no longer whole weeks: reword the trial’s keys').toBe(true);
   });
 
@@ -159,8 +159,8 @@ describe('the home page’s keys (step 89b)', () => {
   });
 
   it.each(LANGS)('in %s, word each number as its count needs', (lang) => {
-    // The counts the keys were written for (Arabic: 4 and 6 take "few", 14 "many"). Another count may need other words.
-    const forms = { langs: { ar: 'few' }, weeks: { ar: 'few' }, days: { ar: 'many' }, tvs: { ar: 'few' } } as const;
+    // The counts the keys were written for (Arabic: 4 and 6 take "few"). Another count may need other words.
+    const forms = { langs: { ar: 'few' }, weeks: { ar: 'few' }, tvs: { ar: 'few' } } as const;
     for (const [name, form] of Object.entries(forms)) {
       const expected = lang === 'ar' ? form.ar : 'other';
       expect(new Intl.PluralRules(lang).select(HOME_PARAMS[name as keyof typeof forms]), `${name} = ${HOME_PARAMS[name as keyof typeof forms]}: reword the keys that count it`).toBe(expected);

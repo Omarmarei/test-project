@@ -1,5 +1,6 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
+import type { TvTexts } from '@lablo/data';
 import type { Platform } from '@lablo/platform-api';
 import type { EditorBinding, FocusBinding, Language, Navigator, Screen, ScreenSpec, TextEditorOptions } from '@lablo/ui';
 import { bindEditor, bindFocus, createNavigator, createTextEditor } from '@lablo/ui';
@@ -7,12 +8,17 @@ import type { Refusal } from '../gate/gate-state';
 import type { Languages } from '../i18n';
 import type { Pairing } from '../pairing/pair-state';
 import type { Parental } from '../parental/parental';
+import type { Agreement, TermsHost } from './agree';
+import { AGREE_SCREENS, NO_TERMS_HOST, createAgreement } from './agree';
 import type { FieldId, FormProblems, FormValues, SourceDraft, SourceType } from './form';
 import { FIRST_START_FIELDS, checkForm, firstProblem } from './form';
 import type { LoadErrorCode, LoadHandle, LoadProgress, LoadResult, SourceLoader } from './loader';
 import { LANGUAGES } from './languages';
 import { failedLead } from './load-text';
 import { LoadError } from './loader';
+import type { LookBack, LookBackHost } from './look-back';
+import { LOOKING_SCREEN, USED_SCREEN, createLookBack } from './look-back';
+import type { SetupQuestion } from './questions';
 import type { RestoreCode, RestoreCodeHost } from './restore-code';
 import { createRestoreCode } from './restore-code';
 
@@ -22,8 +28,14 @@ import { createRestoreCode } from './restore-code';
  * the browser, the launcher on webOS).
  *
  *   language  (English / العربية: picking one switches the app to it)
- *   disclaimer (Lablo provides no content)
- *   consent   (the TV's device ID for the encrypted backup: allow / not now)
+ *   closed    (after the language, where Lablo isn't offered in this TV's country: setup stops)
+ *   agree     (the terms: ten key points, "I agree", or the whole text; before anything is sent for
+ *              this TV or added to it. `createAgreement`, ./agree.ts, which also has the question
+ *              about data kept in another country, where the TV asks it: `abroad`)
+ *   used      ("New here" / "I used Lablo on this TV before", which looks for this TV's backup:
+ *              `createLookBack`, and its `looking` screen)
+ *   trial     (the free trial's use of the TV's ID: start it / not now; only where a rule locks TVs)
+ *   choices   ("Your choices": the backup and the usage reports, each off until turned on here)
  *   source    (an Xtream login or an M3U link; or "Use your phone", step 31c2a; or "Restore with a
  *              backup code", step 32d3c)
  *   form      (the fields, then "Add source": checked on the TV first)
@@ -39,8 +51,18 @@ import { createRestoreCode } from './restore-code';
  *              twice; Back returns here, and once it is kept onboarding is finished)
  *   pin       (the pad over the done screen, step 38c3)
  *
- * Each answer is handed to `answer` as it is given (step 13b saves it in the profile), so a
- * relaunch before the source is added starts again in the language picked (`initial`).
+ * Each answer is handed to `answer` as it is given (the profile keeps the language, `tv.answers`
+ * the rest), so a relaunch before the source is added starts again in the
+ * language picked (`initial`).
+ *
+ * **A TV that has its source and not its answers** (`ask`: its profile came back from a backup, say)
+ * is shown only the questions it misses, in order, the first as the root; the last one's answer
+ * finishes onboarding. Changed terms and a changed privacy policy are shown the same way.
+ *
+ * **Where Lablo isn't offered** (`closed`): a pick of the language shows why setup stops, with the
+ * language's button and "Exit". The TV's country or the config may come later: then setup goes back
+ * to that screen from wherever it is (each screen ends its own work, as on Back), unless the source
+ * is added. A TV asked only its missing questions isn't stopped.
  *
  * The config's `block-new-sources` (step 30c2b, `refusal`): "Add source" and "Try again" read it
  * first. Refused, the loading screen says so at once (`refused`, with the rule's message) and
@@ -93,18 +115,24 @@ export interface Onboarding {
   readonly nav: Navigator;
   readonly binding: FocusBinding;
   readonly editor: EditorBinding;
-  /** The language screen (the root until the source is added). */
+  /** The first screen: the language's (the root until the source is added), or the first question asked alone. */
   readonly home: Screen;
-  /** The root screen: the language screen, then the done screen once the source is added. */
+  /** The root screen: the first screen, then the done screen once the source is added. */
   readonly root: ReadonlySignal<Screen>;
   /** The languages the first screen offers, in its order. */
   readonly offered: readonly Language[];
   /** The language picked on the first screen (or saved by an earlier start); `null`: the TV's shows. */
   readonly language: ReadonlySignal<Language | null>;
-  /** The answer on the device-ID screen; `null` until then. */
-  readonly consent: ReadonlySignal<boolean | null>;
-  /** The weeks of the free trial "Not now" costs on the consent screen (step 96y), or `null`. */
-  readonly trial: ReadonlySignal<number | null>;
+  /** "Is Lablo new on this TV?" and its look-up, when the app can look for a backup. */
+  readonly lookBack: LookBack | null;
+  /** The weeks of the free trial the trial's question names (0: under one). */
+  readonly trialWeeks: ReadonlySignal<number>;
+  /** "Your choices": each row as it stands, off until it is turned on here. */
+  readonly choices: { readonly backup: ReadonlySignal<boolean>; readonly reports: ReadonlySignal<boolean> };
+  /** The terms' screens. */
+  readonly agreement: Agreement;
+  /** Only the questions this TV misses are asked (`OnboardingOptions.ask`): it had Lablo before. */
+  readonly asking: boolean;
   readonly type: ReadonlySignal<SourceType>;
   readonly values: ReadonlySignal<FormValues>;
   /** The fields the last "Add source" refused. A field's problem clears when it changes. */
@@ -112,7 +140,7 @@ export interface Onboarding {
   /** The source being added. */
   readonly draft: ReadonlySignal<SourceDraft | null>;
   readonly load: ReadonlySignal<LoadState>;
-  /** "Start watching" was pressed on the last screen. */
+  /** "Start watching" was pressed on the last screen, or the last question asked alone was answered. */
   readonly finished: ReadonlySignal<boolean>;
   /** The pairing screen, when the app can pair (step 31c2a): the source screen's third row. */
   readonly pairing: Pairing | null;
@@ -129,11 +157,12 @@ export interface Onboarding {
   dispose(): void;
 }
 
-/** An answer as it is given: the language, when the disclaimer was accepted, the consent. */
+/** An answer as it is given: the language, what was said to which texts, the trial's, "Your choices" (both at once). */
 export interface OnboardingAnswer {
   readonly language?: Language;
-  readonly disclaimerAt?: number;
-  readonly consent?: boolean;
+  readonly texts?: TvTexts;
+  readonly trialId?: boolean;
+  readonly choices?: { readonly backup: boolean; readonly reports: boolean };
 }
 
 export interface OnboardingOptions {
@@ -173,16 +202,39 @@ export interface OnboardingOptions {
    */
   readonly pad?: (nav: Navigator) => Parental;
   /**
-   * The weeks of the free trial a "Not now" to the TV's ID costs (step 96y, S5: main's
-   * `trialWeeksAtStake`), `null` where none is at stake. The consent screen follows it.
+   * The weeks of the free trial a "Not now" to the TV's ID costs (main's `trialWeeks`): `null` where
+   * none is at stake, so it isn't asked about; `undefined` while the config isn't known, which the
+   * screen before the question waits for (`TRIAL_WAIT_MS` at most, then `unknown`). Without it none is at stake.
    */
-  readonly trial?: ReadonlySignal<number | null>;
-  /**
-   * Told each time the consent screen shows (step 63b): its note says what telemetry sends, and
-   * the app starts sending from there.
-   */
-  readonly noted?: () => void;
+  readonly trial?: { readonly weeks: ReadonlySignal<number | null | undefined>; readonly unknown: number | null };
+  /** The look-up behind "I used Lablo on this TV before". Without it that screen isn't shown. */
+  readonly lookBack?: LookBackHost;
+  /** Lablo isn't offered in this TV's country (main's `notOffered`): setup stops after the language. Without it, never. */
+  readonly closed?: ReadonlySignal<boolean>;
+  /** The terms (default: a first agreement whose text is in, for tests). */
+  readonly terms?: TermsHost;
+  /** Only these questions, for a TV that has its source (`missingQuestions`). */
+  readonly ask?: readonly SetupQuestion[];
+  /** Runs `run` after `ms` (default `setTimeout`), answering what stops it. */
+  readonly later?: (run: () => void, ms: number) => () => void;
 }
+
+/** The screen before the trial's question waits this long at most for the config, to know whether a trial is at stake. */
+export const TRIAL_WAIT_MS = 2_000;
+
+/** Why setup stops, where Lablo isn't offered: its two buttons. */
+export const CLOSED_SCREEN = 'closed';
+export const CLOSED_LANGUAGE = 0;
+export const CLOSED_EXIT = 1;
+
+/** The trial's question: its two buttons. */
+export const TRIAL_SCREEN = 'trial';
+export const TRIAL_START = 0;
+/** "Your choices": the rows, then "Continue", which has the first focus. */
+export const CHOICES_SCREEN = 'choices';
+export const CHOICE_ROWS = 'rows';
+export const CHOICE_BACKUP = 0;
+export const CHOICE_REPORTS = 1;
 
 /**
  * The done screen's buttons with the prompt (step 96g1, U2): "Start watching" first and focused,
@@ -191,19 +243,20 @@ export interface OnboardingOptions {
 export const DONE_START = 0;
 export const DONE_SET_PIN = 1;
 
-/** Setup's steps as its dots count them (step 96g4, S7): language, disclaimer, consent, source, done. */
-export const SETUP_STEPS = 5;
+/** Setup's steps as its dots count them (step 96g4, S7): language, the terms, new here, what this TV allows, source, done. */
+export const SETUP_STEPS = 6;
 
 /**
  * The step (1 to `SETUP_STEPS`) a setup screen belongs to: the source's form, its loading and its
- * failure, the phone's pairing screen and the backup code's all count as "source" (4).
+ * failure, the phone's pairing screen and the backup code's all count as "source" (5).
  */
 export function setupStep(screen: string): number {
-  if (screen === 'language') return 1;
-  if (screen === 'disclaimer') return 2;
-  if (screen === 'consent') return 3;
+  if (screen === 'language' || screen === CLOSED_SCREEN) return 1;
+  if (AGREE_SCREENS.indexOf(screen) !== -1) return 2;
+  if (screen === USED_SCREEN || screen === LOOKING_SCREEN) return 3;
+  if (screen === TRIAL_SCREEN || screen === CHOICES_SCREEN) return 4;
   if (screen === 'done') return SETUP_STEPS;
-  return 4;
+  return 5;
 }
 
 const ONE: ScreenSpec['zones'] = [{ kind: 'list', id: 'actions', axis: 'horizontal', count: 1 }];
@@ -219,11 +272,23 @@ function formZones(type: SourceType): ScreenSpec['zones'] {
 export function createOnboarding(options: OnboardingOptions): Onboarding {
   const { platform, loader } = options;
   const answer = options.answer ?? ((): void => undefined);
-  const clock = options.now ?? (() => Date.now());
   const offered = options.offered ?? LANGUAGES;
   const saved = options.initial?.language ?? null;
   const language = signal<Language | null>(saved !== null && offered.indexOf(saved) !== -1 ? saved : null);
-  const consent = signal<boolean | null>(null);
+  const ask = options.ask ?? [];
+  const asking = ask.length > 0;
+  const trial = options.trial ?? { weeks: signal<number | null | undefined>(null), unknown: null };
+  const trialWeeks = signal(0);
+  const backup = signal(false);
+  const reports = signal(false);
+  const later =
+    options.later ??
+    ((run: () => void, ms: number) => {
+      const timer = setTimeout(run, ms);
+      return () => clearTimeout(timer);
+    });
+  /** The wait for the config before the trial's question, and the screen it waits on. */
+  let waiting: { readonly screen: Screen; stop(): void } | null = null;
   const type = signal<SourceType>('xtream');
   const values = signal<FormValues>({});
   const problems = signal<FormProblems>({});
@@ -383,67 +448,188 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
     },
   };
 
-  const consentSpec: ScreenSpec = {
-    id: 'consent',
+  /** The screen of a question asked alone. */
+  const specOf = (question: SetupQuestion): ScreenSpec =>
+    question === 'agree' ? agreement.agreeSpec() : question === 'abroad' ? agreement.abroadSpec : question === 'policy' ? agreement.policySpec : question === 'trialId' ? trialSpec : choicesSpec;
+  const pushAsked = (question: SetupQuestion): void => {
+    if (question === 'choices') pushChoices();
+    else nav.push(specOf(question));
+  };
+
+  /** After `question`: the next one asked alone, or the end of them. */
+  const askNext = (question: SetupQuestion): void => {
+    const after = ask[ask.indexOf(question) + 1];
+    if (after === undefined) finished.value = true;
+    else pushAsked(after);
+  };
+
+  const choicesSpec: ScreenSpec = {
+    id: CHOICES_SCREEN,
+    zones: [
+      { kind: 'list', id: CHOICE_ROWS, axis: 'vertical', count: 2, neighbours: { down: 'actions' } },
+      { kind: 'list', id: 'actions', axis: 'horizontal', count: 1, neighbours: { up: CHOICE_ROWS } },
+    ],
+    initial: 'actions',
+    onSelect: (focus) => {
+      if (focus.zone === CHOICE_ROWS) {
+        const row = focus.index === CHOICE_BACKUP ? backup : reports;
+        row.value = !row.value;
+        return;
+      }
+      answer({ choices: { backup: backup.value, reports: reports.value } });
+      if (asking) askNext('choices');
+      else nav.push(sourceSpec);
+    },
+  };
+
+  const trialSpec: ScreenSpec = {
+    id: TRIAL_SCREEN,
     zones: TWO,
     onSelect: (focus) => {
-      const allowed = focus.index === 0;
-      consent.value = allowed;
-      answer({ consent: allowed });
-      nav.push(sourceSpec);
+      answer({ trialId: focus.index === TRIAL_START });
+      if (asking) askNext('trialId');
+      else pushChoices();
     },
   };
 
-  const disclaimerSpec: ScreenSpec = {
-    id: 'disclaimer',
-    zones: ONE,
-    onSelect: () => {
-      answer({ disclaimerAt: clock() });
-      nav.push(consentSpec);
-      options.noted?.();
+  /** "Continue" has the focus; UP from it goes to the row above it, not the first. */
+  const pushChoices = (): void => nav.push(choicesSpec).remember(CHOICE_ROWS, CHOICE_REPORTS);
+
+  /** The trial's question where one is at stake, else "Your choices". */
+  const askFrom = (weeks: number | null): void => {
+    if (weeks === null) {
+      pushChoices();
+      return;
+    }
+    trialWeeks.value = weeks;
+    nav.push(trialSpec);
+  };
+
+  /** From the screen on top to the trial's question or "Your choices", once the config says whether a trial is at stake. */
+  const toTrial = (): void => {
+    const screen = nav.top;
+    if (waiting !== null) {
+      if (waiting.screen === screen) return;
+      waiting.stop();
+    }
+    const known = trial.weeks.peek();
+    if (known !== undefined) {
+      askFrom(known);
+      return;
+    }
+    // The config first: where no rule locks the TV there is no trial to ask about. Back meanwhile drops it.
+    const go = (weeks: number | null): void => {
+      waiting?.stop();
+      if (!disposed && nav.top === screen) askFrom(weeks);
+    };
+    const stopTimer = later(() => go(trial.unknown), TRIAL_WAIT_MS);
+    const unsubscribe = trial.weeks.subscribe((weeks) => {
+      if (weeks !== undefined) go(weeks);
+    });
+    waiting = {
+      screen,
+      stop() {
+        waiting = null;
+        stopTimer();
+        unsubscribe();
+      },
+    };
+  };
+
+  const leave = (): void => {
+    exitRequested.value = true;
+    platform.exitApp();
+  };
+  const closedSpec: ScreenSpec = {
+    id: CLOSED_SCREEN,
+    zones: TWO,
+    onSelect: (focus) => {
+      if (focus.index === CLOSED_EXIT) leave();
+      else nav.pop();
     },
   };
+  /** Back to the language, then why setup stops. On the language's screen itself (or its exit dialog) the pick says it. */
+  const stopSetup = (): void => {
+    if (asking || root.peek() !== home || nav.top === home || nav.top.id === CLOSED_SCREEN || nav.top.id === 'exit') return;
+    textEditor.close();
+    // Each screen ends its own work on Back (a load, a phone's code, a look-up); some take two.
+    for (let left = 2 * nav.snapshot().depth; left > 0 && nav.top !== home; left--) nav.handle('BACK');
+    // (A restore that has just ended starts the app again: it keeps its screen.)
+    if (nav.top === home) nav.push(closedSpec);
+  };
+
+  const lookBack = options.lookBack === undefined ? null : createLookBack(() => nav, options.lookBack, toTrial);
+
+  /** After the terms (and the question about the data's country, where it is asked): "Is Lablo new on this TV?", else the trial. */
+  const afterTerms = (): void => {
+    if (lookBack === null) toTrial();
+    else nav.push(lookBack.spec);
+  };
+  const terms = options.terms ?? NO_TERMS_HOST;
+  const agreement = createAgreement({
+    nav: () => nav,
+    host: terms,
+    language: () => language.peek() ?? 'en',
+    // (A second press while the config is waited for is the same answer.)
+    answer: (texts) => {
+      if (waiting === null || waiting.screen !== nav.top) answer({ texts });
+    },
+    next: (answered) => {
+      // The TV's country may have come since the questions were counted.
+      if (answered === 'agree' && ask.indexOf('abroad') === -1 && terms.abroad()) nav.push(agreement.abroadSpec);
+      else if (asking) askNext(answered === 'abroad' && ask.indexOf('abroad') === -1 ? 'agree' : answered);
+      else afterTerms();
+    },
+    exit: leave,
+  });
+
+  const languageSpec: ScreenSpec = {
+    id: 'language',
+    zones: [{ kind: 'list', id: 'languages', axis: 'horizontal', count: offered.length }],
+    onSelect: (focus) => {
+      const picked = offered[focus.index] ?? 'en';
+      const pick = ++picks;
+      const go = (): void => {
+        language.value = picked;
+        answer({ language: picked });
+        if (options.closed?.peek() === true) nav.push(closedSpec);
+        else if (terms.due !== null) nav.push(agreement.agreeSpec());
+        else if (terms.abroad()) nav.push(agreement.abroadSpec);
+        else afterTerms();
+      };
+      const catalogs = options.catalogs;
+      const ready = catalogs === undefined || catalogs.has(picked);
+      if (ready && options.terms === undefined) {
+        go();
+        return;
+      }
+      // Its files first (step 84a2), so the next screen never paints in the language before; a catalog
+      // that fails shows English, and the saved pick asks for the file again at the next start. With
+      // no terms to show nothing can be agreed to: the pick stays, and the next press asks again.
+      void (ready ? Promise.resolve(picked) : catalogs!.load(picked))
+        .then((shown) => terms.load(shown))
+        .then(
+          () => {
+            if (!disposed && pick === picks && nav.top === home) go();
+          },
+          (error: unknown) => console.warn('The terms did not load', error),
+        );
+    },
+  };
+  if (asking) trialWeeks.value = trial.weeks.peek() ?? trial.unknown ?? 0;
 
   const nav = createNavigator({
-    root: {
-      id: 'language',
-      zones: [{ kind: 'list', id: 'languages', axis: 'horizontal', count: offered.length }],
-      onSelect: (focus) => {
-        const picked = offered[focus.index] ?? 'en';
-        const pick = ++picks;
-        const go = (): void => {
-          language.value = picked;
-          answer({ language: picked });
-          nav.push(disclaimerSpec);
-        };
-        const catalogs = options.catalogs;
-        if (catalogs === undefined || catalogs.has(picked)) {
-          go();
-          return;
-        }
-        // Its file first (step 84a2), so the disclaimer never paints in the language before; one
-        // that fails shows English, and the saved pick asks for the file again at the next start.
-        void catalogs.load(picked).then(() => {
-          if (!disposed && pick === picks && nav.top === home) go();
-        });
-      },
-    },
+    root: asking ? specOf(ask[0]!) : languageSpec,
     rootBack: platform.rootBackPolicy(),
     now: options.now,
-    exit: () => {
-      exitRequested.value = true;
-      platform.exitApp();
-    },
+    exit: leave,
     exitDialog: () => {
       nav.push({
         id: 'exit',
         zones: TWO,
         onSelect: (focus) => {
           // The browser can't close its tab, so the dialog closes either way.
-          if (focus.index === 1) {
-            exitRequested.value = true;
-            platform.exitApp();
-          }
+          if (focus.index === 1) leave();
           nav.pop();
         },
       });
@@ -465,7 +651,11 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
   const binding = bindFocus(nav);
   const home = nav.top;
   const root = signal<Screen>(home);
-  if (language.value !== null) home.focus('languages', offered.indexOf(language.value));
+  const unwatchClosed = options.closed?.subscribe((closed) => {
+    if (closed) stopSetup();
+  });
+  if (home.id === CHOICES_SCREEN) home.remember(CHOICE_ROWS, CHOICE_REPORTS);
+  if (language.value !== null && !asking) home.focus('languages', offered.indexOf(language.value));
 
   return {
     nav,
@@ -475,8 +665,11 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
     root,
     offered,
     language,
-    consent,
-    trial: options.trial ?? signal<number | null>(null),
+    lookBack,
+    trialWeeks,
+    choices: { backup, reports },
+    agreement,
+    asking,
     type,
     values,
     problems,
@@ -497,11 +690,14 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
       }
     },
     preselect(device: Language): void {
-      if (nav.top !== home || language.value !== null) return;
+      if (asking || nav.top !== home || language.value !== null) return;
       home.focus('languages', Math.max(0, offered.indexOf(device)));
     },
     dispose(): void {
       disposed = true;
+      unwatchClosed?.();
+      waiting?.stop();
+      lookBack?.dispose();
       cancelLoad();
       pairing?.dispose();
       restoreCode?.dispose();

@@ -83,7 +83,7 @@ describe("the settings list's window (RELAY step 38c1)", () => {
     expect(textOf(byTestId(first, 'settings-section-watching')[0])).toBe('Watching');
     expect(more(first)).toEqual(['settings-more-down']);
     expect(asked).toEqual([0, 1, 2, 3, 4, 5]);
-    expect(propsOf(walk(first).find((v) => propsOf(v)['role'] === 'menu'))).toMatchObject({ 'data-top': 0, 'data-count': 22, 'data-items': SETTINGS_ITEMS.join(' ') });
+    expect(propsOf(walk(first).find((v) => propsOf(v)['role'] === 'menu'))).toMatchObject({ 'data-top': 0, 'data-count': 23, 'data-items': SETTINGS_ITEMS.join(' ') });
     // Each heading sits right above its section's first row.
     const order = walk(first)
       .map((v) => propsOf(v)['data-testid'])
@@ -92,11 +92,11 @@ describe("the settings list's window (RELAY step 38c1)", () => {
     expect(order.indexOf('settings-section-watching')).toBe(order.indexOf('settings-player') - 1);
     asked.length = 0;
     // The last window: "Help and support" kept in sight above its rows from the window's top, then "This TV" with "Licence" (bought: no longer on top) and "About".
-    const last = SettingsView({ i18n: en, list, item: (i) => (asked.push(i), idle), telemetry: null, top: 16 });
-    expect(rowIds(last)).toEqual(['settings-connection', 'settings-report', 'settings-backup', 'settings-telemetry', 'settings-licence', 'settings-about']);
+    const last = SettingsView({ i18n: en, list, item: (i) => (asked.push(i), idle), telemetry: null, top: 17 });
+    expect(rowIds(last)).toEqual(['settings-report', 'settings-backup', 'settings-telemetry', 'settings-licence', 'settings-yourData', 'settings-about']);
     expect(headingIds(last)).toEqual(['settings-section-help', 'settings-section-tv']);
     expect(more(last)).toEqual(['settings-more-up']);
-    expect(asked).toEqual([16, 17, 18, 19, 20, 21]);
+    expect(asked).toEqual([17, 18, 19, 20, 21, 22]);
     const middle = SettingsView({ i18n: en, list, item: (i) => (asked.push(i), idle), telemetry: null, top: 7 });
     expect(rowIds(middle)).toEqual(['settings-viewerList', 'settings-viewers', 'settings-parental', 'settings-reminders', 'settings-follows', 'settings-prayer']);
     expect(headingIds(middle)).toEqual(['settings-section-family', 'settings-section-extras']);
@@ -109,7 +109,9 @@ describe("the settings list's window (RELAY step 38c1)", () => {
     expect(textOf(byTestId(extras, 'settings-remote')[0])).toBe('Phone remoteA remote and keyboard on your phone');
     expect(textOf(byTestId(extras, 'settings-helpers')[0])).toBe('Family helpersLet family fix this TV from their phone');
     expect(textOf(byTestId(last, 'settings-licence')[0])).toBe('LicenceYour trial or licence, your TVs, and keeping them in sync');
-    expect(textOf(byTestId(last, 'settings-connection')[0])).toBe('Check the connectionIs it the app or your provider? And your internet speed');
+    const help = SettingsView({ i18n: en, list, item: () => idle, telemetry: null, top: 16 });
+    expect(textOf(byTestId(help, 'settings-connection')[0])).toBe('Check the connectionIs it the app or your provider? And your internet speed');
+    expect(textOf(byTestId(last, 'settings-yourData')[0])).toBe('Your dataWhat Lablo keeps here and with us, and how to erase it');
     expect(textOf(byTestId(extras, 'settings-help')[0])).toBe("HelpWhat Lablo can do, the remote's keys, error codes and support");
     expect(textOf(byTestId(last, 'settings-about')[0])).toBe('About LabloThe version, the terms of use and the privacy policy');
   });

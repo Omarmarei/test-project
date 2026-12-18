@@ -51,7 +51,7 @@ import {
   relayNoticeSchema,
 } from '@lablo/protocol/relay';
 import type { RelayPhoneBody, RelaySoundOp, RelayTvBody } from '@lablo/protocol/relay-frames';
-import { RELAY_BODY_VERSION, RELAY_SOUND_OPS, RELAY_TRUST_ASK_MS, readTvBody, relayPhoneBodySchema } from '@lablo/protocol/relay-frames';
+import { RELAY_ADD_ASK_MS, RELAY_BODY_VERSION, RELAY_SOUND_OPS, RELAY_TRUST_ASK_MS, readTvBody, relayPhoneBodySchema } from '@lablo/protocol/relay-frames';
 
 /** A margin under one of the relay's buckets: 80% of its burst, 90% of its rate (as the TV's client). */
 function paced(rate: RelayRate): RelayRate {
@@ -74,12 +74,13 @@ export const PHONE_ANSWER_TIMEOUT_MS = 15000;
 /** A `trust`'s wait (step 79a3): the TV's question's two minutes, then a minute for its PIN pad and its write. */
 export const PHONE_TRUST_TIMEOUT_MS = RELAY_TRUST_ASK_MS + 60000;
 /**
- * An `add`'s wait (step 79d3): its one answer comes once the TV has loaded the source. The loader
+ * An `add`'s wait (step 79d3): its one answer comes once somebody at the TV said no (or nobody
+ * answered in `RELAY_ADD_ASK_MS`), or said yes and the TV has loaded the source. The loader
  * bounds only a panel's login (data's `PANEL_LOGIN_MS`, 10 s), not the catalog's download, so this
  * is what a person waits at a phone: a large playlist on a slow TV in a few minutes, with a margin.
  * Past it the page says to look for the source on the TV later.
  */
-export const PHONE_ADD_TIMEOUT_MS = 300000;
+export const PHONE_ADD_TIMEOUT_MS = RELAY_ADD_ASK_MS + 300000;
 
 const SEAT_KEY_BYTES = 16;
 const TV_KEY_BYTES = 32;

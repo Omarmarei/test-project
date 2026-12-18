@@ -5,6 +5,8 @@ import { expect, test } from '@playwright/test';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { PRODUCTION_DOMAIN } from '../tv-defines.config';
+import { fromLanguage, toSourceRow } from './onboard';
+import { RemoteDriver } from './remote-driver';
 
 /**
  * No test reaches production (RELAY step 95h). A store build (dist/tv) started with no `?api=`
@@ -56,10 +58,14 @@ for (const platform of ['tizen', 'webos'] as const) {
     const root = page.getByTestId('onboarding');
     await expect(root).toHaveAttribute('data-ready', 'true');
     await expect.poll(() => asked).toContain('GET /v1/config');
-    // The mock's playlist through onboarding (as in tv-bundle.spec.ts): English, I understand,
-    // Allow, M3U link, the link on the app's own keyboard, Next, Later to the PIN, the live screen.
-    // (Step 96f1: the M3U link is the source screen's third row.)
-    for (const key of ['Enter', 'Enter', 'Enter', 'ArrowDown', 'ArrowDown', 'Enter']) await page.keyboard.press(key);
+    // The mock's playlist through onboarding (as in tv-bundle.spec.ts): English and setup's questions
+    // (a store build with no config asks about its own trial), M3U link, the link on the app's own
+    // keyboard, Next, Later to the PIN, the live screen.
+    const remote = new RemoteDriver(page);
+    await remote.expectFocus('language/languages/0');
+    await fromLanguage(remote, false);
+    await toSourceRow(remote, 'm3u');
+    await page.keyboard.press('Enter');
     await expect(root).toHaveAttribute('data-screen', 'form');
     await page.keyboard.press('Enter');
     await expect(page.locator('.z-kbd')).toBeVisible();

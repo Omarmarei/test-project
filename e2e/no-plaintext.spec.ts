@@ -14,6 +14,7 @@ import { playlistOnly } from './playlist-only';
 import { SHOTS, openSources, shownCode, storedProfile, usePhone } from './pairing-steps';
 import { RemoteDriver } from './remote-driver';
 import { everyRow, withClient } from './web-rows';
+import { addFromPhone } from './tv-answers';
 
 /**
  * The "no plaintext" test, end to end (RELAY step 31e, step 31's own "Done when"): the real phone
@@ -158,6 +159,7 @@ test('an Xtream login typed on the phone page reaches the TV, and nothing of it 
     const needles = [host, U, P, `http://${host}`, name];
     const held = await sendWhileHeld(front, phone, code);
     nothingInTheClear(front, [held], needles);
+    await addFromPhone(remote, '127.0.0.1');
     await phoneAdded(phone, front);
     await expect(onboarding).toHaveAttribute('data-screen', 'done', { timeout: 30_000 });
     const after = await everyRow();
@@ -192,6 +194,7 @@ test('in Arabic, an M3U link and its guide link from Settings: nothing of them r
     app.mockState.scenario = playlistOnly();
     const held = await sendWhileHeld(front, phone, code);
     nothingInTheClear(front, [held], needles);
+    await addFromPhone(remote, '127.0.0.1');
     await phoneAdded(phone, front);
     await expect(page.getByTestId('pair')).toHaveAttribute('data-view', 'done', { timeout: 30_000 });
     app.mockState.scenario = null;
@@ -232,6 +235,7 @@ test('an M3U file of three frames chosen on the phone page: nothing of it reache
     const puts = front.received.filter((r) => r.method === 'PUT' && r.path.startsWith('/dev/blob/pair/'));
     expect(puts.map((r) => r.body.length)).toEqual([fileCipherLength(plain.length)]);
     nothingInTheClear(front, [held], needles);
+    await addFromPhone(remote, name);
     await phoneAdded(phone, front);
     await expect(onboarding).toHaveAttribute('data-screen', 'done', { timeout: 30_000 });
     await expect(page.getByTestId('done-live')).toHaveAttribute('data-n', '12');

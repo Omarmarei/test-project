@@ -62,6 +62,7 @@ export type HelpTopicTexts = Readonly<Record<HelpTopic, HelpTopicText>>;
 export const HELP_NAMES = {
   sources: 'settings.sources',
   addPhone: 'sources.addPhone',
+  add: 'pair.add',
   connection: 'settings.connection',
   report: 'help.sendReport',
   home: 'home.title',

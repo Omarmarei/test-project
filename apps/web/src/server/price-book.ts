@@ -8,10 +8,11 @@
  *   ended); `LABLO_WEB_PRICES` is then ignored, never merged. With no `web` row the env is read as
  *   before (the fallback for one release, EG still QR-only by `HOUSEHOLD_ONLY_COUNTRIES`).
  * - **Live:** a row is live while `validFrom <= now < validTo` (null: open). The sale is on while
- *   some country (or `*`) has a live row; a book of only scheduled or ended rows is off.
- * - **Sets, never per product:** a country's live rows replace `*`'s as a whole (`sale.ts`'s rule).
- * - **The flags** (`PriceCountry`): `lock` (step 90e) and `qrOnly` (step 90b4) apply whether or
- *   not the country has rows of its own; a flagged country without them takes `*`'s prices.
+ *   some country has a live row; a book of only scheduled or ended rows is off.
+ * - **A country sells at its own rows only.** There is no default price: an old `*` row stays in
+ *   the book and sells nothing, and the panel writes no new one.
+ * - **The flags** (`PriceCountry`): `lock` (step 90e) and `qrOnly` (step 90b4) are rules on a
+ *   country's own rows; alone they sell nothing.
  * - **The cache:** one read is kept `PRICE_BOOK_CACHE_MS` per process, and the live rows are chosen
  *   from it at each call, so a scheduled row goes live at its `validFrom`. An order reads the book
  *   afresh (`fresh`): the cache may delay what a page shows, never what is charged. A failed read
@@ -24,6 +25,7 @@ import type { LicenceProduct } from '@lablo/protocol';
 import { LICENCE_PRODUCTS } from '@lablo/protocol';
 import type { PrismaClient } from '../generated/prisma/client';
 import { homeHasPrices } from '../home/home-words';
+import { saleCompany } from './company';
 import { db } from './db';
 import { errorKind } from './health';
 import { LicenceSetupError } from './licence-setup';
@@ -35,15 +37,15 @@ import { HOUSEHOLD_ONLY_COUNTRIES, SALE_PRICES_ENV, salePrices, salePricesFrom }
 export const PRICE_BOOK_CACHE_MS = 60_000;
 
 /**
- * How long a price that ended still counts as one a buyer may be paying, and a country's new price
- * shares with the default's (step 98c2): LG's prices are set by hand in Paymentwall's area after
- * the book's (a portal task), so the two differ for some days.
+ * How long a price that ended still counts as one a buyer may be paying (step 98c2): LG's prices
+ * are set by hand in Paymentwall's area after the book's (a portal task), so the two differ for
+ * some days.
  */
 export const PRICE_LAG_MS = 14 * 86_400_000;
 
 /** A `web` row of the book that had not ended when it was read. */
 export interface WebPriceRow {
-  /** `*` or ISO-2. */
+  /** ISO-2, or an old row's `*`. */
   readonly country: string;
   readonly product: LicenceProduct;
   readonly currency: string;
@@ -57,7 +59,7 @@ export interface WebPriceRow {
 /** A `web` or `lg` row as a payment is measured against it (step 98c2): its US dollars, as a number. */
 export interface PayableRow {
   readonly channel: 'web' | 'lg';
-  /** `*` or ISO-2. */
+  /** ISO-2, or an old row's `*`. */
   readonly country: string;
   readonly product: LicenceProduct;
   readonly usd: number;
@@ -150,6 +152,7 @@ function entryWith(base: EntryDraft, flags: CountryFlags | undefined): SaleEntry
 export function bookPricesAt(read: PriceBookRead, now: number): SalePrices | null {
   const sets = new Map<string, EntryDraft>();
   for (const row of read.rows) {
+    if (row.country === '*') continue;
     if (row.validFrom > now || (row.validTo !== null && row.validTo <= now)) continue;
     if (!(Number(row.amount) > 0)) throw bookRefused('has a live price of zero');
     const set = sets.get(row.country);
@@ -167,11 +170,6 @@ export function bookPricesAt(read: PriceBookRead, now: number): SalePrices | nul
   for (const [country, set] of sets) {
     if (set.one === undefined && set.home === undefined) throw bookRefused('has a country with live prices but none for one or home');
     prices.set(country, entryWith(set, flagsOf.get(country)));
-  }
-  // A flagged country without rows of its own: `*`'s prices under its rules.
-  const star = sets.get('*');
-  for (const flags of read.countries) {
-    if (star !== undefined && !sets.has(flags.country) && (flags.lock || flags.qrOnly)) prices.set(flags.country, entryWith(star, flags));
   }
   return prices;
 }
@@ -213,6 +211,8 @@ async function bookRead(deps: Pick<PriceBookDeps, 'db' | 'now'>, fresh: boolean)
  * malformed env value or book.
  */
 export async function priceBook(options: { readonly fresh?: boolean; readonly deps?: PriceBookDeps } = {}): Promise<SalePrices | null> {
+  // Nobody to buy from: nothing is for sale, whatever the book says.
+  if (saleCompany() === null) return null;
   const deps = options.deps ?? liveDeps;
   const read = await bookRead(deps, options.fresh === true);
   return read.inCharge ? bookPricesAt(read, deps.now()) : deps.envPrices();
@@ -225,6 +225,7 @@ export async function priceBook(options: { readonly fresh?: boolean; readonly de
  * as a malformed env value does, and leave the error to `/buy`.
  */
 export async function homeSaleOn(deps: PriceBookDeps = liveDeps): Promise<boolean> {
+  if (saleCompany() === null) return false;
   let read: PriceBookRead;
   try {
     read = await bookRead(deps, false);
@@ -247,23 +248,23 @@ export async function homeSaleOn(deps: PriceBookDeps = liveDeps): Promise<boolea
  * The least US dollars a buyer in `country` (null: not known) may be paying for `product` at `now`,
  * null while the book prices it nowhere (step 98c2). A payment doesn't say whether it is the
  * website's or LG's, so it is the lower of the two channels' prices. In each, the country's own
- * rows count: live, scheduled, or ended less than `PRICE_LAG_MS` ago. The default's (`*`) count
- * with them until a row of the country's own has been live for `PRICE_LAG_MS`.
+ * rows count: live, scheduled, or ended less than `PRICE_LAG_MS` ago. Where a channel has none for
+ * it (or the country isn't known), the least that channel charges anywhere does: LG's form opens by
+ * Paymentwall's own setting, not by the book.
  */
 export function leastUsd(payable: readonly PayableRow[], product: LicenceProduct, country: string | null, now: number): number | null {
   const prices: number[] = [];
   for (const channel of ['web', 'lg'] as const) {
     const rows = payable.filter((row) => row.channel === channel && row.product === product && (row.validTo === null || row.validTo > now - PRICE_LAG_MS));
     const own = rows.filter((row) => row.country === country);
-    const settled = own.some((row) => row.validFrom <= now - PRICE_LAG_MS && (row.validTo === null || row.validTo > now));
-    for (const row of settled ? own : [...own, ...rows.filter((one) => one.country === '*')]) prices.push(row.usd);
+    for (const row of own.length > 0 ? own : rows) prices.push(row.usd);
   }
   return prices.length === 0 ? null : Math.min(...prices);
 }
 
 /**
- * The least a Paymentwall purchase of `product` from `country` (null: not known, so the default's
- * price) may have paid, in US dollars. The higher of two:
+ * The least a Paymentwall purchase of `product` from `country` (null: not known, so the least any
+ * country pays) may have paid, in US dollars. The higher of two:
  * - the product's floor (step 94e2, review line 3): `PriceFloor`'s row, else
  *   `PAYMENTWALL_FLOOR_USD` while the table has no row for it;
  * - two-thirds of the country's price (`leastUsd`, step 98c2), to the cent below: the room the

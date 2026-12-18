@@ -3,7 +3,7 @@ import type { Language } from '@lablo/ui';
 import { lastChannelOf } from '../player/player-memory';
 import { storedSources } from './engine-loader';
 import type { OnboardingAnswer } from './onboarding-state';
-import { LANGUAGES } from './onboarding-state';
+import { LANGUAGES } from './languages';
 
 /**
  * Where the app starts (RELAY step 13b): onboarding until a source is stored, then the app
@@ -55,11 +55,9 @@ export function readStartProfile(
   });
 }
 
-/** An onboarding answer as a profile edit (the profile's language is a plain code). */
-export function answerEdit(answer: OnboardingAnswer): { kind: 'answers'; answers: { language?: string; disclaimerAt?: number; consent?: boolean } } {
-  const answers: { language?: string; disclaimerAt?: number; consent?: boolean } = {};
+/** The language picked at setup as a profile edit (a plain code). The other answers are this TV's own, not the profile's. */
+export function answerEdit(answer: OnboardingAnswer): { kind: 'answers'; answers: { language?: string } } {
+  const answers: { language?: string } = {};
   if (answer.language !== undefined) answers.language = answer.language;
-  if (answer.disclaimerAt !== undefined) answers.disclaimerAt = answer.disclaimerAt;
-  if (answer.consent !== undefined) answers.consent = answer.consent;
   return { kind: 'answers', answers };
 }

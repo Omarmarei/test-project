@@ -23,13 +23,21 @@ On 2026-11-28 Omar chose three things:
 - ship all of it in the first store build, rather than as updates.
 
 ## 2. Omar's decisions (2026-11-28)
+
+> **Amended by the legal run (2026-12-17 to 2026-12-18, PRs #79 to #94).** The live terms and privacy policy (`packages/protocol/src/legal-en.ts`) win over the older lines of this whole plan:
+> - The trial: the whole app free once per TV, for 42 days from its first contact with our server (or from the day a lock rule starts), with a countdown; none for a TV that refused the use of its ID, until it allows it. Not "from its own install".
+> - Where payments are off there is no countdown, but a TV locks after 42 days without reaching our server. A licensed TV locks only after 60 days without the internet, never because our server is down.
+> - The products are One (1 TV) and Home (up to 5), each paid once and a licence, not ownership; the "1-year pass" and "lifetime" below are the old names.
+> - What the server holds is more than the lists below ("Crosses the server", "Everything new that crosses the server is sealed", "nothing we hold identifies a TV's user"): each TV's countries and VPN date, amounts and prices, the agreement to the terms, blocks and warnings with their reasons, and an optional email that can identify a buyer. Licence checks, orders and emails are not sealed; backups, sync and the pairing are.
+> - The speed test sends nothing to us, but the host of its file sees the TV's internet address.
+
 1. **A paid app with no free tier.**
    - Every TV gets the full app for **6 weeks from its own install**. Then the app locks.
    - The trial length is a config value (`trialDays`).
    - A countdown shows from day 1, so the lock is never a surprise.
    - After the lock, Settings, diagnostics, support and backup stay open, so users can still reach their data and get help.
 2. **The licence:**
-   - 5 TVs, transferable, refundable within 14 days.
+   - 5 TVs, transferable; what is refunded depends on the buyer's country (`REFUND_RULES`, `packages/protocol/src/refunds.ts`; 14 days for everybody until 2026-12-17).
    - Two one-time products, each priced per country in the store dashboards: a **1-year pass** and **lifetime**.
    - No auto-renew. When a pass runs out, the countdown shows again.
    - **Decision 20 (Omar, 2026-12-10; RELAY step 90) replaces the two products:** **One** covers 1 TV (the TV that bought it or typed its code; if it leaves the code, the earliest-added TV no licence covers takes it) and **Home** covers every TV on the code, up to 5. Both are paid once and never end; an upgrade from One to Home is sold on the TV. The 1-year pass is no longer sold and stays only as a support voucher (Q2); `lifetime` was renamed `home`. The terms say so since step 90b5.

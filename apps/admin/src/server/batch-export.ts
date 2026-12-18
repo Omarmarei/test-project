@@ -123,18 +123,21 @@ export function batchCsv(exported: BatchExport): string {
 /** The languages the cards come in. */
 export type CardLanguage = 'en' | 'ar';
 
-/** The cards' words in each language (`›` mirrors itself in Arabic text). */
-export const CARD_WORDS: Readonly<Record<CardLanguage, { readonly title: string; readonly kinds: Readonly<Record<string, string>>; readonly code: string; readonly how: string; readonly until: (day: string) => string; readonly none: string; readonly unreadable: string }>> = {
+/**
+ * The cards' words in each language. Two designs: a code with a last day is a free test card and says so
+ * beside the day; one without a day may be sold, so it never runs out and says neither. (`›` mirrors itself in Arabic text). */
+export const CARD_WORDS: Readonly<Record<CardLanguage, { readonly title: string; readonly kinds: Readonly<Record<string, string>>; readonly code: string; readonly how: string; readonly free: string; readonly until: (day: string) => string; readonly none: string; readonly unreadable: string }>> = {
   en: {
     title: 'Lablo codes',
     kinds: {
       one: 'Lablo One: the full app on 1 TV',
       home: 'Lablo Home: the full app on up to 5 TVs',
       pass: 'A Lablo pass: the full app for a time',
-      lock: 'A store review code: it shows Lablo’s locked state',
+      lock: 'A store review code: it ends this TV’s free trial, to show Lablo’s locked state',
     },
     code: 'Your code',
     how: 'On your TV, open Lablo, then Settings › Licence › Buy a licence › I have a voucher, and type the code.',
+    free: 'A free test card, not for sale.',
     until: (day) => `Use it by ${day}.`,
     none: 'No code of this batch still redeems.',
     unreadable: 'Some codes can’t be shown (made before sealing, or their key is gone): they are left out.',
@@ -145,10 +148,11 @@ export const CARD_WORDS: Readonly<Record<CardLanguage, { readonly title: string;
       one: 'Lablo One: التطبيق كاملًا على تلفاز واحد',
       home: 'Lablo Home: التطبيق كاملًا على ما يصل إلى 5 أجهزة تلفاز',
       pass: 'تصريح Lablo: التطبيق كاملًا لمدة محدودة',
-      lock: 'رمز لمراجعة المتجر: يعرض حالة القفل في Lablo',
+      lock: 'رمز لمراجعة المتجر: ينهي الفترة التجريبية المجانية لهذا التلفاز ليعرض حالة القفل في Lablo',
     },
     code: 'رمزك',
     how: 'على التلفاز، افتح Lablo، ثم الإعدادات › الترخيص › شراء ترخيص › لديّ قسيمة، واكتب الرمز.',
+    free: 'بطاقة تجربة مجانية، ليست للبيع.',
     until: (day) => `استخدمه حتى ${day}.`,
     none: 'لم يعد أي رمز في هذه الدفعة صالحًا للاستخدام.',
     unreadable: 'بعض الرموز لا يمكن عرضها (صُنعت قبل التشفير أو فُقد مفتاحها)، فلم تُطبع.',
@@ -170,6 +174,7 @@ h1 { font-size: 14pt; margin: 0 0 6mm; }
 .kind { font-size: 11pt; font-weight: 600; margin: 0 0 4mm; }
 .label { font-size: 9pt; margin: 0; }
 .code { font-family: ui-monospace, Consolas, monospace; font-size: 18pt; letter-spacing: 1pt; margin: 1mm 0 4mm; }
+.free { font-size: 10pt; font-weight: 600; margin: 0 0 1mm; }
 .how, .until { font-size: 9pt; margin: 0 0 2mm; }
 .number { font-size: 8pt; color: #555; margin: 3mm 0 0; }
 @media screen { body { padding: 12mm; } }
@@ -190,7 +195,7 @@ export function batchCardsHtml(exported: BatchExport, language: CardLanguage, no
 <p class="label">${escapeHtml(words.code)}</p>
 <p class="code" dir="ltr" data-testid="card-code">${escapeHtml(groupCode(code.code))}</p>
 <p class="how">${escapeHtml(words.how)}</p>
-${code.redeemBy === null ? '' : `<p class="until">${words.until(ltr(redeemByDay(code.redeemBy)))}</p>`}
+${code.redeemBy === null ? '' : `<p class="free" data-testid="card-free">${escapeHtml(words.free)}</p>\n<p class="until">${words.until(ltr(redeemByDay(code.redeemBy)))}</p>`}
 <p class="number">${ltr(`#${code.index}`)}</p>
 </section>`,
   );

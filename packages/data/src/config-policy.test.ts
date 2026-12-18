@@ -204,6 +204,12 @@ describe('configPolicy', () => {
     expect(noPolicy().speedTest).toBeNull();
   });
 
+  it('gives the countries Lablo is offered in, and none without a list', () => {
+    expect(configPolicy(doc({ offer: { countries: ['US', 'EG'] } }), TV).offer).toStrictEqual({ countries: ['US', 'EG'] });
+    expect(configPolicy(doc(), TV).offer).toBeNull();
+    expect(noPolicy().offer).toBeNull();
+  });
+
   describe("the licence's policy for this TV (step 72a)", () => {
     const KEY = 'D'.repeat(42) + 'A';
     const NEXT = 'E'.repeat(42) + 'A';

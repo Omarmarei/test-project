@@ -6,15 +6,13 @@
  * nothing. ./en-licence.test.ts checks by the sources which file reads each key. Arabic keeps
  * every key in ./ar.ts.
  *
- * Settings › "Help" and "About Lablo"'s terms and privacy policy in English ride this file too (RELAY
- * step 84e1: ./help-en.ts and @lablo/protocol's legal-en.ts, which main keeps in `HELP` and
- * `LEGAL`), as each other language's ride its catalog's file.
+ * Settings › "Help" in English rides this file too (RELAY step 84e1: ./help-en.ts, which main keeps in
+ * `HELP`), as each other language's rides its catalog's file.
  *
- * Imports only those two, which import only types: the root project type-checks test/ and e2e/
+ * Imports only that, which imports only types: the root project type-checks test/ and e2e/
  * without JSX (./loaded.ts).
  */
 export { englishHelp } from './help-en';
-export { englishLegal } from '@lablo/protocol/legal-en';
 
 export const EN_SETTINGS = {
   // The guide.
@@ -64,13 +62,13 @@ export const EN_SETTINGS = {
 
   // Settings' backup page (RELAY step 32d2b).
   'backup.title': 'Backup',
-  'backup.intro': 'An encrypted copy of your sources, favourites and settings, to bring back after a reset.',
+  'backup.intro': 'An encrypted copy of your sources, favourites, history, settings and Lablo code, for after a reset.',
   'backup.switch': 'Backup',
   'backup.sentAt': 'Last backed up {day}, {time}',
   'backup.notSent': 'Not backed up yet',
   'backup.sendFailed': 'The last try to send it failed. Lablo tries again later.',
   'backup.tooLarge': 'Not backed up: your sources and settings are too large.',
-  'backup.offNothing': 'Nothing is sent while it is off.',
+  'backup.offNothing': 'No backup is sent while it is off.',
   'backup.offDeleting': 'The copy on the server is deleted as soon as Lablo can reach it.',
   'backup.turningOff': 'Turning off…',
   'backup.turningOn': 'Turning on and sending…',
@@ -84,7 +82,7 @@ export const EN_SETTINGS = {
   'backup.restoring': 'Restoring…',
   'backup.replacing': 'Sending…',
   'backup.offTitle': 'Turn off backup?',
-  'backup.offBody': 'The copy on the server is deleted now. Your sources stay on this TV.',
+  'backup.offBody': 'The copy on the server is deleted now. Nothing changes on this TV.',
   'backup.offConfirm': 'Turn off',
   'backup.restoreTitle': 'Restore this backup?',
   'backup.restoreBody': 'The sources, favourites and settings on this TV now are replaced by the ones in the backup, and Lablo starts again.',
@@ -96,8 +94,8 @@ export const EN_SETTINGS = {
   'backup.onFailed': "Couldn't turn the backup on. Try again.",
   // The page's second row (RELAY step 32d4b): whether the backup takes the logins and links.
   'backup.logins': 'Include logins and links',
-  'backup.loginsIn': 'Your logins and playlist links are in the backup, encrypted.',
-  'backup.loginsOut': 'Logins and links stay on this TV: after a restore, you type them again.',
+  'backup.loginsIn': 'In the backup and in what your TVs share, encrypted.',
+  'backup.loginsOut': 'They stay on this TV only. After a restore, type them again.',
   'backup.loginsSending': 'Sending the backup…',
   'backup.loginsFailed': "Couldn't change it. Try again.",
   'backup.replaceFailed': "Couldn't send it. Check your internet connection and try again.",
@@ -188,18 +186,20 @@ export const EN_SETTINGS = {
   'settings.guidesHint': 'Where the programmes in your channel list come from',
   'settings.sources': 'Sources',
   'settings.sourcesHint': 'Your playlists and logins, and when they were updated',
-  'settings.backupHint': 'An encrypted copy of your sources and settings, and its code',
+  'settings.backupHint': 'An encrypted copy of your data in Lablo, and its code',
   // The usage reports' switch (step 33b3): switched in place by OK; its value and the line under it.
   'settings.telemetry': 'Usage and crash reports',
   'settings.telemetryOn': 'On',
   'settings.telemetryOff': 'Off',
-  'settings.telemetryOnHint': 'Anonymous: never your links, logins or channel names',
+  // The backup's and the usage reports' rows while on, where Lablo isn't offered.
+  'settings.notOffered': "Lablo isn't offered in this TV's country yet, so nothing is sent.",
+  'settings.telemetryOnHint': 'Under a random number, never your links, logins or channel names',
   'settings.telemetryOffHint': 'Nothing is sent while they are off',
   'settings.telemetryFailed': "Couldn't change it. Try again.",
   // The diagnostics report (step 33d2): OK sends it; the line under it, then the support code beside its name.
   'settings.report': 'Send a report to support',
-  'settings.tvId': 'TV ID',
-  'settings.reportHint': "Your TV's model, the app's state and recent errors, never your links or logins",
+  'settings.tvId': 'TV number',
+  'settings.reportHint': "TV model and settings, app state, recent plays and errors, never links or logins",
   'settings.reportSending': 'Sending…',
   'settings.reportSent': 'Your support code: give it to support with your question',
   'settings.reportFailed': "Couldn't send it. Check your internet connection and try again.",
@@ -213,9 +213,45 @@ export const EN_SETTINGS = {
   'help.up': 'Press Up to go back',
   'help.openSources': 'Open Sources',
   'help.sendReport': 'Send a report',
-  // "About Lablo" (step 40d): the row; its pages' words are in packages/protocol/src/legal-en.ts (this file's, step 84e1).
+  // "About Lablo" (step 40d): the row; its pages' words are in packages/protocol/src/legal-en.ts (legal-en.js's).
   'settings.about': 'About Lablo',
   'settings.aboutHint': 'The version, the terms of use and the privacy policy',
+  // "Your data" (legal run, Task 11): the row, its page, the phone's QR and the two questions.
+  'settings.yourData': 'Your data',
+  'settings.yourDataHint': 'What Lablo keeps here and with us, and how to erase it',
+  'yourData.hereTitle': 'Kept on this TV',
+  'yourData.here': 'Your sources and their logins, profiles, favourites, what you watched, reminders and settings. They leave this TV only for the backup and the sync you turned on.',
+  'yourData.serverTitle': 'Kept with us',
+  'yourData.failedRead': "Our server didn't answer. Check your internet connection and try again.",
+  'yourData.blocked': "This TV can't do it here. Write to us at {email}.",
+  'yourData.nothing': 'Our server keeps nothing about this TV.',
+  'yourData.tv': "This TV's record: its first contact, its trial and its latest check",
+  'yourData.countries': 'Countries it checked from: {count}',
+  'yourData.seat': 'Its place on your Lablo code, with its name sealed',
+  'yourData.licences': 'Licences: {count}',
+  'yourData.agreements': 'What you agreed to: {count}',
+  'yourData.household': 'Your Lablo code: devices {tvs}, synced copies {copies}, email addresses {mails}',
+  'yourData.erased': 'Erased.',
+  'yourData.erasedKept': 'Erased. What stays:',
+  'yourData.keptTrial': 'This TV\'s number, marked "had its trial", so no new trial starts',
+  'yourData.keptLicence': 'Your licences and their payments',
+  'yourData.keptAgreement': 'What you agreed to, and when',
+  'yourData.keptSeat': 'Its place on your Lablo code, its name erased: your code removed as many TVs as it may this month. Press again next month.',
+  'yourData.partial': "Our server's part is erased, but not all the reports or the backup. Press again later.",
+  'yourData.eraseFailed': "Couldn't erase it. Check your internet connection and try again.",
+  'yourData.clearFailed': "Couldn't clear this TV. Turn the TV off and on, then try again.",
+  'yourData.phone': 'Show it on my phone',
+  'yourData.erase': 'Erase what you keep about this TV',
+  'yourData.clear': 'Clear this TV',
+  'yourData.write': 'To ask anything, or to correct something, write to {email}. We answer within {days} working days.',
+  'yourData.phoneTitle': 'Read it on your phone',
+  'yourData.phoneBody': 'Scan the code with your phone to read and print what our server keeps about this TV. The link works for {minutes} minutes.',
+  'yourData.eraseTitle': 'Erase what we keep about this TV?',
+  'yourData.eraseBody': 'We erase this TV\'s record, the countries it checked from, its place on your Lablo code, its usage reports and its backup. We keep its number marked "had its trial", your licences and what you agreed to. If you go on using Lablo here, it checks with us again.',
+  'yourData.eraseYes': 'Erase',
+  'yourData.clearTitle': 'Clear this TV?',
+  'yourData.clearBody': "Everything Lablo keeps on this TV goes: your sources and their logins, profiles and settings. Write down your Lablo code first: without it, your licence can't come back here. Do this before you sell or give away this TV: the logins on it are not sealed.",
+  'yourData.clearYes': 'Clear',
   // About's list (step 96d, G6): its first row, and the version under its title.
   'about.infoRow': 'Version and what Lablo is',
   'about.versionLine': 'Version {version}',
@@ -236,7 +272,7 @@ export const EN_SETTINGS = {
   'settings.viewersHint': 'Switch to another profile. Lablo starts again.',
   'settings.viewerListHint': 'Family members, and a kids profile',
   'helpers.intro': 'These phones can help with Lablo from anywhere while it is open. Press OK on one to remove it.',
-  'helpers.none': "No helpers yet. A relative's phone can change favourites and some settings for you from their home. Connect it with Phone remote, then ask to help from its page.",
+  'helpers.none': "No helpers yet. A relative's phone can add a source and change favourites and some settings for you from their home. Connect it with Phone remote, then ask to help from its page.",
   'helpers.openRemote': 'Open Phone remote',
   'helpers.added': 'Added {date}',
   // A phone connected as a helper now (RELAY step 79b3b): before the day on its row's line.
@@ -572,9 +608,9 @@ export const EN_SETTINGS = {
   'pinCheck.noneTitle': 'No login to check',
   'pinCheck.noneMessage': "None of your sources has a login Lablo can check. A file sent from your phone has none, and a source brought back without its login needs it again in Settings, under Sources.",
   // The same at "Who's watching?" (RELAY step 96u3), where Settings is out of reach.
-  'pinCheck.noneStart': "No source on this TV has a login Lablo can check. Try an adult profile first: it may open without the PIN. If it doesn't, remove Lablo from this TV and install it again.",
+  'pinCheck.noneStart': "No source on this TV has a login Lablo can check. Try an adult profile first: it may open without the PIN. If it doesn't, remove Lablo from this TV and install it again: what Lablo keeps on this TV is then deleted.",
   'pinCheck.fileTitle': 'Send your file again',
-  'pinCheck.fileMessage': "Your sources came as a file from your phone, so there's no login to type. So that only an adult can set a PIN, send the same file from your phone again. Lablo compares it with the one on this TV, and doesn't keep it or send it anywhere.",
+  'pinCheck.fileMessage': "Your sources came as a file from your phone, so there's no login to type. So that only an adult can set a PIN, send the same file from your phone again. Lablo compares it with the one on this TV. It comes encrypted through our server, which deletes it after about a day.",
   'pinCheck.fileSend': 'Send the file from your phone',
 } as const;
 

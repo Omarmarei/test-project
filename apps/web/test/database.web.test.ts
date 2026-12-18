@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from
 import { createDb } from '../src/server/db';
 import { resetServices } from '../src/server/services';
 import type { PrismaClient } from '../src/generated/prisma/client';
+import { PAYMENT_ISSUES } from '../src/server/licence';
 import { forbiddenColumn, plainSecretColumn, prisma, TEST_DATABASE, WEB } from './web-db';
 
 /**
@@ -77,6 +78,7 @@ describe('the tables', () => {
       'BuyerMail',
       'BuyerReminder',
       'ConfigRelease',
+      'ConsentProof',
       'DailyStat',
       'DiagReport',
       'Household',
@@ -95,7 +97,9 @@ describe('the tables', () => {
       'Subscriber',
       'SyncSlot',
       'Takedown',
+      'TakedownEvent',
       'TelemetryEvent',
+      'TermsAgreement',
       'Trial',
       'TvCountry',
       'Voucher',
@@ -133,9 +137,13 @@ describe('the tables', () => {
     // takedown notice named, typed by Omar in the panel, so that the register shows what each
     // notice was about. No TV, user or stream sends it, nothing but the panel reads it, and the
     // blocklist that acts on it keeps only salted hashes. The table holds nothing else that names
-    // a host or a person.
-    expect(rows.filter((row) => row.table_name === 'Takedown').map((row) => row.column_name).sort()).toStrictEqual(['action', 'createdAt', 'host', 'id', 'receivedOn', 'reference', 'requester', 'ruleId']);
-    expect(rows.filter((row) => forbiddenColumn(row.column_name)).map((row) => `${row.table_name}.${row.column_name}`).sort()).toStrictEqual(['BuyerMail.email', 'Subscriber.email', 'Takedown.host']);
+    // a host or a person. Legal Task 13 adds what a notice is about and names (a code's household by
+    // its ID, never the code; a seller's name), where it came from, a finding's facts, and its events.
+    expect(rows.filter((row) => row.table_name === 'Takedown').map((row) => row.column_name).sort()).toStrictEqual(['about', 'action', 'createdAt', 'facts', 'host', 'id', 'known', 'named', 'receivedOn', 'reference', 'requester', 'ruleId', 'source']);
+    expect(rows.filter((row) => row.table_name === 'TakedownEvent').map((row) => row.column_name).sort()).toStrictEqual(['action', 'at', 'by', 'createdAt', 'id', 'kind', 'reason', 'ruleId', 'takedownId']);
+    // The proof of an address's yes (legal task 12) keeps the address as a keyed hash only: no address, as `BuyerReminder.recipientHash`.
+    expect(rows.filter((row) => row.table_name === 'ConsentProof').map((row) => row.column_name).sort()).toStrictEqual(['confirmedAt', 'emailHash', 'id', 'lang', 'stoppedAt']);
+    expect(rows.filter((row) => forbiddenColumn(row.column_name)).map((row) => `${row.table_name}.${row.column_name}`).sort()).toStrictEqual(['BuyerMail.email', 'ConsentProof.emailHash', 'Subscriber.email', 'Takedown.host']);
   });
 
   it('keep a secret only as its hash: no tvId, secret, auth, token, receipt or code as it was sent', async () => {
@@ -167,24 +175,31 @@ describe('the tables', () => {
     const columns = (table: string): string[] => rows.filter((row) => row.table_name === table).map((row) => row.column_name).sort();
     // `noTrial` from step 78x1a: a TV that said "Not now" to its ID. `lockCountry` from step 78x3: the country its trial began in.
     // Step 94c1 (the admin panel's TVs): the block, the latest check, its countries, the VPN date and the failed codes.
-    const tvs = ['blockedAt', 'lastCheckAt', 'lastAppVersion', 'country', 'storeCountry', 'vpnSeenAt', 'failedCodes', 'failedTryAt'];
+    // `blockedWhy` (legal Task 13): why it is blocked, from the terms' closed list; `warnWhy` and `warnUntil`: a warning (terms 20.3).
+    const tvs = ['blockedAt', 'blockedWhy', 'warnWhy', 'warnUntil', 'lastCheckAt', 'lastAppVersion', 'country', 'storeCountry', 'vpnSeenAt', 'failedCodes', 'failedTryAt'];
     expect(columns('Trial')).toStrictEqual(['tvIdHash', 'secretHash', 'platform', 'firstSeen', 'lockFrom', 'lockCountry', 'noTrial', ...tvs].sort());
     // `seatRemovals` from step 78x4: the times of its last 30 days' removals. `syncFloor` from step 80e3: the revision its sync slots start above.
     // `frozenAt`, `refusedJoins` and `lastRefusedJoinAt` from step 94c1: the freeze and the full household's refused joins.
-    expect(columns('Household')).toStrictEqual(['id', 'authHash', 'createdAt', 'seatRemovals', 'syncFloor', 'frozenAt', 'refusedJoins', 'lastRefusedJoinAt'].sort());
+    // `movedTo`: the household its licences moved to when its code was replaced. `frozenWhy` (legal Task 13): why it is frozen; `warnWhy` and `warnUntil`: a warning (terms 20.3).
+    expect(columns('Household')).toStrictEqual(['id', 'authHash', 'createdAt', 'seatRemovals', 'syncFloor', 'frozenAt', 'frozenWhy', 'warnWhy', 'warnUntil', 'refusedJoins', 'lastRefusedJoinAt', 'movedTo'].sort());
+    expect(columns('PaymentIssue')).toStrictEqual(['id', 'kind', 'store', 'refHash', 'householdId', 'tvIdHash', 'at', 'amount', 'currency'].sort());
     expect(columns('TvCountry')).toStrictEqual(['tvIdHash', 'country', 'firstSeen', 'lastSeen', 'checks'].sort());
+    expect(columns('TermsAgreement')).toStrictEqual(['tvIdHash', 'kind', 'version', 'lang', 'agreedAt', 'receivedAt', 'country', 'storeCountry'].sort());
+    // Legal task 12: a keyed hash, never the address.
+    expect(columns('ConsentProof')).toStrictEqual(['id', 'emailHash', 'lang', 'confirmedAt', 'stoppedAt'].sort());
     expect(columns('Seat')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'labelNonce', 'labelCt', 'addedAt', 'seenAt'].sort());
     // `coveredTvIdHash` from step 90b1 (decision 20): the TV a One covers; `PaymentStart` names it where the payment can't.
     // Step 94e: what the buyer paid (when the store says), its US dollar value, and the country of the request that set the price.
     // Step 94f2: the channel of a Paymentwall licence (the phone's QR or LG's form).
-    const paid = ['amount', 'currency', 'usd', 'country', 'channel'];
-    expect(columns('Licence')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'kind', 'until', 'store', 'receiptHash', 'voucherHash', 'coveredTvIdHash', 'refundedAt', 'createdAt', ...paid].sort());
+    // The terms the buyer agreed to as they paid, when, and the state or province their tax goes by.
+    const paid = ['amount', 'currency', 'usd', 'country', 'channel', 'termsVersion', 'agreedAt', 'region'];
+    expect(columns('Licence')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'kind', 'until', 'store', 'receiptHash', 'voucherHash', 'coveredTvIdHash', 'refundedAt', 'stoppedAt', 'stopEnds', 'createdAt', ...paid].sort());
     // Step 94d1: its batch and number there, its redeem-by instant, its seal for the admin panel and its key, its last use and its close.
     const batched = ['batchId', 'index', 'redeemBy', 'sealedCode', 'sealKeyId', 'lastUsedAt', 'closedAt'];
     expect(columns('Voucher')).toStrictEqual(['codeHash', 'kind', 'maxUses', 'uses', 'createdAt', 'failedTries', ...batched].sort());
     expect(columns('VoucherBatch')).toStrictEqual(['id', 'kind', 'count', 'maxUses', 'name', 'purpose', 'notes', 'redeemBy', 'createdAt', 'closedAt'].sort());
     // Step 94e: the price signed into the QR order or LG's form, and the country of its request.
-    expect(columns('PaymentStart')).toStrictEqual(['householdId', 'tvIdHash', 'createdAt', 'amount', 'currency', 'country'].sort());
+    expect(columns('PaymentStart')).toStrictEqual(['householdId', 'tvIdHash', 'createdAt', 'amount', 'currency', 'country', 'termsVersion', 'agreedAt', 'region'].sort());
   });
 
   it('give the price book’s four the columns of docs/design/admin-panel.md “New data” (RELAY step 94e)', async () => {
@@ -248,7 +263,21 @@ describe('the tables', () => {
       "SELECT column_name, data_type AS type, is_nullable AS nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Takedown'",
     );
     expect(rows.map((row) => `${row.column_name} ${row.type} ${row.nullable}`).sort()).toStrictEqual(
-      ['id text NO', 'host text NO', 'requester text NO', 'reference text NO', 'receivedOn date NO', 'action text NO', 'ruleId text YES', 'createdAt timestamp with time zone NO'].sort(),
+      [
+        'id text NO',
+        'host text YES',
+        'requester text NO',
+        'reference text NO',
+        'receivedOn date NO',
+        'action text NO',
+        'ruleId text YES',
+        'createdAt timestamp with time zone NO',
+        'about text NO',
+        'named text YES',
+        'source text NO',
+        'facts text YES',
+        'known boolean NO',
+      ].sort(),
     );
     const refusal = async (values: unknown[]): Promise<{ code?: string; constraint?: string }> => {
       try {
@@ -282,8 +311,100 @@ describe('the tables', () => {
       expect(await refusal(row({ host: '192.0.2.7', action: 'blocklist', rule: null }))).toStrictEqual({});
       expect(await refusal(row({ host: '[2001:db8::7]', action: 'none', rule: null, requester: 'x'.repeat(200), reference: 'y'.repeat(200), day: '2026-01-01' }))).toStrictEqual({});
       expect(await refusal(row({ host: `${'a'.repeat(249)}.net`, rule: 'n'.repeat(40) }))).toStrictEqual({});
+      expect(await refusal(row({ action: 'pending', rule: null }))).toStrictEqual({});
     } finally {
       await raw.query('DELETE FROM "Takedown"');
+    }
+  });
+
+  it('give a notice what it is about, where it came from and its events, and refuse another shape (legal Task 13)', async () => {
+    const refused = async (sql: string, values: unknown[]): Promise<{ code?: string; constraint?: string }> => {
+      try {
+        await raw.query(sql, values);
+      } catch (error) {
+        const { code, constraint } = error as { code?: string; constraint?: string };
+        return { code, constraint };
+      }
+      return {};
+    };
+    let n = 0;
+    const takedown = (over: Partial<Record<'host' | 'action' | 'about' | 'named' | 'source' | 'facts', string | null>>) => {
+      n += 1;
+      const r = { host: 'tv.example.net', action: 'none', about: 'host', named: null, source: 'notice', facts: null, ...over };
+      return refused('INSERT INTO "Takedown" ("id", "host", "requester", "reference", "receivedOn", "action", "about", "named", "source", "facts") VALUES ($1, $2, \'R\', \'F\', \'2026-12-12\', $3, $4, $5, $6, $7)', [`t${n.toString(16).padStart(32, '0')}`, r.host, r.action, r.about, r.named, r.source, r.facts]);
+    };
+    const check = (constraint: string) => ({ code: '23514', constraint });
+    try {
+      // About: a host needs one and names nothing; a code names its household's ID; a host-less notice blocks nothing.
+      expect(await takedown({ about: 'licence' })).toStrictEqual(check('Takedown_about'));
+      expect(await takedown({ host: null })).toStrictEqual(check('Takedown_about'));
+      expect(await takedown({ named: 'Contoso' })).toStrictEqual(check('Takedown_about'));
+      expect(await takedown({ about: 'seller' })).toStrictEqual(check('Takedown_about'));
+      expect(await takedown({ about: 'seller', named: 'Contoso', host: null, action: 'blocklist' })).toStrictEqual(check('Takedown_about'));
+      expect(await takedown({ about: 'code', named: 'K7QW-M2TZ-9XBP', host: null })).toStrictEqual(check('Takedown_named'));
+      for (const named of ['   ', 'x'.repeat(201), 'Con\ntoso']) expect(await takedown({ about: 'seller', named, host: null }), JSON.stringify(named)).toStrictEqual(check('Takedown_named'));
+      expect(await takedown({ source: 'rumour' })).toStrictEqual(check('Takedown_source'));
+      expect(await takedown({ source: 'finding' })).toStrictEqual(check('Takedown_facts'));
+      expect(await takedown({ facts: '  ' })).toStrictEqual(check('Takedown_facts'));
+      expect(await takedown({ facts: 'x'.repeat(1001) })).toStrictEqual(check('Takedown_facts'));
+      expect(await takedown({ about: 'code', named: 'HH7kQ2mZ9xBpW4tY6cN8vR3sL5jD1fG0aE_uI-oPq2w', host: null, action: 'pending' })).toStrictEqual({});
+      expect(await takedown({ about: 'seller', named: 'x'.repeat(200), host: 'tv.example.net', source: 'order' })).toStrictEqual({});
+      expect(await takedown({ source: 'finding', facts: 'Its page sells channels\nwithout a licence' })).toStrictEqual({});
+      const parent = `t${n.toString(16).padStart(32, '0')}`;
+      let e = 0;
+      const event = (over: Partial<Record<'kind' | 'at' | 'by' | 'reason' | 'action' | 'rule' | 'takedown', string | null>>) => {
+        e += 1;
+        const r = { kind: 'received', at: '2026-12-12T08:30:00Z', by: 'Duty officer', reason: null, action: null, rule: null, takedown: parent, ...over };
+        return refused('INSERT INTO "TakedownEvent" ("id", "takedownId", "kind", "at", "by", "reason", "action", "ruleId") VALUES ($1, $2, $3, $4, $5, $6, $7, $8)', [`e${e.toString(16).padStart(32, '0')}`, r.takedown, r.kind, r.at, r.by, r.reason, r.action, r.rule]);
+      };
+      expect(await event({ kind: 'changed' })).toStrictEqual(check('TakedownEvent_kind'));
+      expect(await event({ at: '2025-12-31T23:59:59Z' })).toStrictEqual(check('TakedownEvent_at'));
+      for (const by of ['', ' ', 'x'.repeat(81), 'a\tb']) expect(await event({ by }), JSON.stringify(by)).toStrictEqual(check('TakedownEvent_by'));
+      expect(await event({ kind: 'removed' })).toStrictEqual(check('TakedownEvent_reason'));
+      expect(await event({ kind: 'objection' })).toStrictEqual(check('TakedownEvent_reason'));
+      expect(await event({ kind: 'decided', action: 'none' })).toStrictEqual(check('TakedownEvent_reason'));
+      expect(await event({ reason: 'x'.repeat(501) })).toStrictEqual(check('TakedownEvent_reason'));
+      expect(await event({ kind: 'decided' })).toStrictEqual(check('TakedownEvent_action'));
+      expect(await event({ action: 'blocklist' })).toStrictEqual(check('TakedownEvent_action'));
+      expect(await event({ kind: 'decided', action: 'pending' })).toStrictEqual(check('TakedownEvent_action'));
+      expect(await event({ kind: 'decided', action: 'kill' })).toStrictEqual(check('TakedownEvent_rule'));
+      expect(await event({ kind: 'decided', action: 'blocklist', rule: 'nw' })).toStrictEqual(check('TakedownEvent_rule'));
+      expect(await event({ takedown: `t${'f'.repeat(32)}` })).toStrictEqual({ code: '23503', constraint: 'TakedownEvent_takedownId_fkey' });
+      expect(await event({ kind: 'decided', action: 'kill', rule: 'nw-notice' })).toStrictEqual({});
+      expect(await event({ kind: 'decided', action: 'none', reason: 'No right shown' })).toStrictEqual({});
+      expect(await event({ kind: 'removed', reason: 'Withdrawn' })).toStrictEqual({});
+      // A notice with events is never deleted under them.
+      expect(await refused('DELETE FROM "Takedown" WHERE "id" = $1', [parent])).toStrictEqual({ code: '23503', constraint: 'TakedownEvent_takedownId_fkey' });
+    } finally {
+      await raw.query('DELETE FROM "TakedownEvent"');
+      await raw.query('DELETE FROM "Takedown"');
+    }
+  });
+
+  it('keep a payment’s issues apart by kind, with a price or none, and refuse a kind the panel doesn’t know and a household moved to itself', async () => {
+    const refusal = async (text: string, values: unknown[]): Promise<{ code?: string; constraint?: string }> => {
+      try {
+        await raw.query(text, values);
+      } catch (error) {
+        const { code, constraint } = error as { code?: string; constraint?: string };
+        return { code, constraint };
+      }
+      return {};
+    };
+    const ISSUE = 'INSERT INTO "PaymentIssue" ("kind", "store", "refHash", "amount", "currency") VALUES ($1, $2, $3, $4, $5)';
+    const check = (constraint: string) => ({ code: '23514', constraint });
+    try {
+      for (const kind of PAYMENT_ISSUES) expect(await refusal(ISSUE, [kind, 'paymentwall', 'ap-1', '49.99', 'SAR']), kind).toStrictEqual({});
+      expect(await refusal(ISSUE, ['refund_asked', 'paymentwall', 'ap-1', null, null])).toStrictEqual({ code: '23505', constraint: 'PaymentIssue_store_refHash_kind_key' });
+      expect(await refusal(ISSUE, ['refund_asked', 'samsung', 'ap-1', null, null])).toStrictEqual({});
+      for (const kind of ['', 'Blocked', 'upgrade_alone']) expect(await refusal(ISSUE, [kind, 'paymentwall', 'ap-2', null, null]), kind).toStrictEqual(check('PaymentIssue_kind'));
+      for (const price of [['49.99', null], [null, 'SAR'], ['49.9', 'SAR'], ['49.99', 'sar']]) expect(await refusal(ISSUE, ['blocked', 'paymentwall', 'ap-3', ...price]), String(price)).toStrictEqual(check('PaymentIssue_price'));
+      const HOME = 'INSERT INTO "Household" ("id", "authHash", "movedTo") VALUES ($1, $2, $3)';
+      expect(await refusal(HOME, ['ap-home', 'x', 'ap-home'])).toStrictEqual(check('Household_movedTo'));
+      expect(await refusal(HOME, ['ap-home', 'x', 'ap-other'])).toStrictEqual({});
+    } finally {
+      await raw.query(`DELETE FROM "PaymentIssue" WHERE "refHash" LIKE 'ap-%'`);
+      await raw.query(`DELETE FROM "Household" WHERE "id" = 'ap-home'`);
     }
   });
 
@@ -397,10 +518,10 @@ describe('the tables', () => {
     }
   });
 
-  it('give the website’s orders no buyer field: an id, a kind, two hashes, three dates, the country a code is locked to, its seal for the admin panel, and the offer’s price and the buyer’s country (RELAY steps 78w2, 90e, 94d1, 94e)', async () => {
+  it('give the website’s orders no buyer field: an id, a kind, two hashes, three dates, the country a code is locked to, its seal for the admin panel, the offer’s price and the buyer’s country, and the terms agreed to (RELAY steps 78w2, 90e, 94d1, 94e)', async () => {
     const { rows } = await raw.query<{ table_name: string; column_name: string }>("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'");
     const columns = rows.filter((row) => row.table_name === 'WebOrder').map((row) => row.column_name).sort();
-    const paid = ['amount', 'currency', 'usd', 'country'];
+    const paid = ['amount', 'currency', 'usd', 'country', 'termsVersion', 'agreedAt', 'region'];
     expect(columns).toStrictEqual(['id', 'kind', 'codeHash', 'refHash', 'createdAt', 'paidAt', 'refundedAt', 'lockedTo', 'adminSealedCode', 'adminSealKeyId', ...paid].sort());
   });
 });
@@ -505,6 +626,98 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
     expect(await refusal(COUNTRY, [day, null, hash('u')])).toStrictEqual({});
     // (node-postgres sent `day` as local time, so only the country is compared.)
     expect(await client.trial.findUniqueOrThrow({ where: { tvIdHash: hash('t') } })).toMatchObject({ lockCountry: 'SA' });
+  });
+
+  it('keep why a TV is blocked or a household frozen, from the terms’ closed list, only while it is (legal Task 13)', async () => {
+    const BLOCK = 'UPDATE "Trial" SET "blockedAt" = $1, "blockedWhy" = $2 WHERE "tvIdHash" = $3';
+    const now = new Date();
+    for (const why of ['business', 'Order', '']) expect(await refusal(BLOCK, [now, why, hash('t')]), why).toStrictEqual({ code: '23514', constraint: 'Trial_blockedWhy' });
+    expect(await refusal(BLOCK, [null, 'misuse', hash('t')])).toStrictEqual({ code: '23514', constraint: 'Trial_blockedWhy' });
+    for (const why of ['order', 'notice', 'security', 'misuse', null]) expect(await refusal(BLOCK, [now, why, hash('t')]), String(why)).toStrictEqual({});
+    expect(await refusal(BLOCK, [null, null, hash('t')])).toStrictEqual({});
+    const HOME = 'INSERT INTO "Household" ("id", "authHash", "frozenAt", "frozenWhy") VALUES ($1, \'x\', $2, $3)';
+    try {
+      expect(await refusal(HOME, ['why-1', null, 'notice'])).toStrictEqual({ code: '23514', constraint: 'Household_frozenWhy' });
+      expect(await refusal(HOME, ['why-2', now, 'seller'])).toStrictEqual({ code: '23514', constraint: 'Household_frozenWhy' });
+      expect(await refusal(HOME, ['why-3', now, 'order'])).toStrictEqual({});
+    } finally {
+      await raw.query(`DELETE FROM "Household" WHERE "id" LIKE 'why-%'`);
+    }
+  });
+
+  it('keep a warning on a TV or a household as a reason from the terms’ closed list with its date, both or neither (terms 20.3, legal Task 13)', async () => {
+    const WARN = 'UPDATE "Trial" SET "warnWhy" = $1, "warnUntil" = $2 WHERE "tvIdHash" = $3';
+    const until = new Date();
+    for (const why of ['business', 'Misuse', '']) expect(await refusal(WARN, [why, until, hash('t')]), why).toStrictEqual({ code: '23514', constraint: 'Trial_warn' });
+    expect(await refusal(WARN, ['misuse', null, hash('t')])).toStrictEqual({ code: '23514', constraint: 'Trial_warn' });
+    expect(await refusal(WARN, [null, until, hash('t')])).toStrictEqual({ code: '23514', constraint: 'Trial_warn' });
+    for (const why of ['order', 'notice', 'security', 'misuse']) expect(await refusal(WARN, [why, until, hash('t')]), why).toStrictEqual({});
+    expect(await refusal(WARN, [null, null, hash('t')])).toStrictEqual({});
+    const HOME = 'INSERT INTO "Household" ("id", "authHash", "warnWhy", "warnUntil") VALUES ($1, \'x\', $2, $3)';
+    try {
+      expect(await refusal(HOME, ['warn-1', 'notice', null])).toStrictEqual({ code: '23514', constraint: 'Household_warn' });
+      expect(await refusal(HOME, ['warn-2', 'seller', until])).toStrictEqual({ code: '23514', constraint: 'Household_warn' });
+      expect(await refusal(HOME, ['warn-3', 'security', until])).toStrictEqual({});
+    } finally {
+      await raw.query(`DELETE FROM "Household" WHERE "id" LIKE 'warn-%'`);
+    }
+  });
+
+  it('keep what a TV agreed to as a known text, a day, a language and country codes, once for each version, gone with its TV', async () => {
+    const ROW = 'INSERT INTO "TermsAgreement" ("tvIdHash", "kind", "version", "lang", "agreedAt", "country", "storeCountry") VALUES ($1, $2, $3, $4, now(), $5, $6)';
+    const good = [hash('y'), 'terms', '2026-12-16', 'ar', 'SA', 'EG'] as const;
+    expect(await refusal(ROW, [...good])).toStrictEqual({ code: '23503', constraint: 'TermsAgreement_tvIdHash_fkey' });
+    await client.trial.create({ data: { tvIdHash: hash('y'), secretHash: hash('s'), platform: 'webos' } });
+    const BAD: ReadonlyArray<readonly [number, string | null, string]> = [
+      [1, 'privacy', 'TermsAgreement_kind'],
+      [2, '2026-12', 'TermsAgreement_version'],
+      [2, 'x2026-12-16', 'TermsAgreement_version'],
+      [3, 'de', 'TermsAgreement_lang'],
+      [4, 'sa', 'TermsAgreement_countries'],
+      [5, 'EGY', 'TermsAgreement_countries'],
+    ];
+    for (const [at, value, constraint] of BAD) expect(await refusal(ROW, good.map((one, n) => (n === at ? value : one))), String(value)).toStrictEqual({ code: '23514', constraint });
+    expect(await refusal(ROW, [...good])).toStrictEqual({});
+    expect(await refusal(ROW, [...good])).toStrictEqual({ code: '23505', constraint: 'TermsAgreement_pkey' });
+    expect(await refusal(ROW, [hash('y'), 'abroad', '2026-12-16', 'fr', null, null])).toStrictEqual({});
+    expect(await refusal(ROW, [hash('y'), 'terms', '2027-06-01', 'es', null, null])).toStrictEqual({});
+    expect(await client.termsAgreement.count({ where: { tvIdHash: hash('y') } })).toBe(3);
+    await client.trial.delete({ where: { tvIdHash: hash('y') } });
+    expect(await client.termsAgreement.count({ where: { tvIdHash: hash('y') } })).toBe(0);
+  });
+
+  it('keep the proof of an address’s yes in a known language only (legal task 12)', async () => {
+    const ROW = 'INSERT INTO "ConsentProof" ("emailHash", "lang", "confirmedAt", "stoppedAt") VALUES ($1, $2, now(), now())';
+    expect(await refusal(ROW, [hash('e'), 'de'])).toStrictEqual({ code: '23514', constraint: 'ConsentProof_lang' });
+    for (const lang of ['en', 'ar', 'fr', 'es']) expect(await refusal(ROW, [hash('e'), lang]), lang).toStrictEqual({});
+    await client.consentProof.deleteMany({});
+  });
+
+  it('keep the terms of a purchase as a day with its time, both or neither, and a state or province only in the US and Canada', async () => {
+    const row = (table: string): string =>
+      ({
+        WebOrder: `INSERT INTO "WebOrder" ("id", "kind", "codeHash", "termsVersion", "agreedAt", "country", "region") VALUES ('o${'7'.repeat(32)}', 'one', '${hash('7')}', $1, $2, $3, $4)`,
+        PaymentStart: `INSERT INTO "PaymentStart" ("householdId", "tvIdHash", "termsVersion", "agreedAt", "country", "region") VALUES ('${hash('7')}', '${hash('t')}', $1, $2, $3, $4)`,
+        Licence: `INSERT INTO "Licence" ("tvIdHash", "kind", "store", "receiptHash", "termsVersion", "agreedAt", "country", "region") VALUES ('${hash('t')}', 'one', 'fake', '${hash('7')}', $1, $2, $3, $4)`,
+      })[table]!;
+    const at = '2026-12-17 10:00:00';
+    for (const table of ['WebOrder', 'PaymentStart', 'Licence']) {
+      for (const bad of [
+        ['2026-12-16', null, 'US', 'CA'],
+        [null, at, 'US', 'CA'],
+        ['2026-12', at, 'US', 'CA'],
+      ])
+        expect(await refusal(row(table), bad), `${table} ${String(bad)}`).toStrictEqual({ code: '23514', constraint: `${table}_terms` });
+      for (const bad of [
+        [null, null, 'EG', 'C'],
+        [null, null, null, 'CA'],
+        [null, null, 'US', 'Cairo'],
+        [null, null, 'CA', 'on'],
+      ])
+        expect(await refusal(row(table), bad), `${table} ${String(bad)}`).toStrictEqual({ code: '23514', constraint: `${table}_region` });
+      expect(await refusal(row(table), ['2026-12-16', at, 'CA', 'ON']), table).toStrictEqual({});
+      await raw.query(`DELETE FROM "${table}" WHERE "termsVersion" = '2026-12-16'`);
+    }
   });
 
   it('keep a TV’s countries only as country codes, one row per country, gone with its TV (step 94c1)', async () => {
@@ -620,6 +833,18 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
     const moved = await client.licence.update({ where: { id: licence.id }, data: { householdId: hash('h'), tvIdHash: null } });
     expect(moved).toMatchObject({ householdId: hash('h'), tvIdHash: null });
     expect((await client.licence.findMany({ where: { voucherHash: hash('v') } })).map((row) => row.id)).toStrictEqual([licence.id]);
+  });
+
+  it('stop only a voucher’s licence, and end it only after its stop (terms 9.3, legal Task 13)', async () => {
+    await client.licence.create({ data: { tvIdHash: hash('u'), kind: 'home', store: 'voucher', receiptHash: hash('s1'), voucherHash: hash('v') } });
+    await client.licence.create({ data: { householdId: hash('h'), kind: 'home', store: 'fake', receiptHash: hash('s2') } });
+    const STOP = 'UPDATE "Licence" SET "stoppedAt" = $2, "stopEnds" = $3 WHERE "receiptHash" = $1';
+    const later = new Date(day.getTime() + 30 * 86_400_000);
+    expect(await refusal(STOP, [hash('s2'), day, null])).toStrictEqual({ code: '23514', constraint: 'Licence_stop' });
+    expect(await refusal(STOP, [hash('s1'), null, later])).toStrictEqual({ code: '23514', constraint: 'Licence_stop' });
+    expect(await refusal(STOP, [hash('s1'), day, day])).toStrictEqual({ code: '23514', constraint: 'Licence_stop' });
+    expect(await refusal(STOP, [hash('s1'), day, null])).toStrictEqual({});
+    expect(await refusal(STOP, [hash('s1'), day, later])).toStrictEqual({});
   });
 
   it('refuse a licence with no owner, or with two', async () => {

@@ -16,6 +16,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import { misfits } from './text-fit';
+import { agreeAndPay, answerShare } from './tv-answers';
 
 /**
  * RELAY step 78w4b2b: "Buy on your phone" with the switch on, against the e2e config server. Its
@@ -32,6 +33,9 @@ import { misfits } from './text-fit';
  *   page. The licence paid on the
  *   phone (a Home): the QR screen goes by itself, the code the create made, then the page's
  *   licence with no end and thanks. Nothing posted to the purchase route.
+ * - **The payment start refused** (en): a country where Lablo isn't offered, then a server that can't
+ *   answer: no QR, the line says nothing was paid and why, no check follows; the server's yes
+ *   shows the QR.
  * - **The switch off** (a rule that says off; no rule at all is licence-buy.spec.ts's config):
  *   today's Buy screen, "I have a voucher" and Close.
  */
@@ -57,6 +61,7 @@ test.afterAll(async () => {
 test.afterEach(() => {
   config.licence.next = null;
   config.licence.household = null;
+  config.licence.payment = null;
   config.licence.households.clear();
   config.licence.tvLicences.clear();
   // (Tests in one worker share the stand-in: each reads its own requests.)
@@ -131,6 +136,11 @@ for (const { locale, tag } of [
       const before = checks();
       await remote.go('DOWN', 'licence-buy/actions/0');
       await remote.press('OK');
+      // Its box first (legal Task 10): "Buy on your phone" as the choice, "I agree and pay on my phone"; nothing sent before it.
+      await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-phase', 'agree');
+      expect(await text(page, 'licence-buy-choice')).toBe(words['licence.phone']);
+      expect(creates()).toEqual([]);
+      await agreeAndPay(remote, words['licence.agreePhone']);
       await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-phone/actions/0');
       id = household();
       link = `${config.origin}/buy?h=${id}&lang=${tag}`;
@@ -159,7 +169,9 @@ for (const { locale, tag } of [
     });
 
     await test.step('OK again: the create run again, for the same household, and the same page; the licence paid on the phone: the QR screen goes by itself, the code the create made', async () => {
-      await remote.go('OK', 'licence-phone/actions/0');
+      await remote.press('OK');
+      await agreeAndPay(remote, words['licence.agreePhone']);
+      await remote.expectFocus('licence-phone/actions/0', 30_000);
       await expect(phone).toHaveAttribute('data-link', link);
       expect(creates()).toEqual([200, 200]);
       expect(config.licence.requests.filter((r) => r.path === LICENCE_HOUSEHOLD_PATH).map((r) => (r.body as Record<string, unknown>).householdId)).toEqual([id, id]);
@@ -174,6 +186,7 @@ for (const { locale, tag } of [
 
     await test.step('"Done": the page says licensed with no end, and thanks', async () => {
       await remote.press('OK');
+      await answerShare(remote, false, next);
       await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
       expect(await text(page, 'licence-heading')).toBe(words['licence.home']);
       expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
@@ -187,6 +200,43 @@ for (const { locale, tag } of [
     expect(errors).toEqual([]);
   });
 }
+
+test('the payment start refused: no QR, nothing paid, and why; the server\'s yes shows it (en-US)', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  serveWeb(true);
+  await onTrial(page, remote, 'en-US');
+  await openBuy(remote, 'RIGHT');
+  await remote.go('DOWN', 'licence-buy/actions/0');
+  config.licence.household = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
+  config.licence.next = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
+  const buy = page.getByTestId('licence-buy');
+  for (const [answer, notice, line] of [
+    [{ status: 403, error: 'not_offered' }, 'not-offered', ENGLISH['licence.buyNotOffered']],
+    [{ status: 503, error: 'down' }, 'no-answer', ENGLISH['licence.buyNoAnswer']],
+  ] as const) {
+    await test.step(`${answer.status}: ${notice}`, async () => {
+      config.licence.payment = answer;
+      await remote.press('OK');
+      await agreeAndPay(remote, ENGLISH['licence.agreePhone']);
+      await expect(buy).toHaveAttribute('data-notice', notice, { timeout: 30_000 });
+      await expect(buy).toHaveAttribute('data-phase', 'ready');
+      expect(await text(page, 'licence-buy-notice')).toBe(line);
+      await remote.expectFocus('licence-buy/actions/0');
+      await expect(page.getByTestId('licence-phone')).toHaveCount(0);
+      expect(await misfits(page)).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `licence-phone-en-${notice}.png`) });
+    });
+  }
+  config.licence.payment = null;
+  await remote.press('OK');
+  await agreeAndPay(remote);
+  await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-phone/actions/0');
+  await expect(page.getByTestId('pair-qr')).toBeVisible();
+  // (The two refusals, as the browser logs them.)
+  expect(errors.filter((e) => !/status of (403|503)/.test(e))).toEqual([]);
+});
 
 test('the switch off: a rule that says off leaves today\'s Buy screen, "I have a voucher" and Close (en-US)', async ({ page }) => {
   test.setTimeout(120_000);

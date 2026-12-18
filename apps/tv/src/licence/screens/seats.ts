@@ -60,7 +60,7 @@ export const JOIN_FIELD = 'licence-join-code';
 /** The join screen's state: the field and its button, or a join running. */
 export type JoinPhase = 'typing' | 'joining';
 /** Why a join didn't work. */
-export type JoinNotice = 'unknown' | 'full' | 'elsewhere' | 'failed';
+export type JoinNotice = 'unknown' | 'replaced' | 'full' | 'elsewhere' | 'failed';
 /** The join's buttons: "Add this TV", "See the TVs" when the code is full, a plain "Close" (T11). */
 export type JoinAction = 'join' | 'see' | 'close';
 /** Your TVs: loading, the list, or a failure. */
@@ -73,7 +73,7 @@ export type TvsAction = 'retry' | 'add' | 'close';
  * `none`), `gone` (the server no longer knows this TV in the household), `newer` (sections of a
  * newer format: "Update Lablo…"), or the last run's own state.
  */
-export type SyncLine = 'off' | 'syncing' | 'waiting' | 'gone' | 'newer' | 'synced' | 'too-large' | 'failed';
+export type SyncLine = 'off' | 'not-offered' | 'syncing' | 'waiting' | 'gone' | 'newer' | 'synced' | 'too-large' | 'failed';
 /** The sync row as drawn: its line and, for `synced`, the whole minutes since that answer came. */
 export interface SyncRow {
   readonly line: SyncLine;
@@ -147,6 +147,8 @@ export interface Seats {
   readonly tvs: TvsScreen;
   /** "Add a TV" (step 73b2b2; `null` without a host that links). */
   readonly add: AddTvScreen | null;
+  /** Keeps this TV's answer to the sync, as the sync row's switch does: the row follows it (nothing without a host that syncs). */
+  turnSync(on: boolean): void;
 }
 
 /** The join's buttons for `notice`. */
@@ -165,9 +167,11 @@ export function tvsActions(state: TvsState, adds = false): TvsAction[] {
 /**
  * The sync row's line for the schedule's last answer (`null`: none since the app started) and the
  * switch just turned over (`wanted`, `null`: no run of the switch's waiting for its answer).
+ * `notOffered`: Lablo isn't offered in this TV's country, so a sync that is on sends nothing.
  */
-export function syncLine(last: SyncRunResult | null, wanted: boolean | null): SyncLine {
-  if (wanted === false) return 'off';
+export function syncLine(last: SyncRunResult | null, wanted: boolean | null, notOffered = false): SyncLine {
+  if (wanted === false || (wanted === null && last !== null && last.state === 'off')) return 'off';
+  if (notOffered) return 'not-offered';
   if (wanted === true) return 'syncing';
   if (last === null || last.state === 'none') return 'waiting';
   if (last.state === 'off' || last.state === 'gone') return last.state;
@@ -183,7 +187,7 @@ export function syncMinutes(at: number, now: number): number {
 export function joinNotice(result: LicenceResult | null, seated: boolean): JoinNotice | null {
   if (result === null) return 'failed';
   if (result.failure === null) return null;
-  if (result.failure === 'unknown') return 'unknown';
+  if (result.failure === 'unknown' || result.failure === 'replaced') return result.failure;
   if (result.failure === 'conflict') return seated ? 'elsewhere' : 'full';
   return 'failed';
 }
@@ -231,6 +235,7 @@ export function createSeats(options: SeatsOptions): Seats {
   const now = options.now ?? Date.now;
   const timers = options.timers ?? REAL_TIMERS;
   const syncs = signal(false);
+  const notOffered = (): boolean => host.notOffered?.value === true;
   /** The switch as last turned over, until its run's answer (`null`: the answer's own). */
   const wanted = signal<boolean | null>(null);
   /** Answers still to come before the switch's run's: the run in progress when it was turned. */
@@ -242,14 +247,14 @@ export function createSeats(options: SeatsOptions): Seats {
     else wanted.value = null;
   });
   const syncRow = computed<SyncRow | null>(() =>
-    sync === null || !syncs.value ? null : { line: syncLine(sync.last.value, wanted.value), minutes: syncMinutes(sync.at.value, clock.value) },
+    sync === null || !syncs.value ? null : { line: syncLine(sync.last.value, wanted.value, notOffered()), minutes: syncMinutes(sync.at.value, clock.value) },
   );
-  const turnSync = (): void => {
-    const on = syncLine(sync!.last.peek(), wanted.peek()) === 'off';
+  const turnSync = (on: boolean): void => {
+    if (sync === null) return;
     // `keep` runs at once when no run is in progress, else right after it: that one answers first.
-    skip = sync!.idle() ? 0 : 1;
+    skip = sync.idle() ? 0 : 1;
     wanted.value = on;
-    sync!.keep(on);
+    sync.keep(on);
   };
   /** Draws the row's minutes again while `shown` is open (one list at a time: a closed one's tick ends). */
   const tick = (shown: Screen): void => {
@@ -391,7 +396,7 @@ export function createSeats(options: SeatsOptions): Seats {
           return;
         }
         if (focus.zone === 'sync') {
-          turnSync();
+          turnSync(syncLine(sync!.last.peek(), wanted.peek()) === 'off');
           return;
         }
         const action = tvsActions(state.peek(), adds.peek())[focus.index];
@@ -452,12 +457,13 @@ export function createSeats(options: SeatsOptions): Seats {
   const answered = (result: LicenceResult | null): void => {
     const found = joinNotice(result, (licence.view.peek()?.seats ?? 0) > 0);
     if (found === null) {
-      options.joined();
       batch(() => {
         text.value = '';
         phase.value = 'typing';
       });
       if (form !== null && nav.top === form) nav.pop();
+      // (After the screen left: what joins next may ask over what was under it.)
+      options.joined();
       return;
     }
     batch(() => {
@@ -466,7 +472,7 @@ export function createSeats(options: SeatsOptions): Seats {
     });
     refresh();
     if (form === null || nav.top !== form) return;
-    if (found === 'unknown') form.focus('field', 0);
+    if (found === 'unknown' || found === 'replaced') form.focus('field', 0);
     else form.focus('actions', found === 'full' ? 1 : 0);
   };
 
@@ -538,5 +544,5 @@ export function createSeats(options: SeatsOptions): Seats {
     },
   };
 
-  return { join, tvs, add };
+  return { join, tvs, add, turnSync };
 }

@@ -17,6 +17,7 @@ import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow } from './settings-rows';
+import { answerShare } from './tv-answers';
 
 /**
  * RELAY step 73b2b2: Your TVs › "Add a TV", in English and Arabic, against the e2e config server
@@ -134,7 +135,8 @@ for (const { locale, tag } of [
       await remote.go('OK', 'licence-join/field/0');
       await typeIn(remote, page.getByTestId('licence-join-screen'), 'licence-join', 'licence-join-code', KNOWN);
       await remote.press('OK');
-      await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
+      await answerShare(remote, false, next);
+      await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
       expect(await licence(page)).toMatchObject({ seats: 2, household: true });
     });
 

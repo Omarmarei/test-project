@@ -456,7 +456,8 @@ describe('voucher batches (step 94d2)', () => {
     expect(await client.voucher.count({ where: { batchId: made.batchId, closedAt: { not: null } } })).toBe(0);
     clock += DAY;
     expect(await client.$transaction((tx) => closeBatchIn(tx, made.batchId, clock, { batches: 1, vouchers: 2 }))).toStrictEqual({ batches: 1, vouchers: 2 });
-    for (const code of [full, half, unused]) expect(await redeem(newTv(), code, lockOn()), code).toMatchObject({ status: 409 });
+    // A closed batch's code says `stopped` (terms 9.3), still a 409 for an older app; a TV that holds its licence keeps it.
+    for (const code of [full, half, unused]) expect(await redeem(newTv(), code, lockOn()), code).toStrictEqual({ status: 409, body: { error: 'stopped' } });
     const rows = await client.voucher.findMany({ where: { batchId: made.batchId }, orderBy: { index: 'asc' }, select: { uses: true, closedAt: true } });
     expect(rows).toStrictEqual([{ uses: 2, closedAt: null }, { uses: 2, closedAt: new Date(clock) }, { uses: 2, closedAt: new Date(clock) }]);
     expect(await client.licence.count({ where: { refundedAt: null } })).toBe(3);
@@ -471,7 +472,7 @@ describe('voucher batches (step 94d2)', () => {
     const tv = newTv();
     expect((await redeem(tv, first, lockOn())).status).toBe(200);
     expect(await batchDesk(client, made.batchId)).toMatchObject({ name: 'Launch week', counts: { unused: 2, redeemed: 1, closed: 0, refunded: 0, failedTries: 0 } });
-    expect((await redeem(newTv(), first, lockOn())).status).toBe(409);
+    expect(await redeem(newTv(), first, lockOn())).toStrictEqual({ status: 409, body: { error: 'conflict' } });
     expect((await batchDesk(client, made.batchId))?.counts).toStrictEqual({ unused: 2, redeemed: 1, closed: 0, refunded: 0, failedTries: 1 });
     const [licence] = await client.licence.findMany({ where: { voucherHash: voucherHash(first) } });
     clock += DAY;
@@ -487,6 +488,9 @@ describe('voucher batches (step 94d2)', () => {
     ]);
     expect(codes[0]?.redeems).toStrictEqual([{ licenceId: licence!.id, at: new Date(T0), householdId: null, tvIdHash: licence!.tvIdHash, refundedAt: new Date(clock) }]);
     expect(codes.map((code) => code.codeHash)).toStrictEqual([first, second, third].map(voucherHash));
+    // The closed code says `stopped` (terms 9.3), not `used`; the batch's open code still redeems.
+    expect(await redeem(newTv(), third, lockOn())).toStrictEqual({ status: 409, body: { error: 'stopped' } });
+    expect((await redeem(newTv(), second, lockOn())).status).toBe(200);
     expect(await batchDesk(client, 'n'.repeat(22))).toBeNull();
   });
 
@@ -654,7 +658,8 @@ describe('refund', () => {
     expect(await run(['refund', '--voucher', code!, '--yes'])).toStrictEqual({ status: 0, lines: [...lines, 'Refunded 2 licences and closed the voucher. The TVs lock at their next check.'], errors: [], asked: [] });
     expect(await client.licence.findMany({ orderBy: { id: 'asc' }, select: { refundedAt: true } })).toStrictEqual([{ refundedAt: new Date(clock) }, { refundedAt: new Date(clock) }]);
     expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(code!) }, select: { uses: true, maxUses: true } })).toStrictEqual({ uses: 5, maxUses: 5 });
-    expect(await redeem(newTv(), code!)).toStrictEqual({ status: 409, body: { error: 'conflict' } });
+    // Closed: `stopped` (terms 9.3), a 409 that an older app reads as used up.
+    expect(await redeem(newTv(), code!)).toStrictEqual({ status: 409, body: { error: 'stopped' } });
     expect(tokenDoc(await check(tvs[0]!))).toMatchObject({ state: 'exempt' });
     expect(tokenDoc(await check(loose))).toMatchObject({ state: 'exempt' });
   });
@@ -689,7 +694,8 @@ describe('refund', () => {
     const [code] = codesOf(await run(['voucher', '--kind', 'lock', '--uses', '3', '--yes']));
     const done = await run(['refund', '--voucher', code!, '--yes']);
     expect(done.lines).toStrictEqual([DB_LINE, `voucher: lock, uses 0 of 3, made ${iso(T0)}`, 'licences: 0', 'Refunded 0 licences and closed the voucher.']);
-    expect(await redeem(newTv(), code!)).toStrictEqual({ status: 409, body: { error: 'conflict' } });
+    // A closed lock voucher says `stopped` too.
+    expect(await redeem(newTv(), code!)).toStrictEqual({ status: 409, body: { error: 'stopped' } });
     expect(await run(['refund', '--voucher', '7K3M9QZT2W4X'])).toStrictEqual({ status: 1, lines: [DB_LINE], errors: ['No such voucher.'], asked: [] });
   });
 });

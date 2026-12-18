@@ -65,14 +65,31 @@ const DESK_GRANTS = [
   // ended (`endsAt` alone); nothing deletes one.
   ...['id', 'en', 'ar', 'fr', 'es', 'startsAt', 'endsAt', 'createdAt'].map((column) => `SiteNotice.${column} INSERT`),
   'SiteNotice.endsAt UPDATE',
+  // `20261222100000_after_payment`: licences moved to another household.
+  'Licence.householdId UPDATE',
+  'Licence.tvIdHash UPDATE',
+  'Household.movedTo UPDATE',
+  // `20261225100000_tv_erase` (legal run Task 11): the household erase clears its TVs' records.
+  'TvCountry DELETE',
+  ...['country', 'storeCountry', 'lastAppVersion', 'lastCheckAt', 'vpnSeenAt', 'failedCodes', 'failedTryAt'].map((column) => `Trial.${column} UPDATE`),
+  // `20261227100000_takedown_events` (legal run Task 13): a notice's new columns and its events on
+  // INSERT, nothing edits or deletes them; the reason beside a block and a freeze.
+  ...['about', 'source', 'facts', 'known', 'named'].map((column) => `Takedown.${column} INSERT`),
+  ...['id', 'takedownId', 'kind', 'at', 'by', 'reason', 'action', 'ruleId', 'createdAt'].map((column) => `TakedownEvent.${column} INSERT`),
+  'Trial.blockedWhy UPDATE',
+  'Household.frozenWhy UPDATE',
+  // `20261228100000_licence_stop` (terms 9.3): a stopped code's licences; the site writes their end.
+  'Licence.stoppedAt UPDATE',
+  // `20261229100000_licence_warn` (terms 20.3): a warning on a TV or a household, both columns.
+  ...['Trial', 'Household'].flatMap((table) => [`${table}.warnWhy UPDATE`, `${table}.warnUntil UPDATE`]),
 ].sort();
 /** The tables `lablo_admin` may delete rows from. */
-const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'PaymentStart', 'Seat', 'Subscriber', 'SyncSlot'];
+const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'PaymentStart', 'Seat', 'Subscriber', 'SyncSlot', 'TvCountry'];
 /**
  * The tables it may insert into, on some columns only: `INSERT … DEFAULT VALUES` names no column,
  * so Postgres lets it through on any column's grant, and the row's NOT NULL key refuses it (23502).
  */
-const DESK_INSERTS = ['Voucher', 'VoucherBatch', 'PriceBook', 'PriceCountry', 'PriceFloor', 'PortalTask', 'ConfigRelease', 'Takedown', 'SiteNotice'];
+const DESK_INSERTS = ['Voucher', 'VoucherBatch', 'PriceBook', 'PriceCountry', 'PriceFloor', 'PortalTask', 'ConfigRelease', 'Takedown', 'TakedownEvent', 'SiteNotice'];
 let raw: pg.Client;
 
 beforeAll(async () => {
@@ -193,7 +210,7 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
     ['deleting sync slots', 'DELETE FROM "SyncSlot" WHERE false', 'UPDATE "SyncSlot" SET "rev" = "rev" WHERE false'],
     ['deleting reminders', 'DELETE FROM "BuyerReminder" WHERE false', 'UPDATE "BuyerReminder" SET "stage" = "stage" WHERE false'],
     ['deleting payment starts', 'DELETE FROM "PaymentStart" WHERE false', 'UPDATE "PaymentStart" SET "createdAt" = "createdAt" WHERE false'],
-    ['deleting licences', 'DELETE FROM "Licence" WHERE false', 'UPDATE "Licence" SET "householdId" = "householdId" WHERE false'],
+    ['deleting licences', 'DELETE FROM "Licence" WHERE false', 'UPDATE "Licence" SET "voucherHash" = "voucherHash" WHERE false'],
     ['deleting households', 'DELETE FROM "Household" WHERE false', 'UPDATE "Household" SET "syncFloor" = "syncFloor" WHERE false'],
     ['deleting subscribers', 'DELETE FROM "Subscriber" WHERE false', 'UPDATE "Subscriber" SET "confirmedAt" = "confirmedAt" WHERE false'],
   ])('94b4 grants %s, and nothing beside it', async (_what, granted, beside) => {
@@ -205,12 +222,13 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
     ['a TV’s block', 'UPDATE "Trial" SET "blockedAt" = now() WHERE false', 'UPDATE "Trial" SET "lockCountry" = "lockCountry" WHERE false'],
     ['the lock on a TV row', 'SELECT "tvIdHash" FROM "Trial" WHERE false FOR UPDATE', 'SELECT "tvIdHash" FROM "TvCountry" WHERE false FOR UPDATE'],
     ['a household’s freeze', 'UPDATE "Household" SET "frozenAt" = now() WHERE false', 'UPDATE "Household" SET "refusedJoins" = 0 WHERE false'],
-    ['nothing on what a check records', 'SELECT "country" FROM "TvCountry" WHERE false', 'UPDATE "Trial" SET "country" = "country", "vpnSeenAt" = "vpnSeenAt" WHERE false'],
+    ['nothing on what a check records', 'SELECT "country" FROM "TvCountry" WHERE false', 'UPDATE "TvCountry" SET "checks" = "checks" WHERE false'],
     [
       'a new voucher’s failed tries, as Prisma writes them, and no later change to them',
       `INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses", "createdAt", "failedTries") SELECT 'x', 'one', 1, 0, now(), 0 WHERE false`,
       'UPDATE "Voucher" SET "failedTries" = "failedTries" + 1 WHERE false',
     ],
+    ['nothing on what a TV agreed to', 'SELECT "version" FROM "TermsAgreement" WHERE false', 'UPDATE "TermsAgreement" SET "lang" = "lang" WHERE false'],
   ])('94c1 grants %s, and nothing beside it', async (_what, granted, beside) => {
     expect(await asAdmin(granted)).toBeNull();
     expect(await asAdmin(beside)).toBe('42501');
@@ -220,6 +238,18 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
     ['an erased payment issue’s owners', 'UPDATE "PaymentIssue" SET "householdId" = NULL, "tvIdHash" = NULL WHERE false', 'UPDATE "PaymentIssue" SET "refHash" = "refHash" WHERE false'],
     ['reading payment issues, and no new or deleted one', 'SELECT "kind", "store", "at" FROM "PaymentIssue" WHERE false', 'DELETE FROM "PaymentIssue" WHERE false'],
   ])('94c3a grants %s, and nothing beside it', async (_what, granted, beside) => {
+    expect(await asAdmin(granted)).toBeNull();
+    expect(await asAdmin(beside)).toBe('42501');
+  });
+
+  it.each([
+    ['deleting a TV’s countries', 'DELETE FROM "TvCountry" WHERE false', `INSERT INTO "TvCountry" ("tvIdHash", "country") SELECT 'x', 'EG' WHERE false`],
+    [
+      'clearing a TV’s records, and nothing that keeps its trial from starting again',
+      'UPDATE "Trial" SET "country" = NULL, "storeCountry" = NULL, "lastAppVersion" = NULL, "lastCheckAt" = NULL, "vpnSeenAt" = NULL, "failedCodes" = 0, "failedTryAt" = NULL WHERE false',
+      'UPDATE "Trial" SET "lockFrom" = NULL, "lockCountry" = NULL WHERE false',
+    ],
+  ])('the legal run’s Task 11 grants %s, and nothing beside it', async (_what, granted, beside) => {
     expect(await asAdmin(granted)).toBeNull();
     expect(await asAdmin(beside)).toBe('42501');
   });
@@ -306,6 +336,28 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
 
   it.each([
     [
+      'a notice with what it is about, as Prisma writes it',
+      `INSERT INTO "Takedown" ("id", "host", "requester", "reference", "receivedOn", "action", "ruleId", "createdAt", "about", "named", "source", "facts", "known") SELECT 't', NULL, 'r', 'f', current_date, 'pending', NULL, now(), 'seller', 'n', 'finding', 'x', true WHERE false`,
+      'UPDATE "Takedown" SET "known" = true WHERE false',
+    ],
+    [
+      'a notice’s event, as Prisma writes it',
+      `INSERT INTO "TakedownEvent" ("id", "takedownId", "kind", "at", "by", "reason", "action", "ruleId", "createdAt") SELECT 'e', 't', 'live', now(), 'b', NULL, NULL, NULL, now() WHERE false`,
+      'UPDATE "TakedownEvent" SET "reason" = "reason" WHERE false',
+    ],
+    ['an event read, and no delete', 'SELECT "kind", "by", "reason" FROM "TakedownEvent" WHERE false', 'DELETE FROM "TakedownEvent" WHERE false'],
+    ['the reason beside a block', 'UPDATE "Trial" SET "blockedAt" = now(), "blockedWhy" = \'misuse\' WHERE false', 'UPDATE "Trial" SET "noTrial" = true WHERE false'],
+    ['the reason beside a freeze', 'UPDATE "Household" SET "frozenAt" = now(), "frozenWhy" = \'order\' WHERE false', 'UPDATE "Household" SET "authHash" = "authHash" WHERE false'],
+    ['a stopped code’s licences, never their end', 'UPDATE "Licence" SET "stoppedAt" = now() WHERE false', 'UPDATE "Licence" SET "stopEnds" = now() WHERE false'],
+    ['a warning on a TV', 'UPDATE "Trial" SET "warnWhy" = \'misuse\', "warnUntil" = now() WHERE false', 'UPDATE "Trial" SET "secretHash" = "secretHash" WHERE false'],
+    ['a warning on a household', 'UPDATE "Household" SET "warnWhy" = NULL, "warnUntil" = NULL WHERE false', 'UPDATE "Household" SET "createdAt" = now() WHERE false'],
+  ])('legal Task 13 grants %s, and nothing beside it', async (_what, granted, beside) => {
+    expect(await asAdmin(granted)).toBeNull();
+    expect(await asAdmin(beside)).toBe('42501');
+  });
+
+  it.each([
+    [
       'a notice set, as Prisma writes it',
       `INSERT INTO "SiteNotice" ("id", "en", "ar", "fr", "es", "startsAt", "endsAt", "createdAt") SELECT 'n', 'e', NULL, NULL, NULL, now(), NULL, now() WHERE false`,
       'UPDATE "SiteNotice" SET "en" = "en" WHERE false',
@@ -313,6 +365,15 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
     ['a notice ended, and no delete', 'UPDATE "SiteNotice" SET "endsAt" = now() WHERE false', 'DELETE FROM "SiteNotice" WHERE false'],
     ['the advisory lock its writes take, and no start moved', 'SELECT pg_advisory_xact_lock(94803::bigint)', 'UPDATE "SiteNotice" SET "startsAt" = now() WHERE false'],
   ])('94h3 grants %s, and nothing beside it', async (_what, granted, beside) => {
+    expect(await asAdmin(granted)).toBeNull();
+    expect(await asAdmin(beside)).toBe('42501');
+  });
+
+  it.each([
+    ['a licence’s new owner', 'UPDATE "Licence" SET "householdId" = "householdId", "tvIdHash" = NULL WHERE false', 'UPDATE "Licence" SET "coveredTvIdHash" = NULL WHERE false'],
+    ['where a household’s licences went', 'UPDATE "Household" SET "movedTo" = NULL WHERE false', 'UPDATE "Household" SET "id" = "id" WHERE false'],
+    ['reading an issue’s price, and no change to it', 'SELECT "amount", "currency" FROM "PaymentIssue" WHERE false', 'UPDATE "PaymentIssue" SET "amount" = NULL, "currency" = NULL WHERE false'],
+  ])('the move grants %s, and nothing beside it', async (_what, granted, beside) => {
     expect(await asAdmin(granted)).toBeNull();
     expect(await asAdmin(beside)).toBe('42501');
   });

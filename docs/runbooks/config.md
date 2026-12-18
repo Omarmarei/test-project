@@ -21,7 +21,7 @@ Built in RELAY step 30a: the files, `pnpm sign-config` (`tools/sign-config`), th
 Both config files are committed, so git history is the audit trail. `pnpm test` fails when
 `config.signed.json` isn't `config.json` signed by a trusted key (`tools/sign-config/test/committed.test.ts`).
 
-**The licence block** (RELAY step 72a): the committed config has `licence` with no rule (the lock off on every TV), a 42-day trial and 7 days' grace. **Since step 34 its only `tokenKeys` entry is `LABLO_LICENCE_KEY`'s public key** (Omar's lablo-licence-1, `bnD_KQ…`; until then it was the dev licence key): `sign --key` refuses the dev licence key, and a server refuses a key the block doesn't list, **except the dev key outside Vercel** (`licenceSetupFrom`), so `pnpm web:dev` and e2e:web's `next start` still sign with the dev key. Their TVs verify those tokens only under a config that lists the dev key: the e2e's own (`lockingLicence`, `webEveryTv`, served through the front or the config server); under the committed config a dev token is dropped and the TV goes on as `exempt` (no rule).
+**The licence block** (RELAY step 72a): the committed config has `licence` with no rule (the lock off on every TV; one that hasn't reached our server for the trial's days still locks itself until it does, ADR-016 step 98b2), a 42-day trial and 7 days' grace. **Since step 34 its only `tokenKeys` entry is `LABLO_LICENCE_KEY`'s public key** (Omar's lablo-licence-1, `bnD_KQ…`; until then it was the dev licence key): `sign --key` refuses the dev licence key, and a server refuses a key the block doesn't list, **except the dev key outside Vercel** (`licenceSetupFrom`), so `pnpm web:dev` and e2e:web's `next start` still sign with the dev key. Their TVs verify those tokens only under a config that lists the dev key: the e2e's own (`lockingLicence`, `webEveryTv`, served through the front or the config server); under the committed config a dev token is dropped and the TV goes on as `exempt` (no rule).
 
 **The LG's lock rule** (RELAY step 75a1; Omar's decision 3): add it only once LG has answered the ticket (`Lablo-docs/store/payments-questions.md`) and Paymentwall's project is live with `REVENUE_PAYMENT` in its custom pingback parameters (web.md, "Paymentwall"). Until then no rule names `webos`, so every LG is `exempt`. The rule, first in `rules` (the first that matches decides), with the countries LG and Paymentwall cover:
 
@@ -39,7 +39,21 @@ Both config files are committed, so git history is the audit trail. `pnpm test` 
 "web": [{ "id": "lg-gcc", "match": { "platform": "webos", "countries": ["AE", "SA"] }, "on": true }, { "id": "rest", "match": {}, "on": false }]
 ```
 
-`verify` prints "The website's QR: 2 rules (1 that shows it)." (or "no rules, so no TV shows it"). `sign` refuses a `web` rule id used twice and a `web` rule after one that matches every TV, as for `rules`. The server doesn't read `web`: it sells wherever `LABLO_WEB_PRICES` is set (runbook web.md).
+`verify` prints "The website's QR: 2 rules (1 that shows it)." (or "no rules, so no TV shows it"). `sign` refuses a `web` rule id used twice and a `web` rule after one that matches every TV, as for `rules`. The server doesn't read `web`: it sells wherever a country has a price and Lablo is offered (runbook web.md).
+
+**Where Lablo is offered:** `offer`, the open countries as ISO 3166-1 codes (1 to 249, each once):
+
+```json
+"offer": { "countries": ["AE", "EG", "SA", "US"] }
+```
+
+No list, or a country not known, counts as offered (`offeredIn` in `packages/protocol/src/rules.ts`). In a country off the list:
+
+- **The server** (`not_offered`, 403) refuses a website order, a payment start, Samsung's product list and the first check of a TV it doesn't know. It never refuses what was paid before: the pingbacks, a redeem and a known TV's check don't read the list.
+- **A new TV** whose own store is there stops at setup after the language. The TV reads its store's country at each start and each licence check (`apps/tv/src/data/offered.ts`).
+- **A TV set up before** goes on playing, with its licence. It sends no usage report, backup or sync, and those three rows say why; a "no" to the backup still deletes our copy.
+
+`sign --key` refuses a config without `offer`, the committed one and an emergency block's included, and `release:check` names it. The committed `config.json` has none until the owner's list exists, so list the countries before the next production signature. Each of them also needs its own prices (admin.md, "Prices"). On the desktop, `pnpm dev` with `?store-country=SA` gives the TV's store country.
 
 **The dev rule lives in the tests, not here** (RELAY step 78w4b2b): the committed `config.json` has no `web` list, so it stays safe to sign with the production key at step 34. The e2e's own configs turn the QR on (`webEveryTv` in `tools/engines/src/licence-stand-in.ts`, signed with the dev key by the e2e config server and the API front). So the desktop app (`pnpm dev`) shows no "Buy on your phone"; to see it, run `pnpm exec playwright test e2e/licence-phone.spec.ts --headed --workers=1` (about 1 min), or the phone's side against the real API: `pnpm build:web`, then `pnpm exec playwright test -c playwright.web.config.ts --project=tv e2e/licence-phone-api.spec.ts --headed --workers=1`.
 
@@ -56,7 +70,8 @@ Both config files are committed, so git history is the audit trail. `pnpm test` 
 | `pnpm sign-config block <host>...` | Adds the hosts' hashes to `config.json`'s blocklist (sorted, no duplicates). |
 | `pnpm sign-config unblock <host>...` | Takes them out. |
 
-`sign` refuses a doc the schema (`configDocSchema` in `@lablo/protocol`) refuses, a field the
+`sign` refuses a doc the schema (`configDocSchema` in `@lablo/protocol`) refuses, a production
+doc without `offer` ("Where Lablo is offered" above), a field the
 schema doesn't know (a typo would otherwise be silently dropped), dates already in `config.json`,
 and a blocklist that isn't sorted and unique.
 
@@ -107,7 +122,9 @@ config is a normal change: sign, verify, commit.
 - **`blocklist`:** `hashes` are `b64url(SHA-256(salt + host))` of the blocked hosts; the TV hashes a
   source's host and each parent domain, so blocking `example.com` blocks `tv.example.com` too. The
   doc never names a domain. **Keep the plain list of blocked hosts offline** (with the orders behind
-  them): the repo has only hashes, so the list can't be rebuilt from it. **Never change the salt**:
+  them): the repo has only hashes, so the list can't be rebuilt from it. The panel's takedown
+  register keeps the host each notice names in the main database (only the panel reads it:
+  [admin.md](admin.md), "Takedowns"), which is the record of why a host is blocked. **Never change the salt**:
   every hash would have to be made again from that plain list.
 - **Hosts** (`blocklistHost`): lowercase ASCII, one trailing dot dropped, `[...]` around an IPv6
   address; a port, path or login is refused. Give a non-ASCII name in its `xn--` (punycode) form.
@@ -344,6 +361,24 @@ stops plays and adds, and `disable-playback` also stops adds.
   - **Not covered:** on LG (webOS) and the desktop the TV follows a stream's redirects itself, so
     only the stream's own link is checked; an HLS stream's playlists and segments on other
     servers; a movie's subtitle files.
+  - **To measure on the LG** (legal Task 13 step 3; at the next TV session, docs/runbooks/tv-session.md):
+    whether the app can see where a stream's redirect lands before it plays: play a mock stream
+    that redirects (`pnpm mock`, a stream link with `?mock_fault=redirect:hops=1,host=<a second
+    name>`, docs/runbooks/mock-provider.md) and record what `<video>.currentSrc`,
+    the media events and a `fetch(url, { method: 'HEAD', redirect: 'manual' })` from the app
+    show. Write the result here: "seen, by …" (then the check can cover it, as Tizen's probe
+    does) or "not seen" (it stays not covered). Not measured yet.
+- **How often the TV reads the config, and what more often would cost** (legal Task 13 step 3;
+  worked out, nothing changed): each read is one `GET /v1/config`, one function call on Vercel
+  and one answer of about the signed file's size (the committed `config/config.signed.json` is
+  611 bytes; a doc with a long blocklist or kill list grows by its lines). Per 10,000 TVs that
+  run all day: every 6 hours (today) is 40,000 calls a day, about 1.2 million a month; every
+  hour, 240,000 a day, about 7.2 million a month; every 15 minutes, 960,000 a day, about
+  29 million a month. Bytes stay small (7.2 million × 1 KB is about 7 GB a month); the calls
+  are what count against the plan, so read the Vercel plan's included function calls and
+  their price per million on the Usage page before changing the 6 hours. A TV that starts
+  reads the config at once in any case, so a new block reaches most TVs at their next start;
+  a TV playing for hours waits up to 6 hours today.
 - **The connection speed** (step 64b): with `speedTest` in the doc, Settings › "Check the
   connection" has a "Connection speed" line after the internet's, and lists one source fewer.
   Once the providers' servers have answered, the TV downloads the file for up to 8 s

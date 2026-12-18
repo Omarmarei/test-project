@@ -22,6 +22,7 @@ import { arabicLegal } from '../packages/protocol/src/legal-ar';
 import { englishLegal } from '../packages/protocol/src/legal-en';
 import { spanishLegal } from '../packages/protocol/src/legal-es';
 import { frenchLegal } from '../packages/protocol/src/legal-fr';
+import { fromLanguage, toSourceRow } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, goSettingsRow, toSettingsRow } from './settings-rows';
 
@@ -260,9 +261,12 @@ for (const platform of ['tizen', 'webos'] as const) {
     await expect(root).toHaveAttribute('data-ready', 'true');
     await expect(page.locator('#boot-error')).toBeHidden();
     await expect(root).toHaveAttribute('data-screen', 'language');
-    // English, I understand, Allow, M3U link: the form, by the remote's own key codes.
-    // (Step 96f1: "Use your phone" is the first row, Xtream the second, the M3U link the third.)
-    for (const key of ['Enter', 'Enter', 'Enter', 'ArrowDown', 'ArrowDown', 'Enter']) await page.keyboard.press(key);
+    // English, setup's questions (a store build with no config asks about its own trial), M3U link: the form, by the remote's own key codes.
+    const setup = new RemoteDriver(page);
+    await setup.expectFocus('language/languages/0');
+    await fromLanguage(setup, false);
+    await toSourceRow(setup, 'm3u');
+    await page.keyboard.press('Enter');
     await expect(root).toHaveAttribute('data-screen', 'form');
     // OK opens the app's own keyboard (step 40e: the TV default; nothing has DOM focus); its Done key ends the edit and moves on.
     await page.keyboard.press('Enter');
@@ -389,24 +393,24 @@ test.describe('an Arabic TV (RELAY step 61d)', () => {
       const copy = test.info().outputPath(platform);
       cpSync(path.join(DIST, platform), copy, { recursive: true });
       const arJs = path.join(copy, 'ar.js');
-      const words = AR['onboarding.disclaimerTitle'];
+      const words = AR['agree.title'];
       // The catalog is ar.js's alone: main.js keeps English, and the first screen's titles
       // (CHOOSE_LANGUAGE, step 84a2: no file loads for them).
       const main = readFileSync(path.join(copy, 'main.js'), 'utf8');
       expect(readFileSync(arJs, 'utf8')).toContain(words);
       expect(main).not.toContain(words);
       // (Its English is onboarding.js's since step 96a.)
-      expect(main).not.toContain(EN_ONBOARDING['onboarding.disclaimerTitle']);
-      expect(readFileSync(path.join(copy, 'onboarding.js'), 'utf8')).toContain(EN_ONBOARDING['onboarding.disclaimerTitle']);
+      expect(main).not.toContain(EN_ONBOARDING['agree.title']);
+      expect(readFileSync(path.join(copy, 'onboarding.js'), 'utf8')).toContain(EN_ONBOARDING['agree.title']);
       expect(main).toContain(CHOOSE.ar);
       expect(readFileSync(arJs, 'utf8')).not.toContain(CHOOSE.ar);
       // French is fr.js's alone too (step 84c), and its title stays in main.js.
-      const french = FR['onboarding.disclaimerTitle'];
+      const french = FR['agree.title'];
       expect(readFileSync(path.join(copy, 'fr.js'), 'utf8')).toContain(french);
       expect(main).not.toContain(french);
       expect(main).toContain(CHOOSE.fr);
       // And Spanish es.js's (step 84d).
-      const spanish = ES['onboarding.disclaimerTitle'];
+      const spanish = ES['agree.title'];
       expect(readFileSync(path.join(copy, 'es.js'), 'utf8')).toContain(spanish);
       expect(readFileSync(path.join(copy, 'fr.js'), 'utf8')).not.toContain(spanish);
       expect(main).not.toContain(spanish);
@@ -427,17 +431,17 @@ test.describe('an Arabic TV (RELAY step 61d)', () => {
         expect(settingsJs, file).not.toContain(line);
         expect(main, file).not.toContain(line);
       }
-      // So do the terms and the privacy policy (step 84e1): English en-settings.js's, Arabic ar.js's, French fr.js's and Spanish es.js's (84e3).
+      // The terms and the privacy policy are a file of their own for each language, read when somebody opens them: in none of the files above.
       const legals = [
-        ['en-settings.js', englishLegal],
-        ['ar.js', arabicLegal],
-        ['fr.js', frenchLegal],
-        ['es.js', spanishLegal],
+        ['legal-en.js', englishLegal],
+        ['legal-ar.js', arabicLegal],
+        ['legal-fr.js', frenchLegal],
+        ['legal-es.js', spanishLegal],
       ] as const;
       for (const [file, legal] of legals) {
         const line = legal(LEGAL_FACTS).docs.privacy.sections[0]!.paragraphs[0]!;
         expect(line.length, file).toBeGreaterThan(20);
-        for (const other of ['en-settings.js', 'ar.js', 'fr.js', 'es.js', 'settings.js', 'main.js']) expect(readFileSync(path.join(copy, other), 'utf8').includes(line), `${line} in ${other}`).toBe(other === file);
+        for (const other of [...legals.map(([name]) => name), 'en-settings.js', 'ar.js', 'fr.js', 'es.js', 'settings.js', 'main.js']) expect(readFileSync(path.join(copy, other), 'utf8').includes(line), `${line} in ${other}`).toBe(other === file);
       }
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
@@ -466,9 +470,9 @@ test.describe('an Arabic TV (RELAY step 61d)', () => {
       await expect(titles).toHaveText([CHOOSE.ar, CHOOSE.en, CHOOSE.fr, CHOOSE.es]);
       // Still a working screen: OK takes the TV's language, focused; its file fails again, so English.
       await page.keyboard.press('Enter');
-      await expect(root).toHaveAttribute('data-screen', 'disclaimer');
+      await expect(root).toHaveAttribute('data-screen', 'agree');
       await expect(root).toHaveAttribute('data-language', 'en');
-      await expect(page.getByTestId('onboarding-title')).toHaveText(EN_ONBOARDING['onboarding.disclaimerTitle']);
+      await expect(page.getByTestId('onboarding-title')).toHaveText(EN_ONBOARDING['agree.title']);
       await expect(page.locator('#boot-error')).toBeHidden();
       expect(errors).toEqual([]);
     });

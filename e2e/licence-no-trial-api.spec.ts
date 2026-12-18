@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import { deriveBackupMaster, licenceKeys, tokenHash } from '@lablo/crypto';
 import type { MockServer } from '../apps/mock-provider/src/server';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { E2E_DATABASE, WEB, serverUrl, withDatabase } from '../apps/web/test/web-db';
@@ -15,8 +16,9 @@ import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
 import { doc } from './config-server';
 import type { Consent } from './onboard';
-import { fillXtream, settled, toStartButton, trackErrors } from './onboard';
+import { fillXtream, lookForBackup, settled, toStartButton, trackErrors, welcomeBack } from './onboard';
 import { RemoteDriver } from './remote-driver';
+import { answerOnTv, answersOnTv } from './tv-answers';
 
 /**
  * RELAY step 78x1b (decision 11, ADR-016 §A): "Not now" to the TV's ID against the real API
@@ -34,7 +36,8 @@ import { RemoteDriver } from './remote-driver';
  * - **"Not now", then "Allow this TV's ID" on the lock card** (step 96y, S6): a try that can't
  *   reach the server changes nothing. Then one check as the device ID makes that ID's row with a
  *   trial, the card goes, the profile says "Allow" and the backup is taken. After a reinstall the
- *   same ID is the same row, its first check's time unchanged: no fresh trial.
+ *   same ID is the same row, its first check's time unchanged: no fresh trial. The terms agreed to at
+ *   setup are a row of their own, the first one kept as it was.
  */
 
 /** The real API (`next start`), as playwright.web.config.ts starts it. */
@@ -75,6 +78,17 @@ async function fullRow(tvId: string): Promise<(TrialRow & { firstSeen: Date }) |
   }
 }
 
+/** What the server keeps of the TV's "I agree", by the hash of the `tvId` its checks sent. */
+async function agreementRows(tvId: string): Promise<{ kind: string; version: string; lang: string; agreedAt: Date; receivedAt: Date }[]> {
+  const client = new pg.Client({ connectionString: withDatabase(serverUrl(), E2E_DATABASE) });
+  await client.connect();
+  try {
+    return (await client.query<{ kind: string; version: string; lang: string; agreedAt: Date; receivedAt: Date }>('SELECT "kind", "version", "lang", "agreedAt", "receivedAt" FROM "TermsAgreement" WHERE "tvIdHash" = $1', [tokenHash(tvId)])).rows;
+  } finally {
+    await client.end();
+  }
+}
+
 let app: MockServer;
 let host: string;
 
@@ -105,27 +119,6 @@ const text = async (page: Page, id: string): Promise<string> => stripIsolates((a
 /** The checks the real API got: each one's body. */
 function checkBodies(front: ApiFront): Record<string, unknown>[] {
   return front.received.filter((r) => r.path === '/v1/licence/check' && r.method === 'POST').map((r) => JSON.parse(r.body.toString('utf8')) as Record<string, unknown>);
-}
-
-/** The stored profile's answer to the TV's ID, `null` before one. */
-function storedConsent(page: Page): Promise<boolean | null> {
-  return page.evaluate(
-    () =>
-      new Promise<boolean | null>((resolve, reject) => {
-        const open = indexedDB.open('lablo');
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const db = open.result;
-          const req = db.transaction('profile').objectStore('profile').get('current');
-          req.onsuccess = () => {
-            db.close();
-            const consent = (req.result as { doc: { onboarding?: { consent?: unknown } } } | undefined)?.doc.onboarding?.consent;
-            resolve(typeof consent === 'boolean' ? consent : null);
-          };
-          req.onerror = () => reject(req.error);
-        };
-      }),
-  );
 }
 
 /** The TV's app data wiped (an uninstall): the database deleted from the gallery page, which opens none. */
@@ -221,12 +214,13 @@ test('"Not now", then "Allow this TV\'s ID" on the lock card: the ID\'s own row 
     front.serve(devSignedAnswer(doc({ licence: lockingLicence(42, Date.now() - DAY) })));
     await page.route(CHECK, (route) => route.abort());
     let first: Date | null = null;
+    let agreed: Awaited<ReturnType<typeof agreementRows>>[number] | null = null;
 
     await test.step('locked with no trial; the button after Buy asks first', async () => {
       await onboard(remote, front, 'not-now', device);
       await expect.poll(() => focus(page), { timeout: 20_000 }).toBe('licence-lock/actions/0');
       expect(await licence(page)).toMatchObject({ state: 'locked', reason: 'no-trial' });
-      expect(await storedConsent(page)).toBe(false);
+      expect(await answersOnTv(page)).toEqual({ trialId: false, backup: false, reports: false });
       await remote.go('RIGHT', 'licence-lock/actions/1');
       await remote.go('OK', 'licence-allow/actions/0');
       expect(await text(page, 'licence-allow-title')).toBe(ENGLISH['licence.allowTitle']);
@@ -237,13 +231,13 @@ test('"Not now", then "Allow this TV\'s ID" on the lock card: the ID\'s own row 
       await expect(page.getByTestId('licence-allow')).toHaveAttribute('data-state', 'failed', { timeout: 30_000 });
       expect(await text(page, 'licence-allow-line')).toBe(ENGLISH['licence.allowFailed']);
       await remote.expectFocus('licence-allow/actions/0');
-      expect(await storedConsent(page)).toBe(false);
+      expect(await answersOnTv(page)).toEqual({ trialId: false, backup: false, reports: false });
       expect(await licence(page)).toMatchObject({ state: 'locked', reason: 'no-trial' });
       expect(checkBodies(front)).toEqual([]);
       expect(await fullRow(tv.tvId)).toBeNull();
     });
 
-    await test.step('"Allow" again, let through: one check as the device ID makes its row with a trial; the card goes, and the profile says "Allow"', async () => {
+    await test.step('"Allow" again, let through: one check as the device ID makes its row with a trial; the card goes, and the TV\'s answers say "Allow"', async () => {
       await page.unroute(CHECK);
       await remote.press('OK');
       await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^live\//);
@@ -256,18 +250,24 @@ test('"Not now", then "Allow this TV\'s ID" on the lock card: the ID\'s own row 
       const row = await fullRow(tv.tvId);
       expect(row).toMatchObject({ noTrial: false, lockFrom: null });
       first = row!.firstSeen;
-      await expect.poll(() => storedConsent(page)).toBe(true);
-      // Allowed, so the TV's backup is taken under its ID.
+      // The terms agreed to at setup came with the check, under this number.
+      expect(bodies[0]).toMatchObject({ agreed: { version: TERMS_VERSION, lang: 'en' } });
+      const said = await agreementRows(tv.tvId);
+      expect(said.map(({ kind, version, lang }) => ({ kind, version, lang }))).toEqual([{ kind: 'terms', version: TERMS_VERSION, lang: 'en' }]);
+      agreed = said[0]!;
+      // The trial alone: the backup stays off until it is turned on itself, and then it is under the same ID.
+      await expect.poll(() => answersOnTv(page)).toEqual({ trialId: true, backup: false, reports: false });
+      expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('off');
+      await answerOnTv(page, ['backup'], true);
       expect(['sent', 'same']).toContain(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup()));
     });
 
-    await test.step('reinstalled: the backup comes back with "Allow", and the same ID is the same row, its trial not started again', async () => {
+    await test.step('reinstalled: the backup comes back, the number allowed again, and the same ID is the same row, its trial not started again', async () => {
       await wipe(page);
       const before = checkBodies(front).length;
-      await page.goto(`/?device=${device}&api=${encodeURIComponent(front.origin)}&locale=en-US`);
-      await expect(page.getByTestId('backup-start')).toHaveAttribute('data-screen', 'welcome', { timeout: 30_000 });
+      await lookForBackup(remote, `device=${device}&api=${encodeURIComponent(front.origin)}&locale=en-US`);
+      await welcomeBack(remote, false);
       await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
-      expect(await storedConsent(page)).toBe(true);
       await expect.poll(() => checkBodies(front).length, { timeout: 30_000 }).toBeGreaterThan(before);
       await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 30_000 }).toBe('exempt');
       for (const body of checkBodies(front).slice(before)) {
@@ -275,6 +275,9 @@ test('"Not now", then "Allow this TV\'s ID" on the lock card: the ID\'s own row 
         expect(body).not.toHaveProperty('trial');
       }
       expect(await fullRow(tv.tvId)).toEqual({ noTrial: false, lockFrom: null, firstSeen: first });
+      // It agreed again in its new setup: the server keeps the first time as it was.
+      expect(checkBodies(front)[before]).toHaveProperty('agreed');
+      expect(await agreementRows(tv.tvId)).toEqual([agreed]);
     });
   });
   expect(errors).toEqual([]);

@@ -10,7 +10,8 @@
  * - `POST /v1/subscribe/confirm?t=<token>`: the confirmation page's button (83c's page; mail
  *   scanners open links, so a link alone never confirms). 404 for a token that isn't a live one.
  * - `POST /v1/subscribe/stop?t=<token>`: the unsubscribe page's button, and the one-click POST of
- *   RFC 8058 (`List-Unsubscribe-Post`), whose body is ignored. It deletes the row.
+ *   RFC 8058 (`List-Unsubscribe-Post`), whose body is ignored. It deletes the row, and keeps the
+ *   proof of a confirmed one's yes (`ConsentProof`, legal task 12).
  *
  * **The table keeps the address alone** (`Subscriber`): no TV, household, order or caller address.
  * The confirmation token is kept as its SHA-256; the unsubscribe token is the row's id signed with
@@ -20,18 +21,21 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { EMAIL_CONFIRM_HOURS } from '@lablo/protocol/legal';
+import type { Company } from '@lablo/protocol/legal-common';
 import type { PrismaClient } from '../generated/prisma/client';
 import type { Lang } from '../phone/lang';
 import { isLang } from '../phone/lang';
 import { EMAIL_MAX, normalEmail } from '../subscribe/email';
 import { CONFIRM_TOKEN, STOP_TOKEN } from '../subscribe/flow';
+import { companyLine, saleCompany } from './company';
 import { db } from './db';
 import { errorKind } from './health';
 import type { BodySchema } from './http';
 import { apiError, callerKey, json, otherSiteRefused, readBody } from './http';
 import type { Mail, MailSetup } from './mail';
 import { mailSetup } from './mail';
-import { signedId, signedIdOf, SUBSCRIBER_STOP } from './mail-token';
+import { keyedHash, signedId, signedIdOf, SUBSCRIBER_STOP } from './mail-token';
+import { CONSENT_PROOF_LABEL } from './record-ends';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { services } from './services';
@@ -172,9 +176,10 @@ export function subscriberLinks(origin: string, lang: Lang, confirmToken: string
 }
 
 /** The confirmation mail to `to`. */
-export function confirmMail(to: string, lang: Lang, links: SubscriberLinks): Mail {
+export function confirmMail(to: string, lang: Lang, links: SubscriberLinks, company: Company | null = null): Mail {
   const words = CONFIRM_MAIL_WORDS[lang];
-  const text = [words.hello, '', words.ask, links.confirm, '', words.notYou, '', words.stop, links.stop, '', words.sign, ''].join('\n');
+  const seller = company === null ? [] : [companyLine(company), ''];
+  const text = [words.hello, '', words.ask, links.confirm, '', words.notYou, '', words.stop, links.stop, '', ...seller, words.sign, ''].join('\n');
   return {
     to,
     subject: words.subject,
@@ -237,7 +242,7 @@ export async function mailConfirmation(deps: SubscribeDeps, { email, lang }: Sub
       if (isRace(error)) return;
       throw error;
     }
-    await deps.mail.sender.send(confirmMail(email, lang, subscriberLinks(origin, lang, token, stopToken(id, deps.mail.secret))));
+    await deps.mail.sender.send(confirmMail(email, lang, subscriberLinks(origin, lang, token, stopToken(id, deps.mail.secret)), saleCompany()));
   } catch (error) {
     console.error(`subscribe: the confirmation mail failed (${errorKind(error)})`);
   }
@@ -291,13 +296,28 @@ export async function postConfirm(deps: SubscribeDeps, request: Request): Promis
   return json({ status: 'confirmed', lang: row.lang }, 200);
 }
 
-/** `POST /v1/subscribe/stop?t=`: deletes the row (`{ status: 'stopped' }`, again when it is gone already); 404 for a token that isn't signed. */
+/**
+ * `POST /v1/subscribe/stop?t=`: deletes the row (`{ status: 'stopped' }`, again when it is gone
+ * already); 404 for a token that isn't signed. A confirmed row leaves its proof (`ConsentProof`: the
+ * address's keyed hash, the language, when it said yes and when it stopped), in the same transaction.
+ */
 export async function postStop(deps: SubscribeDeps, request: Request): Promise<Response> {
   const limited = await tokenLimit(deps, request);
   if (limited !== null) return limited;
   const id = stopTokenId(tokenOf(request), deps.mail.secret);
   if (id === null) return apiError(404, 'not_found');
-  await deps.db().subscriber.deleteMany({ where: { id } });
+  const client = deps.db();
+  const row = await client.subscriber.findUnique({ where: { id }, select: { email: true, lang: true, confirmedAt: true } });
+  if (row?.confirmedAt != null) {
+    const proof = { emailHash: keyedHash(CONSENT_PROOF_LABEL, row.email, deps.mail.secret), lang: row.lang, confirmedAt: row.confirmedAt, stoppedAt: new Date(deps.now()) };
+    // A second stop at once finds no row to delete: its proof is rolled back.
+    await client.$transaction(async (tx) => {
+      const gone = await tx.subscriber.deleteMany({ where: { id } });
+      if (gone.count === 1) await tx.consentProof.create({ data: proof });
+    });
+  } else {
+    await client.subscriber.deleteMany({ where: { id } });
+  }
   return json({ status: 'stopped' }, 200);
 }
 

@@ -11,7 +11,7 @@
  *   dev licence key (`LICENCE_DEV_SEED_LABEL`), which the e2e's config lists in `tokenKeys`
  *   (`lockingLicence`).
  * - Or a status (`{status}`), answered with `{error}`.
- * - A body that isn't exactly the check's four fields is 400; the TV's CORS: any origin, an
+ * - A body that isn't exactly the check's four fields, with or without its optional ones, is 400; the TV's CORS: any origin, an
  *   `OPTIONS` preflight for `content-type`.
  *
  * The test reads each request's body (`requests`): the no-plaintext check over the licence's.
@@ -58,12 +58,27 @@
  * anything (the ask doesn't make it known) or another `auth`, 404 for a household it doesn't know;
  * else the app id, the zone and the list's `CheckValue`, made with the stand-in's own made-up key
  * (`STAND_IN_SAMSUNG`) by Samsung's formula (`samsungCheckValue`), so a test recomputes it.
+ *
+ * **The payment start** (`POST /v1/licence/payment`, the route's exact fields, else 400): `payment`
+ * set answers it (a status and its `error`, as the server's 403 `not_offered`); 401 for a TV that
+ * never asked anything or another `auth`, 404 for a household it doesn't know, 409 for a TV with no
+ * seat there; else 204. The TV pays only after that yes.
+ *
+ * **The money asked back** (`POST /v1/licence/refund-request`, the check's four fields, else 400):
+ * `refund` answers it as `next` answers a check (`null`: 503; a status: that), 401 for a TV that
+ * never asked anything. Any token answer may name its `refund` (protocol's `tokenRefundSchema`),
+ * which only a `licensed` token then carries, as the server's.
+ *
+ * **A replaced code** (`replaced()`, as the panel's move): the old household's TVs lose their
+ * seats, its licence goes to the new household, and a create, a join, a removal and a payment start
+ * that name it are 410 `replaced`.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHmac, randomBytes } from 'node:crypto';
 import { sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
-import type { CodeLicence, SealedLabel } from '@lablo/protocol/licence';
-import { LICENCE_DEV_SEED_LABEL, LICENCE_SEATS_MAX, SEAT_REMOVALS_DAYS, SEAT_REMOVALS_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, purchaseRequestSchema, samsungListRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
+import type { BlockReason, CodeLicence, SealedLabel, TokenRefund } from '@lablo/protocol/licence';
+import { LICENCE_DEV_SEED_LABEL, LICENCE_SEATS_MAX, SEAT_REMOVALS_DAYS, SEAT_REMOVALS_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, licenceRefundRequestSchema, paymentStartRequestSchema, purchaseRequestSchema, samsungListRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import type { StandInAnswer } from './pair-stand-in';
 
 /** The check's route. */
@@ -79,7 +94,11 @@ export const LICENCE_PURCHASE_PATH = '/v1/licence/purchase';
 export const LICENCE_REDEEM_PATH = '/v1/licence/redeem';
 /** Samsung's lists' keys (step 76a3). */
 export const LICENCE_SAMSUNG_PATH = '/v1/licence/samsung';
-const PATHS = [LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_SEAT_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_REMOVE_PATH, LICENCE_PURCHASE_PATH, LICENCE_REDEEM_PATH, LICENCE_SAMSUNG_PATH];
+/** This TV is about to pay at Paymentwall. */
+export const LICENCE_PAYMENT_PATH = '/v1/licence/payment';
+/** The money asked back. */
+export const LICENCE_REFUND_PATH = '/v1/licence/refund-request';
+const PATHS = [LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_SEAT_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_REMOVE_PATH, LICENCE_PURCHASE_PATH, LICENCE_REDEEM_PATH, LICENCE_SAMSUNG_PATH, LICENCE_PAYMENT_PATH, LICENCE_REFUND_PATH];
 
 /** The stand-in's Samsung setup (step 76a3): made up, never a real DPI key or app. */
 export const STAND_IN_SAMSUNG = { key: 'stand-in-dpi-key-76a3', appId: '3201911000001', zone: 'DEV' } as const;
@@ -128,6 +147,14 @@ interface StandInToken {
   readonly codeLicence?: CodeLicence;
   /** A `locked` token's `blocked` (step 94c4): the panel blocked this TV or froze its household. */
   readonly blocked?: true;
+  /** A blocked token's `why` (legal Task 13), sent beside `blocked` only. */
+  readonly why?: BlockReason;
+  /** The money back, on the token when it is `licensed` (the test's, or its household's licence). */
+  readonly refund?: TokenRefund;
+  /** A `licensed` token's `stopping` (terms 9.3, legal Task 13): the licence came from a stopped code and ends then. */
+  readonly stopping?: number;
+  /** The token's `warn` (terms 20.3, legal Task 13), in any state: a warning with its reason, until its date. */
+  readonly warn?: { readonly why: BlockReason; readonly until: number };
 }
 
 /** What the next checks get: a token's state, or a status. */
@@ -186,12 +213,19 @@ export interface StandInHousehold {
   licence: StandInLicence | null;
   /** Its removals' times, the last `SEAT_REMOVALS_DAYS` days' (step 78x4, as the server's `Household.seatRemovals`). */
   readonly removals: number[];
+  /** Its licences moved to another household: its code is replaced. */
+  replaced?: true;
 }
+
+/** What a replaced code's household answers. */
+const REPLACED: [number, string] = [410, '{"error":"replaced"}'];
 
 const FOUR_FIELDS = 'auth,householdId,secret,tvId';
 const SEVEN_FIELDS = 'appVersion,auth,householdId,label,platform,secret,tvId';
 const PURCHASE_FIELDS = 'appVersion,auth,country,householdId,platform,product,receipt,secret,store,tvId';
 const REDEEM_FIELDS = 'appVersion,code,platform,secret,tvId';
+/** The payment start that names the upgrade (without: `FOUR_FIELDS`). */
+const PAYMENT_UPGRADE_FIELDS = 'auth,householdId,product,secret,tvId';
 const SAMSUNG_PRODUCTS_FIELDS = 'country,list,secret,tvId';
 const SAMSUNG_PURCHASES_FIELDS = 'auth,country,householdId,list,page,secret,tvId';
 
@@ -205,6 +239,17 @@ function keysOf(parsed: unknown): string {
  * schema checks it is a boolean). The stand-in answers what the test gives either way: the test
  * reads the flag in `requests`.
  */
+/**
+ * `keys` without the optional `agreed` (legal Task 10): the box beside the pay button, which a
+ * payment start, a store's purchase and Samsung's product list may carry.
+ */
+function withoutAgreed(keys: string): string {
+  return keys
+    .split(',')
+    .filter((key) => key !== 'agreed')
+    .join(',');
+}
+
 function appKeysOf(parsed: unknown): string {
   return typeof parsed === 'object' && parsed !== null
     ? Object.keys(parsed)
@@ -212,6 +257,17 @@ function appKeysOf(parsed: unknown): string {
         .sort()
         .join(',')
     : '';
+}
+
+/**
+ * A check's: `appKeysOf`, without what only a check may bring (`licenceCheckRequestSchema`): the
+ * country of the TV's store, and what the TV agreed to (the test reads them in `requests`).
+ */
+function checkKeysOf(parsed: unknown): string {
+  return appKeysOf(parsed)
+    .split(',')
+    .filter((key) => key !== 'storeCountry' && key !== 'agreed' && key !== 'abroad')
+    .join(',');
 }
 
 export class LicenceStandIn {
@@ -227,10 +283,14 @@ export class LicenceStandIn {
   redeem: LicenceStandInNext | null = null;
   /** What the next asks for Samsung's lists' keys get: a status (the server's env unset: 503), or `null`: the keys (step 76a3). */
   samsung: { readonly status: number } | null = null;
+  /** What the next payment starts get: a refusal, or `null`: the server's own answer (204 for a seated TV). */
+  payment: { readonly status: number; readonly error: string } | null = null;
+  /** What the next asks for the money back get (`null`: 503). */
+  refund: LicenceStandInNext | null = null;
   /** The receipts taken, and the household each paid for (step 74a3). */
   readonly receipts = new Map<string, string>();
-  /** The vouchers the test gave: each one's licence (`lock`: a reviewer's, none; step 74b), `null` once used (step 74a3). */
-  readonly vouchers = new Map<string, StandInLicence | 'lock' | null>();
+  /** The vouchers the test gave: each one's licence (`lock`: a reviewer's, none; step 74b), `null` once used (step 74a3), `stopped` once the panel closed it (terms 9.3). */
+  readonly vouchers = new Map<string, StandInLicence | 'lock' | 'stopped' | null>();
   /** The TVs' own licences, by `tvId` (a voucher's, step 74a3). */
   readonly tvLicences = new Map<string, StandInLicence>();
   /** The households by id (step 73b1). */
@@ -269,7 +329,11 @@ export class LicenceStandIn {
                   ? this.use(parsed)
                   : path === LICENCE_SAMSUNG_PATH
                     ? this.samsungKey(parsed)
-                    : this.handle(parsed);
+                    : path === LICENCE_PAYMENT_PATH
+                      ? this.start(parsed)
+                      : path === LICENCE_REFUND_PATH
+                        ? this.askRefund(parsed)
+                        : this.handle(parsed);
     this.requests.push({ path, body: parsed, status });
     return Promise.resolve(json(status, answer));
   }
@@ -287,6 +351,16 @@ export class LicenceStandIn {
     const household = this.households.get(householdId);
     if (household === undefined) throw new Error('the stand-in has no such household');
     household.licence = licence;
+  }
+
+  /** Moves the household `from`'s licence to `to` and replaces its code, as the panel's move does. */
+  replaced(from: string, to: string): void {
+    const [old, home] = [this.households.get(from), this.households.get(to)];
+    if (old === undefined || home === undefined) throw new Error('the stand-in has no such household');
+    home.licence = old.licence;
+    old.licence = null;
+    old.seats.splice(0);
+    old.replaced = true;
   }
 
   /** A voucher the TV can redeem (step 74a3): its code (12 Crockford characters) and the licence it gives (`lock`: none, step 74b). */
@@ -335,10 +409,26 @@ export class LicenceStandIn {
     const { householdId, auth, tvId, label } = request.data;
     const known = this.households.get(householdId);
     if (known !== undefined && known.authHash !== tokenHash(auth)) return [401, '{"error":"unauthorized"}'];
+    if (known?.replaced === true) return REPLACED;
     this.householdOf(householdId, auth);
     const seated = this.seatIn(householdId, tvId, label);
     if (seated !== 'seated') return [409, '{"error":"conflict"}'];
     return this.token(tvId, this.forTv(tvId, next));
+  }
+
+  private start(parsed: unknown): [number, string] {
+    const request = paymentStartRequestSchema.safeParse(parsed);
+    if (!request.success || withoutAgreed(keysOf(parsed)) !== (request.data.product === undefined ? FOUR_FIELDS : PAYMENT_UPGRADE_FIELDS)) return [400, '{"error":"invalid"}'];
+    if (this.payment !== null) return [this.payment.status, JSON.stringify({ error: this.payment.error })];
+    const { householdId, auth, tvId } = request.data;
+    if (!this.tvs.has(tvId)) return [401, '{"error":"unauthorized"}'];
+    const household = this.households.get(householdId);
+    if (household === undefined) return [404, '{"error":"not_found"}'];
+    if (household.authHash !== tokenHash(auth)) return [401, '{"error":"unauthorized"}'];
+    if (household.replaced === true) return REPLACED;
+    if (this.seatOf(tvId)?.householdId !== householdId) return [409, '{"error":"conflict"}'];
+    // As the server (Task 10): no start without the terms now published, its last refusal.
+    return request.data.agreed?.version === TERMS_VERSION ? [204, ''] : [403, '{"error":"agree_first"}'];
   }
 
   private joinOne(parsed: unknown): [number, string] {
@@ -351,6 +441,7 @@ export class LicenceStandIn {
     const household = this.households.get(householdId);
     if (household === undefined) return [404, '{"error":"not_found"}'];
     if (household.authHash !== tokenHash(auth)) return [401, '{"error":"unauthorized"}'];
+    if (household.replaced === true) return REPLACED;
     if (next === null) return [503, '{"error":"unavailable"}'];
     const seated = this.seatIn(householdId, tvId, label);
     if (seated !== 'seated') return [409, '{"error":"conflict"}'];
@@ -367,6 +458,7 @@ export class LicenceStandIn {
     if (household === undefined) return [404, '{"error":"not_found"}'];
     if (household.authHash !== tokenHash(auth)) return [401, '{"error":"unauthorized"}'];
     if (remove) {
+      if (household.replaced === true) return REPLACED;
       // The household's cap first, as the server's `SEAT_REMOVALS` (step 78x4).
       const window = SEAT_REMOVALS_DAYS * 86_400_000;
       const counted = household.removals.filter((when) => when > this.now() - window);
@@ -386,7 +478,7 @@ export class LicenceStandIn {
   /** A store's purchase for the household (step 74a3). */
   private buy(parsed: unknown): [number, string] {
     const request = purchaseRequestSchema.safeParse(parsed);
-    if (!request.success || appKeysOf(parsed) !== PURCHASE_FIELDS) return [400, '{"error":"invalid"}'];
+    if (!request.success || withoutAgreed(appKeysOf(parsed)) !== PURCHASE_FIELDS) return [400, '{"error":"invalid"}'];
     const { tvId, householdId, auth, product, receipt } = request.data;
     this.tvs.add(tvId);
     const next = this.purchase;
@@ -416,6 +508,7 @@ export class LicenceStandIn {
     const licence = this.vouchers.get(code);
     if (licence === undefined) return [404, '{"error":"not_found"}'];
     if (licence === null) return [409, '{"error":"conflict"}'];
+    if (licence === 'stopped') return [409, '{"error":"stopped"}'];
     this.vouchers.set(code, null);
     if (licence !== 'lock') this.tvLicences.set(tvId, licence);
     return this.token(tvId, this.forTv(tvId, next));
@@ -424,8 +517,10 @@ export class LicenceStandIn {
   /** Samsung's list's key (step 76a3): the product list's for a TV it knows, the purchase list's page for the household's proof. */
   private samsungKey(parsed: unknown): [number, string] {
     const request = samsungListRequestSchema.safeParse(parsed);
-    if (!request.success || keysOf(parsed) !== (request.data.list === 'products' ? SAMSUNG_PRODUCTS_FIELDS : SAMSUNG_PURCHASES_FIELDS)) return [400, '{"error":"invalid"}'];
+    if (!request.success || withoutAgreed(keysOf(parsed)) !== (request.data.list === 'products' ? SAMSUNG_PRODUCTS_FIELDS : SAMSUNG_PURCHASES_FIELDS)) return [400, '{"error":"invalid"}'];
     if (this.samsung !== null) return [this.samsung.status, '{"error":"stand-in"}'];
+    // As the server (Task 10): no product list without the terms now published.
+    if (request.data.list === 'products' && request.data.agreed?.version !== TERMS_VERSION) return [403, '{"error":"agree_first"}'];
     const ask = request.data;
     // As the server: nothing registered, so a TV that never asked anything stays unknown.
     if (!this.tvs.has(ask.tvId)) return [401, '{"error":"unauthorized"}'];
@@ -438,9 +533,18 @@ export class LicenceStandIn {
     return [200, JSON.stringify({ appId, zone, checkValue: samsungCheckValue(key, [appId, ask.householdId, ask.country, '2', ask.page]) })];
   }
 
+  /** The money asked back for a licence of this TV's. */
+  private askRefund(parsed: unknown): [number, string] {
+    const request = licenceRefundRequestSchema.safeParse(parsed);
+    if (!request.success || appKeysOf(parsed) !== 'appVersion,platform,secret,tvId') return [400, '{"error":"invalid"}'];
+    const { tvId } = request.data;
+    if (!this.tvs.has(tvId)) return [401, '{"error":"unauthorized"}'];
+    return this.token(tvId, this.forTv(tvId, this.refund));
+  }
+
   private handle(parsed: unknown): [number, string] {
     const request = licenceCheckRequestSchema.safeParse(parsed);
-    if (!request.success || appKeysOf(parsed) !== 'appVersion,platform,secret,tvId') return [400, '{"error":"invalid"}'];
+    if (!request.success || checkKeysOf(parsed) !== 'appVersion,platform,secret,tvId') return [400, '{"error":"invalid"}'];
     this.tvs.add(request.data.tvId);
     return this.token(request.data.tvId, this.forTv(request.data.tvId, this.next));
   }
@@ -467,8 +571,8 @@ export class LicenceStandIn {
     if (next === null) return [503, '{"error":"unavailable"}'];
     if ('status' in next) return [next.status, '{"error":"stand-in"}'];
     const serverNow = next.at ?? this.now();
-    const base = { v: 1, tvIdHash: tokenHash(tvId), state: next.state, seats: next.seats ?? 0, serverNow, expiresAt: serverNow + (next.holdMs ?? HOLD_MS), ...(next.codeLicence === undefined ? {} : { codeLicence: next.codeLicence }) };
-    const doc = next.state === 'trial' ? { ...base, trialEnds: next.trialEnds } : next.state === 'licensed' ? { ...base, licence: next.licence } : next.state === 'locked' && next.blocked === true ? { ...base, blocked: true } : base;
+    const base = { v: 1, tvIdHash: tokenHash(tvId), state: next.state, seats: next.seats ?? 0, serverNow, expiresAt: serverNow + (next.holdMs ?? HOLD_MS), ...(next.codeLicence === undefined ? {} : { codeLicence: next.codeLicence }), ...(next.warn === undefined ? {} : { warn: next.warn }) };
+    const doc = next.state === 'trial' ? { ...base, trialEnds: next.trialEnds } : next.state === 'licensed' ? { ...base, licence: next.licence, ...(next.refund === undefined ? {} : { refund: next.refund }), ...(next.stopping === undefined ? {} : { stopping: next.stopping }) } : next.state === 'locked' && next.blocked === true ? { ...base, blocked: true, ...(next.why === undefined ? {} : { why: next.why }) } : base;
     return [200, JSON.stringify(signLicenceToken(JSON.stringify(doc), DEV_KEYS.secretKey))];
   }
 }

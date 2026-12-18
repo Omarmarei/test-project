@@ -18,12 +18,11 @@ describe('the lab manifests (RELAY step 15a)', () => {
     expect(checkAppinfo(lab, '0.1.3')).toEqual({ id: 'com.lablo.iptv.lab', version: '0.1.3', requiredACG: ['deviceinfo.query', 'settings.query'] });
     const parsed = JSON.parse(lab) as Record<string, unknown>;
     expect(parsed.title).toBe('Lablo Lab');
-    // LG's Audio Guidance reads an app only with this (spike S11).
+    // LG's Audio Guidance reads an app only with this (spike S11); the app's own manifest has it too.
     expect(parsed.accessibility).toEqual({ supportsAudioGuidance: true });
-    const { accessibility: _added, ...rest } = parsed;
     // The lab's luna calls (S3, S11) and their ACG groups; the app's manifest declares the device ID's (ADR-012, step 32b).
     expect((JSON.parse(app) as Record<string, unknown>).requiredACG).toEqual(['deviceinfo.query', 'settings.query']);
-    expect({ ...rest, id: 'com.lablo.iptv', title: 'Lablo', requiredACG: ['deviceinfo.query', 'settings.query'] }).toEqual(JSON.parse(app));
+    expect({ ...parsed, id: 'com.lablo.iptv', title: 'Lablo', requiredACG: ['deviceinfo.query', 'settings.query'] }).toEqual(JSON.parse(app));
   });
 
   it('give Tizen the lab widget, package and application ids and name, nothing else', () => {

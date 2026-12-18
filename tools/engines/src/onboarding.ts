@@ -6,8 +6,10 @@
  * 1. A fresh start: the app's database is deleted from a blank page of the same file:// origin
  *    (`BLANK_URL`), so no earlier run's source skips onboarding. The start waits for the
  *    profile from the query worker (a spinner, `data-ready="false"`); the walk times it.
- * 2. Language (English, or ArrowRight to العربية: `<html dir="rtl">` after it), disclaimer,
- *    consent (the buttons' row is mirrored in Arabic: LEFT goes to "Not now" there), source
+ * 2. Language (English, or ArrowRight to العربية: `<html dir="rtl">` after it), the terms'
+ *    "I agree" (ArrowRight from their first key point, LEFT in Arabic), "New here", the free trial (a store build that never had a config counts its own, so it is
+ *    always asked here; the buttons' row is mirrored in Arabic: LEFT goes to "Not now" there),
+ *    "Your choices" (ArrowUp to the backup's row, OK turns it on; the reports stay off), source
  *    type (ArrowDown to the M3U link), the form.
  * 3. OK on the playlist field gives its input DOM focus (what opens a TV's keyboard). The link
  *    to the harness's fixture playlist is typed without `http://` (the form adds it) as CDP
@@ -92,7 +94,7 @@ export function stageBlankPage(root: string): void {
 }
 
 /** The app's database (packages/data `DB_NAME`), its profile store and the profile's key. */
-export const APP_DATABASE = { name: 'lablo', profileStore: 'profile', profileKey: 'current' } as const;
+export const APP_DATABASE = { name: 'lablo', profileStore: 'profile', profileKey: 'current', answersStore: 'kv', answersKey: 'tv.answers' } as const;
 
 /** The playlist field's input (apps/tv onboarding `fieldDomId('playlist')`). */
 export const PLAYLIST_INPUT = 'onboarding-playlist';
@@ -367,10 +369,14 @@ export interface StoredProfile {
   /** `[id, type, name]` of each source; null when there is no profile at all. */
   readonly sources: ReadonlyArray<readonly [string, string, string]> | null;
   readonly language: string | null;
-  readonly consent: boolean | null;
+  /** This TV's own answers to setup's questions (`kv`'s `tv.answers`), as `ANSWERED` puts them; `none` without a profile. */
+  readonly answers: string;
   /** What went wrong reading it. */
   readonly error?: string;
 }
+
+/** What the walks answer: the trial started, the backup on, the reports left off. */
+export const ANSWERED = 'trial yes, backup yes, reports no';
 
 /**
  * Reads the profile from IndexedDB once the app has opened the database (an open without a
@@ -379,25 +385,29 @@ export interface StoredProfile {
 export const PROFILE_EXPRESSION = `(function () {
   window.__labloProfile = null;
   function done(value) { window.__labloProfile = JSON.stringify(value); }
-  function failed(error) { done({ sources: null, language: null, consent: null, error: String(error && error.name || error) }); }
+  function failed(error) { done({ sources: null, language: null, answers: 'none', error: String(error && error.name || error) }); }
   var open = indexedDB.open('${APP_DATABASE.name}');
   open.onerror = function () { failed(open.error); };
   open.onsuccess = function () {
     var db = open.result;
     try {
-      var request = db.transaction('${APP_DATABASE.profileStore}').objectStore('${APP_DATABASE.profileStore}').get('${APP_DATABASE.profileKey}');
-      request.onsuccess = function () {
+      var tx = db.transaction(['${APP_DATABASE.profileStore}', '${APP_DATABASE.answersStore}']);
+      var request = tx.objectStore('${APP_DATABASE.profileStore}').get('${APP_DATABASE.profileKey}');
+      var said = tx.objectStore('${APP_DATABASE.answersStore}').get('${APP_DATABASE.answersKey}');
+      tx.oncomplete = function () {
         db.close();
         var doc = request.result ? request.result.doc : null;
-        if (!doc) return done({ sources: null, language: null, consent: null });
+        if (!doc) return done({ sources: null, language: null, answers: 'none' });
         var onboarding = doc.onboarding || {};
+        var given = said.result || {};
+        function word(answer) { return answer ? (answer.yes ? 'yes' : 'no') : 'unasked'; }
         done({
           sources: (doc.sources || []).map(function (s) { return [s.id, s.type, s.name]; }),
           language: onboarding.language === undefined ? null : onboarding.language,
-          consent: onboarding.consent === undefined ? null : onboarding.consent
+          answers: 'trial ' + word(given.trialId) + ', backup ' + word(given.backup) + ', reports ' + word(given.reports)
         });
       };
-      request.onerror = function () { db.close(); failed(request.error); };
+      tx.onerror = function () { db.close(); failed(tx.error); };
     } catch (error) {
       db.close();
       failed(error);
@@ -467,10 +477,14 @@ export type StepId =
   | 'start'
   | 'pick-arabic'
   | 'language'
-  | 'disclaimer'
-  | 'consent-other'
-  | 'consent-back'
-  | 'consent'
+  | 'to-agree'
+  | 'agree'
+  | 'new-here'
+  | 'trial-other'
+  | 'trial-back'
+  | 'trial'
+  | 'backup-on'
+  | 'choices'
   | 'source-m3u'
   | 'source'
   | 'open-field'
@@ -589,6 +603,28 @@ export interface WalkStep {
   readonly wait: 'boot' | 'key' | 'load' | 'live';
 }
 
+/** The terms by keys, shared by every walk that passes them: from their first key point to "New here". */
+export function agreeSteps(language: WalkLanguage) {
+  const next = language === 'ar' ? KEY.left : KEY.right;
+  return [
+    { id: 'to-agree', label: `${next.key} to "I agree"`, keys: [next], expect: { screen: 'agree', zone: 'actions', index: 0 }, wait: 'key' },
+    { id: 'agree', label: 'OK on "I agree"', keys: [KEY.enter], expect: { screen: 'used', zone: 'rows', index: 0 }, wait: 'key' },
+  ] as const satisfies readonly WalkStep[];
+}
+
+/**
+ * Setup's questions by keys, shared by every walk that passes them: from "New here" to the
+ * source screen. The trial's comes first; "Your choices" opens with both rows off and "Continue"
+ * focused. What was turned on is read from the stored answers (`ANSWERED`).
+ */
+export const QUESTION_STEPS = {
+  // ("New here" waits a moment for the config, so this one gets a start's time.)
+  newHere: { id: 'new-here', label: 'OK on "New here"', keys: [KEY.enter], expect: { screen: 'trial', zone: 'actions', index: 0 }, wait: 'boot' },
+  trial: { id: 'trial', label: 'OK on "Start the trial"', keys: [KEY.enter], expect: { screen: 'choices', zone: 'actions', index: 0 }, wait: 'key' },
+  backupOn: { id: 'backup-on', label: 'ArrowUp twice to the backup and OK', keys: [KEY.up, KEY.up, KEY.enter], expect: { screen: 'choices', zone: 'rows', index: 0 }, wait: 'key' },
+  choices: { id: 'choices', label: 'ArrowDown twice to "Continue" and OK', keys: [KEY.down, KEY.down, KEY.enter], expect: { screen: 'source', zone: 'types', index: 0 }, wait: 'key' },
+} as const satisfies Record<string, WalkStep>;
+
 /**
  * The walk, by keys only. The engine's own locale is English, so English is preselected; in
  * Arabic the app is right to left after the pick, and LEFT/RIGHT swap along a row. The live
@@ -598,6 +634,7 @@ export function walkSteps(language: WalkLanguage, link: string, platform: TvPlat
   const ar = language === 'ar';
   const next = ar ? KEY.left : KEY.right;
   const back = ar ? KEY.right : KEY.left;
+  const [toAgree, agreed] = agreeSteps(language);
   /** The live screen in the language picked, on the first channel. */
   const onLive: Expectation = { screen: 'live', zone: 'channels', index: 0, language, dir: ar ? 'rtl' : 'ltr' };
   const steps: WalkStep[] = [
@@ -618,14 +655,18 @@ export function walkSteps(language: WalkLanguage, link: string, platform: TvPlat
       id: 'language',
       label: ar ? 'OK on العربية' : 'OK on English',
       keys: [KEY.enter],
-      expect: { screen: 'disclaimer', zone: 'actions', index: 0, language, dir: ar ? 'rtl' : 'ltr' },
-      layout: 'disclaimer',
+      expect: { screen: 'agree', zone: 'points', index: 0, language, dir: ar ? 'rtl' : 'ltr' },
+      layout: 'agree',
       wait: 'key',
     },
-    { id: 'disclaimer', label: 'OK on "I understand"', keys: [KEY.enter], expect: { screen: 'consent', zone: 'actions', index: 0 }, layout: 'consent', wait: 'key' },
-    { id: 'consent-other', label: `${next.key} to "Not now"`, keys: [next], expect: { screen: 'consent', index: 1 }, wait: 'key' },
-    { id: 'consent-back', label: `${back.key} back to "Allow"`, keys: [back], expect: { screen: 'consent', index: 0 }, wait: 'key' },
-    { id: 'consent', label: 'OK on "Allow"', keys: [KEY.enter], expect: { screen: 'source', zone: 'types', index: 0 }, layout: 'source', wait: 'key' },
+    toAgree,
+    { ...agreed, layout: 'used' },
+    { ...QUESTION_STEPS.newHere, layout: 'trial' },
+    { id: 'trial-other', label: `${next.key} to "Not now"`, keys: [next], expect: { screen: 'trial', index: 1 }, wait: 'key' },
+    { id: 'trial-back', label: `${back.key} back to "Start the trial"`, keys: [back], expect: { screen: 'trial', index: 0 }, wait: 'key' },
+    { ...QUESTION_STEPS.trial, layout: 'choices' },
+    { ...QUESTION_STEPS.backupOn, layout: 'choices, the backup on' },
+    { ...QUESTION_STEPS.choices, layout: 'source' },
     // Step 96f1 (S1): "Use your phone" is the first row, then Xtream, then the M3U link.
     { id: 'source-m3u', label: 'ArrowDown twice to the M3U link', keys: [KEY.down, KEY.down], expect: { screen: 'source', index: 2 }, wait: 'key' },
     { id: 'source', label: 'OK on the M3U link', keys: [KEY.enter], expect: { screen: 'form', zone: 'fields', index: 0, value: '' }, wait: 'key' },
@@ -1322,8 +1363,8 @@ export function profileFailures(profile: StoredProfile | null, language: WalkLan
   const want = `s1,m3u,${SOURCE_NAME}`;
   const sources = profile.sources === null ? 'no profile' : profile.sources.map((s) => s.join(',')).join('; ') || 'none';
   if (sources !== want) failures.push(`the stored profile has the sources ${sources}, expected ${want}`);
-  if (profile.language !== language || profile.consent !== true) {
-    failures.push(`the stored answers are language ${profile.language ?? '-'}, consent ${String(profile.consent)}, expected ${language} and true`);
+  if (profile.language !== language || profile.answers !== ANSWERED) {
+    failures.push(`the stored answers are language ${profile.language ?? '-'}, ${profile.answers}, expected ${language}, ${ANSWERED}`);
   }
   return failures;
 }

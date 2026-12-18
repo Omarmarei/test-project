@@ -1,16 +1,20 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { LicenceKeys } from '@lablo/crypto';
 import { licenceKeys, signKeyPairFromSeed, toBase64Url } from '@lablo/crypto';
+import type { Company } from '@lablo/protocol/legal-common';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { leaks } from '../../../e2e/no-plaintext';
 import { makeVouchers, refundLicences, reissueOrderCode, revokeVoucher } from '../admin/licence-admin';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import { groupVoucher } from '../src/buy/format';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { t } from '../src/phone/catalog';
 import type { CodeMailDeps } from '../src/server/buyer-mail';
 import { buyerStopTokenId, CODE_MAIL_CLAIM_MS, CODE_MAIL_RETRY_MS, CODE_MAIL_WORDS, deliverCodeMail, expireCodeMails } from '../src/server/buyer-mail';
+import { companyLine, TEST_COMPANY } from '../src/server/company';
 import { createDb } from '../src/server/db';
+import { copyFor, loadReceipt, receiptOfLicence, receiptOfToken, receiptToken } from '../src/server/receipts';
 import type { LicenceDeps } from '../src/server/licence';
 import type { PaymentEvent } from '../src/server/payment-alerts';
 import { licenceRoute, paymentwallPingback, redeemLicence, voucherHash } from '../src/server/licence';
@@ -49,7 +53,7 @@ const SECRET = 'test-pingback-secret-87b1';
 const SETUP: PaymentwallSetup = { projectKey: 'test-project-key-87b1', secretKey: SECRET };
 const MAIL_SECRET = 'mail-secret-87b1-made-up-for-tests';
 const PAYMENTWALL = '216.127.71.40';
-const PRICES = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' } }) });
+const PRICES = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ US: { currency: 'USD', one: '12.99', home: '24.99' } }) });
 const BUYER = 'buyer@example.com';
 const ORIGIN = 'https://lablo.example';
 
@@ -78,7 +82,7 @@ function licenceDeps(changes: Partial<LicenceDeps> = {}): LicenceDeps {
 }
 
 function saleDeps(changes: Partial<SaleDeps> = {}): SaleDeps {
-  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, random: (n) => new Uint8Array(randomBytes(n)), prices: () => PRICES, paymentwall: () => SETUP, mail: mailSetup, ...changes };
+  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, random: (n) => new Uint8Array(randomBytes(n)), prices: () => PRICES, offer: () => Promise.resolve(undefined), paymentwall: () => SETUP, mail: mailSetup, ...changes };
 }
 
 const codeMailDeps = (): CodeMailDeps => ({ db: () => client, mail: mailSetup, now: () => clock });
@@ -97,7 +101,7 @@ interface Made {
 
 async function order(body: Record<string, unknown> = { product: 'one', lang: 'en', email: BUYER }, d: SaleDeps = saleDeps()): Promise<Response> {
   addresses += 1;
-  const request = new Request(`${ORIGIN}/v1/licence/order`, { method: 'POST', headers: { 'x-forwarded-for': `198.51.100.${addresses % 250}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const request = new Request(`${ORIGIN}/v1/licence/order`, { method: 'POST', headers: { 'x-forwarded-for': `198.51.100.${addresses % 250}`, 'x-vercel-ip-country': 'US', 'content-type': 'application/json' }, body: JSON.stringify({ terms: TERMS_VERSION, ...(body as object) }) });
   return saleRoute('order', (got) => createOrder(got, request), () => d);
 }
 
@@ -128,7 +132,7 @@ const newTv = (): LicenceKeys => licenceKeys(new Uint8Array(randomBytes(32)));
 async function redeem(tv: LicenceKeys, code: string): Promise<number> {
   const request = new Request(`${ORIGIN}/v1/licence/redeem`, {
     method: 'POST',
-    headers: { 'x-forwarded-for': '203.0.113.7', 'content-type': 'application/json' },
+    headers: { 'x-forwarded-for': '203.0.113.7', 'x-vercel-ip-country': 'US', 'content-type': 'application/json' },
     body: JSON.stringify({ tvId: tv.tvId, secret: tv.secret, platform: 'webos', appVersion: '1.1.0', code }),
   });
   return (await redeemLicence(licenceDeps(), request)).status;
@@ -331,6 +335,57 @@ describe('the code mail after the paid pingback', () => {
   });
 });
 
+describe('the buyer’s copy (legal run Task 10 step 3)', () => {
+  const copyDeps = (company: () => Company | null = () => TEST_COMPANY) => ({ db: () => client, mail: mailSetup, company });
+
+  it('the code mail links the order’s copy, which a TV’s licence from its code shows too, and a refund marks', async () => {
+    const answer = await made({ product: 'home', lang: 'es', email: BUYER });
+    expect(await pingback(answer.order, 'receipt-copy', '0', 'home')).toStrictEqual(OK);
+    await settle();
+    const lines = sender.sentTo(BUYER)[0]!.text.split('\n');
+    const link = lines[lines.indexOf(t('es', 'receipt.mailLine')) + 1]!;
+    expect(link.startsWith(`${ORIGIN}/receipt/`)).toBe(true);
+    expect(link.endsWith('?lang=es')).toBe(true);
+    expect(lines).toContain(companyLine(TEST_COMPANY));
+    const token = new URL(link).pathname.slice('/receipt/'.length);
+    expect(receiptOfToken(token, MAIL_SECRET)).toStrictEqual({ order: answer.order });
+    const copy = await copyFor(token, copyDeps());
+    expect(copy).toStrictEqual({
+      company: TEST_COMPANY,
+      receipt: { number: `L-${answer.order}`, at: T0, product: 'home', price: { amount: '24.99', currency: 'USD' }, country: 'US', termsVersion: TERMS_VERSION, refundedAt: null },
+    });
+    // No company: no copy, whatever the token. A token for another secret: none either.
+    expect(await copyFor(token, copyDeps(() => null))).toBeNull();
+    expect(await copyFor(receiptToken({ order: answer.order }, 'another-mail-secret-of-32-chars!!'), copyDeps())).toBeNull();
+
+    // The TV that types the code shows the order's copy.
+    const tv = newTv();
+    expect(await redeem(tv, answer.code)).toBe(200);
+    const licence = await client.licence.findFirstOrThrow({ where: { store: 'voucher' } });
+    expect(await receiptOfLicence(client, licence)).toStrictEqual({ order: answer.order });
+    expect(await loadReceipt(client, { licence: licence.id })).toBeNull();
+
+    clock = T0 + DAY;
+    expect(await pingback(answer.order, 'receipt-copy', '2', 'home')).toStrictEqual(OK);
+    expect((await copyFor(token, copyDeps()))!.receipt.refundedAt).toBe(T0 + DAY);
+  });
+
+  it('an unpaid order, a batch’s code and a licence that isn’t there have none; a store’s licence has its own', async () => {
+    const unpaid = await made();
+    expect(await loadReceipt(client, { order: unpaid.order })).toBeNull();
+    expect(await copyFor(receiptToken({ order: unpaid.order }, MAIL_SECRET), copyDeps())).toBeNull();
+    expect(await loadReceipt(client, { licence: 999_999n })).toBeNull();
+    await makeVouchers(client, ['K7Q3M9T2W4ZX'], { id: 'batch-receipt', kind: 'one', maxUses: 1, name: 'No payment' }, clock);
+    expect(await redeem(newTv(), 'K7Q3M9T2W4ZX')).toBe(200);
+    const batch = await client.licence.findFirstOrThrow({ where: { store: 'voucher' } });
+    expect(await receiptOfLicence(client, batch)).toBeNull();
+    const owner = batch.householdId === null ? { tvIdHash: batch.tvIdHash } : { householdId: batch.householdId };
+    const bought = await client.licence.create({ data: { ...owner, kind: 'one', store: 'fake', receiptHash: 'receipt-fake-1', amount: '185.00', currency: 'SAR', country: 'SA', termsVersion: TERMS_VERSION, agreedAt: new Date(T0), createdAt: new Date(Date.UTC(2027, 5, 1)) } });
+    expect(await receiptOfLicence(client, bought)).toStrictEqual({ licence: bought.id });
+    expect(await loadReceipt(client, { licence: bought.id })).toStrictEqual({ number: `L-${bought.id}`, at: Date.UTC(2027, 5, 1), product: 'one', price: { amount: '185.00', currency: 'SAR' }, country: 'SA', termsVersion: TERMS_VERSION, refundedAt: null });
+  });
+});
+
 describe('a refund and a reissue', () => {
   it('Paymentwall’s refund (type 2) deletes the row, mailed or not; a payment arriving after it mails nothing', async () => {
     const mailed = await made();
@@ -466,7 +521,7 @@ describe('the pushes of a website order (step 94f6a)', () => {
     // The push waits for the answer, in `after()`.
     expect(events).toStrictEqual([]);
     await settle();
-    const sale = { kind: 'sale', product: 'home', channel: 'web', country: null, amount: '24.99', currency: 'USD', usd: '24.99' };
+    const sale = { kind: 'sale', product: 'home', channel: 'web', country: 'US', amount: '24.99', currency: 'USD', usd: '24.99' };
     expect(events).toStrictEqual([sale]);
     // A resent payment pushes nothing; another payment of the paid order is an issue.
     expect(await pingback(answer.order, 'o94f6-1', '0', 'home', d)).toStrictEqual(OK);

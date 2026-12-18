@@ -34,6 +34,7 @@ export {
   killRule,
   LICENCE_RULES_MAX,
   LICENCE_TOKEN_KEYS_MAX,
+  OFFER_COUNTRIES_MAX,
   licencePolicy,
   licenceRule,
   licenceWebRule,
@@ -49,6 +50,10 @@ export {
 export type { ConfigDoc, ConfigResponse, KillMode, LicencePolicy, SignedConfig } from './config';
 
 export {
+  BLOCK_REASONS,
+  STOP_NOTICE_DAYS,
+  WARN_DAYS_MAX,
+  licenceWarnSchema,
   codeLicenceSchema,
   householdSeatRequestSchema,
   LICENCE_DEV_SEED_LABEL,
@@ -60,11 +65,14 @@ export {
   LICENCE_STORES,
   LICENCE_TOKEN_MAX_CHARS,
   LICENCE_TOKEN_MAX_DAYS,
+  RECEIPT_TOKEN,
   licenceCheckRequestSchema,
   licenceRedeemRequestSchema,
+  licenceRefundRequestSchema,
   licenceSchema,
   licenceTokenDocSchema,
   licenceTokenResponseSchema,
+  tokenRefundSchema,
   paymentStartRequestSchema,
   purchaseRequestSchema,
   SAMSUNG_LIST_PAGES_MAX,
@@ -95,6 +103,8 @@ export type {
   LicenceProduct,
   LicenceRedeemRequest,
   LicenceState,
+  BlockReason,
+  LicenceWarn,
   LicenceStore,
   LicenceTokenDoc,
   LicenceTokenResponse,
@@ -109,11 +119,16 @@ export type {
   SeatListResponse,
   SeatRemoveRefusal,
   SeatRemoveRequest,
+  LicenceRefundRequest,
+  TokenRefund,
   WebProduct,
 } from './licence';
 
-export { compareVersions, licenceRuleFor, matchesRule, RULE_DAY_MS, trialEndsAt, versionParts } from './rules';
-export type { RuleInput, RuleMatch } from './rules';
+export { TV_DATA_PAGE_MS, TV_DATA_TOKEN, TV_ERASE_KEPT, telemetryEraseRequestSchema, tvDataRequestSchema, tvEraseResponseSchema } from './tv-data';
+export type { TelemetryEraseRequest, TvDataRequest, TvDataResponse, TvEraseKept, TvEraseResponse, TvHeld, TvHeldAgreement, TvHeldCountry, TvHeldHousehold, TvHeldLicence, TvHeldRow, TvHeldSeat } from './tv-data';
+
+export { compareVersions, licenceRuleFor, matchesRule, offeredIn, RULE_DAY_MS, trialEndsAt, versionParts } from './rules';
+export type { OfferedCountries, RuleInput, RuleMatch } from './rules';
 
 export {
   pairCode,

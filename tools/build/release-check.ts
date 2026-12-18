@@ -8,8 +8,9 @@
  *   3. the store documents: the domain filled in; the form-only placeholders (the test server's
  *      accounts, the reviewers' vouchers, Samsung's test buyer and card) still there, since their
  *      values go in the store's form only; no voucher code in them (step 85b)
- *   4. no keys, packages, env files, big files, secrets or LAN addresses are tracked in git
- *   5. unless --no-build: `build:tv --release` (ES2016/CSS gates, bundle budgets, packages),
+ *   4. the signed config lists the countries where Lablo is offered
+ *   5. no keys, packages, env files, big files, secrets or LAN addresses are tracked in git
+ *   6. unless --no-build: `build:tv --release` (ES2016/CSS gates, bundle budgets, packages),
  *      then the webOS .ipk of this version exists in dist/packages; the Tizen .wgt is reported
  *      (it needs the Tizen CLI on PATH and TIZEN_SIGNING_PROFILE, Omar's certificate profile)
  *
@@ -27,7 +28,9 @@ import {
   MAX_TRACKED_BYTES,
   contentProblems,
   PACKAGES_DIR,
+  offerProblems,
   packageNameProblems,
+  SIGNED_CONFIG_FILE,
   storePlaceholderProblems,
   trackedFileProblems,
   versionProblems,
@@ -61,6 +64,8 @@ function main(): void {
   const webos = read('platforms/webos/appinfo.json');
   problems.push(...versionProblems(version, tizen, webos));
   problems.push(...whatsNewProblems(version, read(WHATS_NEW_FILE), WHATS_NEW_CATALOGS.map((name) => ({ name, text: read(name) }))));
+
+  problems.push(...offerProblems(read(SIGNED_CONFIG_FILE)));
 
   const storeDir = path.join(ROOT, 'docs', 'store');
   const storeFiles = readdirSync(storeDir)

@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import { deriveHouseholdKey, householdKeys, toBase64Url } from '@lablo/crypto';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
@@ -21,6 +22,7 @@ import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
+import { answerShare } from './tv-answers';
 
 /**
  * RELAY step 76a3: Samsung's store against the real `POST /v1/licence/samsung` (`next start` with
@@ -209,6 +211,7 @@ for (const { locale, tag, given, country } of [
         expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
         expect(front.forwarded.filter((f) => f.path === '/v1/licence/household' && f.method === 'POST').map((f) => f.status)).toEqual([200]);
         await remote.press('OK');
+        await answerShare(remote, false, next);
         await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
         expect(await licence(page)).toMatchObject({ state: 'licensed', household: true });
         expect(answered()).toEqual([401, 200]);
@@ -240,6 +243,8 @@ for (const { locale, tag, given, country } of [
           ['purchases', country, 1, home],
           ['purchases', country, 2, home],
         ]);
+        // Each product list carries the terms agreed to at setup (legal Task 10): the real route refuses one without.
+        expect(asks().filter((a) => a.list === 'products').map((a) => (a.agreed as Record<string, unknown> | undefined)?.version)).toEqual([TERMS_VERSION, TERMS_VERSION, TERMS_VERSION]);
         expect(posted).toBe(0);
         expect(front.forwarded.filter((f) => f.path === '/v1/licence/purchase')).toEqual([]);
         const key = await deriveHouseholdKey(code);

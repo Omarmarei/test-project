@@ -29,13 +29,15 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import type { WebProduct } from '@lablo/protocol';
+import type { Company } from '@lablo/protocol/legal-common';
 import type { PrismaClient } from '../generated/prisma/client';
 import { LOST_LINK_HOURS, LOST_TOKEN } from '../lost/flow';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { LOCALES } from '../phone/lang';
 import type { BuyerLinks, BuyerMailDeps } from './buyer-mail';
-import { BUYER_MAIL_LIMITS, BUYER_UNUSED_KEPT_MS, buyerLinks, buyerStopToken, CODE_MAIL_WORDS, codeMail } from './buyer-mail';
+import { BUYER_MAIL_LIMITS, BUYER_UNUSED_KEPT_MS, buyerLinks, buyerStopToken, CODE_MAIL_WORDS, codeMail, companyLines } from './buyer-mail';
+import { saleCompany } from './company';
 import { errorKind } from './health';
 import { apiError, callerKey, json, otherSiteRefused, readBody } from './http';
 import { newVoucherCode } from './licence';
@@ -93,7 +95,7 @@ export const LOST_WORDS: Readonly<Record<Lang, LostWords>> = {
     found: 'Someone asked for the Lablo codes bought with this address. This is what we found:',
     bought: '{product}, bought on {date}:',
     unused: 'No TV has used this code yet. To get a new code in its place (the old one then stops working), open this link within {hours} hours and press the button:',
-    used: 'A TV used this code on {date}. The licence is on that TV: Settings › Licence.',
+    used: 'A TV used this code on {date}. The licence belongs to that TV or to its Lablo code: look there in Settings › Licence.',
     closed: 'This code was replaced or refunded.',
     notYou: 'If you didn’t ask for this, ignore this mail: nothing changes.',
   },
@@ -102,7 +104,7 @@ export const LOST_WORDS: Readonly<Record<Lang, LostWords>> = {
     found: 'طلب أحدهم رموز لابلو المشتراة بهذا العنوان. هذا ما وجدناه:',
     bought: '{product}، اشتُري في {date}:',
     unused: 'لم يستخدم أي تلفاز هذا الرمز بعد. لتحصل على رمز جديد بدلًا منه (ويتوقف القديم عن العمل)، افتح هذا الرابط خلال {hours} ساعة واضغط الزر:',
-    used: 'استخدم تلفاز هذا الرمز في {date}. الترخيص على ذلك التلفاز: الإعدادات › الترخيص.',
+    used: 'استخدم تلفاز هذا الرمز في {date}. الترخيص تابع لذلك التلفاز أو لرمز لابلو الخاص به: ابحث عنه هناك في الإعدادات › الترخيص.',
     closed: 'استُبدل هذا الرمز أو استُرد ثمنه.',
     notYou: 'إن لم تطلب هذا، فتجاهل هذه الرسالة: لن يتغير شيء.',
   },
@@ -112,7 +114,7 @@ export const LOST_WORDS: Readonly<Record<Lang, LostWords>> = {
     found: `Quelqu’un a demandé les codes Lablo achetés avec cette adresse. Voici ce que nous avons trouvé${NB}:`,
     bought: `{product}, achat du {date}${NB}:`,
     unused: `Aucune télé n’a encore utilisé ce code. Pour obtenir un nouveau code à sa place (l’ancien cessera de fonctionner), ouvrez ce lien dans les {hours} heures et appuyez sur le bouton${NB}:`,
-    used: `Une télé a utilisé ce code le {date}. La licence est sur cette télé${NB}: Paramètres › Licence.`,
+    used: `Une télé a utilisé ce code le {date}. La licence appartient à cette télé ou à son code Lablo${NB}: regardez-y dans Paramètres › Licence.`,
     closed: 'Ce code a été remplacé ou remboursé.',
     notYou: `Si vous n’avez rien demandé, ignorez ce courriel${NB}: rien ne change.`,
   },
@@ -121,7 +123,7 @@ export const LOST_WORDS: Readonly<Record<Lang, LostWords>> = {
     found: 'Alguien pidió los códigos de Lablo comprados con esta dirección. Esto es lo que encontramos:',
     bought: '{product}, compra del {date}:',
     unused: 'Ningún televisor ha usado este código todavía. Para obtener un código nuevo en su lugar (el anterior dejará de funcionar), abra este enlace dentro de {hours} horas y presione el botón:',
-    used: 'Un televisor usó este código el {date}. La licencia está en ese televisor: Configuración › Licencia.',
+    used: 'Un televisor usó este código el {date}. La licencia pertenece a ese televisor o a su código Lablo: búsquela allí en Configuración › Licencia.',
     closed: 'Este código fue reemplazado o reembolsado.',
     notYou: 'Si usted no pidió esto, ignore este correo electrónico: nada cambia.',
   },
@@ -135,7 +137,7 @@ export type LostItem = { readonly product: WebProduct; readonly paidAt: number }
 );
 
 /** The lost-code mail to `to`, about `items` (the newest paid first). */
-export function lostMail(to: string, lang: Lang, items: readonly LostItem[], links: BuyerLinks): Mail {
+export function lostMail(to: string, lang: Lang, items: readonly LostItem[], links: BuyerLinks, company: Company | null = null): Mail {
   const words = LOST_WORDS[lang];
   const shared = CODE_MAIL_WORDS[lang];
   const lines = [shared.hello, '', words.found, ''];
@@ -146,7 +148,7 @@ export function lostMail(to: string, lang: Lang, items: readonly LostItem[], lin
     else lines.push(words.closed);
     lines.push('');
   }
-  lines.push(words.notYou, '', shared.stop, links.stop, '', shared.sign, '');
+  lines.push(words.notYou, '', shared.stop, links.stop, '', ...companyLines(company), shared.sign, '');
   return {
     to,
     subject: words.subject,
@@ -226,7 +228,7 @@ export async function mailLostCodes(deps: Pick<LostDeps, 'db' | 'limiter' | 'rat
       }
     }
     const links = buyerLinks(origin, ask.lang, buyerStopToken(rows[0]!.id, deps.mail.secret));
-    await deps.mail.sender.send(lostMail(ask.email, ask.lang, items, links));
+    await deps.mail.sender.send(lostMail(ask.email, ask.lang, items, links, saleCompany()));
     return 'sent';
   } catch (error) {
     console.error(`buyer mail: the lost-code mail failed (${errorKind(error)})`);
@@ -289,7 +291,7 @@ export async function postLostNew(deps: LostDeps, request: Request): Promise<Res
   deps.later(async () => {
     try {
       const links = buyerLinks(origin, row.lang, buyerStopToken(row.id, mail.secret));
-      await mail.sender.send(codeMail(row.email, row.lang, { code, product: row.kind, gift: row.gift, replaced: true }, links));
+      await mail.sender.send(codeMail(row.email, row.lang, { code, product: row.kind, gift: row.gift, replaced: true }, links, saleCompany()));
     } catch (error) {
       console.warn(`buyer mail: the new code's mail failed (${errorKind(error)}); the page showed the code`);
     }

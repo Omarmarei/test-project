@@ -13,6 +13,8 @@ import { GalleryApp } from '../gallery/GalleryApp';
 import { createGallery } from '../gallery/gallery-state';
 import { GuideGalleryApp } from '../gallery/GuideGalleryApp';
 import { createGuideGallery } from '../gallery/guide-gallery';
+import { EN_GALLERY } from '../i18n/en-gallery';
+import { addEnglish } from '../i18n/loaded';
 import { KEY_HELP } from '../platform';
 import type { WhatsNewEntry } from '../tips/whats-new';
 import { whatsNewFixture as fixtureFor } from '../tips/whats-new';
@@ -75,6 +77,8 @@ export function introOn(search: string): boolean {
 /** Shows `screen` into `into` when it is a developer screen, and answers whether it was one. */
 export function showDevScreen(screen: AppScreen, into: Element, context: DevScreenContext): boolean {
   const { platform, showFocus } = context;
+  // The galleries' English isn't in main.js (./i18n/en-gallery.ts).
+  addEnglish(EN_GALLERY);
   if (screen === 'gallery') {
     // The component gallery (step 11b): no data workers.
     const gallery = createGallery(platform);

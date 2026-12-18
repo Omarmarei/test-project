@@ -12,6 +12,9 @@ import type { RecentItem } from './recent';
 import type { FavouriteItem } from './favourite-edits';
 import { openDatabase, transact } from './idb';
 import type { ByteRequest, ByteResponse, ByteTransport } from './bytes';
+import type { TvQuestion } from './tv-answers';
+import { TV_ANSWERS_KEY } from './tv-answers';
+import { STORE } from './schema';
 import { NetworkError } from './bytes';
 import { sha256, signDetached, signKeyPairFromSeed, toBase64Url, utf8 } from '@lablo/crypto';
 
@@ -258,4 +261,45 @@ export function configDocFields(fields: Record<string, unknown> = {}): Record<st
 export function configAnswer(doc: Record<string, unknown> | string, signer = configSigner(), country: string | null = 'AE'): string {
   const text = typeof doc === 'string' ? doc : JSON.stringify(doc);
   return JSON.stringify({ doc: text, sig: signer.sign(text), country });
+}
+
+/** Plain answers by question. */
+export type GivenAnswers = { readonly [Q in TvQuestion]?: boolean };
+
+function answersRecord(answers: GivenAnswers): Record<string, unknown> {
+  const record: Record<string, unknown> = { v: 1 };
+  for (const question of Object.keys(answers) as TvQuestion[]) record[question] = { yes: answers[question], at: 1, lang: 'en' };
+  return record;
+}
+
+/**
+ * Keeps `answers` as this TV's own (`tv.answers`), each a plain yes or no. A question left out stays
+ * unanswered, which counts as a no.
+ */
+export async function giveAnswers(factory: IDBFactory, answers: GivenAnswers): Promise<void> {
+  const db = await openDatabase(factory);
+  try {
+    await transact(db, STORE.kv, 'readwrite', (tx) => {
+      tx.objectStore(STORE.kv).put(answersRecord(answers), TV_ANSWERS_KEY);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+/** `giveAnswers`, only where the TV has no answers yet (the default of the services' tests: a TV that said yes). */
+export async function giveAnswersOnce(factory: IDBFactory, answers: GivenAnswers): Promise<void> {
+  const db = await openDatabase(factory);
+  try {
+    // (One transaction: an answer a test gives meanwhile is never written over.)
+    await transact(db, STORE.kv, 'readwrite', (tx) => {
+      const kv = tx.objectStore(STORE.kv);
+      const kept = kv.get(TV_ANSWERS_KEY);
+      kept.onsuccess = () => {
+        if (kept.result === undefined) kv.put(answersRecord(answers), TV_ANSWERS_KEY);
+      };
+    });
+  } finally {
+    db.close();
+  }
 }

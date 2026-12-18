@@ -203,7 +203,7 @@ describe('the catalog', () => {
   });
 
   it('words each status the TV sends, and a file it couldn’t read, matched or not as a file (RELAY steps 31d2b2b, 96e)', () => {
-    const statuses = ['ok', 'auth_failed', 'expired', 'unreachable', 'blocked', 'match', 'no_match'] as const;
+    const statuses = ['ok', 'auth_failed', 'expired', 'unreachable', 'blocked', 'declined', 'match', 'no_match'] as const;
     const FILE_WORDS: Partial<Record<(typeof statuses)[number], string>> = { unreachable: 'done.unreachableFile', match: 'done.matchFile', no_match: 'done.noMatchFile' };
     for (const sentType of ['xtream', 'm3u', 'file', null] as const) {
       for (const status of statuses) {
@@ -218,12 +218,13 @@ describe('the catalog', () => {
   });
 
   it('titles the result: an add’s, failed or not, and a check’s two (RELAY step 38c4)', () => {
-    expect(['ok', 'auth_failed', 'expired', 'unreachable', 'blocked', 'match', 'no_match'].map((status) => statusTitle(status as Parameters<typeof statusTitle>[0]))).toEqual([
+    expect(['ok', 'auth_failed', 'expired', 'unreachable', 'blocked', 'declined', 'match', 'no_match'].map((status) => statusTitle(status as Parameters<typeof statusTitle>[0]))).toEqual([
       'done.okTitle',
       'done.failedTitle',
       'done.failedTitle',
       'done.failedTitle',
       'done.failedTitle',
+      'done.declinedTitle',
       'done.matchTitle',
       'done.noMatchTitle',
     ]);

@@ -65,6 +65,8 @@ export interface ConfigPolicy {
   speedTest: { url: string; bytes: number } | null;
   /** The licence's policy for this TV (step 72a, ADR-016 §C), `null` when the doc has no `licence` block. */
   licence: PolicyLicence | null;
+  /** Where Lablo is offered (`offeredIn`), `null` when the doc lists no countries: everywhere. */
+  offer: { countries: string[] } | null;
 }
 
 /**
@@ -120,7 +122,7 @@ export const KILL_STRENGTH: Readonly<Record<KillMode, number>> = {
 
 /** No config yet (or none that verifies): nothing killed, nothing blocked, no update asked for. */
 export function noPolicy(): ConfigPolicy {
-  return { kill: null, notices: [], updateRequired: false, minVersion: null, flags: {}, tunables: {}, testStream: null, speedTest: null, licence: null };
+  return { kill: null, notices: [], updateRequired: false, minVersion: null, flags: {}, tunables: {}, testStream: null, speedTest: null, licence: null, offer: null };
 }
 
 /** True when the policy's kill rule is `mode` or stronger (`policyStops(p, 'disable-playback')`). */
@@ -184,5 +186,6 @@ export function configPolicy(doc: ConfigDoc, input: PolicyInput): ConfigPolicy {
     testStream: doc.testStream === undefined ? null : doc.testStream.url,
     speedTest: doc.speedTest === undefined ? null : { url: doc.speedTest.url, bytes: doc.speedTest.bytes },
     licence: policyLicence(doc.licence, input),
+    offer: doc.offer === undefined ? null : { countries: doc.offer.countries.slice() },
   };
 }

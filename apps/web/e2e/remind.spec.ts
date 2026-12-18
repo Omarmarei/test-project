@@ -8,6 +8,7 @@ import { BUYER_STOP, signedId } from '../src/server/mail-token';
 import { E2E_CRON_ENV, E2E_MAIL_ENV } from '../test/web-db';
 import { fits, siteChrome } from './link-pages';
 import { expect, orderPingback, sql, test } from './support';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 
 /**
  * A buyer's stop page against `next start` (decision 16, RELAY step 87a2's "Done when"): the link
@@ -148,7 +149,7 @@ test.describe('the daily job (Vercel’s cron)', () => {
    */
   test('an order given with an address: the paid pingback answers OK, then mails the code (refused there and by the daily job, sent by its next run); the mail’s stop works', async ({ request, address }) => {
     const email = `e2e-code-mail-${hex(6)}@example.com`;
-    const made = await request.post('/v1/licence/order', { headers: { 'x-forwarded-for': address }, data: { product: 'home', lang: 'en', email } });
+    const made = await request.post('/v1/licence/order', { headers: { 'x-forwarded-for': address }, data: { product: 'home', lang: 'en', terms: TERMS_VERSION, email } });
     expect(made.status()).toBe(201);
     const { order, code } = (await made.json()) as { order: string; code: string };
     const tries = (n: number) => sql('SELECT 1 FROM "BuyerMail" WHERE "orderId" = $1 AND "mailTries" = $2 AND "mailedAt" IS NULL', [order, n]);

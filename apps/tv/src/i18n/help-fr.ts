@@ -36,7 +36,7 @@ export function frenchHelp(n: HelpNames): HelpTopicTexts {
       title: 'Ajouter une liste ou des identifiants',
       hint: 'Lien ou identifiants du fournisseur, depuis votre téléphone',
       blocks: [
-        p(`Ouvrez les Paramètres, puis «${NB}${n.sources}${NB}». Choisissez «${NB}${n.addPhone}${NB}», ouvrez sur votre téléphone la page indiquée à l’écran, puis entrez-y le lien de votre liste de lecture ou les identifiants de votre fournisseur.`),
+        p(`Ouvrez les Paramètres, puis «${NB}${n.sources}${NB}». Choisissez «${NB}${n.addPhone}${NB}», ouvrez sur votre téléphone la page indiquée à l’écran, puis entrez-y le lien de votre liste de lecture ou les identifiants de votre fournisseur. Choisissez ensuite «${NB}${n.add}${NB}» sur la télé.`),
         p('Votre fournisseur vous donne soit un lien de liste de lecture (M3U), soit une adresse de serveur avec un nom d’utilisateur et un mot de passe (Xtream). Lablo ne fournit aucune chaîne.'),
         p(`Pour modifier des identifiants plus tard, ouvrez «${NB}${n.sources}${NB}» et choisissez la source.`),
       ],
@@ -64,7 +64,7 @@ export function frenchHelp(n: HelpNames): HelpTopicTexts {
         key(n.channels, 'Renommer, renuméroter ou masquer des chaînes.'),
         key(n.appearance, 'Thèmes, texte agrandi, liste compacte et grille de chaînes.'),
         key(n.player, 'Langues du son et des sous-titres, image et minuterie de veille.'),
-        key(n.backup, 'Ramène vos favoris et vos paramètres après une réinstallation.'),
+        key(n.backup, 'Une fois activée, ramène vos favoris et vos paramètres après une réinstallation.'),
         p('Au-dessus de la liste des chaînes, et dans le guide horaire :'),
         key(n.home, 'Ce que vous regardiez et ce qui s’en vient. Depuis Films, Séries ou Recherche ouverts là, Retour ramène à l’accueil.'),
         key(n.search, 'Les chaînes, les films et les séries ensemble, en lettres arabes ou latines.'),
@@ -77,7 +77,7 @@ export function frenchHelp(n: HelpNames): HelpTopicTexts {
       blocks: [
         p(`Ouvrez «${NB}${n.remote}${NB}» dans les Paramètres, ou appuyez sur Jaune dans la liste des chaînes. Balayez le code à l’écran avec l’appareil photo de votre téléphone.`),
         p('Votre téléphone devient alors une télécommande, et un clavier quand la télé demande du texte.'),
-        p('Un téléphone peut aussi demander à rester pour vous aider, depuis la même page. Si vous l’autorisez sur la télé, il peut modifier les favoris, les groupes, les chaînes et certains paramètres de n’importe où pendant que Lablo est ouvert, mais jamais le contrôle parental.'),
+        p('Un téléphone peut aussi demander à rester pour vous aider, depuis la même page. Si vous l’autorisez sur la télé, il peut ajouter une source et modifier les favoris, les groupes, les chaînes et certains paramètres de n’importe où pendant que Lablo est ouvert, mais jamais le contrôle parental. La télé vous demande avant d’ajouter une source venue d’un de ces téléphones.'),
         p(`«${NB}${n.phones}${NB}», dans les Paramètres, montre ces téléphones. Appuyez sur OK sur l’un d’eux pour le retirer.`),
       ],
     },
@@ -104,11 +104,11 @@ export function frenchHelp(n: HelpNames): HelpTopicTexts {
       title: 'Votre licence',
       hint: 'L’essai gratuit, One ou Home, et vos autres télés',
       blocks: [
-        p('L’essai gratuit donne accès à tout Lablo, et les jours restants s’affichent à l’écran. À la fin, Lablo se verrouille jusqu’à l’achat d’une licence. Vos sources, favoris et paramètres restent sur la télé.'),
-        p('Une Licence One couvre une télé. Une Licence Home couvre toutes vos télés, jusqu’à 5. Vous payez une seule fois, et aucune des deux n’a de date de fin.'),
+        p('L’essai gratuit donne accès à tout Lablo, et les jours restants s’affichent à l’écran. À la fin, Lablo se verrouille jusqu’à ce que la télé ait une licence. Vos sources, favoris et paramètres restent sur la télé.'),
+        p('Une Licence One couvre une télé. Une Licence Home couvre toutes vos télés, jusqu’à 5. Vous payez une seule fois, et chacune fonctionne aussi longtemps que nous proposons Lablo pour votre télé. La télé a besoin d’Internet au moins une fois tous les 60 jours.'),
         p(`Pour ajouter une télé à une Licence Home, choisissez «${NB}J’ai déjà une licence${NB}» sur la nouvelle télé. Ensuite, sur une télé qui a la licence, ouvrez «${NB}${n.licence}${NB}» dans les Paramètres, choisissez «${NB}Ajouter une télé${NB}» et entrez le code de liaison qu’affiche la nouvelle télé.`),
-        p('Pour déplacer une licence vers une autre télé, retirez d’abord l’ancienne dans « Vos télés », sur la même page.'),
-        p('Pour un remboursement, écrivez au soutien : l’adresse est dans « Joindre le soutien », dans l’Aide.'),
+        p('Pour déplacer une licence vers une autre télé, retirez d’abord l’ancienne dans « Vos télés », sur la même page. Une Licence One passe alors à la télé sans licence qui est sur votre code Lablo depuis le plus longtemps.'),
+        p(`Si vous changez d’avis, l’Égypte vous donne 14 jours pour demander un remboursement, le Qatar 3 si la licence n’a pas été utilisée, et l’Arabie saoudite 7 pour un achat fait à partir du 26 mai 2027. Pendant ces jours, «${NB}Demander un remboursement${NB}» se trouve dans «${NB}${n.licence}${NB}», dans les Paramètres, sur la télé qui l’a achetée. Pour le reste, écrivez au soutien${NB}: l’adresse est dans «${NB}Joindre le soutien${NB}», dans l’Aide.`),
       ],
     },
     keys: {
@@ -136,7 +136,7 @@ export function frenchHelp(n: HelpNames): HelpTopicTexts {
       blocks: [
         p('Dites-nous ce qui se passe, sur quelle chaîne, et ce qu’affiche l’écran.'),
         { kind: 'mail', text: 'Écrivez-nous à' },
-        p(`Choisissez d’abord «${NB}${n.report}${NB}». Ce bouton envoie le modèle de votre télé, l’état de l’application et les erreurs récentes, jamais vos liens ni vos identifiants, et affiche un code de soutien. Donnez-nous ce code avec votre question.`),
+        p(`Choisissez d’abord «${NB}${n.report}${NB}». Ce bouton envoie le modèle et les réglages de votre télé, l’état de l’application, les lectures et les erreurs récentes, jamais vos liens ni vos identifiants, et affiche un code de soutien. Donnez-nous ce code avec votre question.`),
         { kind: 'code', text: 'Votre code de soutien', none: 'Aucun code pour l’instant.' },
       ],
     },

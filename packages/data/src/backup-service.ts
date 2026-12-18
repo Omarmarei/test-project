@@ -29,38 +29,43 @@
  *   and tried at each later upload.
  * - `backup.sent.sentAt` says when the copy on the server was last written (a send, or a restore).
  *
- * `restore({…, base})` looks for a backup at a start with no profile (Omar's decision, RELAY
- * step 32): the device ID's master is derived in memory, and **nothing is written until a backup
- * is restored**, so a look-up that finds nothing, or is ended by the app's time limit, keeps
+ * `restore({…, base})` looks for this TV's backup when its user says, in setup, that Lablo was on
+ * this TV before: the device ID's master is derived in memory, and **nothing is written until a
+ * backup is restored**, so a look-up that finds nothing, or is ended by the app's time limit, keeps
  * nothing derived. A restored profile (older versions upgraded) is written with the master record
- * and `backup.sent` in one transaction, and only where there is still no profile.
+ * and `backup.sent` in one transaction that clears every catalog and guide, and only where there is
+ * no profile, or one with no source yet (the language picked just before; `codeRestoreMayWrite`).
  *
  * Settings' backup page (step 32d2a):
  * - `status` says whether the backup is on, where its master comes from, the backup code (only
  *   when it is the secret; made and kept then if there is none), when the last send went, and
  *   whether copies are still to delete;
- * - `setEnabled(false)` turns it off: `backup.off` is written first (no upload sends after it),
+ * - the backup is on only with this TV's own "yes" (`tv.answers`, tv-answers.ts). With no answer an
+ *   `upload` answers `off` and asks nothing of the server: a copy a restore found stays until the
+ *   question is answered;
+ * - `setEnabled(false)` turns it off: the "no" is written first (no upload sends after it),
  *   then every copy this TV wrote is deleted with its own token. What can't be deleted yet stays
  *   in `backup.sent` (under no lookup ID of its own) and is tried again by each `upload`, which
- *   answers `off` with no `GET` or `PUT` while the backup is off. `setEnabled(true)` removes the
- *   flag: the next upload sends as a first send does, and a copy of its own lookup ID whose delete
+ *   answers `off` with no `GET` or `PUT` while the backup is off. `setEnabled(true)` writes the
+ *   "yes": the next upload sends as a first send does, and a copy of its own lookup ID whose delete
  *   never went through is this TV's, written over without the `GET`;
  * - a `held` backup: `restoreHeld` reads it as `restore` does and writes it over the profile, the
  *   profile it replaces kept as a snapshot (`restore`), and clears every catalog and guide with it
  *   (step 32d2b: `RESTORE_CLEARS`); `replaceHeld` sends the profile over it
  *   (the same master gives the same write token, so the API takes it).
  *
- * `restoreCode({platform, appId, base, code})` (step 32d3b): the backup code typed at a first start
+ * `restoreCode({platform, appId, base, code, underId})` (step 32d3b): the backup code typed at a first start
  * (read with `readBackupCode`; text that can't be a code throws). Only where there is no profile,
  * or one with no source yet (onboarding's answers; `codeRestoreMayWrite`), else `kept` with nothing
  * derived. The code's master is derived in memory and the backup read as `restore` reads it, so a
  * mistyped code keeps nothing. Found, one transaction writes the profile over the sourceless one
- * (no snapshot: the answers come back with it, but for this TV's own about its device ID, step
- * 98b1), the code as this TV's own (`backup.code`), its master, `backup.sent` (the next upload
- * answers `same`), and clears every catalog and guide (a load onboarding cancelled may have
- * committed one under an id the backup's sources reuse). **A TV that said "Allow"** keeps its
- * backup under its device ID, so it takes none of the three: the code and its backup stay the
- * other TV's, and this TV's first upload looks under its own ID, as any first send does.
+ * (no snapshot: the language and the disclaimer come back with it), the code as this TV's own
+ * (`backup.code`), its master, `backup.sent` (the next upload answers `same`), and clears every
+ * catalog and guide (a load onboarding cancelled may have committed one under an id the backup's
+ * sources reuse). **A TV that keeps its own backup under its device ID** (`underId`) takes none of
+ * the three: the code and its backup stay the other TV's, and this TV's first upload looks under its
+ * own ID, as any first send does. **A TV that said no to the backup** takes the code and its master,
+ * not `backup.sent`: a "no" deletes what this TV sent, and it never sent that.
  *
  * **The Lablo code** (step 73a, ADR-016 §B): the household's code the licence worker keeps in `kv`
  * (`licence.household`) is sealed with the profile, as the document's `household` field
@@ -105,11 +110,14 @@ import { HELPERS_FIELD, HELPERS_KEY, readHelpers } from './helper-record';
 import { HOUSEHOLD_FIELD, LICENCE_HOUSEHOLD_KEY, isHouseholdCode, readHousehold } from './household-record';
 import { getValue, onSuccess, transact } from './idb';
 import type { AnyProfile } from './profile';
-import { codeRestoreMayWrite, migrateProfile, putProfileFromCode, putProfileIfNone, putProfileOver, storedProfileDoc } from './profile';
+import { codeRestoreMayWrite, migrateProfile, putProfileFromCode, putProfileOver, storedProfileDoc } from './profile';
 import type { RpcContext } from './rpc';
 import { STORE } from './schema';
 import type { Clock } from './throttle';
 import { REAL_CLOCK } from './throttle';
+import type { TvAnswers } from './tv-answers';
+import { TV_ANSWERS_KEY, answeredYes, readTvAnswers } from './tv-answers';
+import { getTvAnswers, putTvAnswer } from './tv-answers-store';
 
 // The master's record moved to backup-master.ts in step 72a (the licence worker reads it too).
 export type { BackupSource, MasterRecord } from './backup-master';
@@ -119,8 +127,6 @@ export { BACKUP_MASTER_KEY, readMasterRecord, secretCheck } from './backup-maste
 export const BACKUP_CODE_KEY = 'backup.code';
 /** `kv`'s key for what was sent last (`SentRecord`, step 32c1). */
 export const BACKUP_SENT_KEY = 'backup.sent';
-/** `kv`'s key for "the backup is off" (`true`; step 32d2a). No key: on, as onboarding says. */
-export const BACKUP_OFF_KEY = 'backup.off';
 
 /**
  * What a held backup's restore clears with the profile it replaces (step 32d2b): every catalog and
@@ -160,6 +166,8 @@ export interface BackupCodeRequest {
   base: string;
   /** The code as it was typed (`readBackupCode` reads it: spaces, dashes, lower case, I, L, O). */
   code: string;
+  /** This TV keeps its own backup under its device ID (a "yes" to the backup, and a platform that gives the ID). */
+  underId: boolean;
 }
 
 /** Why a request gave nothing: no connection, the time limit, an unexpected status, 429. */
@@ -176,7 +184,7 @@ export type BackupUploadResult =
   | { readonly state: 'held' }
   /** The plaintext is over the API's size (nothing sent). */
   | { readonly state: 'too-large' }
-  /** The backup is off (step 32d2a): nothing sent; copies still to delete were tried. */
+  /** The backup is off, or not answered yet: nothing sent; after a "no", copies still to delete were tried. */
   | { readonly state: 'off' }
   | { readonly state: 'failed'; readonly failure: BackupFailure };
 
@@ -189,13 +197,15 @@ export interface BackupStatus {
   readonly code: string | null;
   /** When the copy on the server was last written (a send or a restore); `null`: not yet. */
   readonly sentAt: number | null;
-  /** Off, with copies on the server not deleted yet (each upload tries again). */
+  /** Turned off, with copies on the server not deleted yet (each upload tries again). */
   readonly deleting: boolean;
 }
 
 /** Turning the backup on or off (step 32d2a). */
 export interface BackupSwitchRequest extends BackupCallRequest {
   on: boolean;
+  /** The language the switch was shown in, kept with the answer. */
+  lang: string;
 }
 
 /** Turning the backup off or on (step 32d2a): off answers whether every copy is deleted. */
@@ -356,7 +366,8 @@ export class BackupService {
     checkRequest(request);
     const db = await this.options.openDb();
     try {
-      const on = !(await this.isOff(db));
+      const said = answeredYes(await this.answers(db), 'backup');
+      const on = said === true;
       const source: BackupSource = request.secret === null ? 'code' : 'device';
       const sent = readSentRecord(await this.kvValue(db, BACKUP_SENT_KEY));
       return {
@@ -364,7 +375,7 @@ export class BackupService {
         source,
         code: on && source === 'code' ? await this.keepCode(db) : null,
         sentAt: on && sent !== null ? sent.sentAt : null,
-        deleting: !on && sent !== null,
+        deleting: said === false && sent !== null,
       };
     } finally {
       db.close();
@@ -377,19 +388,14 @@ export class BackupService {
    */
   async setEnabled(request: BackupSwitchRequest): Promise<BackupSwitchResult> {
     checkCall(request);
-    if (typeof request.on !== 'boolean') throw new TypeError('A backup switch is on or off');
+    if (typeof request.on !== 'boolean' || typeof request.lang !== 'string') throw new TypeError('A backup switch is on or off, in a language');
     const api = this.api();
     const db = await this.options.openDb();
     try {
-      if (request.on) {
-        await transact(db, STORE.kv, 'readwrite', (tx) => {
-          tx.objectStore(STORE.kv).delete(BACKUP_OFF_KEY);
-        });
-        return { state: 'on' };
-      }
       await transact(db, STORE.kv, 'readwrite', (tx) => {
-        tx.objectStore(STORE.kv).put(true, BACKUP_OFF_KEY);
+        putTvAnswer(tx.objectStore(STORE.kv), ['backup'], { yes: request.on, at: this.clock.now(), lang: request.lang });
       });
+      if (request.on) return { state: 'on' };
       const sent = readSentRecord(await this.kvValue(db, BACKUP_SENT_KEY));
       const keys = backupKeys((await this.master(db, request)).master);
       const copies = sent === null ? [] : copiesOf(sent);
@@ -400,7 +406,7 @@ export class BackupService {
     }
   }
 
-  /** Looks for this TV's backup and restores it where there is no profile; see the module's comment. */
+  /** Looks for this TV's backup and restores it where the profile has no source yet; see the module's comment. */
   async restore(request: BackupCallRequest, onProgress?: (fraction: number) => void): Promise<BackupRestoreResult> {
     checkCall(request);
     const secret = request.secret;
@@ -408,7 +414,7 @@ export class BackupService {
     const api = this.api();
     const db = await this.options.openDb();
     try {
-      if ((await storedProfileDoc(db)) !== undefined) return { state: 'kept' };
+      if (!codeRestoreMayWrite(await storedProfileDoc(db))) return { state: 'kept' };
       // In memory only: nothing derived is kept unless a backup is restored.
       const master = await this.derive(secret, request.platform, request.appId, onProgress);
       const keys = backupKeys(master);
@@ -418,15 +424,17 @@ export class BackupService {
       const now = this.clock.now();
       // The document the server holds (an older version's is sent again, upgraded, at the next upload).
       const sent: SentRecord = { lookupId: keys.lookupId, token: keys.writeToken, hash: found.hash, old: [], sentAt: now };
-      const written = await transact<boolean>(db, [STORE.profile, STORE.kv], 'readwrite', (tx, done) => {
+      const written = await transact<boolean>(db, [STORE.profile, STORE.kv, ...RESTORE_CLEARS], 'readwrite', (tx, done) => {
         done(false);
-        putProfileIfNone(tx.objectStore(STORE.profile), found.doc, now, (put) => {
+        putProfileFromCode(tx.objectStore(STORE.profile), found.doc, now, (put) => {
           if (!put) return;
           const kv = tx.objectStore(STORE.kv);
           kv.put(record, BACKUP_MASTER_KEY);
           kv.put(sent, BACKUP_SENT_KEY);
           keepRestoredCode(kv, found.code);
           keepRestoredHelpers(kv, found.helpers);
+          // A catalog onboarding's loader committed under an id the profile never got goes too.
+          for (let i = 0; i < RESTORE_CLEARS.length; i++) tx.objectStore(RESTORE_CLEARS[i]!).clear();
           done(true);
         });
       });
@@ -477,8 +485,9 @@ export class BackupService {
    * with no source yet; see the module's comment. `kept`: a profile with a source (nothing derived).
    */
   async restoreCode(request: BackupCodeRequest, onProgress?: (fraction: number) => void): Promise<BackupRestoreResult> {
-    const { platform, appId, base } = request;
+    const { platform, appId, base, underId } = request;
     checkCall({ platform, appId, secret: null, base });
+    if (typeof underId !== 'boolean') throw new TypeError("A code's restore says whether this TV keeps a backup under its own ID");
     // (Anything that isn't text reads as text that is no code.)
     const code = readBackupCode(String(request.code));
     if (code === null) throw new TypeError('A backup code is 26 letters and digits');
@@ -496,14 +505,17 @@ export class BackupService {
       const sent: SentRecord = { lookupId: keys.lookupId, token: keys.writeToken, hash: found.hash, old: [], sentAt: now };
       const written = await transact<boolean>(db, [STORE.profile, STORE.kv, ...RESTORE_CLEARS], 'readwrite', (tx, done) => {
         done(false);
-        putProfileFromCode(tx.objectStore(STORE.profile), found.doc, now, (put, consent) => {
+        putProfileFromCode(tx.objectStore(STORE.profile), found.doc, now, (put) => {
           if (!put) return;
           const kv = tx.objectStore(STORE.kv);
-          if (consent !== true) {
+          if (!underId) {
             // The typed code becomes this TV's own: Settings shows it, and the next upload's master is this one.
             kv.put(code, BACKUP_CODE_KEY);
             kv.put(record, BACKUP_MASTER_KEY);
-            kv.put(sent, BACKUP_SENT_KEY);
+            // (After a "no" its copy isn't kept as sent: that "no" would delete another TV's backup.)
+            getTvAnswers(kv, (answers) => {
+              if (answeredYes(answers, 'backup') !== false) kv.put(sent, BACKUP_SENT_KEY);
+            });
           }
           // (No helpers: a backup found by a code brings none, see the module's comment.)
           keepRestoredCode(kv, found.code);
@@ -525,9 +537,10 @@ export class BackupService {
     const db = await this.options.openDb();
     try {
       const sent = readSentRecord(await this.kvValue(db, BACKUP_SENT_KEY));
-      if (await this.isOff(db)) {
-        // Only the copies still to delete.
-        if (sent !== null) await this.forget(db, api, request.base, copiesOf(sent));
+      const said = answeredYes(await this.answers(db), 'backup');
+      if (said !== true) {
+        // A "no": only the copies still to delete. No answer yet: nothing.
+        if (said === false && sent !== null) await this.forget(db, api, request.base, copiesOf(sent));
         return { state: 'off' };
       }
       const doc = worthSending(await storedProfileDoc(db));
@@ -607,9 +620,9 @@ export class BackupService {
     return kept === null ? null : kept.code;
   }
 
-  /** The backup is off (`backup.off`; one that can't be read counts as on, as onboarding says). */
-  private async isOff(db: IDBDatabase): Promise<boolean> {
-    return (await this.kvValue(db, BACKUP_OFF_KEY)) === true;
+  /** This TV's answers (a record that can't be read: none, so the backup is off). */
+  private async answers(db: IDBDatabase): Promise<TvAnswers> {
+    return readTvAnswers(await this.kvValue(db, TV_ANSWERS_KEY));
   }
 
   /**

@@ -168,9 +168,15 @@ import type {
   UnlockAnswer,
   ViewerAnswer,
   TelemetrySendResult,
+  TelemetryEraseResult,
+  LicenceDataRequest,
+  LicenceDataResult,
+  LicenceEraseResult,
   ExtrasClient,
   GuideScanRequest,
   GuideScanResult,
+  TvAnswerRequest,
+  TvAnswers,
   LicenceLinkProgress,
   LicenceLinkRequest,
   LicenceLinkResult,
@@ -1011,8 +1017,8 @@ export class DataEngine {
 
   /**
    * Hands `request.events` to the telemetry queue and posts it (step 33b1), in a telemetry worker
-   * of its own: `sent`, `refused` (gone for good), `failed` (kept), `empty`, or `off` (the
-   * profile's switch: the queue and the install ID are gone).
+   * of its own: `sent`, `refused` (gone for good), `failed` (kept), `empty`, or `off` (this TV
+   * hasn't said yes to the reports: the queue and the install ID are gone).
    */
   sendTelemetry(request: TelemetrySendRequest): Promise<TelemetrySendResult> {
     const start = this.options.startTelemetryWorker;
@@ -1033,6 +1039,16 @@ export class DataEngine {
       if (onCached) client.on('cached', onCached);
       return client.call('run', request);
     });
+  }
+
+  /**
+   * Keeps that this TV used the licence whose money could be asked back while it wasn't (`usedFrom`,
+   * `LicenceResult.refund`), in a licence worker of its own.
+   */
+  licenceUsed(usedFrom: number): Promise<void> {
+    const start = this.options.startLicenceWorker;
+    if (start === undefined) return Promise.reject(new Error('This data engine has no licence worker'));
+    return this.withWorker('licence', start, createLicenceClient, (client) => client.call('used', usedFrom));
   }
 
   /**
@@ -1093,6 +1109,22 @@ export class DataEngine {
     return this.withWorker('licence', start, createLicenceClient, (client) => client.call('remove', request));
   }
 
+  /**
+   * "Your data" (legal run, Task 11), each in a worker of its own: `data`, what the server keeps
+   * about this TV, counted, and the page's address, and `erase`, its erase, from a licence worker;
+   * `reports`, the usage reports' erase by the install's number alone, from a telemetry worker.
+   * One method for the three: main.js is at its budget.
+   */
+  yourData(what: 'data', request: LicenceDataRequest): Promise<LicenceDataResult>;
+  yourData(what: 'erase', request: LicenceDataRequest): Promise<LicenceEraseResult>;
+  yourData(what: 'reports', request: LicenceDataRequest): Promise<TelemetryEraseResult>;
+  yourData(what: 'data' | 'erase' | 'reports', request: LicenceDataRequest): Promise<LicenceDataResult | LicenceEraseResult | TelemetryEraseResult> {
+    const reports = what === 'reports';
+    const start = reports ? this.options.startTelemetryWorker : this.options.startLicenceWorker;
+    if (start === undefined) return Promise.reject(new Error('This data engine has no worker for ' + what));
+    return reports ? this.withWorker('telemetry', start, createTelemetryClient, (client) => client.call('erase', request)) : this.withWorker('licence', start, createLicenceClient, (client) => client.call(what, request));
+  }
+
   /** Sends the kept Lablo code to a new TV's link code (step 73b2b2: "Add a TV"), in a licence worker of its own. */
   licenceLink(request: LicenceLinkRequest): Promise<LicenceLinkResult> {
     const start = this.options.startLicenceWorker;
@@ -1125,6 +1157,24 @@ export class DataEngine {
   startExtras(): void {
     if (this.disposed || this.options.startExtrasWorker === undefined) return;
     this.extrasClientOrStart();
+  }
+
+  /**
+   * Keeps an answer given at this TV (`tv.answers`, @lablo/data's tv-answers.ts), through the extras
+   * worker; `profile()` has it from then on. What follows the profile's changes hears of it too: a
+   * "yes" to the backup or the sync sends what waits.
+   */
+  answerTv(request: TvAnswerRequest): Promise<TvAnswers> {
+    try {
+      return this.extrasClientOrStart()
+        .call('answerTv', request)
+        .then((answers) => {
+          this.options.onProfileChanged?.();
+          return answers;
+        });
+    } catch (error) {
+      return Promise.reject(error);
+    }
   }
 
   /**

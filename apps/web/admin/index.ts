@@ -16,6 +16,8 @@ export * from './code-mail';
 export * from './compliance';
 // Block a TV and freeze a household (step 94c3b).
 export * from './blocking';
+// Licences moved to another household: a lost TV, or a code others know.
+export * from './moving';
 // The abuse watch's flags (step 94c5).
 export * from './watch';
 // Voucher batches: made, listed, counted and closed (step 94d2).

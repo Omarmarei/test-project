@@ -64,6 +64,23 @@ describe('checkoutStore', () => {
     expect(fake.calls).toEqual([]);
   });
 
+  it('says when its last product list was refused for this TV’s kept terms (`agree`, Task 10): until the next list, whose answer replaces it; a purchase list’s answer changes nothing', async () => {
+    const answers: LicenceSamsungResult[] = [{ ok: false, failure: 'agree' }, KEYED, { ok: false, failure: 'refused' }, { ok: false, failure: 'agree' }, { ok: false, failure: 'refused' }];
+    const store = checkoutStore(billing(), () => Promise.resolve(answers.shift()!))!;
+    expect(store.agreeFirst()).toBe(false);
+    expect(await store.products()).toBeNull();
+    expect(store.agreeFirst()).toBe(true);
+    expect(await store.products()).not.toBeNull();
+    expect(store.agreeFirst()).toBe(false);
+    expect(await store.products()).toBeNull();
+    expect(store.agreeFirst()).toBe(false);
+    expect(await store.products()).toBeNull();
+    expect(store.agreeFirst()).toBe(true);
+    // (A purchase list's refusal leaves the shelf's answer as it was.)
+    await store.restore('A'.repeat(43)).catch(() => undefined);
+    expect(store.agreeFirst()).toBe(true);
+  });
+
   it('is none without billing or the host’s ask', () => {
     expect(checkoutStore(null, () => Promise.resolve(KEYED))).toBeUndefined();
     expect(checkoutStore(billing(), undefined)).toBeUndefined();

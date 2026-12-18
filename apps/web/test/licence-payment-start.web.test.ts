@@ -15,6 +15,7 @@ import { resetLiveConfig } from '../src/server/live-config';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
 import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
+import { AGREED_NOW } from './web-db';
 
 /**
  * The payment start (decision 20, RELAY step 90b1, Omar's Q1), against a real Postgres: a TV seated
@@ -89,7 +90,7 @@ async function code(tvs: readonly LicenceKeys[]): Promise<HouseholdKeys> {
   return home;
 }
 
-const startBody = (tv: LicenceKeys, home: HouseholdKeys) => ({ tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth });
+const startBody = (tv: LicenceKeys, home: HouseholdKeys) => ({ tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth, ...AGREED_NOW });
 /** A start through `licenceRoute`, as the route file runs it (a throw answers 503). */
 const start = (tv: LicenceKeys, home: HouseholdKeys, d: LicenceDeps = deps(), ip?: string): Promise<Answer> =>
   answer(licenceRoute('payment', (got) => startPayment(got, request('payment', startBody(tv, home), ip)), () => d));
@@ -244,6 +245,27 @@ describe('a start', () => {
     await client.licence.createMany({ data: [{ householdId: home.householdId, kind: 'one', store: 'fake', receiptHash: 'code-one-90c1-b', createdAt: new Date(clock) }, { householdId: home.householdId, kind: 'home', store: 'fake', receiptHash: 'code-home-90c1', createdAt: new Date(clock) }] });
     expect(await upgrade(second)).toStrictEqual(refused(409, 'conflict'));
     expect(await starts()).toStrictEqual([]);
+  });
+
+  it('refuses a start where Lablo isn’t offered (403), by the request’s country or the TV’s store’s; nothing written', async () => {
+    const only = deps({ offer: { countries: ['US', 'EG'] } });
+    const from = async (tv: LicenceKeys, home: HouseholdKeys, country: string | null): Promise<Answer> => {
+      const asked = request('payment', startBody(tv, home));
+      if (country !== null) asked.headers.set('x-vercel-ip-country', country);
+      return answer(startPayment(only, asked));
+    };
+    const tv = newTv();
+    const home = await code([tv]);
+    expect(await from(tv, home, 'SA')).toStrictEqual(refused(403, 'not_offered'));
+    expect(await starts()).toStrictEqual([]);
+    expect(await from(tv, home, 'EG')).toStrictEqual(STARTED);
+    // A country nobody knows is open (the order then finds no price).
+    expect(await from(tv, home, null)).toStrictEqual(STARTED);
+    const abroad = newTv();
+    const other = await code([abroad]);
+    expect((await checkLicence(deps(), request('check', { tvId: abroad.tvId, secret: abroad.secret, ...APP, storeCountry: 'SA' }))).status).toBe(200);
+    expect(await from(abroad, other, 'US')).toStrictEqual(refused(403, 'not_offered'));
+    expect((await starts()).map((start) => start.householdId)).toStrictEqual([home.householdId]);
   });
 
   it('shares the purchase rate limit: 20 in 10 minutes from one address, counted before the body is read', async () => {

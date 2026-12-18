@@ -42,8 +42,8 @@ function replaceOnce(text: string, pattern: RegExp, replacement: string, what: s
 /**
  * The app's manifest (already filled in) turned into the lab's: another id and name. On webOS
  * also `accessibility.supportsAudioGuidance`, without which LG's Audio Guidance reads nothing of
- * an app (appinfo.json reference, webOS TV 3.0+; S11 tests it before the app takes it), and the
- * ACG groups of the lab's luna calls (`LAB_ACG`, ADR-012).
+ * an app (appinfo.json reference, webOS TV 3.0+; the app's own manifest has it too, since the
+ * legal run's store step), and the ACG groups of the lab's luna calls (`LAB_ACG`, ADR-012).
  */
 export function labManifest(platform: TvPlatform, text: string): string {
   if (platform === 'webos') {

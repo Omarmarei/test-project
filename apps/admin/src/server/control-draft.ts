@@ -119,6 +119,8 @@ export function draftProblems(draft: unknown): string[] {
       break;
     }
   }
+  const countries = doc.offer?.countries ?? [];
+  if (countries.some((country, i) => countries.indexOf(country) !== i)) problems.push('offer.countries: a country listed twice');
   problems.push(...ruleListProblems('kill', doc.kill, false));
   const licence = doc.licence;
   if (licence !== undefined) {
@@ -146,6 +148,8 @@ export type DraftEdit =
   | { readonly kind: 'block'; readonly hosts: readonly string[] }
   | { readonly kind: 'unblock'; readonly hosts: readonly string[] }
   | { readonly kind: 'grace'; readonly days: number }
+  /** Where Lablo is offered: the whole list, in place of the one before. */
+  | { readonly kind: 'offer'; readonly countries: readonly string[] }
   /** The lock: on (`lock: true` from a day) or off for the TVs a rule matches. */
   | { readonly kind: 'lock.add'; readonly rule: unknown; readonly place: RulePlace }
   | { readonly kind: 'lock.remove'; readonly id: string }
@@ -234,6 +238,8 @@ function edited(draft: Draft, edit: DraftEdit): DraftEditResult {
       return blocklistEdit(draft, edit.hosts, edit.kind === 'block');
     case 'grace':
       return withLicence(draft, (licence) => ({ ...licence, graceDays: edit.days }));
+    case 'offer':
+      return { ok: true, draft: { ...draft, offer: { countries: [...edit.countries] } } };
     case 'lock.add':
       return withLicence(draft, (licence) => {
         const parsed = licenceRule.safeParse(edit.rule);
@@ -289,5 +295,5 @@ export function applyEdit(draft: Draft, edit: DraftEdit): DraftEditResult {
   const problems = draftProblems(result.draft);
   if (problems.length === 0) return result;
   // A number out of range reads better as `bad-value` than as a problem with the whole draft.
-  return refuse(edit.kind === 'grace' || edit.kind === 'tunable' || edit.kind === 'sampling' || edit.kind === 'minVersion' ? 'bad-value' : 'invalid', problems);
+  return refuse(edit.kind === 'grace' || edit.kind === 'offer' || edit.kind === 'tunable' || edit.kind === 'sampling' || edit.kind === 'minVersion' ? 'bad-value' : 'invalid', problems);
 }

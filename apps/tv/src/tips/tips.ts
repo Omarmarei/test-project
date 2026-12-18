@@ -91,10 +91,10 @@ const words =
 /**
  * A card's id: the usage report's tip ids but "What's new"'s (step 96i6, `@lablo/protocol`'s
  * `TIP_IDS`), so a card the report can't name doesn't build, and neither does a listed id with no card.
- * The prayer offer's cards are their own (`prayerOffer`, made per TV; `prayerRamadan`), and so are
+ * The prayer offer's cards are their own and never reported (`prayerOffer`, made per TV; `prayerRamadan`), and so are
  * the welcome tour's (`welcomeCards`); a key strip's tip has no card (`STRIPS`).
  */
-type CardId = Exclude<TipId, 'whats-new' | 'prayer-offer' | 'prayer-ramadan' | 'welcome' | StripId>;
+type CardId = Exclude<TipId, 'whats-new' | 'welcome' | StripId>;
 
 /** A key strip's tip id (steps 96o2b, 96o3): the usage report's too. */
 type StripId = Extract<TipId, 'catchup-keys' | 'colour-keys'>;

@@ -91,7 +91,9 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 ### Refunds
 - **What a refund does:** the licence's `refundedAt` is set to now, and it no longer counts. Each
   TV in the household reads `locked` (or `trial` or `exempt`, by its rule) at its next check, every
-  12 hours; a TV that stays offline keeps its token at most 7 days plus the config's `graceDays`.
+  12 hours; a TV that stays offline keeps a licence at most 60 days after its last check, or the config's
+  `graceDays` plus 7 when that is longer. Past that it locks only while it has no internet: one that
+  reaches the internet and not our server keeps it.
   A licence refunded already keeps its first date.
 - **Samsung:** refunds come through a Samsung ticket (no API, no notice). For a sale of the last 120
   days the daily job finds it and ends the licence by itself (step 98c3; web.md, "Samsung's
@@ -118,7 +120,8 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 ### Reissues (a website buyer's lost code, step 78w3b)
 - **Who it's for:** a buyer on the website (`/buy`) who paid but no longer has the code (another
   browser or device, storage cleared, 30 days past, "I've saved it" tapped), and no TV has used
-  it. The server keeps only the code's hash, so it can't show the code again: it replaces it.
+  it. The server keeps the code's hash, and the code sealed to the panel's key (`sealedCode`, since
+  step 94d): only the panel can show it again; the website and this CLI can't, so they replace it.
 - **A buyer who gave an email does it alone** (decision 16, steps 87e1 and 87e2): the code mail
   holds the code, and "Lost your code?" (`/buy/lost`, linked from the buy page) mails a one-time
   link, good for 24 hours, whose page button makes the same reissue (below) and shows and mails
@@ -158,11 +161,12 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 
 ### A buyer's email (decision 16, step 87e1)
 - **What the server keeps:** an address a buyer typed on the buy page (with its order), or one a
-  household confirmed from its TV's QR (Settings › Licence › "Get reminders by email"), in
-  `BuyerMail`, apart from the licence's tables. How long: [ADR-019](../adr/ADR-019-buyer-email.md)
+  household confirmed from its TV's QR before the pass reminders were dropped (step 87g2's "Get
+  reminders by email"; no TV offers it now), in `BuyerMail`, apart from the licence's tables. How long: [ADR-019](../adr/ADR-019-buyer-email.md)
   §H (the privacy policy quotes the same numbers).
-- **Every mail carries a stop link** that deletes every row of its address at once. Point a buyer
-  there first.
+- **Every mail about a purchase carries a stop link** that deletes its address from every purchase
+  at once. Email updates are a list of their own, with their own stop link; the panel's "Forget
+  this address" clears both. Point a buyer there first.
 - **`pnpm licence forget-email`** is for a deletion request that comes to support:
   1. It asks `Email address: ` (never on the command line, so the shell's history doesn't keep
      it) and prints how many buyer rows have it, never the address. `No buyer rows with this
@@ -196,7 +200,8 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 - **The cap:** a household's TVs may remove 5 TVs in any 30 days (each removal frees a slot 30
   days after it was made). Every removal from a TV counts, its own seat's too; joins don't. Past
   it, the TV says "Lablo allows 5 removals from a Lablo code in 30 days. You can remove a TV again
-  on <date>, or send a report to support from Settings."
+  on <date>, or write to us with this TV's number, shown in Settings." (A support report alone
+  names no TV, so the line asks for the TV's number.)
 - **Every household block** (`lookup`, `seat-remove`, `removals-reset`) ends with
   `removals in the last 30 days: <n> of 5`, and `, one more from <date>` once all 5 are used.
 - **`removals-reset`** forgets them all: the dry run prints `Dry run: would forget <n> removals.`;
@@ -212,7 +217,7 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   licence has that `ref`: `website order <id>: <kind>, made <date>, paid <date>` (or `not paid`),
   `, refunded <date>` once refunded; then `its code’s voucher: uses <n> of <max>` (`, reissued
   <date>` after a reissue; `, closed by the refund`; `none (no payment came)` when a refund came
-  first), then the licences its code gave. The code itself is never shown (the server has only its hash). Neither found: `No licence
+  first), then the licences its code gave. The code itself is never shown here (the CLI has only its hash; the panel can show a sealed one). Neither found: `No licence
   or website order found.`
 - **`lookup --code` / `--household <id>`:** the household, its seats, its licences and
   `counts now:` (`home`, `one`, `a pass until <date>` with the passes stacked, or `nothing`), as
@@ -230,13 +235,108 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   turns it into Home. A refunded upgrade has no such end.
 - **Dates** are UTC (`2026-12-01T09:00:00.000Z`). A licence's number is its row's `id`.
 
+## When a payment goes wrong
+
+Somebody opens the panel's home **every working day** (Sunday to Thursday) and empties its red list;
+each new issue also comes as a push. A payment that gave no licence and a double payment go back
+**without being asked for**, the same day where it can be.
+
+| On the list | What happened | What to do |
+|---|---|---|
+| Money asked back on a TV (`refund_asked`) | The buyer pressed "Ask for your money back" on the Licence page, in their country's days (`REFUND_RULES`). Nothing has ended yet | Order the refund within 2 working days in the store it was paid in (Samsung: a ticket; Paymentwall: its dashboard). Paymentwall's refund ends the licence by itself and takes the line off the list; for Samsung the daily job does, or refund the licence on the desk |
+| Upgrades with no One left | Its One was refunded, so the upgrade counts for nothing | Pay its price back too, then refund it here. The line has the amount when the store said it |
+| Payments for something we don't have (`unknown_order`) | Paid, but the household, the order (swept after 30 days) or the product isn't here. Paymentwall gets 404 and tells it again | Pay it back in Paymentwall |
+| Orders paid twice (`paid_twice`) | A second payment of one website order | Pay the second one back in Paymentwall |
+| Orders paid late (`paid_late`) | Paid over 7 days after the order, with no code left to mail: the buyer may never have seen it | Open the order's page, show the code and send it to the buyer, who is in Paymentwall's dashboard |
+| Payments not applied (`blocked`, `under_floor`) | A blocked TV or a frozen household; or too little paid | Apply it or pay it back |
+
+An issue leaves the list once its licence is refunded or Samsung took the payment back; Close takes off
+the rest, with a reason.
+
+## When a buyer wants the money back
+
+- **The days** are the country's of the purchase (`packages/protocol/src/refunds.ts`), never the TV's
+  today. The day of the purchase isn't counted.
+- **The TV offers it** only while they run and only on the TV that bought it (any TV of the code when the
+  payment named none): its token says `refund: {state: 'open', until}`. `POST /v1/licence/refund-request`
+  keeps one `refund_asked` issue a payment; the token then says `asked`.
+- **"Used" (Qatar)**: a website code is used once it was typed on a TV. A licence bought on a TV is used once
+  that TV played something after its trial was over (`usedFrom` in the token; only the TV knows, so it
+  stops offering it). Where we can't know, it counts as not used: somebody who writes to us and says so
+  is paid back.
+- **A fault is another matter:** the warranty of the law stands in every country, with no such days.
+
+## A lost TV, or a Lablo code that others know
+
+Our server never has a Lablo code: the household's number is made from it on the TV. So a new code is a
+new household, and support moves the licences to it. In this order:
+
+1. **On one TV, the buyer makes a new code** (Settings › Licence › "Make a new code"). The TV leaves the
+   old code and shows the new one.
+2. **The buyer gives us the new code and the proof of purchase** (the store's invoice). In the panel, open the
+   old household's page, or the page of a TV that held its licence without a code, and use "Move its
+   licences to a new Lablo code": type the new code (it stays in the browser), read the counts, write the
+   reason, Do it (a step-up, as every write).
+3. **The buyer types the new code once on each of the other TVs.**
+
+What the move does (`apps/web/admin/moving.ts`): every licence of the old household goes to the new one,
+the refunded ones too; its TVs lose their seats; its code joins no more (410 `replaced`), and its synced
+data can't be read with it. The old household keeps its row and points to the new one (`movedTo`), so a
+payment on its way lands in the new one, and a refund told later ends the right licence: Paymentwall's
+by the payment's reference, Samsung's by reading the old household's list too. Moving is refused while
+one of the two is frozen or blocked.
+
+## What a TV agreed to
+Each TV says "I agree" to the terms of use at its setup, before anything is sent for it. The TV keeps
+what it agreed to (`kv`'s `tv.answers`), and its next licence check brings it, again until an answer says
+that it came. The server writes it once, in the table `TermsAgreement` (`apps/web/src/server/agreements.ts`):
+the TV's number, which text (`terms`, or `abroad` for data kept in another country), its version, the
+language it was read in, the time by the TV's clock and by ours, the country of the request and the
+country of the TV's store.
+- **Where to see it:** the panel, a TV's page, "What it agreed to". Nobody can change it there.
+- **The first one stays.** The same version sent again (after a reinstall, say) changes nothing.
+- **Only published versions are kept** (`AGREEMENT_VERSIONS`, `packages/protocol/src/legal-version.ts`). A check
+  that names another version is answered as always, and the version is left out.
+- **A "no" is never sent:** "Keep the old terms" and "Not now" stay on the TV.
+- **A TV that no rule locks doesn't check,** so what it agreed to stays on it. A country opens with a rule.
+- **It goes with the TV's `Trial` row** (a delete of the one deletes the other).
+
+By hand (read only): `SELECT * FROM "TermsAgreement" WHERE "tvIdHash" = '<hash>' ORDER BY "receivedAt";`
+
+## When the terms change
+A corrected word needs only the day (`LEGAL_UPDATED`, `packages/protocol/src/legal-common.ts`). A change that
+needs a new "I agree":
+1. **Write it in the four languages** (`legal-<language>.ts`, and the key points in `legal-key-<language>.ts` if
+   one changed). Keep the old text as `before`, so "Read the old terms" can show it, and say what changed
+   and why in the key points' `changed.terms`: the TV shows it above the ten points.
+2. **The version** (`packages/protocol/src/legal-version.ts`): set `TERMS_VERSION` to the day, and add that day to
+   `AGREEMENT_VERSIONS.terms`. Never take an old one out of that list.
+3. **Look at the screen** in the four languages with "Larger text" on. French is the longest, and a fourth
+   button ("Read the old terms") comes with the old text: `e2e/agreement.spec.ts` checks that nothing covers
+   anything.
+4. **The website first, then the TVs:** the server must know the version before a TV sends it, or it leaves the
+   answer out and the TV never sends it again.
+
+What each TV does at its next start: one with a licence may press "Keep the old terms" and isn't asked
+again about that version; one without may press "Not now", and after 30 days (`TERMS_NOTICE_DAYS`) has only "I
+agree", "Read everything" and "Exit". A TV whose licence can't be read in time counts as one with a licence.
+
+**The privacy policy** asks for no yes: set `POLICY_VERSION` and write `changed.policy`; each TV shows the notice
+once. **The question about data abroad:** `ABROAD_VERSION` with `AGREEMENT_VERSIONS.abroad`, and its countries in
+`ABROAD_COUNTRIES`.
+
 ## What support does
-1. **"I want a refund" (Samsung):** Samsung's ticket decides it. Once Samsung has refunded, the
+1. **"I want a refund" (Samsung):** Samsung's ticket decides Samsung's refund. Our terms also
+   promise the refund of the buyer's country (`REFUND_RULES`, terms "Refunds"), asked of the store
+   or of us: if Samsung refuses one that our terms give, it goes to Omar (no command pays it back
+   yet), never a plain "ask Samsung". Once Samsung has refunded, the
    daily job ends the licence by itself (a sale of the last 120 days), and the TVs lock at their next
    check. An older one: `pnpm licence refund --store samsung --ref <InvoiceID>` (the dry run first),
    then `--yes` with Omar's word.
 2. **"I lost my Lablo code":** any TV still in the household shows it in Settings (step 73a). If
-   every TV is gone, the code can't be found again (the server never had it):
+   every TV is gone, the code can't be found again (the server never had it). With the panel: find the
+   purchase by its receipt's reference, then "A lost TV, or a Lablo code that others know" above. With the
+   CLI alone:
    1. find the purchase: `pnpm licence lookup --store <store> --ref <the receipt's reference>`
       (for Paymentwall, which field of its receipt holds `ref` is step 75's first test purchase to
       check);
@@ -268,15 +368,19 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 7. **"I moved country and my TV still counts down (or is locked)"** (step 78x3): by design. Once a
    TV's trial began under a rule that locks, the rules are matched with the country it began in
    (`Trial.lockCountry`), so a VPN can't end the lock; a real move can't either. A licence works
-   anywhere: the user buys one (in the store or on the website). Support changes no row: there is
+   in any country, except a website code, which works only in the country it was bought in (see
+   below): the user buys one (in the store or on the website). Support changes no row: there is
    no command to move a trial's country, and a hand edit would open the loophole for that TV.
-8. **A request to delete a household's data** (if counsel's text offers one): the CLI deletes
-   seats only. By hand, in one transaction and with Omar's word: the household's licences, then
-   its seats, then the household (every foreign key refuses a delete out of order). A TV's
-   `Trial` row stays: deleting it would start that TV's trial again (counsel's text says so). A
-   household's confirmed email goes first: `pnpm licence forget-email` (its `BuyerMail` row
-   refuses the household's delete).
-9. **"Delete my email"** (decision 16): the stop link in any of our mails does it at once. If the
+8. **A request to delete a household's data:** the panel's erase does it (the household's page,
+   `apps/web/admin/compliance.ts`; `docs/design/admin-panel.md`): its licences, seats and data
+   (sync copies, the payment start) go, its payment issues lose their household and TV, and its
+   TVs' records are cleared as a TV's own erase does ("Your data", legal run Task 11). A frozen
+   household is refused. Its email goes with the panel's "Forget this address". Nothing by hand. A TV's `Trial` row stays,
+   emptied of its countries, version and the like (`TV_RECORD_CLEARED`, `apps/web/src/server/erase.ts`),
+   so that a second free trial can't start; the privacy policy says so.
+9. **"Delete my email"** (decision 16): the stop link in a mail about a purchase deletes it from
+   every purchase at once, and an email update's stop link from that list; the panel's "Forget
+   this address" does both. If the
    buyer can't use it: `pnpm licence forget-email` (the dry run first, then `--yes`; "A buyer's
    email" above). It deletes the address only; the codes and licences stay.
 10. **"My TV offers an upgrade"** (step 90c2): by design. Every TV of a code that holds a One and
@@ -287,14 +391,24 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
     with no Home (another TV bought Home, or the One was refunded). Nothing was charged; the TV
     checked again and shows what the code holds now. Look it up with `lookup --code`.
 11. **"My code says it works only in the country it was bought in"** (step 90e): the redeem
-    answered 403 `other_country`. The code was bought on our website at a country's own price
-    (an entry with `lock: true`), and the TV's country differs: its trial's country once its
+    answered 403 `other_country`. Every code bought on our website works only on TVs in the
+    country it was bought in, and the TV's country differs: its trial's country once its
     trial began under a rule that locks, else the country the request came from. `lookup --store
     paymentwall --ref <ref>` prints `its code works only on TVs in <CC>`.
     By design: there is no command to unlock a code, and a hand edit of `WebOrder.lockedTo`
     would sell the country's price everywhere. A buyer who moved country, or bought for a TV
-    abroad, gets a refund in Paymentwall's dashboard (its pingback closes the code) and buys at
-    the default price.
+    abroad, gets a refund in Paymentwall's dashboard (its pingback closes the code) and buys in
+    the TV's country.
+    **"It says Lablo isn't offered in my country"** (403 `not_offered`): the TV's store, or the
+    address the request came from, is in a country off the signed config's `offer` list (runbook
+    config.md, "Where Lablo is offered"). Nothing was paid. A licence bought before goes on.
+    **"Lablo's terms of use have changed: update Lablo"** on the Buy screen (403 `agree_first`):
+    the app showed older terms in the box beside the pay button than the server now publishes
+    (legal Task 10). Nothing was paid; the store's update brings the new terms. On a Samsung TV
+    the same refusal of the product list shows as no offers: that TV agreed at setup to terms
+    older than today's, and has not agreed again yet.
+    **"Lablo's server didn't answer"** on the Buy screen: the payment start got no yes from our
+    server, so Paymentwall's form or the QR didn't open. Nothing was paid; try again later.
 12. **"Somebody else has my Lablo code"** (step 98c1): a code can't be changed, and a TV that kept it
     can join again after it is removed. Find the household in the admin panel and go through its TVs
     with the owner (label, when added, last check).

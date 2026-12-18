@@ -14,7 +14,7 @@ import { LICENCE_ALLOW_SCREEN, createAllow } from './allow';
 import { LICENCE_BUY_SCREEN } from './buy';
 import type { LicencePage, LicencePageOptions } from './licence-page';
 import { LICENCE_CODE_SCREEN } from './household';
-import { LICENCE_SCREEN, createLicenceCheck, createLicencePage } from './licence-page';
+import { LICENCE_COPY_SCREEN, LICENCE_SCREEN, createLicenceCheck, createLicencePage } from './licence-page';
 import { LicenceScreens } from './LicenceScreens';
 import type { LockCard } from './lock-card';
 import { LICENCE_EXIT_SCREEN, createLockCard } from './lock-card';
@@ -22,6 +22,8 @@ import { LICENCE_LINK_SCREEN } from './link';
 import { LICENCE_PHONE_SCREEN } from './phone';
 import { SAMSUNG_QUERY, checkoutStore } from './samsung-store';
 import { LICENCE_JOIN_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_TVS_SCREEN } from './seats';
+import { LICENCE_SHARE_SCREEN } from './share';
+import { LICENCE_SURE_SCREEN } from './sure';
 import { LICENCE_VOUCHER_SCREEN } from './voucher';
 
 /**
@@ -109,7 +111,7 @@ export function openLicence(options: LicenceFileOptions): LicenceFile {
     lock,
     allow,
     Screen: LicenceScreens,
-    screens: [LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_LINK_SCREEN, LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_ADD_TV_SCREEN, LICENCE_BUY_SCREEN, LICENCE_VOUCHER_SCREEN, LICENCE_PHONE_SCREEN, LICENCE_ALLOW_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN],
+    screens: [LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_COPY_SCREEN, LICENCE_LINK_SCREEN, LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_ADD_TV_SCREEN, LICENCE_BUY_SCREEN, LICENCE_VOUCHER_SCREEN, LICENCE_PHONE_SCREEN, LICENCE_ALLOW_SCREEN, LICENCE_SHARE_SCREEN, LICENCE_SURE_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN],
     editor: bindEditor(textEditor),
   };
 }

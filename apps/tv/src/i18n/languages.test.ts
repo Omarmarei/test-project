@@ -2,14 +2,14 @@ import type { Catalog } from '@lablo/ui';
 import { resolveLocale } from '@lablo/ui';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LOAD_LIMIT_MS } from '../lazy/lazy-file';
-import { AR, arabicHelp, arabicLegal } from './ar';
+import { AR, arabicHelp } from './ar';
 import type { MessageKey } from './en';
 import { ENGLISH } from './english';
-import { ES, spanishHelp, spanishLegal } from './es';
-import { FR, frenchHelp, frenchLegal } from './fr';
+import { ES, spanishHelp } from './es';
+import { FR, frenchHelp } from './fr';
 import { appI18n, createLanguages, englishTag, hasLanguage, languageTag, loadLanguage, pickedLocale } from './index';
 import { LANGUAGE_FILES as LAB_FILES } from './language-files.lab';
-import { HELP, LEGAL, LOADED } from './loaded';
+import { HELP, LOADED } from './loaded';
 
 /** A file the test answers by hand, and how often it was asked for. */
 function fakeFile() {
@@ -210,7 +210,6 @@ describe('languages loaded on demand (RELAY step 61d)', () => {
 describe("the app's catalogs (RELAY step 61d)", () => {
   const kept = LOADED.ar;
   const keptHelp = HELP.ar;
-  const keptLegal = LEGAL.ar;
   afterEach(() => {
     LOADED.ar = kept;
     delete LOADED.fr;
@@ -218,9 +217,6 @@ describe("the app's catalogs (RELAY step 61d)", () => {
     HELP.ar = keptHelp;
     delete HELP.fr;
     delete HELP.es;
-    LEGAL.ar = keptLegal;
-    delete LEGAL.fr;
-    delete LEGAL.es;
   });
 
   it('never paints a language whose catalog is not in: English in the same region instead', () => {
@@ -247,12 +243,10 @@ describe("the app's catalogs (RELAY step 61d)", () => {
   it("loads the app's own French file (fr.ts, the build's fr.js, step 84c)", async () => {
     expect(hasLanguage('fr')).toBe(false);
     expect(HELP.fr).toBeUndefined();
-    expect(LEGAL.fr).toBeUndefined();
     await expect(loadLanguage('fr')).resolves.toBe('fr');
     expect(LOADED.fr).toBe(FR);
-    // Its Settings › "Help" comes with it (step 84e1), and its terms and privacy policy (step 84e3).
+    // Its Settings › "Help" comes with it (step 84e1).
     expect(HELP.fr).toBe(frenchHelp);
-    expect(LEGAL.fr).toBe(frenchLegal);
     expect(appI18n('fr-CA').t('exit.stay')).toBe(FR['exit.stay']);
     expect(FR['exit.stay']).not.toBe(ENGLISH['exit.stay']);
   });
@@ -261,11 +255,9 @@ describe("the app's catalogs (RELAY step 61d)", () => {
     expect(hasLanguage('es')).toBe(false);
     expect(appI18n('es-US').locale).toMatchObject({ tag: 'en-US', language: 'en', region: 'US' });
     expect(HELP.es).toBeUndefined();
-    expect(LEGAL.es).toBeUndefined();
     await expect(loadLanguage('es')).resolves.toBe('es');
     expect(LOADED.es).toBe(ES);
     expect(HELP.es).toBe(spanishHelp);
-    expect(LEGAL.es).toBe(spanishLegal);
     const i18n = appI18n('es-US');
     expect(i18n.locale).toMatchObject({ tag: 'es-US', language: 'es', dir: 'ltr' });
     expect(i18n.t('exit.stay')).toBe(ES['exit.stay']);
@@ -283,21 +275,16 @@ describe("the app's catalogs (RELAY step 61d)", () => {
   it("loads the app's own Arabic file (ar.ts, the build's ar.js)", async () => {
     delete LOADED.ar;
     delete HELP.ar;
-    delete LEGAL.ar;
     await expect(loadLanguage('ar')).resolves.toBe('ar');
     expect(LOADED.ar).toBe(AR);
     expect(HELP.ar).toBe(arabicHelp);
-    // And its terms and privacy policy (step 84e1).
-    expect(LEGAL.ar).toBe(arabicLegal);
     await expect(loadLanguage('en')).resolves.toBe('en');
   });
 
-  it("gives Lablo Lab Arabic's catalog alone: the lab has no Settings, so no help and no legal text (./language-files.lab.ts, step 84e1)", async () => {
+  it("gives Lablo Lab Arabic's catalog alone: the lab has no Settings, so no help (./language-files.lab.ts, step 84e1)", async () => {
     expect(Object.keys(LAB_FILES)).toEqual(['ar']);
     delete HELP.ar;
-    delete LEGAL.ar;
     await expect(LAB_FILES.ar!()).resolves.toBe(AR);
     expect(HELP.ar).toBeUndefined();
-    expect(LEGAL.ar).toBeUndefined();
   });
 });

@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import { LEGAL_CONTACT } from '@lablo/protocol/legal';
 import type { BuyPageProps } from '../src/buy/BuyPage';
 import { BuyPage } from '../src/buy/BuyPage';
@@ -393,10 +394,12 @@ describe('starting an order', () => {
   });
 
   it.each([
-    ['too many tries', { ok: false, error: 'limited', retryAfterS: 60 } as const, 'limited'],
+    ['too many tries', { ok: false, error: 'limited', retryAfterS: 3600 } as const, 'limited'],
+    ['the day’s codes all ordered', { ok: false, error: 'limited', retryAfterS: 3601 } as const, 'dayLimit'],
     ['no sale of it here', { ok: false, error: 'gone' } as const, 'failed'],
     ['a conflict', { ok: false, error: 'conflict' } as const, 'failed'],
     ['no answer', { ok: false, error: 'network' } as const, 'failed'],
+    ['terms that changed while the page was open', { ok: false, error: 'agree' } as const, 'agree'],
   ])('says so on %s, keeping nothing', async (_, answer, kind) => {
     const storage = memoryStorage();
     expect(await startOrder(scriptedApi([answer]), () => storage, 'one', 'en', NOW)).toStrictEqual({ kind });
@@ -437,6 +440,9 @@ describe('a TV’s QR (step 78w4a)', () => {
       expect(firstView(null, bad, false)).toStrictEqual({ kind: 'tvLink' });
       expect(firstView(ORDER, bad, true)).toStrictEqual({ kind: 'tvLink' });
     }
+    // A household the server has no country for: no price, so a new QR; paid already stays paid.
+    expect(firstView(null, HOME, false, true)).toStrictEqual({ kind: 'tvLink' });
+    expect(firstView(null, HOME, true, true)).toStrictEqual({ kind: 'tvPaid' });
     // Without one, as before: the offers, the order's poll, or no such order.
     expect(firstView(null, null, false)).toStrictEqual({ kind: 'offers' });
     expect(firstView(null, null, true)).toStrictEqual({ kind: 'offers' });
@@ -455,6 +461,7 @@ describe('a TV’s QR (step 78w4a)', () => {
     ['too many tries', { ok: false, error: 'limited', retryAfterS: 60 } as const, 'limited'],
     ['a conflict', { ok: false, error: 'conflict' } as const, 'failed'],
     ['no answer', { ok: false, error: 'network' } as const, 'failed'],
+    ['terms that changed while the page was open', { ok: false, error: 'agree' } as const, 'agree'],
   ])('says so on %s', async (_, answer, kind) => {
     expect(await startTvOrder(scriptedApi([], [], [answer]), 'one', 'en', HOME)).toStrictEqual({ kind });
   });
@@ -546,15 +553,15 @@ describe('the page’s requests', () => {
 
   const PRIVATE = { cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' };
 
-  it('post the order to the page’s own origin, privately, with the product and the language only', async () => {
+  it('post the order to the page’s own origin, privately, with the product, the language and the terms’ version only', async () => {
     const { fetcher, calls } = fetcherOf(Response.json(ANSWER, { status: 201 }));
     expect(await createBuyApi(fetcher).order('home', 'ar')).toStrictEqual({ ok: true, value: ANSWER });
-    expect(calls).toStrictEqual([['/v1/licence/order', { method: 'POST', ...PRIVATE, headers: { 'content-type': 'application/json' }, body: '{"product":"home","lang":"ar"}' }]]);
+    expect(calls).toStrictEqual([['/v1/licence/order', { method: 'POST', ...PRIVATE, headers: { 'content-type': 'application/json' }, body: `{"product":"home","lang":"ar","terms":"${TERMS_VERSION}"}` }]]);
   });
 
   it.each([
-    [false, '{"product":"one","lang":"es","email":"buyer@example.com","gift":false}'],
-    [true, '{"product":"one","lang":"es","email":"buyer@example.com","gift":true}'],
+    [false, `{"product":"one","lang":"es","terms":"${TERMS_VERSION}","email":"buyer@example.com","gift":false}`],
+    [true, `{"product":"one","lang":"es","terms":"${TERMS_VERSION}","email":"buyer@example.com","gift":true}`],
   ])('post an order with an address and the gift tick (%s), privately (step 87b2)', async (gift, body) => {
     const { fetcher, calls } = fetcherOf(Response.json(ANSWER, { status: 201 }));
     expect(await createBuyApi(fetcher).order('one', 'es', { email: 'buyer@example.com', gift })).toStrictEqual({ ok: true, value: ANSWER });
@@ -565,8 +572,12 @@ describe('the page’s requests', () => {
     const answer = { amount: '12.99', currency: 'USD', widget: WIDGET };
     const { fetcher, calls } = fetcherOf(Response.json(answer, { status: 201 }));
     expect(await createBuyApi(fetcher).tvOrder('one', 'en', HOME)).toStrictEqual({ ok: true, value: answer });
-    expect(calls).toStrictEqual([['/v1/licence/order', { method: 'POST', ...PRIVATE, headers: { 'content-type': 'application/json' }, body: `{"product":"one","lang":"en","household":"${HOME}"}` }]]);
+    expect(calls).toStrictEqual([['/v1/licence/order', { method: 'POST', ...PRIVATE, headers: { 'content-type': 'application/json' }, body: `{"product":"one","lang":"en","terms":"${TERMS_VERSION}","household":"${HOME}"}` }]]);
     expect(await createBuyApi(fetcherOf(new Response('{}', { status: 404 })).fetcher).tvOrder('one', 'en', HOME)).toStrictEqual({ ok: false, error: 'gone' });
+    // Terms that changed while the page was open: said as such; any other refusal is a failure.
+    const refused = (body: string) => createBuyApi(fetcherOf(new Response(body, { status: 403 })).fetcher).order('one', 'en');
+    expect(await refused('{"error":"agree_first"}')).toStrictEqual({ ok: false, error: 'agree' });
+    for (const body of ['{"error":"not_offered"}', 'not json', '']) expect(await refused(body), body).toStrictEqual({ ok: false, error: 'network' });
   });
 
   it('read an order’s state, privately', async () => {
@@ -644,7 +655,7 @@ describe('the page’s address box (step 87b2)', () => {
     expect(root.querySelector(testId('buy-privacy'))?.textContent).toBe(t('en', 'buy.privacyNoEmail'));
   });
 
-  it.each(LANGS)('in %s for a code locked to the buyer’s country (step 90e): a line under the promise and one under the gift tick, each naming the country', (lang) => {
+  it.each(LANGS)('in %s for a code locked to the buyer’s country (step 90e): a line under the promise and the refund and one under the gift tick, each naming the country', (lang) => {
     const name = countryName(lang, 'EG');
     const root = page({ lang, mail: true, locked: name });
     expect(root.querySelector(testId('buy-locked'))?.textContent).toBe(t(lang, 'buy.locked', { country: name }));
@@ -696,14 +707,22 @@ describe('the page’s address box (step 87b2)', () => {
     // Decision 20: each card's name and line; only the Home's card carries the accent's class. On a TV's QR the One's line
     // says it covers the TV that showed the QR (step 90b1); the Home's is the same there.
     const tvRoot = page({ lang, household: HOME });
-    // Q4's promise (step 90b4; the TV's own words, test/buy-words.test.ts), before the offers on both routes; it holds the refund's
-    // days, so no other line names them.
+    // Q4's promise (step 90b4; the TV's own words, test/buy-words.test.ts), before the offers on both routes, then the refund where the buyer is.
     for (const each of [root, tvRoot]) {
-      const ids = each.querySelectorAll((e) => ['buy-promise', 'buy-offer-home', 'buy-offer-one'].includes(e.attrs['data-testid'] ?? '')).map((e) => e.attrs['data-testid']);
-      expect(ids).toStrictEqual(['buy-promise', 'buy-offer-home', 'buy-offer-one']);
+      const ids = each.querySelectorAll((e) => ['buy-promise', 'buy-refund', 'buy-offer-home', 'buy-offer-one'].includes(e.attrs['data-testid'] ?? '')).map((e) => e.attrs['data-testid']);
+      expect(ids).toStrictEqual(['buy-promise', 'buy-refund', 'buy-offer-home', 'buy-offer-one']);
       expect(each.querySelector(testId('buy-promise'))!.textContent).toBe(t(lang, 'buy.promise'));
-      expect(each.querySelectorAll((e) => e.tag === 'p' && (e.textContent ?? '').includes('14'))).toHaveLength(1);
+      expect(each.querySelector(testId('buy-refund'))!.textContent).toBe(t(lang, 'buy.refundUnknown'));
     }
+    for (const [refund, key] of [['EG', 'buy.refundEgypt'], ['QA', 'buy.refundQatar'], ['SA', 'buy.refundSaudiArabia'], ['none', 'buy.refundNone']] as const) {
+      expect(page({ lang, refund }).querySelector(testId('buy-refund'))!.textContent, refund).toBe(t(lang, key));
+    }
+    // Saudi Arabia's warranty (from 26 May 2027: `warrantyLine`), after the refund in the box; none without it.
+    expect(root.querySelector(testId('buy-warranty'))).toBeNull();
+    const saudi = page({ lang, refund: 'SA', warranty: 'SA' });
+    expect(saudi.querySelector(testId('buy-warranty'))!.textContent).toBe(t(lang, 'buy.boxWarrantySA'));
+    const facts = saudi.querySelectorAll((e) => ['buy-refund', 'buy-warranty', 'buy-box-terms'].includes(e.attrs['data-testid'] ?? '')).map((e) => e.attrs['data-testid']);
+    expect(facts).toStrictEqual(['buy-refund', 'buy-warranty', 'buy-box-terms']);
     for (const product of ['one', 'home'] as const) {
       const card = root.querySelector(testId(`buy-offer-${product}`))!;
       const name = card.querySelector(tag('h2'))!;

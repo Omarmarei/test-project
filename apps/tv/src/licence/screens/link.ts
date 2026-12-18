@@ -30,7 +30,7 @@ import { joinNotice } from './seats';
  *   ends until `PAIR_CODES` ended unused ("Show a new code"), a payload that isn't a code gives a
  *   new code with a note; stopped while the app is hidden, asked at once when it shows.
  * - **The join:** the code that came joins with 73b1's run (`checkNow({label, code})`): "Adding
- *   this TV…". It works: the status `joined`, `joined()` (the page's line) and the screen closes
+ *   this TV…". It works: the status `joined`, the screen closes, then `joined()` (the page's line)
  *   (from the lock card, the card then closes too, the TV being unlocked). It doesn't: the join
  *   screen's notice (`joinNotice`) with "Show a new code" and "Type the Lablo code instead", or "See
  *   the TVs" (the code's TVs, to free one) and "Show a new code" for a full code. Its status
@@ -83,7 +83,8 @@ export function linkPrimary(view: LinkView): LinkAction | null {
 /** The status a join's notice sends to the phone (`null`: it worked). */
 export function linkStatus(notice: JoinNotice | null): PairStatus {
   if (notice === null) return 'joined';
-  if (notice === 'unknown') return 'unknown_code';
+  // (A replaced code seats no TV: to the phone, none has it.)
+  if (notice === 'unknown' || notice === 'replaced') return 'unknown_code';
   if (notice === 'full') return 'full';
   if (notice === 'elsewhere') return 'elsewhere';
   return 'join_failed';
@@ -241,8 +242,9 @@ export function createLink(options: LinkOptions): LinkScreen {
     // The screen closed (or opened again, with a worker of its own) while joining: this worker ends after its status.
     if (!shown) void status.then(() => to.close());
     if (notice === null) {
-      options.joined();
       if (shown && nav.top === screen) nav.pop();
+      // (After the screen left: what joins next may ask over what was under it.)
+      options.joined();
       return;
     }
     if (!shown) return;

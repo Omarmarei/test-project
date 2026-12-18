@@ -1,11 +1,12 @@
 # Lablo IPTV: project rules for Claude sessions
 
-Lablo IPTV is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. v1 is free, launches in the GCC and North America, and ships Arabic (RTL) and English from day one.
+Lablo IPTV is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. It is a paid app (a 42-day trial, then One or Home, paid once; only the first version was free), launches in the GCC and North America, and ships in Arabic (RTL), English, French and Spanish.
 
 - **Plan:** [docs/PLAN.md](docs/PLAN.md) (wins on any conflict). **Design:** [docs/architecture.md](docs/architecture.md). **Decisions:** [docs/adr/](docs/adr/). **Session checklist:** [RELAY.md](RELAY.md).
 - **Private docs:** the research (`research/`), Omar's checklist (`omar-checklist.md`) and the store payment tickets (`store/payments-questions.md`) are in the private repo `Omarmarei/Lablo-docs`, cloned at `D:/Claude Code PlayGround/Lablo-docs`. Edit and push them there (no CI); never copy them back here ([docs/runbooks/repo-guards.md](docs/runbooks/repo-guards.md)).
 - **History rewritten on 2026-12-10** (Omar): commit IDs and PR numbers written before that day are the old repo's, `Omarmarei/Lablo-archive` (private, read-only). Map an old ID with `Lablo-docs/rewrite/commit-map.txt`; PR numbers here restart at #1. Tag `v1` moved with the rewrite (same code). Never push a clone from before the rewrite.
 - Repo: private `Omarmarei/test-project` (Omar renamed it from `Lablo` on 2026-12-10 so the public page doesn't name the product: About "test project", README "# test project"; the old name only redirects, so never create a repo named `Lablo`), default branch `main`. Claude makes it public only while a PR's CI runs (after a secrets scan), then private again right after.
+- **lablo.net's pages are closed until Omar says "publish"** (2026-12-16): the public sees only "Lablo, under construction". Never set `SITE_PUBLISHED` without his word; a live page check needs the private preview link ([docs/runbooks/web.md](docs/runbooks/web.md), "Under construction").
 
 ## Commands
 
@@ -106,7 +107,7 @@ Deliberate change from architecture.md §1.1: `player` does **not** import `plat
 
 ## Legal guardrails (non-negotiable; see ADR-005 and ADR-007)
 
-- **Our servers never fetch provider URLs and never relay, proxy or transcode streams.** The backend handles only ciphertext, signed config, telemetry and diagnostics. No image proxy, no server-side EPG processing of user sources.
+- **Our servers never fetch provider URLs and never relay, proxy or transcode streams.** The backend handles only ciphertext, signed config, telemetry, diagnostics, licences and orders, and the email addresses and notices people choose to send. No image proxy, no server-side EPG processing of user sources.
 - **No bundled, default or suggested playlists**, no provider affiliations, no reseller panels. Store screenshots use only our own legal demo content.
 - **Stalker/MAG portals are dropped permanently.** Don't add them, don't stub them.
 - **No residential-proxy, bandwidth-monetization or similar SDKs**, ever.

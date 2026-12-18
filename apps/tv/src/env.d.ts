@@ -50,8 +50,21 @@ interface LabloLicenceView {
   readonly kind?: 'one' | 'home' | 'pass';
   /** What the TV's Lablo code holds (step 90b3). */
   readonly code?: { readonly kind: 'home' } | { readonly kind: 'one'; readonly ones: number } | { readonly kind: 'pass'; readonly until: number };
+  /** A licence past its 60 days without our server, and what the last check reached. */
+  readonly overdue?: boolean;
+  readonly reach?: 'checking' | 'answered' | 'no-internet' | 'us-down';
+  /** Why a blocked TV is blocked (legal Task 13). */
+  readonly why?: 'order' | 'notice' | 'security' | 'misuse';
+  /** Locked `over` while this install's own trial would still run: a used TV (terms 12.5). */
+  readonly before?: true;
+  /** A licence from a stopped code ends then (terms 9.3), or a warning runs until then (terms 20.3); legal Task 13. */
+  readonly notice?: { readonly kind: 'stopping'; readonly until: number } | { readonly kind: 'warn'; readonly why: 'order' | 'notice' | 'security' | 'misuse'; readonly until: number };
   /** The TV ID support asks for (step 94c4). */
   readonly tvId?: string;
+  /** The money back for a licence this TV bought. */
+  readonly refund?: { readonly state: 'open'; readonly until: number; readonly usedFrom?: number } | { readonly state: 'asked' };
+  /** The buyer's copy of the contract's token. */
+  readonly receipt?: string;
 }
 
 /** A test alert's words (`TestWords` in src/test-hook.ts): both languages, French and Spanish if given (step 84f). */

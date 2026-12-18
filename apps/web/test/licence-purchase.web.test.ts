@@ -14,7 +14,9 @@ import type { PaymentEvent } from '../src/server/payment-alerts';
 import { checkLicence, createHousehold, joinHousehold, LICENCE_LIMITS, licenceRoute, purchaseLicence } from '../src/server/licence';
 import { LicenceSetupError, resetLicenceSetup } from '../src/server/licence-setup';
 import { resetLiveConfig } from '../src/server/live-config';
+import { mailSetup } from '../src/server/mail';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
+import { receiptOfToken } from '../src/server/receipts';
 import { ServiceError } from '../src/server/service-request';
 import { resetServices } from '../src/server/services';
 import { storeRefHash } from '../src/server/stores/products';
@@ -227,7 +229,8 @@ afterEach(() => vi.restoreAllMocks());
 describe('a purchase in the fake store', () => {
   it('gives the household a Home, kept with the receipt’s hash: the seated TV is licensed', async () => {
     const { tv, home } = await seatedHome(locked());
-    expect(tokenDoc(await buy(tv, home, 'fake', 'home', 'fake-1_A', locked()))).toStrictEqual({
+    const doc = tokenDoc(await buy(tv, home, 'fake', 'home', 'fake-1_A', locked()));
+    expect(doc).toStrictEqual({
       v: 1,
       tvIdHash: tv.tvIdHash,
       state: 'licensed',
@@ -236,9 +239,13 @@ describe('a purchase in the fake store', () => {
       serverNow: T0,
       expiresAt: T0 + 7 * DAY,
       codeLicence: { kind: 'home' },
+      receipt: expect.any(String),
     });
     // The TV that bought it (decision 20): the one a One covers.
     expect(await licences()).toStrictEqual([row(home.householdId, 'home', 'fake', 'fake-1_A', tv)]);
+    // Its copy of the contract (legal run Task 10 step 3), signed with the mail's secret: the Licence page shows it as a QR.
+    const bought = await client.licence.findFirstOrThrow({ where: { store: 'fake' } });
+    expect(doc.state === 'licensed' && receiptOfToken(doc.receipt!, mailSetup().secret)).toStrictEqual({ licence: bought.id });
     expect(samsung.calls).toStrictEqual([]);
   });
 

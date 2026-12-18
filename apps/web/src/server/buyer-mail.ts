@@ -23,10 +23,14 @@
  * answers 503.
  */
 import type { WebProduct } from '@lablo/protocol';
+import type { Company } from '@lablo/protocol/legal-common';
+import { refundLine } from '@lablo/protocol/refunds';
 import { groupVoucher } from '../buy/format';
+import { REFUND_KEYS } from '../buy/refund-keys';
 import type { PrismaClient } from '../generated/prisma/client';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
+import { companyLine, saleCompany } from './company';
 import { db } from './db';
 import { errorKind } from './health';
 import { apiError, callerKey, json } from './http';
@@ -35,6 +39,7 @@ import { mailSetup } from './mail';
 import { BUYER_STOP, recipientHash, signedId, signedIdOf } from './mail-token';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
+import { receiptUrl } from './receipts';
 import { openCode } from './seal';
 import { services } from './services';
 
@@ -85,7 +90,7 @@ export const CODE_MAIL_WORDS: Readonly<Record<Lang, CodeMailWords>> = {
     replaced: 'Here is your new code: the old one no longer works.',
     keep: 'Keep this mail until a TV has used the code.',
     notYou: 'If you didn’t buy this, delete this mail.',
-    stop: 'To get no more mail from Lablo at this address, open this link:',
+    stop: 'To get no more mail about your purchases at this address, open this link:',
     sign: 'Lablo',
   },
   ar: {
@@ -95,7 +100,7 @@ export const CODE_MAIL_WORDS: Readonly<Record<Lang, CodeMailWords>> = {
     replaced: 'هذا رمزك الجديد: لم يعد الرمز القديم يعمل.',
     keep: 'احتفظ بهذه الرسالة حتى يستخدم تلفاز الرمز.',
     notYou: 'إن لم تشترِ هذا، فاحذف هذه الرسالة.',
-    stop: 'لإيقاف رسائل لابلو إلى هذا العنوان، افتح هذا الرابط:',
+    stop: 'لإيقاف الرسائل عن مشترياتك إلى هذا العنوان، افتح هذا الرابط:',
     sign: 'لابلو',
   },
   // French and Spanish: drafts for the native reviewer, with the site's catalogs (84h).
@@ -106,7 +111,7 @@ export const CODE_MAIL_WORDS: Readonly<Record<Lang, CodeMailWords>> = {
     replaced: `Voici votre nouveau code${NB}: l’ancien ne fonctionne plus.`,
     keep: 'Conservez ce courriel jusqu’à ce qu’une télé ait utilisé le code.',
     notYou: 'Si vous n’avez rien acheté, supprimez ce courriel.',
-    stop: `Pour ne plus recevoir de courriel de Lablo à cette adresse, ouvrez ce lien${NB}:`,
+    stop: `Pour ne plus recevoir de courriel au sujet de vos achats à cette adresse, ouvrez ce lien${NB}:`,
     sign: 'Lablo',
   },
   es: {
@@ -116,7 +121,7 @@ export const CODE_MAIL_WORDS: Readonly<Record<Lang, CodeMailWords>> = {
     replaced: 'Este es su nuevo código: el anterior ya no funciona.',
     keep: 'Guarde este correo electrónico hasta que un televisor haya usado el código.',
     notYou: 'Si usted no hizo esta compra, elimine este correo electrónico.',
-    stop: 'Para no recibir más correos electrónicos de Lablo en esta dirección, abra este enlace:',
+    stop: 'Para no recibir más correos electrónicos sobre sus compras en esta dirección, abra este enlace:',
     sign: 'Lablo',
   },
 };
@@ -141,10 +146,19 @@ export interface CodeMailOrder {
   readonly gift: boolean;
   /** A new code in place of a lost one (step 87e1): it opens with that, not with the thanks. */
   readonly replaced?: boolean;
+  /** Where the order was paid and when, for its refund line; a replaced code's mail has none. */
+  readonly bought?: { readonly country: string | null; readonly at: number };
+  /** The buyer's copy of the contract (`receipts.ts`); none while no company sells. */
+  readonly receipt?: string | null;
+}
+
+/** The seller's line before the signature, when a company sells (F38): every mail to a buyer or a subscriber has it. */
+export function companyLines(company: Company | null): readonly string[] {
+  return company === null ? [] : [companyLine(company), ''];
 }
 
 /** The code mail to `to`. */
-export function codeMail(to: string, lang: Lang, order: CodeMailOrder, links: BuyerLinks): Mail {
+export function codeMail(to: string, lang: Lang, order: CodeMailOrder, links: BuyerLinks, company: Company | null = null): Mail {
   const words = CODE_MAIL_WORDS[lang];
   const text = [
     words.hello,
@@ -158,6 +172,8 @@ export function codeMail(to: string, lang: Lang, order: CodeMailOrder, links: Bu
     t(lang, 'buy.use'),
     t(lang, 'buy.useLocked'),
     '',
+    ...(order.bought === undefined ? [] : [t(lang, REFUND_KEYS[refundLine(order.bought.country, order.bought.at)]), '']),
+    ...(order.receipt === undefined || order.receipt === null ? [] : [t(lang, 'receipt.mailLine'), order.receipt, '']),
     words.keep,
     '',
     words.notYou,
@@ -165,6 +181,7 @@ export function codeMail(to: string, lang: Lang, order: CodeMailOrder, links: Bu
     words.stop,
     links.stop,
     '',
+    ...companyLines(company),
     words.sign,
     '',
   ].join('\n');
@@ -181,6 +198,8 @@ export interface CodeMailDeps {
   readonly db: () => PrismaClient;
   readonly mail: () => MailSetup;
   readonly now: () => number;
+  /** Who sells (`saleCompany()` when left out): the mail's copy link and its seller's line. */
+  readonly company?: () => Company | null;
 }
 
 /** What a delivery did: `sent`; `none` (no row to mail: no address given, mailed already, claimed, unpaid, refunded, reissued or past the retry days); `failed` (released, tried again later). */
@@ -193,6 +212,9 @@ interface ClaimedRow {
   readonly gift: boolean;
   readonly sealedCode: string;
   readonly kind: WebProduct;
+  readonly country: string | null;
+  /** When it was paid, in epoch milliseconds. */
+  readonly paidAt: number;
 }
 
 /**
@@ -223,14 +245,16 @@ export async function deliverCodeMail(deps: CodeMailDeps, orderId: string, origi
       AND o."paidAt" IS NOT NULL AND o."refundedAt" IS NULL
       AND o."paidAt" > ${new Date(now - CODE_MAIL_RETRY_MS)}::timestamp(3)
       AND o."kind" IN ('one', 'home')
-    RETURNING b."id", b."email", b."lang", b."gift", b."sealedCode", o."kind"`;
+    RETURNING b."id", b."email", b."lang", b."gift", b."sealedCode", o."kind", o."country", (extract(epoch FROM o."paidAt") * 1000)::float8 AS "paidAt"`;
   if (row === undefined) return 'none';
   try {
     const setup = deps.mail();
     const code = openCode(row.sealedCode, row.id, setup.secret);
     if (code === null) throw Object.assign(new Error('the sealed code does not open with this mail secret'), { code: 'SEAL_UNREADABLE' });
     const links = buyerLinks(setup.origin ?? origin, row.lang, buyerStopToken(row.id, setup.secret));
-    await setup.sender.send(codeMail(row.email, row.lang, { code, product: row.kind, gift: row.gift }, links));
+    const company = deps.company === undefined ? saleCompany() : deps.company();
+    const receipt = receiptUrl({ order: orderId }, origin, row.lang, { mail: () => setup, company: () => company });
+    await setup.sender.send(codeMail(row.email, row.lang, { code, product: row.kind, gift: row.gift, bought: { country: row.country, at: row.paidAt }, receipt }, links, company));
   } catch (error) {
     await client.$executeRaw`UPDATE "BuyerMail" SET "mailedAt" = NULL, "mailTries" = "mailTries" + 1 WHERE "id" = ${row.id} AND "mailedAt" = ${at}::timestamp(3)`;
     console.warn(`buyer mail: the code mail failed (${errorKind(error)}); it is tried again`);

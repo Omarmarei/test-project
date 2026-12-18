@@ -2,7 +2,7 @@ import type { BoxKeyPair, RelayTvSession } from '@lablo/crypto';
 import { acceptRelaySession, boxKeyPairFromSecretKey, newBoxKeyPair, startRelaySession, toBase64Url, utf8 } from '@lablo/crypto';
 import { RELAY_CLOSE, RELAY_PING, RELAY_PING_MS, RELAY_PONG, RELAY_PONG_TIMEOUT_MS, RELAY_ROOM_IDLE_MS } from '@lablo/protocol/relay';
 import type { RelayPhoneBody, RelayTvBody } from '@lablo/protocol/relay-frames';
-import { RELAY_TRUST_ASK_MS, readPhoneBody } from '@lablo/protocol/relay-frames';
+import { RELAY_ADD_ASK_MS, RELAY_TRUST_ASK_MS, readPhoneBody } from '@lablo/protocol/relay-frames';
 import { describe, expect, it } from 'vitest';
 import type { PhoneJoin, PhoneOutcome, PhoneRelayEvents, PhoneSocket, PhoneTimers } from '../src/remote/phone-relay';
 import {
@@ -626,8 +626,9 @@ describe('requests', () => {
     expect(await again).toEqual({ ok: true, answer: { k: 'trusted', re: 4, key: tvKey, tv: 'tizen', door: 'E'.repeat(21) + 'A' } });
   });
 
-  it(`give an add ${PHONE_ADD_TIMEOUT_MS} ms (step 79d3): its one answer comes once the TV has loaded the source; \`added\` answers only an add`, async () => {
-    expect(PHONE_ADD_TIMEOUT_MS).toBe(300_000);
+  it(`give an add ${PHONE_ADD_TIMEOUT_MS} ms (step 79d3): its one answer comes once somebody at the TV answered and the source is loaded; \`added\` answers only an add`, async () => {
+    // The TV's question's five minutes, then the load's.
+    expect([RELAY_ADD_ASK_MS, PHONE_ADD_TIMEOUT_MS]).toEqual([300_000, 600_000]);
     const t = taken();
     const payload = { v: 1, source: { type: 'm3u', url: 'https://lists.example/tv.m3u' } } as const;
     const add = t.phone.request({ k: 'add', payload });

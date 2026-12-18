@@ -55,9 +55,9 @@ Seller Lounge › Applications › Alpha Test.
 Not the beta, but the same accounts: Samsung wants "at least 1 test account for each model group that your application supports" ([Entering application information](https://developer.samsung.com/tv-seller-office/guides/applications/entering-application-information.html)) and warns "Do not submit an application that accesses only test servers." ([Certification FAQ](https://developer.samsung.com/tv-seller-office/faq/certification-process.html)). LG's form has "Test Account/Password / Voucher Code" ([Enter your app info](https://seller.lgappstv.com/seller/support/userGuide/RetrieveUserGuide.lge?pstgSeq=22)) and its QA takes "average 2~3 weeks" ([Seller Lounge FAQ](https://seller.lgappstv.com/seller/support/faq/RetrieveFaq.lge)). Both come from `test-server.md` and `samsung-tester-notes.md`.
 
 ## What Lablo collects during the beta
-The beta build is the app as it ships: nothing extra is collected for the beta. Three things can leave a tester's TV, each described in the privacy draft (`packages/protocol/src/legal.ts`, step 40d), and all of them need the production server (step 34, see the checklist).
+The beta build is the app as it ships: nothing extra is collected for the beta. (Installing it takes the TV's own ID from the tester, though: Samsung's DUID, or the wired address for LG's Alpha Test. That comes from the tester, not from the app, which only ever sends numbers made from the ID. Say so when asking for it, use it for the install alone, and delete it when the beta ends.) Three optional things can leave a tester's TV, described below. They are not all: each TV also asks our server for its licence and the app's signed settings, and the backup look-up, the backup, sync, the phone pairing and remote, a voucher's redeem and the speed test go out when the tester uses them. The privacy policy (`packages/protocol/src/legal-en.ts`) describes each, and all of them need the production server (step 34, see the checklist).
 
-**1. Usage and crash reports** (step 33b; on by default, Settings › "Usage and crash reports" turns them off; kept 90 days). A batch carries a random install ID (made on the TV at first use; a wipe, or turning the reports off and on, gives a new one), the platform (`tizen` or `webos`) and the app version. The events (`packages/protocol/src/telemetry.ts`):
+**1. Usage and crash reports** (step 33b; off until the tester turns them on, at setup ("Your choices") or in Settings › "Usage and crash reports"; kept 90 days). A batch carries a random install ID (made on the TV at first use; it changes every 30 days, and after a wipe or turning the reports off and on), the platform (`tizen` or `webos`) and the app version. The events (`packages/protocol/src/telemetry.ts`):
 
 | Event | When | What it holds |
 |---|---|---|
@@ -68,8 +68,10 @@ The beta build is the app as it ships: nothing extra is collected for the beta. 
 | `play_result` | each play | the engine (AVPlay, HTML5, MSE), the container (TS, HLS, MP4, MKV, other), live/VOD/catch-up, the time to the first frame, and on a failure its kind (network, HTTP, timeout, stall, unsupported, decode, app), its code and HTTP status |
 | `stall` | each stall | whether it recovered, and after how many tries |
 | `crash` | an uncaught error | where (the app or a worker) and the message and stack, after the scrubber removed links and logins (at most 4,000 characters) |
+| `funnel` | once per step | a setup step: the first start, the first source, the first play, a return a week later, the trial's start, the lock |
+| `tip` | once per tip, when it is answered or closed | which tip, and the answer |
 
-Never in an event: a link or a server's name, a channel, movie or series name, a login, an IP address. The server checks every event against its schema and drops fields it does not know. The remote config can sample each kind (`tunables.telemetrySampling`); with none set, every event is kept, which is what the beta wants.
+Never in an event: a link or a server's name, a channel, movie or series name, a login, an IP address. A crash's message is the browser's own text: the scrubber takes out links and logins, and nothing else reads it. The server checks every event against its schema and drops fields it does not know. The remote config can sample each kind (`tunables.telemetrySampling`); with none set, every event is kept, which is what the beta wants.
 
 **2. The report to support** (step 33d; only when the tester picks Settings › "Send a report to support"; kept 30 days). The TV's model, the app's state and recent errors, with no install ID, no links and no logins. The TV shows a 6-character support code; the tester sends that code to support with what happened, and the report is found by it (`DiagReport.code`).
 
@@ -101,18 +103,18 @@ Send it from the support address (`info@lablo.net`) or Omar's own. Fill the brac
 >
 > Hi {name},
 >
-> We're building Lablo, a player for your own IPTV playlist on Samsung and LG smart TVs, in Arabic, English, French and Spanish. Before it goes into the stores, we're looking for {number} people to use it on their own TV for two weeks and tell us what works and what doesn't. To thank you, you keep Lablo for good: a Home licence for up to 5 of your TVs.
+> We're building Lablo, a player for your own IPTV playlist on Samsung and LG smart TVs, in Arabic, English, French and Spanish. Before it goes into the stores, we're looking for {number} people to use it on their own TV for two weeks and tell us what works and what doesn't. To thank you, you get a Home licence for up to 5 of your TVs, for as long as we offer Lablo for them.
 >
 > **You'll need:**
 > - A Samsung smart TV from 2020 or newer (Tizen 5.5 or later), or an LG smart TV from 2020 or newer (webOS 5 or later). Please send us its model: it's on a label on the back, or in the TV's settings under "About this TV".
-> - Your own IPTV subscription: an M3U link or an Xtream login from a service you have the right to watch. Lablo provides no channels, playlists or subscriptions. We will never ask for your link or login, and you should never send them to us.
+> - Your own IPTV subscription: an M3U link or a login (server, user name and password) from a service you have the right to watch. Lablo provides no channels, playlists or subscriptions. We will never ask for your link or login, and you should never send them to us.
 > - A short install (we'll send the steps for your TV, and for some TVs we install it with you), two weeks of normal use, and 10 minutes for a short form at the end.
 >
 > **How you'll get it:** {the steps for the tester's TV, from "How testers get a build"}.
 >
 > **Your licence:** Lablo is a paid app. Your voucher code is {voucher}. On the TV, open Settings › Licence › "Buy a licence" › "I have a voucher", type the code and choose Redeem. It works once; your other TVs get the licence through your Lablo code (Settings › Licence › Your TVs). Please don't share the code.
 >
-> **What the test version sends:** anonymous usage and crash reports: the app version and kind of TV, how often playback starts, stalls or fails (as rough counts), and the kind of error. Never your links, logins or channel names. You can turn them off in Settings › "Usage and crash reports". If something goes wrong, Settings › "Send a report to support" gives you a short code: send it to info@lablo.net with what happened.
+> **Please turn on the usage reports:** they are off until you do, on "Your choices" when you set Lablo up or in Settings › "Usage and crash reports", and they help us find what fails on your TV. They go under a random number that changes every 30 days: the app version and kind of TV, how often playback starts, stalls or fails (as rough counts), and the kind of error. Never your links, logins or channel names. You can turn them off again at any time. If something goes wrong, Settings › "Send a report to support" gives you a short code: send it to info@lablo.net with what happened.
 >
 > It's a test version, so expect some rough edges. When Lablo is in your TV's app store, install that one instead.
 >
@@ -126,18 +128,18 @@ Send it from the support address (`info@lablo.net`) or Omar's own. Fill the brac
 >
 > مرحباً {الاسم}،
 >
-> نعمل على لابلو، وهو مشغّل لقائمة IPTV الخاصة بك على تلفزيونات سامسونج وإل جي الذكية، بالعربية والإنجليزية والفرنسية والإسبانية. قبل وصوله إلى المتاجر، نبحث عن {العدد} أشخاص يستخدمونه على تلفازهم مدة أسبوعين ويخبروننا بما يعمل وما لا يعمل. وشكراً لك، يبقى لابلو لك إلى الأبد: ترخيص لكل أجهزة التلفاز لديك، حتى 5 أجهزة.
+> نعمل على لابلو، وهو مشغّل لقائمة IPTV الخاصة بك على تلفزيونات سامسونج وإل جي الذكية، بالعربية والإنجليزية والفرنسية والإسبانية. قبل وصوله إلى المتاجر، نبحث عن {العدد} أشخاص يستخدمونه على تلفازهم مدة أسبوعين ويخبروننا بما يعمل وما لا يعمل. وشكراً لك، تحصل على ترخيص لكل أجهزة التلفاز لديك، حتى 5 أجهزة، ما دمنا نتيح لابلو لها.
 >
 > **ستحتاج إلى:**
 > - تلفاز سامسونج ذكي من عام 2020 أو أحدث (Tizen 5.5 أو أحدث)، أو تلفاز إل جي ذكي من عام 2020 أو أحدث (webOS 5 أو أحدث). أرسل لنا طرازه: تجده على ملصق خلف التلفاز، أو في إعدادات التلفاز تحت «حول هذا التلفاز».
-> - اشتراك IPTV خاص بك: رابط M3U أو بيانات دخول Xtream من خدمة لك الحق في مشاهدتها. لابلو لا يقدّم أي قنوات أو قوائم أو اشتراكات. لن نطلب منك رابطك أو بيانات دخولك أبداً، ولا ترسلها إلينا.
+> - اشتراك IPTV خاص بك: رابط M3U أو بيانات دخول (الخادم واسم المستخدم وكلمة المرور) من خدمة لك الحق في مشاهدتها. لابلو لا يقدّم أي قنوات أو قوائم أو اشتراكات. لن نطلب منك رابطك أو بيانات دخولك أبداً، ولا ترسلها إلينا.
 > - تثبيت قصير (نرسل لك خطوات تلفازك، ولبعض التلفزيونات نثبّته معك)، ثم استخدام عادي لمدة أسبوعين، و10 دقائق لاستبيان قصير في النهاية.
 >
 > **كيف تحصل عليه:** {خطوات التثبيت لتلفاز المختبِر، من قسم "How testers get a build"}.
 >
 > **ترخيصك:** لابلو تطبيق مدفوع. رمز قسيمتك هو {القسيمة}. على التلفاز، افتح الإعدادات › الترخيص › «شراء ترخيص» › «لديّ قسيمة»، واكتب الرمز ثم اختر «استخدام». يعمل الرمز مرة واحدة؛ وتحصل أجهزتك الأخرى على الترخيص عبر رمز لابلو (الإعدادات › الترخيص › «أجهزة التلفاز لديك»). من فضلك لا تشارك الرمز مع أحد.
 >
-> **ما ترسله النسخة التجريبية:** تقارير استخدام وأعطال مجهولة الهوية: إصدار التطبيق ونوع التلفاز، وكم مرة يبدأ التشغيل أو يتوقف أو يفشل (بأرقام تقريبية)، ونوع الخطأ. لا تتضمن أبداً روابطك أو بيانات دخولك أو أسماء قنواتك. يمكنك إيقافها من الإعدادات › «تقارير الاستخدام والأعطال». وإذا حدثت مشكلة، يعطيك «إرسال تقرير إلى الدعم» في الإعدادات رمزاً قصيراً: أرسله إلى info@lablo.net مع وصف ما حدث.
+> **من فضلك شغّل تقارير الاستخدام:** هي متوقفة حتى تشغّلها في شاشة «اختياراتك» عند إعداد لابلو أو من الإعدادات › «تقارير الاستخدام والأعطال»، وتساعدنا على معرفة ما يتعطل على تلفازك. تُرسل تحت رقم عشوائي يتغيّر كل 30 يومًا: إصدار التطبيق ونوع التلفاز، وكم مرة يبدأ التشغيل أو يتوقف أو يفشل (بأرقام تقريبية)، ونوع الخطأ. لا تتضمن أبداً روابطك أو بيانات دخولك أو أسماء قنواتك. يمكنك إيقافها مرة أخرى متى شئت. وإذا حدثت مشكلة، يعطيك «إرسال تقرير إلى الدعم» في الإعدادات رمزاً قصيراً: أرسله إلى info@lablo.net مع وصف ما حدث.
 >
 > هذه نسخة تجريبية، فقد تواجه بعض الأخطاء. عندما يصل لابلو إلى متجر تطبيقات تلفازك، ثبّت تلك النسخة بدلاً منها.
 >
@@ -147,7 +149,7 @@ Send it from the support address (`info@lablo.net`) or Omar's own. Fill the brac
 > {المرسِل}
 
 ## The feedback questions
-For a form Omar makes (any form tool; the answers are his, not the repo's). Ask them at the end of the two weeks, in the tester's language. Put this line at the top of the form: "Never write your M3U link, server address, username or password in this form."
+For a form Omar makes (the answers are his, not the repo's). The form tool is a company of its own that keeps the answers, and no privacy text of ours names it: the invitation names the tool and its country beside the form's link, and the form asks for nothing it doesn't need (the country is asked only from a list of the beta's countries). Ask them at the end of the two weeks, in the tester's language. Put this line at the top of the form: "Never write your M3U link, server address, username or password in this form."
 
 **About your TV and your playlist**
 1. Your TV: brand, model and year.
@@ -180,14 +182,14 @@ For a form Omar makes (any form tool; the answers are his, not the repo's). Ask 
 
 ## Omar's checklist
 **Before the invitations go out**
-- [ ] **Step 34 is live:** the production API is set in `tv-defines.config.ts` (`PRODUCTION_API_BASE`). Until then every build asks `http://127.0.0.1:3100`: on a tester's TV there is no remote config, no usage report, no support report, no backup and no phone pairing (the app still plays).
+- [x] **Step 34 is live:** the production API is set in `tv-defines.config.ts` (`PRODUCTION_API_BASE`), so a beta build reaches lablo.net for the config, the reports, the backup and the phone pairing.
 - [ ] **The beta's version** in `apps/tv/package.json` (not 0.0.0; `release:check` refuses it), the same in the form and in the SQL above.
 - [ ] **The route per store** chosen from "How testers get a build", and the beta builds made and installed on our own two TVs first (the LG and the Samsung).
 - [ ] **Samsung's store Beta Test** (US testers, 2021 and newer TVs): the app's information in Seller Office filled except "Verification Info" (the listing and screenshots of step 44), the beta created, Samsung Content Manager's approval, our precautions text written, and one activation code per tester. Its build is never the release build (step 47 uploads its own).
 - [ ] **Developer Mode testers:** each Samsung TV's DUID added to our distributor certificate and the build signed again (a factory reset changes the DUID); each LG tester's own LG Developer account; one laptop visit or call per install, and on LG a reminder to press EXTEND before the session runs out.
 - [ ] **The legal text:** a store beta needs a store build, and `build:tv --release` refuses while the draft mark is on (counsel's text, step 40d). A Developer Mode build carries the "Draft for counsel" mark; tell testers that the terms are a draft.
 - [ ] **The remote config's sampling** (`tunables.telemetrySampling`) unset or 1 for every kind while the beta runs.
-- [ ] **Testers:** 10 to 30, in the GCC and North America; both brands; TV years spread from 2020 (both brands) to now, at least one 2020 Samsung among them; at least five who read Arabic natively (one of them also does step 46's read of `listing-ar.md` and this invitation); every one with their own provider.
+- [ ] **Testers:** 10 to 30, in the GCC and North America, and only in countries the signed config opens (`offer`): elsewhere setup stops after the language. Each country's privacy law applies from the first tester; both brands; TV years spread from 2020 (both brands) to now, at least one 2020 Samsung among them; at least five who read Arabic natively (one of them also does step 46's read of `listing-ar.md` and this invitation); every one with their own provider.
 - [ ] **The form** made from the questions above, in English and Arabic, and its link added to the invitation.
 - [ ] **One `home` voucher per tester** (step 90's Q3; `pnpm licence voucher --kind home --count <testers> --yes` against production, after step 34): the codes print once, so paste each into its tester's invitation straight away and keep the list only where the store accounts are kept. A tester who must see the lock also gets a `lock` code, redeemed before the home one.
 - [ ] **The support inbox** (`info@lablo.net`) watched daily during the beta.

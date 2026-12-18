@@ -11,8 +11,11 @@ import { createDb } from '../src/server/db';
 import { devMail, devMailRefuse } from '../src/server/dev-mail';
 import type { Mail, MailSender, MailSetup } from '../src/server/mail';
 import { createMailSetup, mailSetup, MemoryMailSender, OUTBOX_MAX, resetMailSetup } from '../src/server/mail';
+import { companyLine, TEST_COMPANY } from '../src/server/company';
 import { MAIL_DAY_CAP } from '../src/server/mail-meter';
+import { keyedHash } from '../src/server/mail-token';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
+import { CONSENT_PROOF_LABEL } from '../src/server/record-ends';
 import { resetServices } from '../src/server/services';
 import type { SignUpDeps, SubscribeDeps } from '../src/server/subscribe';
 import {
@@ -144,6 +147,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await raw.query('DELETE FROM "ConsentProof"');
   await client.$disconnect();
   await raw.end();
 });
@@ -151,6 +155,7 @@ afterAll(async () => {
 beforeEach(async () => {
   held.length = 0;
   await raw.query('DELETE FROM "Subscriber"');
+  await raw.query('DELETE FROM "ConsentProof"');
   clock = T0;
   limiter = new MemoryRateLimiter({ now: () => clock });
   sender = new MemoryMailSender();
@@ -265,7 +270,8 @@ describe('POST /v1/subscribe', () => {
     const links = linksOf(mail);
     expect(links.confirm).toMatch(new RegExp(`^https://site\\.example/subscribe/confirm\\?t=[A-Za-z0-9_-]{43}&lang=${lang}$`));
     expect(links.stop).toBe(`${ORIGIN}/subscribe/stop?t=${stopToken(row!.id as string, SECRET)}&lang=${lang}`);
-    expect(mail.text).toBe([words.hello, '', words.ask, links.confirm, '', words.notYou, '', words.stop, links.stop, '', words.sign, ''].join('\n'));
+    // Off Vercel the stand-in company sells, so the seller's line stands before the signature (legal run Task 10 step 3).
+    expect(mail.text).toBe([words.hello, '', words.ask, links.confirm, '', words.notYou, '', words.stop, links.stop, '', companyLine(TEST_COMPANY), '', words.sign, ''].join('\n'));
     // Each language's mail is its own: no other language's sentence in it.
     for (const other of LANGS.filter((each) => each !== lang)) expect(mail.text).not.toContain(CONFIRM_MAIL_WORDS[other].ask);
   });
@@ -491,11 +497,21 @@ describe('POST /v1/subscribe/stop', () => {
     expect(await rows()).toStrictEqual([]);
   });
 
-  it('stops a confirmed address too', async () => {
-    await signUp('viewer@example.com');
+  it('stops a confirmed address too, and keeps the proof of its yes with no address (legal task 12); an unconfirmed one leaves none', async () => {
+    await signUp('viewer@example.com', 'fr');
+    const confirmedAt = clock;
     await confirm(tokenIn(linksOf(lastMail('viewer@example.com')).confirm));
-    expect((await stop(tokenIn(linksOf(lastMail('viewer@example.com')).stop))).status).toBe(200);
+    await signUp('never@example.com');
+    clock += 3_600_000;
+    const link = tokenIn(linksOf(lastMail('viewer@example.com')).stop);
+    expect((await stop(link)).status).toBe(200);
+    expect((await stop(tokenIn(linksOf(lastMail('never@example.com')).stop))).status).toBe(200);
     expect(await rows()).toStrictEqual([]);
+    const proofs = await client.consentProof.findMany({ select: { emailHash: true, lang: true, confirmedAt: true, stoppedAt: true } });
+    expect(proofs).toStrictEqual([{ emailHash: keyedHash(CONSENT_PROOF_LABEL, 'viewer@example.com', SECRET), lang: 'fr', confirmedAt: new Date(confirmedAt), stoppedAt: new Date(clock) }]);
+    // A second press finds no row: no second proof.
+    expect((await stop(link)).status).toBe(200);
+    expect(await client.consentProof.count()).toBe(1);
   });
 
   it('answers 404 for a token signed with another secret, or none, and deletes nothing', async () => {

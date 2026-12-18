@@ -18,9 +18,10 @@ import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
 import { doc } from './config-server';
 import { leaks } from './no-plaintext';
-import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { addXtreamAndWatch, lookForBackup, settled, trackErrors, welcomeBack } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
+import { answerOnTv, answerShare } from './tv-answers';
 
 /**
  * RELAY step 73a: the Lablo code against the real API (`next start` and `lablo_e2e`, through the
@@ -232,13 +233,18 @@ for (const { locale, tag } of [
         expect(await text(page, add ? 'licence-add' : 'licence-make')).toBe(words[add ? 'licence.add' : 'licence.make']);
         await remote.go(next, 'licence/actions/1');
         await remote.press('OK');
+        // A kept code's question comes first, a new code's after it was seen: "Share" either way.
+        if (add) await answerShare(remote, true);
         await expect(page.getByTestId('licence-code-screen')).toBeVisible({ timeout: 60_000 });
         const code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
         expect(await text(page, 'licence-code-value')).toBe(groups(code));
-        // Back on "Your TVs", where the make was; "Check now" and "Close" after it (steps 73a, 73b1 and 96k2).
-        await remote.go('OK', 'licence/actions/1');
+        // Back on "Your TVs", where the make was; "Make a new code", "Check now" and "Close" after it (steps 73a, 73b1 and 96k2).
+        await remote.press('OK');
+        if (!add) await answerShare(remote, true);
+        await remote.expectFocus('licence/actions/1');
         await remote.go(next, 'licence/actions/2');
         await remote.go(next, 'licence/actions/3');
+        await remote.go(next, 'licence/actions/4');
         await goSettingsRow(remote, 'OK', 'licence');
         await remote.press('BACK');
         await expect.poll(() => page.evaluate(() => window.__LABLO_TEST__?.focusPath() ?? '')).toMatch(/^live\//);
@@ -304,8 +310,11 @@ for (const { locale, tag } of [
       await test.step('a wipe: the start restores the backup, and the code with it (no key yet): no sync goes out', async () => {
         await wipe(page);
         mark = front.forwarded.length;
-        await page.goto(`/?${query}`);
+        await lookForBackup(remote, query);
         await expect(page.getByTestId('backup-start')).toHaveAttribute('data-screen', 'welcome', { timeout: 30_000 });
+        // (And to the sync, so that the silence below is the missing key's.)
+        await answerOnTv(page, ['sync'], true);
+        await welcomeBack(remote, /locale=ar/.test(query));
         await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
         // The sync schedule starts with the live list: its first run is `SYNC_START_MS` on.
         const liveAt = await page.evaluate(() => performance.now());
@@ -328,7 +337,7 @@ for (const { locale, tag } of [
         expect(kept.household).toHaveLength(1);
         expect(kept.seats.map((s) => [s.id, s.tvIdHash])).toEqual([[seatId, tokenHash(tv.tvId)]]);
         expect(await kvValue(page, 'licence.household')).toEqual({ code, key: toBase64Url(key) });
-        // Step 80g: the seat's pull at once (the next scheduled one is 30 minutes on), after the restore and
+        // The pull of "Share" at once (the next scheduled one is 30 minutes on), after the restore and
         // the seat: a first sync with the real API, each request taken.
         const syncs = () => since().filter((f) => f.path.startsWith('/v1/sync/'));
         await expect.poll(() => syncs().filter((f) => f.path === '/v1/sync/pull').length, { timeout: 15_000 }).toBeGreaterThanOrEqual(1);

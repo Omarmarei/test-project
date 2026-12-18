@@ -33,7 +33,7 @@ export function spanishHelp(n: HelpNames): HelpTopicTexts {
       title: 'Agregar una lista o credenciales',
       hint: 'Enlace o credenciales de su proveedor, desde su teléfono',
       blocks: [
-        p(`Abra Configuración y luego “${n.sources}”. Elija “${n.addPhone}”, abra en su teléfono la página que aparece y escriba allí el enlace de su lista de reproducción o las credenciales de su proveedor.`),
+        p(`Abra Configuración y luego “${n.sources}”. Elija “${n.addPhone}”, abra en su teléfono la página que aparece y escriba allí el enlace de su lista de reproducción o las credenciales de su proveedor. Después elija “${n.add}” en el televisor.`),
         p('Su proveedor le da un enlace de lista de reproducción (M3U) o una dirección de servidor con un nombre de usuario y una contraseña (Xtream). Lablo no tiene canales propios.'),
         p(`Para cambiar las credenciales más adelante, abra “${n.sources}” y elija la fuente.`),
       ],
@@ -61,7 +61,7 @@ export function spanishHelp(n: HelpNames): HelpTopicTexts {
         key(n.channels, 'Cambiar el nombre o el número de los canales, u ocultarlos.'),
         key(n.appearance, 'Temas, texto más grande, lista compacta y cuadrícula de canales.'),
         key(n.player, 'Idiomas de audio y subtítulos, la imagen y un temporizador de apagado.'),
-        key(n.backup, 'Recupera sus favoritos y su configuración después de reinstalar.'),
+        key(n.backup, 'Si la activó, recupera sus favoritos y su configuración después de reinstalar.'),
         p('Arriba de la lista de canales, y en la guía de programación:'),
         key(n.home, 'Lo que estaba viendo y lo que viene. Desde Películas, Series o Buscar abiertos allí, Atrás vuelve a Inicio.'),
         key(n.search, 'Canales, películas y series juntos, en letras árabes o latinas.'),
@@ -74,7 +74,7 @@ export function spanishHelp(n: HelpNames): HelpTopicTexts {
       blocks: [
         p(`Abra “${n.remote}” en Configuración, o presione Amarillo en la lista de canales. Escanee el código de la pantalla con la cámara de su teléfono.`),
         p('Su teléfono funciona entonces como control remoto, y como teclado cuando el televisor pide texto.'),
-        p('Un teléfono también puede pedir quedarse como ayudante, desde la misma página. Si lo permite en el televisor, puede cambiar favoritos, grupos, canales y algunos ajustes desde cualquier lugar mientras Lablo esté abierto, pero nunca el control parental.'),
+        p('Un teléfono también puede pedir quedarse como ayudante, desde la misma página. Si lo permite en el televisor, puede agregar una fuente y cambiar favoritos, grupos, canales y algunos ajustes desde cualquier lugar mientras Lablo esté abierto, pero nunca el control parental. El televisor pregunta antes de agregar una fuente de un ayudante.'),
         p(`“${n.phones}”, en Configuración, muestra los ayudantes. Presione OK en uno para quitarlo.`),
       ],
     },
@@ -101,11 +101,11 @@ export function spanishHelp(n: HelpNames): HelpTopicTexts {
       title: 'Su licencia',
       hint: 'La prueba gratuita, One o Home, y sus otros televisores',
       blocks: [
-        p('La prueba gratuita incluye todo Lablo, y los días que quedan aparecen en la pantalla. Cuando termina, Lablo se bloquea hasta que compre una licencia. Sus fuentes, favoritos y configuración quedan en el televisor.'),
-        p('Una Licencia One cubre un televisor. Una Licencia Home cubre todos sus televisores, hasta 5. Se paga una sola vez, y ninguna tiene fecha de vencimiento.'),
+        p('La prueba gratuita incluye todo Lablo, y los días que quedan aparecen en la pantalla. Cuando termina, Lablo se bloquea hasta que el televisor tenga una licencia. Sus fuentes, favoritos y configuración quedan en el televisor.'),
+        p('Una Licencia One cubre un televisor. Una Licencia Home cubre todos sus televisores, hasta 5. Se paga una sola vez, y cada una funciona mientras ofrezcamos Lablo para su televisor. El televisor necesita internet al menos una vez cada 60 días.'),
         p(`Para agregar un televisor a una Licencia Home, elija “Ya tengo una licencia” en el televisor nuevo. Luego, en un televisor que tenga la licencia, abra “${n.licence}” en Configuración, elija “Agregar un televisor” y escriba el código de vinculación que muestra el televisor nuevo.`),
-        p('Para pasar una licencia a otro televisor, quite primero el anterior en “Sus televisores”, en la misma página.'),
-        p('Para un reembolso, escriba a soporte: “Contactar a soporte”, en la Ayuda, tiene la dirección.'),
+        p('Para pasar una licencia a otro televisor, quite primero el anterior en “Sus televisores”, en la misma página. Una Licencia One pasa entonces al televisor sin licencia que lleva más tiempo en su código Lablo.'),
+        p(`Si cambia de opinión, en Egipto tiene 14 días para pedir un reembolso, en Catar 3 si la licencia no se ha usado, y en Arabia Saudita 7 para una compra a partir del 26 de mayo de 2027. Durante esos días, “Pedir un reembolso” está en “${n.licence}”, en Configuración, en el televisor que la compró. Para lo demás, escriba a soporte: “Contactar a soporte”, en la Ayuda, tiene la dirección.`),
       ],
     },
     keys: {
@@ -133,7 +133,7 @@ export function spanishHelp(n: HelpNames): HelpTopicTexts {
       blocks: [
         p('Cuéntenos qué pasa, en qué canal y qué dice la pantalla.'),
         { kind: 'mail', text: 'Escríbanos a' },
-        p(`Primero elija “${n.report}”. Envía el modelo de su televisor, el estado de la aplicación y los errores recientes, nunca sus enlaces ni credenciales, y muestra un código de soporte. Compártanos ese código junto con su pregunta.`),
+        p(`Primero elija “${n.report}”. Envía el modelo y los ajustes de su televisor, el estado de la aplicación, las reproducciones y los errores recientes, nunca sus enlaces ni credenciales, y muestra un código de soporte. Compártanos ese código junto con su pregunta.`),
         { kind: 'code', text: 'Su código de soporte', none: 'Aún no hay código.' },
       ],
     },

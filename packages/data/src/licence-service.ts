@@ -35,6 +35,16 @@
  *   `LICENCE_TIMEOUT_MS` for the whole answer and `LICENCE_ANSWER_MAX_BYTES`. A token is taken
  *   when its signature is good for a listed key, its doc is the protocol's, it is this TV's, and
  *   it is no older than the kept one; on any failure the kept token stays, and the answer says why.
+ * - **No check without a reason:** a run nobody asked for (`quiet`, the schedule's own) sends
+ *   nothing while no rule locks the TV, its kept token is `exempt` and under `LICENCE_QUIET_DAYS`
+ *   (30) old, and it is on no Lablo code: the kept token is its answer.
+ * - **What this TV agreed to** (`tv.answers`, ./tv-answers.ts): the terms, and that its data may be kept
+ *   abroad, go with the check (`agreed`, `abroad`) until a token has answered one under this TV's
+ *   number, which is kept beside them (`sentFor`); under another number (`allow`) they go again. One
+ *   that still has to go ends the quiet days.
+ * - **What a failed check reached** (`reach`, ./server-reach.ts): our server's answer, or none. For
+ *   a licence past its days without our server (`overdue`, ./licence-state.ts) that got none,
+ *   other servers are asked (`otherHost`), and the state goes by what they say.
  * - **No licence policy** (no config yet, or none in it): `exempt`, with no check and no key
  *   chosen (nothing could verify a token).
  * - **The household** (step 73a, ADR-016 §B): a run with `household` makes the TV's household
@@ -50,6 +60,13 @@
  *   mistyped code names a household the server doesn't know (404, `unknown`), where a create
  *   would make one. The code and its key are kept only once its token is taken, replacing what
  *   was kept, so a mistyped code is never kept.
+ * - **A new code** (a run whose `household` says `fresh`): for a code that others know. The TV
+ *   frees its own seat on the kept code (the seat list names it; a code whose seat is gone has
+ *   none to free), then makes a household of a new code, which takes the kept one's place before
+ *   it is sent, as a create's. A removal past the household's cap is `conflict` with `until`, and
+ *   leaves everything as it was. The licences stay on the old code until support moves them.
+ * - **A replaced code:** once they moved, the old code answers 410 to a create or a join:
+ *   `replaced`. The kept code is then forgotten (it can never join again), and stays when another was typed.
  * - **The seats** (step 73b1): `seats()` lists the household's TVs (`POST <base>/v1/licence/seats`)
  *   and `remove()` frees one (`POST <base>/v1/licence/seat/remove`), each label opened with the
  *   household's label key. Both name the TV by its kept key and the household by the kept code,
@@ -71,6 +88,13 @@
  *   the check's four fields and the code), in place of the check; no household needed. 404 is
  *   `unknown` (no such voucher), 409 `used`, 403 `country` (step 90e: a website code locked to
  *   another country than the TV's), 410 `expired` (step 94d1: past its redeem-by date).
+ * - **The money back** (`refund`): a token of a licence this TV bought says until when it may be
+ *   asked for (`refund`, protocol's `tokenRefundSchema`); a run with `refund` asks
+ *   (`POST <base>/v1/licence/refund-request`, the check's four fields), in place of the check, and
+ *   its token then says `asked`. 409 (its days are over) is `conflict`, with the check's token
+ *   after it. Where a licence that was used isn't paid back (`usedFrom`), `used()` keeps that the
+ *   TV played something from then on (`kv`, `licence.used`: the `usedFrom` it was for, so a later
+ *   licence starts afresh), and the answers offer none.
  * - **Samsung's lists' CheckValues** (step 76a1): `samsungList()` asks the server for what
  *   Samsung Checkout's product list (the TV's two fields and its country) or the kept household's
  *   purchase list (with the household's id and auth, and the page) needs: the app id, the zone and
@@ -87,11 +111,13 @@
  */
 import { deriveBackupMaster, deriveHouseholdKey, fromBase64Url, householdKeys, licenceKeys, newHouseholdCode, openSeatLabel, randomBytes, sealHouseholdLink, sealSeatLabel, toBase64Url, utf8, verifyLicenceToken } from '@lablo/crypto';
 import type { HouseholdKeys, LicenceKeys } from '@lablo/crypto';
-import type { LicencePlatform, LicenceProduct, LicenceTokenDoc, PurchaseStore, SamsungZone } from '@lablo/protocol/licence';
-import { LICENCE_PLATFORMS, LICENCE_PRODUCTS, PURCHASE_STORES, SAMSUNG_LIST_PAGES_MAX, SEAT_LABEL_MAX_BYTES, licenceTokenDocSchema, licenceTokenResponseSchema, samsungListResponseSchema, seatListResponseSchema, seatRemoveRefusalSchema, storeRef, voucherCode } from '@lablo/protocol/licence';
+import type { LicencePlatform, LicenceProduct, LicenceTokenDoc, PurchaseStore, SamsungZone, TokenRefund } from '@lablo/protocol/licence';
+import { AGREEMENT_LANGS, LICENCE_PLATFORMS, LICENCE_PRODUCTS, PURCHASE_STORES, SAMSUNG_LIST_PAGES_MAX, SEAT_LABEL_MAX_BYTES, licenceTokenDocSchema, licenceTokenResponseSchema, samsungListResponseSchema, seatListResponseSchema, seatRemoveRefusalSchema, storeRef, voucherCode } from '@lablo/protocol/licence';
 import type { PairStatus } from '@lablo/protocol/pairing';
 import { pairCode, pairProgressResponseSchema, pairTvKeyResponseSchema } from '@lablo/protocol/pairing';
-import { versionParts } from '@lablo/protocol/rules';
+import { LICENCE_QUIET_DAYS, RULE_DAY_MS, versionParts } from '@lablo/protocol/rules';
+import type { TvEraseKept } from '@lablo/protocol/tv-data';
+import { TV_DATA_TOKEN, tvEraseResponseSchema } from '@lablo/protocol/tv-data';
 import { tvIdLabel } from '@lablo/protocol/tv-id';
 import { BACKUP_MASTER_KEY, readMasterRecord, secretCheck } from './backup-master';
 import type { DeriveMaster } from './backup-service';
@@ -99,15 +125,20 @@ import type { ByteRequest, ByteResponse, ByteTransport } from './bytes';
 import type { PolicyLicence } from './config-policy';
 import type { HouseholdRecord } from './household-record';
 import { LICENCE_HOUSEHOLD_KEY, isHouseholdCode, readHousehold } from './household-record';
-import { getValue, transact } from './idb';
+import { getValue, onSuccess, transact } from './idb';
 import type { LicenceMasterRecord, LicenceSource } from './licence-master';
 import { LICENCE_MASTER_KEY, readKeptMaster } from './licence-master';
-import type { LicenceClock, LicenceStatus } from './licence-state';
+import type { LicenceClock, LicenceStatus, ServerReach } from './licence-state';
 import { advanceClock, firstStart, lastContact, licenceStatus, readLicenceClock, trustedNow } from './licence-state';
 import type { RpcContext } from './rpc';
 import { STORE } from './schema';
+import { askRoot, otherHost, reachOf, unanswered } from './server-reach';
 import type { Clock } from './throttle';
 import { REAL_CLOCK } from './throttle';
+import type { TvAnswers } from './tv-answers';
+import { TV_ANSWERS_KEY, readTvAnswers } from './tv-answers';
+import type { TvSent } from './tv-answers-store';
+import { forgetTvAnswer, markTvSent } from './tv-answers-store';
 
 // The master's `kv` record is licence-master.ts's: the sync worker reads it too (step 80e1b).
 export type { LicenceMasterRecord, LicenceSource } from './licence-master';
@@ -120,6 +151,8 @@ export const LICENCE_CLOCK_KEY = 'licence.clock';
 export const LICENCE_FIRST_KEY = 'licence.first';
 /** `kv`'s key for the last contact with our server but its licence answers (a number; `lastContact`). */
 export const LICENCE_CONTACT_KEY = 'licence.contact';
+/** `kv`'s key for the `usedFrom` of the last licence this TV used, where only an unused one is paid back (a number). */
+export const LICENCE_USED_KEY = 'licence.used';
 // The household's `kv` record (step 73a) is household-record.ts's: the backup worker reads it too.
 export type { HouseholdRecord } from './household-record';
 export { LICENCE_HOUSEHOLD_KEY } from './household-record';
@@ -153,12 +186,17 @@ export interface LicenceRunRequest {
   counted: number;
   /** A config came from our server since the last run (step 98b2): contact, as a licence answer is. Absent is `false`. */
   contact?: boolean;
+  /** Nobody asked for this run: where nothing locks the TV it sends nothing for 30 days after its last check. Absent is `false`. */
+  quiet?: boolean;
   /**
    * A create (step 73a): the household made, or the kept one, and this TV seated in it under
    * `label` (the TV's brand and model; at most `SEAT_LABEL_MAX_BYTES` of UTF-8), in place of the check.
    * With `code` (step 73b1, a typed Lablo code exactly as a TV makes it), a join of that household.
+   * With `fresh`, a new code in the kept one's place: this TV leaves that household first.
    */
-  household?: { label: string; code?: string } | null;
+  household?: { label: string; code?: string; fresh?: true } | null;
+  /** The buyer asks for the money back, in place of the check. Absent is `false`. */
+  refund?: boolean;
   /** A purchase (step 74a2): the store's receipt, posted for the kept household in place of the check. */
   purchase?: LicencePurchase | null;
   /** A voucher (step 74a2): 12 Crockford characters, redeemed in place of the check. */
@@ -175,6 +213,18 @@ export interface LicencePurchase {
   product: LicenceProduct;
   /** The store's own reference: Samsung's invoice id, the fake store's receipt (`storeRef`). */
   receipt: string;
+  /** The terms the buyer agreed to in the box beside the pay button (Task 10); none: none sent. */
+  agreed?: LicenceAgreed;
+}
+
+/**
+ * What a buyer agreed to (Task 10): the terms' version (`YYYY-MM-DD`), the language read (one of
+ * `AGREEMENT_LANGS`) and when, on this TV's clock (whole milliseconds).
+ */
+export interface LicenceAgreed {
+  version: string;
+  lang: string;
+  at: number;
 }
 
 /** A seat list's request (step 73b1). */
@@ -221,6 +271,12 @@ export interface LicencePaymentStartRequest {
    * refuses with 409, `conflict`, to a code that holds no One or holds a Home). Absent: none sent.
    */
   product?: LicenceProduct;
+  /**
+   * The box beside the pay button (Task 10). Absent ("Buy on your phone", whose page has its own
+   * box): the terms this TV agreed to last (`tv.answers`), if any. The server refuses a start
+   * without the terms now published (`agree`).
+   */
+  agreed?: LicenceAgreed;
 }
 
 /**
@@ -228,6 +284,40 @@ export interface LicencePaymentStartRequest {
  * (`refused` too when no TV key or household is kept: nothing sent).
  */
 export type LicencePaymentStartResult = { ok: true } | { ok: false; failure: LicenceFailure };
+
+/** "Your data"'s request (legal run, Task 11): always this TV's, with the kept household's proof when there is one. */
+export interface LicenceDataRequest {
+  /** The API's origin, `http(s)://host[:port]`, no path. */
+  base: string;
+}
+
+/** What the server keeps about this TV (`/v1/tv/data`), counted: the page a phone opens has the rest. */
+export interface LicenceHeldCount {
+  /** Its own record: it checked at least once. */
+  tv: boolean;
+  countries: number;
+  seat: boolean;
+  licences: number;
+  agreements: number;
+  /** The household's, for a TV with a Lablo code: its TVs, the synced copies and the mails kept. */
+  household: { tvs: number; syncCopies: number; mails: number } | null;
+}
+
+/**
+ * What the server keeps, and the page's path and token (`/data/<token>`, null while the server
+ * can't sign one), or why not. `held` null: no TV key is kept, so the server knows nothing of
+ * this TV (nothing sent).
+ */
+export type LicenceDataResult = { ok: true; held: LicenceHeldCount | null; page: string | null } | { ok: false; failure: LicenceFailure };
+
+/** What an erase kept (`TV_ERASE_KEPT`; none sent when no TV key is kept), or why not (`blocked`: write to us). */
+export type LicenceEraseResult = { ok: true; kept: TvEraseKept[] } | { ok: false; failure: LicenceFailure };
+
+/** `/v1/tv/data`'s answer may list many countries and licences: more room than the licence's answers. */
+export const TV_DATA_ANSWER_MAX_BYTES = 64 * 1024;
+
+/** The page's path as the server makes it. */
+const TV_DATA_PAGE = new RegExp('^/data/' + TV_DATA_TOKEN.source.slice(1));
 
 /**
  * What Samsung's list needs (step 76a1): the product list's for the TV's country, or the kept
@@ -279,13 +369,17 @@ export type LicenceLinkProgress =
  * Why the check (or the create) gave no token: no connection, the time limit, a status, 429, a
  * refusal (400, 401, 413; a create, a purchase or a voucher with no policy; a purchase with no
  * household kept), a 409 (a create: a sixth seat, or the TV seated in another household; a
- * purchase: a receipt another household holds), a 404 for a join, the seats, a purchase or a
+ * purchase: a receipt another household holds; a refund asked for after its days; a new code while
+ * the old one may free no more seats: `until`), a Lablo code whose licences moved to a new one
+ * (`replaced`, a create's or a join's 410), a 404 for a join, the seats, a purchase or a
  * voucher (`unknown`: no household has the code, the seat is gone, no such voucher), a used
- * voucher (`used`, a 409), a website code locked to another country (`country`, a voucher's 403,
- * step 90e), a blocked TV (`blocked`, a 403 `{ error: 'blocked' }` at any route, step 94c4), a long
+ * voucher (`used`, a 409), a code the panel closed (`stopped`, a 409 `{ error: 'stopped' }`, terms 9.3), a website code locked to another country (`country`, a voucher's 403,
+ * step 90e), a blocked TV (`blocked`, a 403 `{ error: 'blocked' }` at any route, step 94c4), a country
+ * where Lablo isn't offered (`not-offered`, a 403 `{ error: 'not_offered' }`), a payment start or
+ * Samsung's product list without the terms now published (`agree`, a 403 `{ error: 'agree_first' }`), a long
  * answer, a bad token, or storage that can't keep the TV's key or its household.
  */
-export type LicenceFailure = 'network' | 'timeout' | 'status' | 'rate' | 'refused' | 'conflict' | 'unknown' | 'used' | 'country' | 'expired' | 'blocked' | 'too-large' | 'bad-token' | 'storage';
+export type LicenceFailure = 'network' | 'timeout' | 'status' | 'rate' | 'refused' | 'conflict' | 'unknown' | 'used' | 'stopped' | 'country' | 'expired' | 'replaced' | 'blocked' | 'not-offered' | 'agree' | 'too-large' | 'bad-token' | 'storage';
 
 /** Where the state's token came from: this check, the cache, or none. */
 export type LicenceTokenSource = 'fresh' | 'cached' | 'none';
@@ -299,8 +393,16 @@ export interface LicenceResult {
   household: boolean;
   /** This TV's ID (`tvIdLabel`, step 94c4) for the Licence page, About and the blocked screen; absent before it has keys (no licence policy, or storage that failed). */
   tvId?: string;
+  /** What the check reached; absent: none was sent, or it was asked for something else. */
+  reach?: ServerReach;
   /** This TV said "Not now" to its device ID, and allowing it now would start (or find) its trial (step 96y); absent: it wouldn't. */
   canAllow?: true;
+  /** The money back for a licence this TV bought: until when it may be asked for, or that it was. Absent: nothing to ask for, or the licence was used where that counts. */
+  refund?: TokenRefund;
+  /** The buyer's copy of the contract for a licence this TV bought (the token's `receipt`): the site's `/receipt/<it>`. Absent: none. */
+  receipt?: string;
+  /** When this TV may leave its Lablo code for a new one (the server's time): a `conflict` of a new code's run alone. */
+  until?: number;
 }
 
 /** Events the licence worker pushes. */
@@ -314,6 +416,10 @@ export interface LicenceServiceOptions {
   transport: ByteTransport;
   /** The TV's clock and the time limit's (default the real one). */
   clock?: Clock;
+  /** The TV's online flag (default: on). */
+  online?: () => boolean;
+  /** Asks another server for its root (default `askRoot`). */
+  ask?: (root: string) => Promise<unknown>;
   /** The device ID's master (default `deriveBackupMaster`, scrypt). */
   derive?: DeriveMaster;
   /** Default `randomBytes` (the platform's CSPRNG). */
@@ -356,12 +462,16 @@ function checkRequest(request: LicenceRunRequest): void {
   if (policy !== null && !isPolicy(policy)) throw new TypeError("A licence run's policy is the config's, or null");
   if (typeof counted !== 'number' || !isFinite(counted) || counted < 0) throw new TypeError("A licence run's count is a time in ms");
   if (request.contact !== undefined && typeof request.contact !== 'boolean') throw new TypeError("A licence run's `contact` is true or false");
+  if (request.refund !== undefined && typeof request.refund !== 'boolean') throw new TypeError("A licence run's `refund` is true or false");
+  if (request.quiet !== undefined && typeof request.quiet !== 'boolean') throw new TypeError("A licence run's `quiet` is true or false");
   if (household !== undefined && household !== null && (typeof household !== 'object' || !isLabel(household.label))) throw new TypeError("A create's label is text of 1 to 160 bytes");
   if (household !== undefined && household !== null && household.code !== undefined && !isHouseholdCode(household.code)) throw new TypeError("A join's code is a Lablo code as a TV makes it");
+  if (household !== undefined && household !== null && household.fresh === true && household.code !== undefined) throw new TypeError('A new code is never a typed one');
   const { purchase, voucher } = request;
   const buying = purchase !== undefined && purchase !== null;
   const redeeming = voucher !== undefined && voucher !== null;
-  if ((household !== undefined && household !== null ? 1 : 0) + (buying ? 1 : 0) + (redeeming ? 1 : 0) + (request.allow === true ? 1 : 0) > 1) throw new TypeError('A licence run is a check, a create, a purchase, a voucher or an allow: one at a time');
+  if ((household !== undefined && household !== null ? 1 : 0) + (buying ? 1 : 0) + (redeeming ? 1 : 0) + (request.allow === true ? 1 : 0) + (request.refund === true ? 1 : 0) > 1) throw new TypeError('A licence run is a check, a create, a purchase, a voucher, an allow or a refund: one at a time');
+  if (request.quiet === true && ((household !== undefined && household !== null) || buying || redeeming || request.allow === true || request.refund === true)) throw new TypeError('A quiet licence run asks for nothing');
   if (buying && !isPurchase(purchase)) throw new TypeError("A purchase is the store's country, store, product and receipt");
   const store = request.storeCountry;
   if (store !== undefined && store !== null && (typeof store !== 'string' || !/^[A-Z]{2}$/.test(store))) throw new TypeError("A licence run's store country is two capital letters");
@@ -374,8 +484,28 @@ const COUNTRY = /^[A-Z]{2}$/;
 /** Whether `purchase` is a store's country, a store that posts receipts, a product and a receipt. */
 function isPurchase(purchase: unknown): purchase is LicencePurchase {
   if (typeof purchase !== 'object' || purchase === null) return false;
-  const { country, store, product, receipt } = purchase as Partial<LicencePurchase>;
-  return COUNTRY.exec(country as string) !== null && PURCHASE_STORES.indexOf(store!) !== -1 && LICENCE_PRODUCTS.indexOf(product!) !== -1 && storeRef.safeParse(receipt).success;
+  const { country, store, product, receipt, agreed } = purchase as Partial<LicencePurchase>;
+  return COUNTRY.exec(country as string) !== null && PURCHASE_STORES.indexOf(store!) !== -1 && LICENCE_PRODUCTS.indexOf(product!) !== -1 && storeRef.safeParse(receipt).success && (agreed === undefined || isAgreed(agreed));
+}
+
+/** Whether `agreed` is a version, one of `AGREEMENT_LANGS` and a time, so that none needs escaping. */
+function isAgreed(agreed: unknown): agreed is LicenceAgreed {
+  if (typeof agreed !== 'object' || agreed === null) return false;
+  const { version, lang, at } = agreed as Partial<LicenceAgreed>;
+  return typeof version === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(version) && AGREEMENT_LANGS.indexOf(lang as (typeof AGREEMENT_LANGS)[number]) !== -1 && typeof at === 'number' && at >= 0 && at % 1 === 0;
+}
+
+/** `agreed` as a request's field, with its leading comma; none: nothing. */
+function agreedField(agreed: LicenceAgreed | undefined): string {
+  return agreed === undefined ? '' : ',"agreed":{"version":"' + agreed.version + '","lang":"' + agreed.lang + '","at":' + agreed.at + '}';
+}
+
+/** The terms this TV agreed to last (`tv.answers`), as a payment's field; none, or a broken one: undefined. */
+async function keptAgreed(db: IDBDatabase): Promise<LicenceAgreed | undefined> {
+  const said = readTvAnswers(await kvValue(db, TV_ANSWERS_KEY)).agreed;
+  if (said === undefined) return undefined;
+  const agreed = { version: said.version, lang: said.lang, at: said.at };
+  return isAgreed(agreed) ? agreed : undefined;
 }
 
 /** A seat id: 16 bytes in base64url (22 characters). */
@@ -441,9 +571,47 @@ function parseJson(text: string): unknown {
   }
 }
 
-/** A 403's body says the TV is blocked (step 94c4: `{ error: 'blocked' }`, the panel's block or freeze). */
-function isBlocked(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && (value as { error?: unknown }).error === 'blocked';
+/**
+ * What a 403's body says: the TV is blocked (step 94c4: `{ error: 'blocked' }`, the panel's block
+ * or freeze), Lablo isn't offered in its country (`{ error: 'not_offered' }`), or neither.
+ */
+function refusalOf(value: unknown): LicenceFailure {
+  const error = typeof value === 'object' && value !== null ? (value as { error?: unknown }).error : undefined;
+  return error === 'blocked' ? 'blocked' : error === 'not_offered' ? 'not-offered' : error === 'agree_first' ? 'agree' : 'status';
+}
+
+/** A voucher's 409: a code the panel closed (`{ error: 'stopped' }`, terms 9.3) or one used up (any other body). */
+function conflictOf(text: string | undefined): 'stopped' | 'used' {
+  const value = text === undefined ? null : parseJson(text);
+  return typeof value === 'object' && value !== null && (value as { error?: unknown }).error === 'stopped' ? 'stopped' : 'used';
+}
+
+/**
+ * `/v1/tv/data`'s answer (`TvDataResponse`) counted, or `null` when it isn't one. Read by hand, not
+ * by a schema: the TV shows counts only, and the page shows the rest.
+ */
+function readTvData(value: unknown): { held: LicenceHeldCount; page: string | null } | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { held, page } = value as { held?: unknown; page?: unknown };
+  if (page !== null && (typeof page !== 'string' || TV_DATA_PAGE.exec(page) === null)) return null;
+  if (typeof held !== 'object' || held === null) return null;
+  const { tv, countries, seat, licences, agreements, household } = held as Record<string, unknown>;
+  if (!isRecordOrNull(tv) || !isRecordOrNull(seat) || !isRecordOrNull(household) || !Array.isArray(countries) || !Array.isArray(licences) || !Array.isArray(agreements)) return null;
+  let home: LicenceHeldCount['household'] = null;
+  if (household !== null) {
+    const { tvs, syncCopies, mails } = household as Record<string, unknown>;
+    if (!isCount(tvs) || !isCount(syncCopies) || !isCount(mails)) return null;
+    home = { tvs, syncCopies, mails };
+  }
+  return { held: { tv: tv !== null, countries: countries.length, seat: seat !== null, licences: licences.length, agreements: agreements.length, household: home }, page };
+}
+
+function isRecordOrNull(value: unknown): value is Record<string, unknown> | null {
+  return value === null || (typeof value === 'object' && !Array.isArray(value));
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && value >= 0 && value % 1 === 0;
 }
 
 /**
@@ -462,10 +630,19 @@ function readTime(value: unknown): number | null {
   return typeof value === 'number' && isFinite(value) ? value : null;
 }
 
-/** What the state counts from but the token: the first start, and the last contact (step 98b2). */
+/** What the state counts from but the token: the first start, the last contact (step 98b2), and the `usedFrom` of the last licence used. */
 interface LicenceStarts {
   readonly first: number;
   readonly contact: number | null;
+  readonly used: number | null;
+}
+
+/** What `token` says of the money back at `now`: nothing once its days are over, or once the licence was used where that counts (`used`). */
+function refundOf(token: LicenceTokenDoc | null, used: number | null, now: number): TokenRefund | null {
+  if (token === null || token.state !== 'licensed' || token.refund === undefined) return null;
+  const refund = token.refund;
+  if (refund.state === 'open' && (now >= refund.until || (refund.usedFrom !== undefined && used !== null && used >= refund.usedFrom))) return null;
+  return refund;
 }
 
 export class LicenceService {
@@ -508,6 +685,19 @@ export class LicenceService {
     }
   }
 
+  /** This TV used the licence whose token says `usedFrom` (a play from then on): kept, so its money back is offered no more. */
+  async used(usedFrom: number): Promise<void> {
+    if (readTime(usedFrom) === null) throw new TypeError('A used licence is named by its time');
+    const db = await this.options.openDb();
+    try {
+      await transact(db, STORE.kv, 'readwrite', (tx) => {
+        tx.objectStore(STORE.kv).put(usedFrom, LICENCE_USED_KEY);
+      });
+    } finally {
+      db.close();
+    }
+  }
+
   /** One run; see the module's comment. */
   async run(request: LicenceRunRequest, onCached?: (result: LicenceResult) => void): Promise<LicenceResult> {
     checkRequest(request);
@@ -520,7 +710,7 @@ export class LicenceService {
       const first = keptFirst !== null ? firstStart(keptFirst, tvNow) : trustedNow(clock, null, tvNow);
       const keptContact = readTime(await kvValue(db, LICENCE_CONTACT_KEY));
       const contact = lastContact(keptContact, request.contact === true, trustedNow(clock, first, tvNow), tvNow);
-      const starts: LicenceStarts = { first, contact };
+      const starts: LicenceStarts = { first, contact, used: readTime(await kvValue(db, LICENCE_USED_KEY)) };
       const policy = request.policy;
       const create = request.household !== undefined && request.household !== null;
       // A join (step 73b1): the typed code's household, kept only once its token is taken.
@@ -528,10 +718,14 @@ export class LicenceService {
       // A purchase or a voucher (step 74a2), in place of the check.
       const buying = request.purchase !== undefined ? request.purchase : null;
       const voucher = request.voucher !== undefined ? request.voucher : null;
+      const refund = request.refund === true;
+      let until: number | null = null;
       let token: LicenceTokenDoc | null = null;
       let source: LicenceTokenSource = 'none';
       let failure: LicenceFailure | null = null;
       let fresh: unknown = null;
+      /** What the server has now of this TV's agreements, under which number. */
+      let sent: { texts: TvSent[]; tvIdHash: string } | null = null;
       let household = readHousehold(await kvValue(db, LICENCE_HOUSEHOLD_KEY)) !== null;
       // A TV with no trial (step 78x1a) has none before its first token either; a choice that
       // couldn't be kept goes by what it would have chosen.
@@ -539,6 +733,8 @@ export class LicenceService {
       let tvId: string | null = null;
       // A seed with no trial: "Allow this TV's ID" may replace it (step 96y).
       let seedNoTrial = false;
+      // No check without a reason: the kept token is the answer.
+      let silent = false;
       if (policy !== null) {
         let keys = await this.keys(db, request);
         trial = keys !== null ? keys.trial : request.secret !== null || request.declined !== true;
@@ -549,6 +745,8 @@ export class LicenceService {
           if (token !== null) source = 'cached';
         }
         const cached = this.result(policy, token, starts, clock, source, null, household, trial, tvId, seedNoTrial);
+        const answers = readTvAnswers(await kvValue(db, TV_ANSWERS_KEY));
+        silent = request.quiet === true && (keys === null || unsent(answers, keys.keys.tvIdHash).length === 0) && !household && policy.lockFrom === null && token !== null && token.state === 'exempt' && cached.status.now < token.serverNow + LICENCE_QUIET_DAYS * RULE_DAY_MS;
         if (onCached) onCached(cached);
         // The device ID's identity (step 96y), kept only once its token is taken.
         let allowed: LicenceMasterRecord | null = null;
@@ -559,30 +757,45 @@ export class LicenceService {
             keys = { keys: licenceKeys(fromBase64Url(allowed.master)!), source: 'device', trial: true };
           }
         }
+        // A new code: this TV leaves the kept one first.
+        if (keys !== null && create && request.household!.fresh === true) {
+          const left = await this.leave(db, request.base);
+          if (left !== null) {
+            failure = left.failure;
+            until = left.until;
+          }
+        }
         // A create keeps its household first: a code that can't be kept is never sent.
-        const made = keys !== null && create ? (joining !== null ? { code: joining, key: await this.deriveHousehold(joining) } : await this.household(db)) : null;
+        const made = keys !== null && create && failure === null ? (joining !== null ? { code: joining, key: await this.deriveHousehold(joining) } : await this.household(db, request.household!.fresh === true)) : null;
         if (made !== null && joining === null) household = true;
         // A purchase names the kept household (a restore's code gets its key derived and kept).
         const paying = keys !== null && buying !== null ? await this.named(db, null) : null;
-        if (keys === null || (create && made === null)) {
-          failure = 'storage';
+        if (silent) {
+          // The kept token is the answer.
         } else if (failure !== null) {
-          // An allow this TV can't have (step 96y): nothing is sent.
+          // An allow this TV can't have (step 96y), or a code it couldn't leave: nothing more is sent.
+        } else if (keys === null || (create && made === null)) {
+          failure = 'storage';
         } else if (buying !== null && paying === null) {
           failure = 'refused';
         } else {
-          let answer = made !== null ? await this.create(request, keys, made, request.household!.label, joining !== null) : paying !== null ? await this.purchase(request, keys, paying, buying!) : voucher !== null ? await this.redeem(request, keys, voucher) : await this.check(request, keys);
+          let answer = made !== null ? await this.create(request, keys, made, request.household!.label, joining !== null) : paying !== null ? await this.purchase(request, keys, paying, buying!) : voucher !== null ? await this.redeem(request, keys, voucher) : refund ? await this.refund(request, keys) : await this.check(request, keys, answers);
           // A blocked TV is refused at every route but the check (step 94c4), whose token says so: the lock shows it now.
           const blocked = answer.failure === 'blocked';
-          if (blocked) {
-            answer = await this.check(request, keys);
-            failure = 'blocked';
+          // Its days are over, or there is nothing to pay back: the check's token offers none.
+          const late = refund && answer.failure === 'conflict';
+          const checked = made === null && paying === null && voucher === null && !refund;
+          if (blocked || late) {
+            answer = await this.check(request, keys, answers);
+            failure = blocked ? 'blocked' : 'conflict';
           }
           if (answer.failure !== null) {
             // A 404 names a household, a voucher or a code the server doesn't know; a voucher's 409 is one used up,
             // its 403 a website code locked to another country (step 90e).
             const named = joining !== null || buying !== null || voucher !== null;
-            if (!blocked) failure = named && answer.status === 404 ? 'unknown' : voucher !== null && answer.status === 409 ? 'used' : voucher !== null && answer.status === 403 ? 'country' : voucher !== null && answer.status === 410 ? 'expired' : answer.failure;
+            if (!blocked && !late) failure = made !== null && answer.status === 410 ? 'replaced' : named && answer.status === 404 ? 'unknown' : voucher !== null && answer.status === 409 ? conflictOf(answer.text) : voucher !== null && answer.status === 403 ? 'country' : voucher !== null && answer.status === 410 ? 'expired' : answer.failure;
+            // The kept code, if it is this one, joins no more: this TV may make or type another.
+            if (failure === 'replaced' && (await this.forgetHousehold(db, made!.code))) household = false;
           } else {
             const value = parseJson(answer.text);
             const doc = readToken(value, policy.tokenKeys, keys.keys);
@@ -601,6 +814,7 @@ export class LicenceService {
               token = doc;
               source = 'fresh';
               fresh = value;
+              if (checked || blocked || late) sent = { texts: unsent(answers, keys.keys.tvIdHash), tvIdHash: keys.keys.tvIdHash };
               clock = advanceClock(clock, request.counted, doc.serverNow);
               // A refused join (blocked) keeps no code.
               if (made !== null && joining !== null && !blocked) {
@@ -613,45 +827,99 @@ export class LicenceService {
       } else {
         if (onCached) onCached(this.result(null, null, starts, clock, source, null, household, trial, tvId, seedNoTrial));
         // No key could verify the token of a create, a purchase, a voucher or an allow.
-        if (create || buying !== null || voucher !== null || request.allow === true) failure = 'refused';
+        if (create || buying !== null || voucher !== null || request.allow === true || refund) failure = 'refused';
       }
-      await this.keep(db, clock, first !== keptFirst ? first : null, contact !== keptContact ? contact : null, fresh);
-      return this.result(policy, token, starts, clock, source, failure, household, trial, tvId, seedNoTrial);
+      await this.keep(db, clock, first !== keptFirst ? first : null, contact !== keptContact ? contact : null, fresh, sent);
+      let result = this.result(policy, token, starts, clock, source, failure, household, trial, tvId, seedNoTrial);
+      const overdue = failure !== null && result.status.overdue === true;
+      // (A create, a purchase or a voucher may be refused on the TV itself, which says nothing of our server.)
+      if (overdue || (policy !== null && !silent && !create && buying === null && voucher === null && !refund && request.allow !== true)) {
+        const reach = reachOf(failure, overdue && unanswered(failure) ? await otherHost(db, request.base, { online: this.options.online ?? (() => true), ask: this.options.ask ?? askRoot, clock: this.clock }) : null);
+        if (overdue) result = this.result(policy, token, starts, clock, source, failure, household, trial, tvId, seedNoTrial, reach);
+        result.reach = reach;
+      }
+      if (until !== null) result.until = until;
+      return result;
     } finally {
       db.close();
     }
   }
 
-  private result(policy: PolicyLicence | null, token: LicenceTokenDoc | null, starts: LicenceStarts, clock: LicenceClock, source: LicenceTokenSource, failure: LicenceFailure | null, household: boolean, trial: boolean, tvId: string | null, seedNoTrial: boolean): LicenceResult {
-    const result: LicenceResult = { status: licenceStatus({ policy, token, first: starts.first, contact: starts.contact, now: trustedNow(clock, starts.first, this.clock.now()), trial }), token: source, failure, household };
+  private result(policy: PolicyLicence | null, token: LicenceTokenDoc | null, starts: LicenceStarts, clock: LicenceClock, source: LicenceTokenSource, failure: LicenceFailure | null, household: boolean, trial: boolean, tvId: string | null, seedNoTrial: boolean, reach?: ServerReach): LicenceResult {
+    const result: LicenceResult = { status: licenceStatus({ policy, token, first: starts.first, contact: starts.contact, now: trustedNow(clock, starts.first, this.clock.now()), trial, reach }), token: source, failure, household };
     if (tvId !== null) result.tvId = tvId;
+    const refund = refundOf(token, starts.used, result.status.now);
+    if (refund !== null) result.refund = refund;
+    if (token !== null && token.state === 'licensed' && token.receipt !== undefined) result.receipt = token.receipt;
     if (seedNoTrial && !household && mayAllow(policy, result.status)) result.canAllow = true;
     return result;
   }
 
   /**
    * The household to create (step 73a): the kept code and key, a kept code's key derived, or a new
-   * code; kept before the create is sent. `null` when it can't be kept.
+   * code (`fresh`: whatever is kept); kept before the create is sent. `null` when it can't be kept.
    */
-  private async household(db: IDBDatabase): Promise<{ code: string; key: Uint8Array } | null> {
-    const kept = readHousehold(await kvValue(db, LICENCE_HOUSEHOLD_KEY));
+  private async household(db: IDBDatabase, fresh: boolean): Promise<{ code: string; key: Uint8Array } | null> {
+    const kept = fresh ? null : readHousehold(await kvValue(db, LICENCE_HOUSEHOLD_KEY));
     if (kept !== null && kept.key !== null) return { code: kept.code, key: kept.key };
     const code = kept !== null ? kept.code : this.newCode();
     const key = await this.deriveHousehold(code);
     return (await this.keepHousehold(db, { code, key })) ? { code, key } : null;
   }
 
-  /** Keeps `{code, key}` as the household (`false`: it couldn't be kept). */
+  /**
+   * Keeps `{code, key}` as the household (`false`: it couldn't be kept). Another code than the kept
+   * one forgets this TV's answer to the sync: a yes was for the TVs on the old code.
+   */
   private async keepHousehold(db: IDBDatabase, made: { code: string; key: Uint8Array }): Promise<boolean> {
     const record: HouseholdRecord = { code: made.code, key: toBase64Url(made.key) };
     try {
       await transact(db, STORE.kv, 'readwrite', (tx) => {
-        tx.objectStore(STORE.kv).put(record, LICENCE_HOUSEHOLD_KEY);
+        const kv = tx.objectStore(STORE.kv);
+        onSuccess(kv.get(LICENCE_HOUSEHOLD_KEY), (stored) => {
+          const kept = readHousehold(stored);
+          if (kept === null || kept.code !== record.code) forgetTvAnswer(kv, 'sync');
+          kv.put(record, LICENCE_HOUSEHOLD_KEY);
+        });
       });
       return true;
     } catch {
       return false;
     }
+  }
+
+  /** Forgets the kept household if it is still `code`'s (`false`: it isn't, or it couldn't be). This TV's answer to the sync goes with it. */
+  private async forgetHousehold(db: IDBDatabase, code: string): Promise<boolean> {
+    let gone = false;
+    try {
+      await transact(db, STORE.kv, 'readwrite', (tx) => {
+        const kv = tx.objectStore(STORE.kv);
+        onSuccess(kv.get(LICENCE_HOUSEHOLD_KEY), (stored) => {
+          const kept = readHousehold(stored);
+          if (kept === null || kept.code !== code) return;
+          forgetTvAnswer(kv, 'sync');
+          kv.delete(LICENCE_HOUSEHOLD_KEY);
+          gone = true;
+        });
+      });
+    } catch {
+      return false;
+    }
+    return gone;
+  }
+
+  /**
+   * Frees this TV's own seat on the kept code. `null`: it has none now (freed, or gone already: a
+   * code the server doesn't know or that was replaced seats no one); else why not, and for a
+   * household that may remove no more TVs now, `until`.
+   */
+  private async leave(db: IDBDatabase, base: string): Promise<{ failure: LicenceFailure; until: number | null } | null> {
+    const why = (found: LicenceSeatsResult): { failure: LicenceFailure; until: number | null } | null =>
+      found.ok || found.failure === 'unknown' || found.failure === 'replaced' ? null : { failure: found.failure, until: found.failure === 'conflict' ? found.until : null };
+    const list = await this.seatPost(db, { base }, null);
+    if (!list.ok) return why(list);
+    for (let i = 0; i < list.seats.length; i++) if (list.seats[i]!.self) return why(await this.seatPost(db, { base }, list.seats[i]!.seat));
+    return null;
   }
 
   /** The household's TVs (step 73b1); see the module's comment. */
@@ -668,29 +936,33 @@ export class LicenceService {
     checkSeatsRequest(request, seat);
     const db = await this.options.openDb();
     try {
-      const named = await this.householdBody(db, request.code);
-      if (named === null) return { ok: false, failure: 'refused' };
-      const { household } = named;
-      let body = named.body;
-      if (seat !== null) body += ',"seat":"' + seat + '"';
-      const answer = await this.post(request.base + (seat === null ? '/v1/licence/seats' : '/v1/licence/seat/remove'), body + '}');
-      if (answer.failure === 'conflict') {
-        // Only a removal past the household's cap (step 78x4), with when one more is allowed.
-        const refusal = seat === null || answer.text === undefined ? null : seatRemoveRefusalSchema.safeParse(parseJson(answer.text));
-        return refusal !== null && refusal.success ? { ok: false, failure: 'conflict', until: refusal.data.until } : { ok: false, failure: 'status' };
-      }
-      if (answer.failure !== null) return { ok: false, failure: answer.status === 404 ? 'unknown' : answer.failure };
-      const list = seatListResponseSchema.safeParse(parseJson(answer.text));
-      if (!list.success) return { ok: false, failure: 'status' };
-      const seats: LicenceSeat[] = [];
-      for (let i = 0; i < list.data.seats.length; i++) {
-        const one = list.data.seats[i]!;
-        seats.push({ seat: one.seat, label: openSeatLabel(one.label, household.labelKey), addedAt: one.addedAt, seenAt: one.seenAt, self: one.self, covered: one.covered === true });
-      }
-      return { ok: true, seats };
+      return await this.seatPost(db, request, seat);
     } finally {
       db.close();
     }
+  }
+
+  private async seatPost(db: IDBDatabase, request: LicenceSeatsRequest, seat: string | null): Promise<LicenceSeatsResult> {
+    const named = await this.householdBody(db, request.code);
+    if (named === null) return { ok: false, failure: 'refused' };
+    const { household } = named;
+    let body = named.body;
+    if (seat !== null) body += ',"seat":"' + seat + '"';
+    const answer = await this.post(request.base + (seat === null ? '/v1/licence/seats' : '/v1/licence/seat/remove'), body + '}');
+    if (answer.failure === 'conflict') {
+      // Only a removal past the household's cap (step 78x4), with when one more is allowed.
+      const refusal = seat === null || answer.text === undefined ? null : seatRemoveRefusalSchema.safeParse(parseJson(answer.text));
+      return refusal !== null && refusal.success ? { ok: false, failure: 'conflict', until: refusal.data.until } : { ok: false, failure: 'status' };
+    }
+    if (answer.failure !== null) return { ok: false, failure: answer.status === 404 ? 'unknown' : answer.status === 410 ? 'replaced' : answer.failure };
+    const list = seatListResponseSchema.safeParse(parseJson(answer.text));
+    if (!list.success) return { ok: false, failure: 'status' };
+    const seats: LicenceSeat[] = [];
+    for (let i = 0; i < list.data.seats.length; i++) {
+      const one = list.data.seats[i]!;
+      seats.push({ seat: one.seat, label: openSeatLabel(one.label, household.labelKey), addedAt: one.addedAt, seenAt: one.seenAt, self: one.self, covered: one.covered === true });
+    }
+    return { ok: true, seats };
   }
 
   /** Tells the server this TV is about to pay for the kept household (decision 20, step 90b1); see the module's comment. */
@@ -698,13 +970,15 @@ export class LicenceService {
     if (ORIGIN.exec(request.base) === null) throw new TypeError("A payment start's base is the API's http(s) origin");
     const product = request.product;
     if (product !== undefined && LICENCE_PRODUCTS.indexOf(product) === -1) throw new TypeError("A payment start's product is one of the licence's products");
+    if (request.agreed !== undefined && !isAgreed(request.agreed)) throw new TypeError("A payment start's agreement is a version, a language and a time");
     const db = await this.options.openDb();
     let body: string;
     try {
       const named = await this.householdBody(db, null);
       if (named === null) return { ok: false, failure: 'refused' };
+      const agreed = request.agreed !== undefined ? request.agreed : await keptAgreed(db);
       // (A product is one of `LICENCE_PRODUCTS`' plain words: no escaping.)
-      body = named.body + (product === undefined ? '' : ',"product":"' + product + '"') + '}';
+      body = named.body + (product === undefined ? '' : ',"product":"' + product + '"') + agreedField(agreed) + '}';
     } finally {
       db.close();
     }
@@ -712,7 +986,47 @@ export class LicenceService {
     // (The route's only success is a 204, which carries no body: `call` counts it a failure.)
     if (answer.failure === null) return { ok: false, failure: 'status' };
     if (answer.status === 204) return { ok: true };
-    return { ok: false, failure: answer.status === 404 ? 'unknown' : answer.failure };
+    return { ok: false, failure: answer.status === 404 ? 'unknown' : answer.status === 410 ? 'replaced' : answer.failure };
+  }
+
+  /** What the server keeps about this TV, counted, and the page's address (legal run, Task 11); see `LicenceDataResult`. */
+  async data(request: LicenceDataRequest): Promise<LicenceDataResult> {
+    const body = await this.tvDataBody(request);
+    if (body === null) return { ok: true, held: null, page: null };
+    const answer = await this.post(request.base + '/v1/tv/data', body, TV_DATA_ANSWER_MAX_BYTES);
+    if (answer.failure !== null) return { ok: false, failure: answer.failure };
+    const read = readTvData(parseJson(answer.text));
+    return read === null ? { ok: false, failure: 'status' } : { ok: true, held: read.held, page: read.page };
+  }
+
+  /** Erases what the server keeps about this TV (legal run, Task 11); answers what stays. See `LicenceEraseResult`. */
+  async erase(request: LicenceDataRequest): Promise<LicenceEraseResult> {
+    const body = await this.tvDataBody(request);
+    if (body === null) return { ok: true, kept: [] };
+    const answer = await this.post(request.base + '/v1/tv/erase', body);
+    if (answer.failure !== null) return { ok: false, failure: answer.failure };
+    const erased = tvEraseResponseSchema.safeParse(parseJson(answer.text));
+    return erased.success ? { ok: true, kept: erased.data.kept } : { ok: false, failure: 'status' };
+  }
+
+  /** "Your data"'s body: the TV's two fields, and the kept household's two when it has one. `null`: no TV key kept. */
+  private async tvDataBody(request: LicenceDataRequest): Promise<string | null> {
+    if (ORIGIN.exec(request.base) === null) throw new TypeError("Your data's base is the API's http(s) origin");
+    const db = await this.options.openDb();
+    try {
+      const master = readLicenceMaster(await kvValue(db, LICENCE_MASTER_KEY));
+      if (master === null) return null;
+      const keys = licenceKeys(master);
+      let body = '{"tvId":"' + keys.tvId + '","secret":"' + keys.secret + '"';
+      const named = await this.named(db, null);
+      if (named !== null) {
+        const household = householdKeys(named);
+        body += ',"householdId":"' + household.householdId + '","auth":"' + household.auth + '"';
+      }
+      return body + '}';
+    } finally {
+      db.close();
+    }
   }
 
   /**
@@ -763,7 +1077,8 @@ export class LicenceService {
         body += ',"householdId":"' + household.householdId + '","auth":"' + household.auth + '"';
       }
       // (Each checked: two letters, a list's name, a whole number.)
-      body += ',"country":"' + request.country + '","list":"' + request.list + '"' + (request.list === 'purchases' ? ',"page":' + request.page : '') + '}';
+      // The product list carries the terms this TV agreed to last (Task 10): Samsung's checkout follows it.
+      body += ',"country":"' + request.country + '","list":"' + request.list + '"' + (request.list === 'purchases' ? ',"page":' + request.page : agreedField(await keptAgreed(db))) + '}';
     } finally {
       db.close();
     }
@@ -856,7 +1171,7 @@ export class LicenceService {
   }
 
   /** Keeps the clock, the first start and the last contact (each when it is new or moved) and a fresh token: best effort, the next run tries again. */
-  private async keep(db: IDBDatabase, clock: LicenceClock, first: number | null, contact: number | null, token: unknown): Promise<void> {
+  private async keep(db: IDBDatabase, clock: LicenceClock, first: number | null, contact: number | null, token: unknown, sent: { texts: TvSent[]; tvIdHash: string } | null): Promise<void> {
     try {
       await transact(db, STORE.kv, 'readwrite', (tx) => {
         const kv = tx.objectStore(STORE.kv);
@@ -864,6 +1179,7 @@ export class LicenceService {
         if (first !== null) kv.put(first, LICENCE_FIRST_KEY);
         if (contact !== null) kv.put(contact, LICENCE_CONTACT_KEY);
         if (token !== null) kv.put(token, LICENCE_TOKEN_KEY);
+        if (sent !== null && sent.texts.length > 0) markTvSent(kv, sent.texts, sent.tvIdHash);
       });
     } catch {
       // The state answered stands; the next run counts from what was kept.
@@ -880,10 +1196,16 @@ export class LicenceService {
     return tv.trial ? app : app + ',"trial":false';
   }
 
-  /** The check: its fields, and the store's country when the TV gave one (step 94c4; checked as two capitals). */
-  private check(request: LicenceRunRequest, keys: TvKeys): Promise<Answer> {
+  /** The check: its fields, the store's country when the TV gave one (step 94c4; checked as two capitals), and what this TV agreed to that has still to go. */
+  private check(request: LicenceRunRequest, keys: TvKeys, answers: TvAnswers): Promise<Answer> {
     const store = request.storeCountry;
-    return this.post(request.base + '/v1/licence/check', this.fields(request, keys) + (typeof store === 'string' ? ',"storeCountry":"' + store + '"' : '') + '}');
+    let body = this.fields(request, keys) + (typeof store === 'string' ? ',"storeCountry":"' + store + '"' : '');
+    const texts = unsent(answers, keys.keys.tvIdHash);
+    for (let i = 0; i < texts.length; i++) {
+      const { text, said } = texts[i]!;
+      body += ',"' + text + '":{"version":"' + said.version + '","lang":"' + said.lang + '","at":' + said.at + '}';
+    }
+    return this.post(request.base + '/v1/licence/check', body + '}');
   }
 
   /**
@@ -900,7 +1222,7 @@ export class LicenceService {
   /** A purchase (step 74a2): the check's fields, the household's id and auth, and the purchase's four (each checked, so none needs escaping). */
   private purchase(request: LicenceRunRequest, keys: TvKeys, key: Uint8Array, buying: LicencePurchase): Promise<Answer> {
     const household = householdKeys(key);
-    const body = this.fields(request, keys) + ',"householdId":"' + household.householdId + '","auth":"' + household.auth + '","country":"' + buying.country + '","store":"' + buying.store + '","product":"' + buying.product + '","receipt":"' + buying.receipt + '"}';
+    const body = this.fields(request, keys) + ',"householdId":"' + household.householdId + '","auth":"' + household.auth + '","country":"' + buying.country + '","store":"' + buying.store + '","product":"' + buying.product + '","receipt":"' + buying.receipt + '"' + agreedField(buying.agreed) + '}';
     return this.post(request.base + '/v1/licence/purchase', body);
   }
 
@@ -909,13 +1231,18 @@ export class LicenceService {
     return this.post(request.base + '/v1/licence/redeem', this.fields(request, keys) + ',"code":"' + code + '"}');
   }
 
+  /** The money asked back: the check's four fields. */
+  private refund(request: LicenceRunRequest, keys: TvKeys): Promise<Answer> {
+    return this.post(request.base + '/v1/licence/refund-request', this.fields(request, keys) + '}');
+  }
+
   /** A JSON post's answer text, as `call`. */
-  private post(url: string, body: string): Promise<Answer> {
-    return this.call(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+  private post(url: string, body: string, max = LICENCE_ANSWER_MAX_BYTES): Promise<Answer> {
+    return this.call(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body }, max);
   }
 
   /** The answer text within `LICENCE_TIMEOUT_MS` (Chromium 53 can't abort a fetch: a late answer is cancelled when it comes). */
-  private call(url: string, request: ByteRequest): Promise<Answer> {
+  private call(url: string, request: ByteRequest, max = LICENCE_ANSWER_MAX_BYTES): Promise<Answer> {
     return new Promise<Answer>((resolve) => {
       let settled = false;
       let response: ByteResponse | null = null;
@@ -925,7 +1252,7 @@ export class LicenceService {
         if (response !== null) response.cancel();
         resolve({ failure: 'timeout', status: 0 });
       });
-      void this.exchange(url, request, (opened) => {
+      void this.exchange(url, request, max, (opened) => {
         response = opened;
         if (settled) opened.cancel();
       }).then((answer) => {
@@ -936,7 +1263,7 @@ export class LicenceService {
     });
   }
 
-  private async exchange(url: string, request: ByteRequest, opened: (response: ByteResponse) => void): Promise<Answer> {
+  private async exchange(url: string, request: ByteRequest, max: number, opened: (response: ByteResponse) => void): Promise<Answer> {
     let response: ByteResponse;
     try {
       response = await this.options.transport.get(url, request);
@@ -946,7 +1273,7 @@ export class LicenceService {
     opened(response);
     const status = response.status;
     // A 409's body is read too: a removal's says when one more is allowed (step 78x4); a 403's says
-    // whether the TV is blocked (step 94c4) or a code is locked to another country.
+    // whether the TV is blocked (step 94c4), Lablo isn't offered there, or a code is locked to another country.
     if (status !== 200 && status !== 409 && status !== 403) {
       response.cancel();
       return { failure: status === 429 ? 'rate' : status === 400 || status === 401 || status === 413 ? 'refused' : 'status', status };
@@ -958,7 +1285,7 @@ export class LicenceService {
         const chunk = await response.read();
         if (chunk === null) break;
         length += chunk.length;
-        if (length > LICENCE_ANSWER_MAX_BYTES) {
+        if (length > max) {
           response.cancel();
           return { failure: status === 409 ? 'conflict' : status === 403 ? 'status' : 'too-large', status };
         }
@@ -974,9 +1301,23 @@ export class LicenceService {
       at += chunks[i]!.length;
     }
     const text = new TextDecoder('utf-8').decode(bytes);
-    if (status === 403) return { failure: isBlocked(parseJson(text)) ? 'blocked' : 'status', status, text };
+    if (status === 403) return { failure: refusalOf(parseJson(text)), status, text };
     return status === 409 ? { failure: 'conflict', status, text } : { failure: null, text };
   }
+}
+
+/** The agreements that the server keeps. */
+const SENT_TEXTS = ['agreed', 'abroad'] as const;
+
+/** What this TV agreed to that the server doesn't have under the number `tvIdHash`. One it would refuse is left out: the check must not fail for it. */
+function unsent(answers: TvAnswers, tvIdHash: string): TvSent[] {
+  const texts: TvSent[] = [];
+  for (let i = 0; i < SENT_TEXTS.length; i++) {
+    const text = SENT_TEXTS[i]!;
+    const said = answers[text];
+    if (said !== undefined && said.sentFor !== tvIdHash && /^\d{4}-\d{2}-\d{2}$/.test(said.version) && AGREEMENT_LANGS.indexOf(said.lang as (typeof AGREEMENT_LANGS)[number]) !== -1 && said.at >= 0 && said.at % 1 === 0) texts.push({ text, said });
+  }
+  return texts;
 }
 
 /** A `kv` value, or `undefined` when it can't be read (a broken record counts as none). */
@@ -990,14 +1331,15 @@ async function kvValue(db: IDBDatabase, key: string): Promise<unknown> {
 
 /**
  * The licence worker's RPC methods (licence.worker.ts): `run` (a check, a create, a join, a
- * purchase or a voucher), with the cached state as the `cached` event first; `code` (step 73a);
+ * purchase, a voucher or the money asked back), `used` (a licence's first use, where it counts), with the cached state as the `cached` event first; `code` (step 73a);
  * `seats` and `remove` (step 73b1); `link` and `linkProgress` (step 73b2b1); `householdId` (step 74a2);
- * `samsungList` (step 76a1); `paymentStart` (step 90b1).
+ * `samsungList` (step 76a1); `paymentStart` (step 90b1); `data` and `erase` ("Your data", legal run, Task 11).
  */
 export function licenceHandlers(options: LicenceServiceOptions) {
   const service = new LicenceService(options);
   return {
     run: (request: LicenceRunRequest, ctx: RpcContext): Promise<LicenceResult> => service.run(request, (cached) => ctx.emit('cached', cached)),
+    used: (usedFrom: number): Promise<void> => service.used(usedFrom),
     code: (): Promise<string | null> => service.code(),
     householdId: (): Promise<string | null> => service.householdId(),
     seats: (request: LicenceSeatsRequest): Promise<LicenceSeatsResult> => service.seats(request),
@@ -1006,5 +1348,7 @@ export function licenceHandlers(options: LicenceServiceOptions) {
     linkProgress: (request: LicenceLinkRequest): Promise<LicenceLinkProgress> => service.linkProgress(request),
     samsungList: (request: LicenceSamsungRequest): Promise<LicenceSamsungResult> => service.samsungList(request),
     paymentStart: (request: LicencePaymentStartRequest): Promise<LicencePaymentStartResult> => service.paymentStart(request),
+    data: (request: LicenceDataRequest): Promise<LicenceDataResult> => service.data(request),
+    erase: (request: LicenceDataRequest): Promise<LicenceEraseResult> => service.erase(request),
   };
 }

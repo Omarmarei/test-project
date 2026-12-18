@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   contentProblems,
   FORM_ONLY_PLACEHOLDERS,
+  offerProblems,
   PACKAGES_DIR,
   packageNameProblems,
   STORE_PLACEHOLDERS,
@@ -25,7 +26,7 @@ const TIZEN = [
   '<!-- {{checkout}} -->',
   '</widget>',
 ].join('\n');
-const WEBOS = JSON.stringify({ id: 'com.x', version: '{{version}}', main: 'index.html', type: 'web', disableBackHistoryAPI: true, requiredACG: [] });
+const WEBOS = JSON.stringify({ id: 'com.x', version: '{{version}}', main: 'index.html', type: 'web', disableBackHistoryAPI: true, accessibility: { supportsAudioGuidance: true }, requiredACG: [] });
 
 describe('versionProblems', () => {
   it('is clean for a good version and templates', () => {
@@ -94,6 +95,14 @@ describe('storePlaceholderProblems', () => {
   });
   it('keeps the domain as the one placeholder to fill in the repo', () => {
     expect(STORE_PLACEHOLDERS).toEqual(['<official domain>']);
+  });
+});
+
+describe('offerProblems', () => {
+  const signed = (doc: object): string => JSON.stringify({ doc: JSON.stringify({ v: 1, ...doc }), sig: 'x' });
+  it('wants the list of open countries in the signed config', () => {
+    expect(offerProblems(signed({ offer: { countries: ['EG'] } }))).toEqual([]);
+    expect(offerProblems(signed({ flags: { offer: true } }))).toEqual(['config/config.signed.json lists no countries (`offer`): Lablo would be offered everywhere. Add the list to config/config.json and sign it']);
   });
 });
 

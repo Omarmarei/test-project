@@ -8,6 +8,7 @@ import { pseudoLocalize } from '@lablo/ui';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AR } from './ar';
 import { EN } from './en';
+import { EN_GALLERY } from './en-gallery';
 import { EN_LICENCE } from './en-licence';
 import { EN_ONBOARDING } from './en-onboarding';
 import { EN_REMOTE } from './en-remote';
@@ -35,7 +36,7 @@ function sources(dir = SRC, found: Array<[string, string]> = []): Array<[string,
 }
 
 /** onboarding.js's sources (step 96a; tools/build/src/lazy-files.ts's `APP_LAZY`): the rest of apps/tv/src/onboarding/ is main's. */
-const ONBOARDING_FILES = ['onboarding/onboarding.ts', 'onboarding/onboarding-state.ts', 'onboarding/OnboardingApp.tsx', 'onboarding/restore-code.ts', 'onboarding/RestoreCodePage.tsx'];
+const ONBOARDING_FILES = ['onboarding/onboarding.ts', 'onboarding/onboarding-state.ts', 'onboarding/OnboardingApp.tsx', 'onboarding/agree.ts', 'onboarding/AgreePage.tsx', 'onboarding/look-back.ts', 'onboarding/restore-code.ts', 'onboarding/restore-run.ts', 'onboarding/RestoreCodePage.tsx'];
 
 /**
  * tips.js's sources (step 96i2; `APP_LAZY`): the rest of apps/tv/src/tips/ (the start's budget) is main's. And
@@ -56,8 +57,9 @@ const holder = (file: string): string =>
       ? 'remote.js'
       : file.indexOf('startup/') === 0
         ? 'startup.js'
-        : file.indexOf('settings/') === 0
-          ? 'settings.js'
+        : file.indexOf('settings/') === 0 || file.indexOf('your-data/') === 0
+          ? // yourdata.js (legal run, Task 11) opens only from Settings, once en-settings.js is in: its words are Settings'.
+            'settings.js'
           : 'elsewhere';
 
 /** Each key and the sources that read it (its quoted literal: the screens call `t('licence.make')`), sorted: a folder's own order is another on Linux (CI) than on Windows. */
@@ -135,7 +137,7 @@ describe("remote.js's English words (step 78a1)", () => {
   it("share no key with main's English or licence.js's, and Arabic has every one", () => {
     expect(Object.keys(EN_REMOTE).filter((key) => key in EN || key in EN_LICENCE)).toEqual([]);
     expect(Object.keys(ENGLISH).sort()).toEqual(
-      [...Object.keys(EN), ...Object.keys(EN_LICENCE), ...Object.keys(EN_REMOTE), ...Object.keys(EN_VIEWERS), ...Object.keys(EN_SETTINGS), ...Object.keys(EN_ONBOARDING), ...Object.keys(EN_TIPS)].sort(),
+      [...Object.keys(EN), ...Object.keys(EN_GALLERY), ...Object.keys(EN_LICENCE), ...Object.keys(EN_REMOTE), ...Object.keys(EN_VIEWERS), ...Object.keys(EN_SETTINGS), ...Object.keys(EN_ONBOARDING), ...Object.keys(EN_TIPS)].sort(),
     );
     expect(Object.keys(EN_REMOTE).filter((key) => !(key in AR))).toEqual([]);
   });
@@ -204,8 +206,8 @@ describe("onboarding.js's words (step 96a)", () => {
   const read = readers(Object.keys(ENGLISH));
 
   it("finds onboarding's screens, and the form's words that Settings shares", () => {
-    expect(read.get('onboarding.disclaimerTitle')).toEqual(['onboarding/OnboardingApp.tsx']);
-    expect(holder('onboarding/OnboardingApp.tsx')).toBe('onboarding.js');
+    expect(read.get('agree.yes')).toEqual(['onboarding/AgreePage.tsx']);
+    expect(holder('onboarding/AgreePage.tsx')).toBe('onboarding.js');
     // The form's hint: onboarding and Settings › Sources, so main's.
     expect(holder('onboarding/form.ts')).toBe('elsewhere');
     expect('onboarding.typeHint' in EN).toBe(true);
@@ -262,6 +264,16 @@ describe("tips.js's words (step 96i2)", () => {
   });
 });
 
+describe("the developer gallery's words (./en-gallery.ts, legal Task 13)", () => {
+  const read = readers(Object.keys(ENGLISH));
+
+  it('are read by the galleries alone, every one of them, and main.js keeps none', () => {
+    expect(Object.keys(EN_GALLERY).filter((key) => read.get(key)!.length === 0 || read.get(key)!.some((file) => file.indexOf('gallery/') !== 0))).toEqual([]);
+    expect(Object.keys(EN).filter((key) => key.indexOf('gallery.') === 0)).toEqual([]);
+    expect(Object.keys(EN_GALLERY).filter((key) => key in EN || key in EN_LICENCE || key in EN_REMOTE || key in EN_VIEWERS || key in EN_SETTINGS || key in EN_ONBOARDING || key in EN_TIPS || !(key in AR))).toEqual([]);
+  });
+});
+
 describe('addEnglish', () => {
   const kept = LOADED.en;
   afterEach(() => {
@@ -302,13 +314,17 @@ describe('addEnglish', () => {
     addEnglish(EN_SETTINGS);
     expect(before.t('appearance.theme')).toBe('Theme');
     // And onboarding.js's (step 96a).
-    expect(appI18n('en-US').t('onboarding.disclaimerTitle')).toBe('onboarding.disclaimerTitle');
+    expect(appI18n('en-US').t('agree.yes')).toBe('agree.yes');
     addEnglish(EN_ONBOARDING);
-    expect(before.t('onboarding.disclaimerTitle')).toBe('Lablo is a player');
+    expect(before.t('agree.yes')).toBe('I agree');
     // And tips.js's (step 96i2).
     expect(appI18n('en-US').t('tips.showMe')).toBe('tips.showMe');
     addEnglish(EN_TIPS);
     expect(before.t('tips.showMe')).toBe('Show me');
+    // And the developer gallery's (legal Task 13: out of main.js).
+    expect(appI18n('en-US').t('gallery.title')).toBe('gallery.title');
+    addEnglish(EN_GALLERY);
+    expect(before.t('gallery.title')).toBe('Components');
     expect(LOADED.en).toEqual(ENGLISH);
   });
 

@@ -1,7 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { computed, signal } from '@preact/signals';
 import type { ConfigResult } from '@lablo/data';
-import type { LicenceLockReason, LicencePurchase, LicenceResult, LicenceRunRequest, LicenceStatus, LicenceViewState, PolicyLicence } from '@lablo/data/client';
+import type { LicenceLockReason, LicencePurchase, LicenceResult, LicenceRunRequest, LicenceStatus, LicenceViewState, PolicyLicence, ServerReach } from '@lablo/data/client';
 import { neverOnlinePolicy } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import { afterPaint } from '../data/after-paint';
@@ -22,6 +22,11 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
  *   run now, or right after the one in progress.
  * - **The cached state first:** the worker's `cached` event sets `view` before its check answers,
  *   so a locked TV is known locked at once.
+ * - **No check without a reason:** a run nobody asked for (no `checkNow`) says so (`quiet`), and the
+ *   worker sends nothing for one where no rule locks the TV, for 30 days after its last check.
+ * - **A licence past its days without our server** (`overdue`) locks only once its check has said
+ *   that the TV has no internet: the cached state shows no lock, none is kept for the next start,
+ *   and a TV it locked stays locked through the next checks, until one says otherwise.
  * - **The running-time count** (`RunningClock`): read for each run, and kept every 5 minutes and
  *   when the app hides. The worker's clock floor grows by it, so a clock set back while the server
  *   is blocked still runs out a token.
@@ -90,12 +95,26 @@ export interface LicenceView {
   readonly tvId?: string;
   /** "Allow this TV's ID" would start its trial (step 96y: `LicenceResult.canAllow`); absent: it wouldn't. */
   readonly canAllow?: boolean;
+  /** A licence past its days without our server (`LicenceStatus.overdue`): locked, the TV has no internet. */
+  readonly overdue?: boolean;
+  /** Why a `blocked` TV is blocked (`LicenceStatus.why`, legal Task 13); absent: not said. */
+  readonly why?: LicenceStatus['why'];
+  /** Locked `over` with this install's own trial still running: the trial went before (`LicenceStatus.before`, terms 12.5). */
+  readonly before?: true;
+  /** A licence from a stopped code ends then (`LicenceStatus.notice`, terms 9.3): the Licence page says so, and opens by itself once a day. */
+  readonly notice?: LicenceStatus['notice'];
+  /** What the last check reached (`LicenceResult.reach`); absent: not said. */
+  readonly reach?: ServerReach;
+  /** The money back (`LicenceResult.refund`); absent: nothing to ask for. */
+  readonly refund?: LicenceResult['refund'];
+  /** The buyer's copy of the contract (`LicenceResult.receipt`): the Licence page shows its QR. */
+  readonly receipt?: string;
 }
 
 /** An answer as main shows it at `at` (the TV's clock): its state, and its trusted time as `ahead`. */
 export function licenceViewOf(result: LicenceResult, at: number): LicenceView {
   const s = result.status;
-  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, household: result.household, ahead: s.now - at, kind: s.kind, code: s.code, tvId: result.tvId, canAllow: result.canAllow };
+  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, household: result.household, ahead: s.now - at, kind: s.kind, code: s.code, tvId: result.tvId, canAllow: result.canAllow, overdue: s.overdue, why: s.why, before: s.before, notice: s.notice, reach: result.reach, refund: result.refund, receipt: result.receipt };
 }
 
 /**
@@ -107,6 +126,15 @@ export function onesElsewhere(view: LicenceView | null): number {
   if (view === null || (view.state !== 'trial' && view.state !== 'locked')) return 0;
   const code = view.code;
   return code !== undefined && code.kind === 'one' ? code.ones : 0;
+}
+
+/**
+ * The `usedFrom` a play at `at` (the TV's clock) goes against: `view`'s licence may be paid back
+ * only while it wasn't used, and a play counts from then on; `null`: a play changes nothing.
+ */
+export function usesLicence(view: LicenceView | null, at: number): number | null {
+  const refund = view === null ? undefined : view.refund;
+  return refund !== undefined && refund.state === 'open' && refund.usedFrom !== undefined && at + view!.ahead >= refund.usedFrom ? refund.usedFrom : null;
 }
 
 /** The storage the lock's hint is kept in (`localStorage`; tests pass a fake). */
@@ -142,6 +170,8 @@ export function lockReasonOf(view: LicenceView | null, hint: LicenceLockReason |
 /** What the schedule needs from the data engine (a `DataEngine` fits; tests pass a fake). */
 export interface LicenceEngine {
   checkLicence(request: LicenceRunRequest, onCached?: (result: LicenceResult) => void): Promise<LicenceResult>;
+  /** Keeps that the licence whose `refund` names `usedFrom` was used. */
+  licenceUsed(usedFrom: number): Promise<void>;
 }
 
 /** The app's running time, counted across starts. */
@@ -189,11 +219,12 @@ export function runningClock(storage: CountStorage | null, perfNow: () => number
  * The run's request but the policy, the count and what was asked: the build's, the device ID after
  * "Allow", and `declined` after "Not now" (step 78x1b).
  */
-export type LicenceBuildRequest = Omit<LicenceRunRequest, 'policy' | 'counted' | 'contact' | 'household' | 'purchase' | 'voucher' | 'allow'>;
+export type LicenceBuildRequest = Omit<LicenceRunRequest, 'policy' | 'counted' | 'contact' | 'quiet' | 'household' | 'purchase' | 'voucher' | 'allow' | 'refund'>;
 
-/** A create (step 73a): this TV's label in the household; with a typed `code`, a join (step 73b1). */
+/** A create (step 73a): this TV's label in the household; with a typed `code`, a join (step 73b1); `fresh`: a new code in the kept one's place. */
 export interface LicenceCreate {
   readonly label: string;
+  readonly fresh?: true;
   /** A Lablo code exactly as a TV makes it (`readBackupCode` reads the typed text). */
   readonly code?: string;
 }
@@ -213,8 +244,13 @@ export interface LicenceAllow {
   readonly allow: true;
 }
 
+/** The money asked back for a licence this TV bought. */
+export interface LicenceRefund {
+  readonly refund: true;
+}
+
 /** What a run asked for does in place of the check. */
-export type LicenceAsk = LicenceCreate | LicenceBuy | LicenceRedeem | LicenceAllow;
+export type LicenceAsk = LicenceCreate | LicenceBuy | LicenceRedeem | LicenceAllow | LicenceRefund;
 
 export interface LicenceScheduleOptions {
   readonly engine: LicenceEngine;
@@ -259,6 +295,8 @@ export interface LicenceSchedule {
    * 74a2), it posts that instead; with an allow (step 96y) it checks as the TV's device ID.
    */
   checkNow(ask?: LicenceAsk): Promise<LicenceResult | null>;
+  /** Something plays now: a licence that is paid back only while it isn't used is used (`usesLicence`), and its money back is offered no more. */
+  played(): void;
   /** No licence worker is running (none is in the database). */
   idle(): boolean;
   /** Stops the schedule (a run in progress finishes, its answer is dropped). */
@@ -298,8 +336,8 @@ export function licencePolicyOf(last: ConfigResult | null, neverOnline: boolean)
 }
 
 /**
- * The weeks of the free trial that a "Not now" to the TV's ID costs (step 96y, S5), for the consent
- * screen: the policy's trial where a rule locks this TV, the never-online default before any config
+ * The weeks of the free trial that a "Not now" to the TV's ID costs (step 96y, S5), for the trial's
+ * question (./trial-question.ts): the policy's trial where a rule locks this TV, the never-online default before any config
  * is read, 0 for a trial of less than a week (said without a number); `null`: no lock, no trial.
  */
 export function trialWeeksAtStake(policy: PolicyLicence | null | undefined): number | null {
@@ -308,7 +346,7 @@ export function trialWeeksAtStake(policy: PolicyLicence | null | undefined): num
 }
 
 /** `localStorage`, or none where reading it throws. */
-function localStore(): Storage | null {
+export function localStore(): Storage | null {
   try {
     return window.localStorage;
   } catch {
@@ -364,7 +402,14 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
     if (disposed) return;
     view.value = licenceViewOf(result, now());
     last.value = result;
-    keepLockHint(hints, lockReasonOf(view.peek(), null));
+    // (The next start asks again before it locks a licence past its days.)
+    keepLockHint(hints, result.status.overdue === true ? null : lockReasonOf(view.peek(), null));
+  };
+
+  /** The cached state, shown at once; a licence past its days that is locked stays so until the check's answer. */
+  const applyCached = (result: LicenceResult): void => {
+    const shown = view.peek();
+    if (result.status.overdue !== true || shown === null || shown.state !== 'locked') apply(result);
   };
 
   const schedule = (ms: number): void => {
@@ -400,11 +445,11 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
     if (answer !== null && answer.status === 'fresh') reached = answer;
   };
 
-  /** A contact not told yet may lift this lock (step 98b2): no rule locks the TV, and it is locked for want of one. */
+  /** A contact not told yet may lift this lock (step 98b2): the TV is locked for want of one, and no rule locks it or it has a licence. */
   const contactFrees = (): boolean => {
     const policy = options.policy.peek();
     const shown = view.peek();
-    return reached !== null && policy !== null && policy !== undefined && policy.lockFrom === null && shown !== null && shown.reason === 'unchecked';
+    return reached !== null && policy !== null && policy !== undefined && shown !== null && shown.reason === 'unchecked' && (policy.lockFrom === null || shown.overdue === true);
   };
 
   async function run(): Promise<void> {
@@ -441,6 +486,7 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
         counted: running.counted(),
       };
       if (telling !== null) request.contact = true;
+      if (ask === null && answered.length === 0) request.quiet = true;
       // "Not now" to the TV's ID (step 78x1b): no free trial, if the worker chooses its key now.
       if (build.declined === true) request.declined = true;
       // The TV's store country (step 94c4): the check sends it.
@@ -449,10 +495,12 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
         if ('purchase' in ask) request.purchase = ask.purchase;
         else if ('voucher' in ask) request.voucher = ask.voucher;
         else if ('allow' in ask) request.allow = true;
+        else if ('refund' in ask) request.refund = true;
+        else if (ask.fresh === true) request.household = { label: ask.label, fresh: true };
         else request.household = ask.code === undefined ? { label: ask.label } : { label: ask.label, code: ask.code };
       }
       running.keep();
-      const result = await engine.checkLicence(request, apply);
+      const result = await engine.checkLicence(request, applyCached);
       apply(result);
       answer = result;
       // (A config that came during the run is the next one's to tell.)
@@ -522,6 +570,13 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
         waiters.push(resolve);
         void run();
       });
+    },
+    played() {
+      const shown = view.peek();
+      const usedFrom = usesLicence(shown, now());
+      if (usedFrom === null) return;
+      view.value = { ...shown!, refund: undefined };
+      engine.licenceUsed(usedFrom).catch((error: unknown) => console.warn('The first use of the licence was not kept', error));
     },
     idle() {
       return !busy;

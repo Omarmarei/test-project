@@ -133,6 +133,7 @@ export function PaymentIssueTable({ issues }: { readonly issues: readonly DeskPa
         row.householdId === null ? WORDS.desk.dash : <a href={`/household/${row.householdId}`}>{words.ownerHousehold}</a>,
         row.tvIdHash === null ? WORDS.desk.dash : <a href={`/tv/${row.tvIdHash}`}>{tvIdOf(row.tvIdHash)}</a>,
         when(row.at),
+        row.amount === null || row.currency === null ? WORDS.desk.dash : `${row.amount} ${row.currency}`,
       ])}
     />
   );

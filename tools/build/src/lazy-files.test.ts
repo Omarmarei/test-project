@@ -7,18 +7,22 @@ const ROOT = path.resolve('/repo');
 const at = (file: string): string => path.join(ROOT, ...file.split('/'));
 const lazy = (fileName: string, modules: string[] = []) => ({ fileName, code: '', inlinedBytes: 0, modules: modules.map(at) });
 /** A build that keeps every rule: each file with one module of its own. */
-const files = () => [lazy('settings.js', ['apps/tv/src/settings/settings.ts']), lazy('en-settings.js', ['apps/tv/src/i18n/en-settings.ts']), lazy('ar.js', ['apps/tv/src/i18n/ar.ts']), lazy('fr.js', ['apps/tv/src/i18n/fr.ts']), lazy('es.js', ['apps/tv/src/i18n/es.ts']), lazy('cities.js', ['apps/tv/src/cities/cities.ts', 'apps/tv/src/cities/cities-data.ts']), lazy('licence.js', ['apps/tv/src/licence/screens/licence.ts', 'packages/core/src/qr.licence.ts']), lazy('remote.js', ['apps/tv/src/remote/remote.ts', 'packages/core/src/qr.ts']), lazy('startup.js', ['apps/tv/src/startup/startup.ts', 'apps/tv/src/backup/backup-start.ts', 'apps/tv/src/backup/BackupStartApp.tsx']), lazy('onboarding.js', ['apps/tv/src/onboarding/onboarding.ts', 'apps/tv/src/onboarding/code-text.onboarding.ts']), lazy('prayer.js', ['apps/tv/src/prayer/prayer.ts', 'packages/core/src/prayer-times.ts']), lazy('tips.js', ['apps/tv/src/tips/tips.ts', 'apps/tv/src/i18n/en-tips.ts']), lazy('search.js', ['apps/tv/src/search/search.ts'])];
+const files = () => [lazy('settings.js', ['apps/tv/src/settings/settings.ts']), lazy('en-settings.js', ['apps/tv/src/i18n/en-settings.ts']), lazy('ar.js', ['apps/tv/src/i18n/ar.ts']), lazy('fr.js', ['apps/tv/src/i18n/fr.ts']), lazy('es.js', ['apps/tv/src/i18n/es.ts']), ...(['en', 'ar', 'fr', 'es'] as const).map((language) => lazy(`legal-${language}.js`, [`apps/tv/src/legal/legal-${language}.ts`, `packages/protocol/src/legal-${language}.ts`])), lazy('cities.js', ['apps/tv/src/cities/cities.ts', 'apps/tv/src/cities/cities-data.ts']), lazy('licence.js', ['apps/tv/src/licence/screens/licence.ts', 'packages/core/src/qr.licence.ts']), lazy('remote.js', ['apps/tv/src/remote/remote.ts', 'packages/core/src/qr.ts']), lazy('startup.js', ['apps/tv/src/startup/startup.ts', 'apps/tv/src/backup/backup-start.ts', 'apps/tv/src/backup/BackupStartApp.tsx']), lazy('onboarding.js', ['apps/tv/src/onboarding/onboarding.ts', 'apps/tv/src/onboarding/code-text.onboarding.ts']), lazy('prayer.js', ['apps/tv/src/prayer/prayer.ts', 'packages/core/src/prayer-times.ts']), lazy('tips.js', ['apps/tv/src/tips/tips.ts', 'apps/tv/src/i18n/en-tips.ts']), lazy('search.js', ['apps/tv/src/search/search.ts']), lazy('yourdata.js', ['apps/tv/src/your-data/yourdata.ts', 'packages/core/src/qr.yourdata.ts'])];
 const MAIN = [at('apps/tv/src/main.tsx'), at('apps/tv/src/i18n/index.ts'), at('apps/tv/src/i18n/en.ts')];
 
 describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 74a1, 78a1, 81c1, 82c1, 84c, 84d and 96a)', () => {
-  it("wants settings.js with all of apps/tv/src/settings/ and the legal text, en-settings.js with Settings' English words, ar.js, fr.js and es.js with the Arabic, French and Spanish catalogs, cities.js with all of apps/tv/src/cities/, licence.js with all of apps/tv/src/licence/screens/ and its English words, remote.js with all of apps/tv/src/remote/, its English words and the QR encoder, startup.js with all of apps/tv/src/startup/, the start screens of the backup and the English words of the picker, onboarding.js with the first start's screens, their words and its copies of the backup code's helpers, prayer.js with the prayer alerts' clock, the Ramadan countdowns and the prayer maths, of which settings.js has its own copies, tips.js with the tips' cards and their English words, and search.js with the search screen", () => {
+  it("wants settings.js with all of apps/tv/src/settings/ and the legal documents' page, en-settings.js with Settings' English words, ar.js, fr.js and es.js with the Arabic, French and Spanish catalogs, legal-en.js and the others with the legal text and its key points in one language, cities.js with all of apps/tv/src/cities/, yourdata.js with all of apps/tv/src/your-data/ and its copy of the QR encoder, licence.js with all of apps/tv/src/licence/screens/ and its English words, remote.js with all of apps/tv/src/remote/, its English words and the QR encoder, startup.js with all of apps/tv/src/startup/, the start screens of the backup and the English words of the picker, onboarding.js with the first start's screens, their words and its copies of the backup code's helpers, the legal documents' page and the QR encoder, prayer.js with the prayer alerts' clock, the Ramadan countdowns and the prayer maths, of which settings.js has its own copies, tips.js with the tips' cards and their English words, and search.js with the search screen", () => {
     expect(APP_LAZY).toEqual({
       files: [
-        { file: 'settings.js', only: ['apps/tv/src/settings/', 'packages/protocol/src/legal-common.ts', 'apps/tv/src/backup/code-groups.settings.ts', 'apps/tv/src/prayer/day-times.settings.ts', 'packages/core/src/prayer-times.settings.ts'] },
-        { file: 'en-settings.js', only: ['apps/tv/src/i18n/en-settings.ts', 'apps/tv/src/i18n/help-en.ts', 'packages/protocol/src/legal-en.ts'] },
-        { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts', 'apps/tv/src/i18n/help-ar.ts', 'packages/protocol/src/legal-ar.ts'] },
-        { file: 'fr.js', only: ['apps/tv/src/i18n/fr.ts', 'apps/tv/src/i18n/help-fr.ts', 'packages/protocol/src/legal-fr.ts'] },
-        { file: 'es.js', only: ['apps/tv/src/i18n/es.ts', 'apps/tv/src/i18n/help-es.ts', 'packages/protocol/src/legal-es.ts'] },
+        { file: 'settings.js', only: ['apps/tv/src/settings/', 'packages/protocol/src/legal-common.ts', 'packages/protocol/src/refunds.ts', 'apps/tv/src/legal/legal-text.ts', 'apps/tv/src/legal/doc-page.ts', 'apps/tv/src/legal/DocPage.tsx', 'apps/tv/src/backup/code-groups.settings.ts', 'apps/tv/src/prayer/day-times.settings.ts', 'packages/core/src/prayer-times.settings.ts'] },
+        { file: 'en-settings.js', only: ['apps/tv/src/i18n/en-settings.ts', 'apps/tv/src/i18n/help-en.ts'] },
+        { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts', 'apps/tv/src/i18n/help-ar.ts'] },
+        { file: 'fr.js', only: ['apps/tv/src/i18n/fr.ts', 'apps/tv/src/i18n/help-fr.ts'] },
+        { file: 'es.js', only: ['apps/tv/src/i18n/es.ts', 'apps/tv/src/i18n/help-es.ts'] },
+        { file: 'legal-en.js', only: ['apps/tv/src/legal/legal-en.ts', 'packages/protocol/src/legal-en.ts', 'packages/protocol/src/legal-key-en.ts'] },
+        { file: 'legal-ar.js', only: ['apps/tv/src/legal/legal-ar.ts', 'packages/protocol/src/legal-ar.ts', 'packages/protocol/src/legal-key-ar.ts'] },
+        { file: 'legal-fr.js', only: ['apps/tv/src/legal/legal-fr.ts', 'packages/protocol/src/legal-fr.ts', 'packages/protocol/src/legal-key-fr.ts'] },
+        { file: 'legal-es.js', only: ['apps/tv/src/legal/legal-es.ts', 'packages/protocol/src/legal-es.ts', 'packages/protocol/src/legal-key-es.ts'] },
         { file: 'cities.js', only: ['apps/tv/src/cities/'] },
         { file: 'licence.js', only: ['apps/tv/src/licence/screens/', 'apps/tv/src/i18n/en-licence.ts', 'packages/platform-tizen/src/samsung-checkout.ts', 'packages/core/src/qr.licence.ts'] },
         { file: 'remote.js', only: ['apps/tv/src/remote/', 'apps/tv/src/i18n/en-remote.ts', 'packages/core/src/qr.ts'] },
@@ -32,7 +36,17 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 
             'apps/tv/src/onboarding/onboarding.ts',
             'apps/tv/src/onboarding/onboarding-state.ts',
             'apps/tv/src/onboarding/OnboardingApp.tsx',
+            'apps/tv/src/onboarding/agree.ts',
+            'apps/tv/src/onboarding/AgreePage.tsx',
+            'apps/tv/src/legal/doc-page.onboarding.ts',
+            'apps/tv/src/legal/DocPage.onboarding.tsx',
+            'apps/tv/src/legal/legal-text.onboarding.ts',
+            'packages/protocol/src/legal-common.onboarding.ts',
+            'packages/protocol/src/refunds.onboarding.ts',
+            'packages/core/src/qr.onboarding.ts',
+            'apps/tv/src/onboarding/look-back.ts',
             'apps/tv/src/onboarding/restore-code.ts',
+            'apps/tv/src/onboarding/restore-run.ts',
             'apps/tv/src/onboarding/RestoreCodePage.tsx',
             'apps/tv/src/i18n/en-onboarding.ts',
             'apps/tv/src/onboarding/code-text.onboarding.ts',
@@ -46,6 +60,7 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 
         },
         { file: 'tips.js', only: ['apps/tv/src/tips/tips.ts', 'apps/tv/src/tips/TipStrip.tsx', 'apps/tv/src/i18n/en-tips.ts'] },
         { file: 'search.js', only: ['apps/tv/src/search/search.ts', 'apps/tv/src/search/search-state.ts', 'apps/tv/src/search/SearchScreen.tsx'] },
+        { file: 'yourdata.js', only: ['apps/tv/src/your-data/', 'packages/core/src/qr.yourdata.ts'] },
       ],
     });
   });
@@ -164,35 +179,38 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 
     ]);
   });
 
-  it('names the legal text when main.js holds it (step 40d), each part by the file that may (steps 84e1 and 84e3)', () => {
-    const modules = [...MAIN, at('packages/protocol/src/legal-common.ts'), at('packages/protocol/src/legal-en.ts'), at('packages/protocol/src/legal-ar.ts'), at('packages/protocol/src/legal-fr.ts'), at('packages/protocol/src/legal-es.ts'), at('packages/protocol/src/legal-other.ts')];
+  it('names the legal text and the key points when main.js holds them (step 40d), each part by the file that may (steps 84e1 and 84e3)', () => {
+    const modules = [...MAIN, at('packages/protocol/src/legal-common.ts'), at('packages/protocol/src/legal-en.ts'), at('packages/protocol/src/legal-ar.ts'), at('packages/protocol/src/legal-fr.ts'), at('packages/protocol/src/legal-es.ts'), at('packages/protocol/src/legal-key-ar.ts'), at('packages/protocol/src/legal-version.ts'), at('packages/protocol/src/legal-other.ts')];
     expect(lazyProblems({ modules, lazy: files() }, APP_LAZY, ROOT)).toEqual([
       'packages/protocol/src/legal-common.ts is in main.js: something main.js holds imports it statically (only the import() that loads settings.js may)',
-      'packages/protocol/src/legal-en.ts is in main.js: something main.js holds imports it statically (only the import() that loads en-settings.js may)',
-      'packages/protocol/src/legal-ar.ts is in main.js: something main.js holds imports it statically (only the import() that loads ar.js may)',
-      'packages/protocol/src/legal-fr.ts is in main.js: something main.js holds imports it statically (only the import() that loads fr.js may)',
-      'packages/protocol/src/legal-es.ts is in main.js: something main.js holds imports it statically (only the import() that loads es.js may)',
+      'packages/protocol/src/legal-en.ts is in main.js: something main.js holds imports it statically (only the import() that loads legal-en.js may)',
+      'packages/protocol/src/legal-ar.ts is in main.js: something main.js holds imports it statically (only the import() that loads legal-ar.js may)',
+      'packages/protocol/src/legal-fr.ts is in main.js: something main.js holds imports it statically (only the import() that loads legal-fr.js may)',
+      'packages/protocol/src/legal-es.ts is in main.js: something main.js holds imports it statically (only the import() that loads legal-es.js may)',
+      'packages/protocol/src/legal-key-ar.ts is in main.js: something main.js holds imports it statically (only the import() that loads legal-ar.js may)',
     ]);
   });
 
   it("names a language's legal text that settings.js or another language's file holds (step 84e1)", () => {
-    const build = { modules: MAIN, lazy: [lazy('settings.js', ['apps/tv/src/settings/settings.ts', 'packages/protocol/src/legal-common.ts', 'packages/protocol/src/legal-en.ts']), lazy('en-settings.js', ['apps/tv/src/i18n/en-settings.ts', 'packages/protocol/src/legal-en.ts']), lazy('ar.js', ['apps/tv/src/i18n/ar.ts', 'packages/protocol/src/legal-ar.ts', 'packages/protocol/src/legal-common.ts']), lazy('fr.js', ['packages/protocol/src/legal-ar.ts', 'packages/protocol/src/legal-fr.ts', 'packages/protocol/src/legal-es.ts']), lazy('es.js', ['packages/protocol/src/legal-es.ts', 'packages/protocol/src/legal-fr.ts']), lazy('cities.js'), lazy('licence.js'), lazy('remote.js'), lazy('startup.js'), lazy('onboarding.js'), lazy('prayer.js'), lazy('tips.js'), lazy('search.js')] };
+    const build = { modules: MAIN, lazy: [lazy('settings.js', ['apps/tv/src/settings/settings.ts', 'packages/protocol/src/legal-common.ts', 'packages/protocol/src/legal-en.ts']), lazy('en-settings.js'), lazy('ar.js', ['apps/tv/src/i18n/ar.ts', 'packages/protocol/src/legal-ar.ts', 'packages/protocol/src/legal-common.ts']), lazy('fr.js'), lazy('es.js'), lazy('legal-en.js', ['packages/protocol/src/legal-en.ts']), lazy('legal-ar.js', ['packages/protocol/src/legal-ar.ts', 'packages/protocol/src/legal-key-ar.ts']), lazy('legal-fr.js', ['packages/protocol/src/legal-ar.ts', 'packages/protocol/src/legal-fr.ts', 'packages/protocol/src/legal-es.ts']), lazy('legal-es.js', ['packages/protocol/src/legal-es.ts', 'packages/protocol/src/legal-fr.ts', 'packages/protocol/src/legal-key-ar.ts']), lazy('cities.js'), lazy('licence.js'), lazy('remote.js'), lazy('startup.js'), lazy('onboarding.js'), lazy('prayer.js'), lazy('tips.js'), lazy('search.js'), lazy('yourdata.js')] };
     expect(lazyProblems(build, APP_LAZY, ROOT)).toEqual([
-      'packages/protocol/src/legal-en.ts is in settings.js: something settings.js holds imports it statically (only the import() that loads en-settings.js may)',
+      'packages/protocol/src/legal-en.ts is in settings.js: something settings.js holds imports it statically (only the import() that loads legal-en.js may)',
+      'packages/protocol/src/legal-ar.ts is in ar.js: something ar.js holds imports it statically (only the import() that loads legal-ar.js may)',
       'packages/protocol/src/legal-common.ts is in ar.js: something ar.js holds imports it statically (only the import() that loads settings.js may)',
-      'packages/protocol/src/legal-ar.ts is in fr.js: something fr.js holds imports it statically (only the import() that loads ar.js may)',
-      'packages/protocol/src/legal-es.ts is in fr.js: something fr.js holds imports it statically (only the import() that loads es.js may)',
-      'packages/protocol/src/legal-fr.ts is in es.js: something es.js holds imports it statically (only the import() that loads fr.js may)',
+      'packages/protocol/src/legal-ar.ts is in legal-fr.js: something legal-fr.js holds imports it statically (only the import() that loads legal-ar.js may)',
+      'packages/protocol/src/legal-es.ts is in legal-fr.js: something legal-fr.js holds imports it statically (only the import() that loads legal-es.js may)',
+      'packages/protocol/src/legal-fr.ts is in legal-es.js: something legal-es.js holds imports it statically (only the import() that loads legal-fr.js may)',
+      'packages/protocol/src/legal-key-ar.ts is in legal-es.js: something legal-es.js holds imports it statically (only the import() that loads legal-ar.js may)',
     ]);
   });
 
   it("names a module of one lazy file's that another lazy file holds", () => {
-    const build = { modules: MAIN, lazy: [lazy('settings.js', ['apps/tv/src/settings/settings.ts', 'apps/tv/src/i18n/ar.ts', 'apps/tv/src/cities/countries.ts']), lazy('en-settings.js'), lazy('ar.js', ['apps/tv/src/i18n/ar.ts']), lazy('fr.js'), lazy('es.js'), lazy('cities.js', ['apps/tv/src/cities/cities.ts']), lazy('licence.js'), lazy('remote.js'), lazy('startup.js'), lazy('onboarding.js'), lazy('prayer.js'), lazy('tips.js'), lazy('search.js')] };
+    const build = { modules: MAIN, lazy: [lazy('settings.js', ['apps/tv/src/settings/settings.ts', 'apps/tv/src/i18n/ar.ts', 'apps/tv/src/cities/countries.ts']), lazy('en-settings.js'), lazy('ar.js', ['apps/tv/src/i18n/ar.ts']), lazy('fr.js'), lazy('es.js'), lazy('legal-en.js'), lazy('legal-ar.js'), lazy('legal-fr.js'), lazy('legal-es.js'), lazy('cities.js', ['apps/tv/src/cities/cities.ts']), lazy('licence.js'), lazy('remote.js'), lazy('startup.js'), lazy('onboarding.js'), lazy('prayer.js'), lazy('tips.js'), lazy('search.js'), lazy('yourdata.js')] };
     expect(lazyProblems(build, APP_LAZY, ROOT)).toEqual([
       'apps/tv/src/i18n/ar.ts is in settings.js: something settings.js holds imports it statically (only the import() that loads ar.js may)',
       'apps/tv/src/cities/countries.ts is in settings.js: something settings.js holds imports it statically (only the import() that loads cities.js may)',
     ]);
-    const own = { modules: MAIN, lazy: [lazy('settings.js', ['apps/tv/src/settings/settings.ts']), lazy('en-settings.js'), lazy('ar.js', ['apps/tv/src/i18n/ar.ts', 'apps/tv/src/settings/language-choice.ts']), lazy('fr.js'), lazy('es.js'), lazy('cities.js', ['apps/tv/src/cities/cities.ts']), lazy('licence.js'), lazy('remote.js'), lazy('startup.js'), lazy('onboarding.js'), lazy('prayer.js'), lazy('tips.js'), lazy('search.js')] };
+    const own = { modules: MAIN, lazy: [lazy('settings.js', ['apps/tv/src/settings/settings.ts']), lazy('en-settings.js'), lazy('ar.js', ['apps/tv/src/i18n/ar.ts', 'apps/tv/src/settings/language-choice.ts']), lazy('fr.js'), lazy('es.js'), lazy('legal-en.js'), lazy('legal-ar.js'), lazy('legal-fr.js'), lazy('legal-es.js'), lazy('cities.js', ['apps/tv/src/cities/cities.ts']), lazy('licence.js'), lazy('remote.js'), lazy('startup.js'), lazy('onboarding.js'), lazy('prayer.js'), lazy('tips.js'), lazy('search.js'), lazy('yourdata.js')] };
     expect(lazyProblems(own, APP_LAZY, ROOT)).toEqual([
       'apps/tv/src/settings/language-choice.ts is in ar.js: something ar.js holds imports it statically (only the import() that loads settings.js may)',
     ]);
@@ -200,13 +218,13 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 
 
   it('wants exactly the lazy files named', () => {
     const modules = MAIN;
-    const all = 'settings.js, en-settings.js, ar.js, fr.js, es.js, cities.js, licence.js, remote.js, startup.js, onboarding.js, prayer.js, tips.js, search.js';
+    const all = 'settings.js, en-settings.js, ar.js, fr.js, es.js, legal-en.js, legal-ar.js, legal-fr.js, legal-es.js, cities.js, licence.js, remote.js, startup.js, onboarding.js, prayer.js, tips.js, search.js, yourdata.js';
     expect(lazyProblems({ modules, lazy: [] }, APP_LAZY, ROOT)).toEqual([`the lazy files are none, not ${all}`]);
     expect(lazyProblems({ modules, lazy: [...files(), lazy('help.js')] }, APP_LAZY, ROOT)).toEqual([`the lazy files are ${all}, help.js, not ${all}`]);
     expect(lazyProblems({ modules, lazy: [lazy('settings.js')] }, APP_LAZY, ROOT)).toEqual([`the lazy files are settings.js, not ${all}`]);
-    expect(lazyProblems({ modules, lazy: [lazy('settings2.js'), lazy('en-settings.js'), lazy('ar.js'), lazy('fr.js'), lazy('es.js'), lazy('cities.js'), lazy('licence.js'), lazy('remote.js'), lazy('startup.js'), lazy('onboarding.js'), lazy('prayer.js'), lazy('tips.js'), lazy('search.js')] }, APP_LAZY, ROOT)).toEqual([`the lazy files are settings2.js, en-settings.js, ar.js, fr.js, es.js, cities.js, licence.js, remote.js, startup.js, onboarding.js, prayer.js, tips.js, search.js, not ${all}`]);
+    expect(lazyProblems({ modules, lazy: [lazy('settings2.js'), lazy('en-settings.js'), lazy('ar.js'), lazy('fr.js'), lazy('es.js'), lazy('legal-en.js'), lazy('legal-ar.js'), lazy('legal-fr.js'), lazy('legal-es.js'), lazy('cities.js'), lazy('licence.js'), lazy('remote.js'), lazy('startup.js'), lazy('onboarding.js'), lazy('prayer.js'), lazy('tips.js'), lazy('search.js'), lazy('yourdata.js')] }, APP_LAZY, ROOT)).toEqual([`the lazy files are settings2.js, en-settings.js, ar.js, fr.js, es.js, legal-en.js, legal-ar.js, legal-fr.js, legal-es.js, cities.js, licence.js, remote.js, startup.js, onboarding.js, prayer.js, tips.js, search.js, yourdata.js, not ${all}`]);
     // Settings without its words (step 82c1).
-    expect(lazyProblems({ modules, lazy: files().filter((file) => file.fileName !== 'en-settings.js') }, APP_LAZY, ROOT)).toEqual([`the lazy files are settings.js, ar.js, fr.js, es.js, cities.js, licence.js, remote.js, startup.js, onboarding.js, prayer.js, tips.js, search.js, not ${all}`]);
+    expect(lazyProblems({ modules, lazy: files().filter((file) => file.fileName !== 'en-settings.js') }, APP_LAZY, ROOT)).toEqual([`the lazy files are settings.js, ar.js, fr.js, es.js, legal-en.js, legal-ar.js, legal-fr.js, legal-es.js, cities.js, licence.js, remote.js, startup.js, onboarding.js, prayer.js, tips.js, search.js, yourdata.js, not ${all}`]);
     expect(lazyProblems({ modules, lazy: [lazy('settings.js'), lazy('ar.js'), lazy('cities.js')] }, APP_LAZY, ROOT)).toEqual([`the lazy files are settings.js, ar.js, cities.js, not ${all}`]);
   });
 

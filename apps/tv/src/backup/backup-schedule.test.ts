@@ -78,7 +78,7 @@ const flush = async (): Promise<void> => {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 };
 
-function setup(request: () => Promise<BackupCallRequest> = () => Promise.resolve(REQUEST)) {
+function setup(request: () => Promise<BackupCallRequest | null> = () => Promise.resolve(REQUEST)) {
   const engine = new FakeEngine();
   const clock = manualTimers(T0);
   let listener: ((event: LifecycleEvent) => void) | null = null;
@@ -116,6 +116,20 @@ async function answer(s: ReturnType<typeof setup>, result: BackupUploadResult): 
 }
 
 describe('createBackupSchedule', () => {
+  it('asks no worker when nothing may go out now (no request): the run answers `none`; the next one with a request sends', async () => {
+    let call: BackupCallRequest | null = null;
+    const s = setup(() => Promise.resolve(call));
+    s.schedule.start();
+    const first = s.schedule.uploadNow();
+    const replaced = first.then(() => s.schedule.replaceNow());
+    expect([await first, await replaced]).toEqual([{ state: 'none' }, { state: 'none' }]);
+    expect([s.engine.runs.length, s.schedule.last.value, s.warnings]).toEqual([0, { state: 'none' }, []]);
+    call = REQUEST;
+    void s.schedule.uploadNow();
+    await flush();
+    expect(s.engine.runs).toHaveLength(1);
+  });
+
   it('pins its timings: 60 s after a change, 30 minutes between runs (step 97), two runs for each hide', () => {
     expect(BACKUP_CHANGE_MS).toBe(60_000);
     expect(BACKUP_GAP_MS).toBe(1_800_000);

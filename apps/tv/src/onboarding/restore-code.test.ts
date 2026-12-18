@@ -7,14 +7,14 @@ import type { KeyLike, TextKey } from '@lablo/platform-api';
 import type { EditableLike, FieldEditing, ItemState, ZoneView } from '@lablo/ui';
 import { Button, ProgressBar, Spinner, TextField } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
-import { LOOKUP_LIMIT_MS } from '../backup/backup-start';
 import { appI18n } from '../i18n';
 import type { Pairing } from '../pairing/pair-state';
 import { SOURCE_TYPES, createOnboarding, sourceRows } from './onboarding-state';
 import type { RestoreCodeContentProps } from './RestoreCodePage';
 import { RestoreCodeContent, codeProblemText, restoreNoticeText } from './RestoreCodePage';
 import type { RestoreCodeHost, RestoreNotice } from './restore-code';
-import { CODE_FIELD, CODE_LIMIT_MS, RESTORE_CODE_SCREEN, codeProblem, codeTyped, restoreNotice } from './restore-code';
+import { CODE_FIELD, RESTORE_CODE_SCREEN, codeProblem, codeTyped, restoreNotice } from './restore-code';
+import { RESTORE_LIMIT_MS } from './restore-run';
 
 /**
  * "Restore with a backup code" at the first start (RELAY step 32d3c): the source screen's row,
@@ -62,7 +62,7 @@ function setup(options: { pairing?: boolean; restore?: boolean; slotHeld?: boole
   const warn = vi.fn();
   const timers: Timer[] = [];
   const slots: Array<() => void> = [];
-  const state = { profile: null as LoadedProfile | null, profileFails: false, profileReads: 0, slotHeld: options.slotHeld === true, slotAsks: 0, rejectOnCancel: true };
+  const state = { profile: null as LoadedProfile | null, profileFails: false, profileReads: 0, slotHeld: options.slotHeld === true, slotAsks: 0, rejectOnCancel: true, underId: false as boolean | null };
   const inputs = new Map<string, FakeInput>();
   const host: RestoreCodeHost = {
     engine: {
@@ -80,6 +80,7 @@ function setup(options: { pairing?: boolean; restore?: boolean; slotHeld?: boole
       },
     },
     build: BUILD,
+    underId: () => (state.underId === null ? Promise.reject(new Error('the database is gone')) : Promise.resolve(state.underId)),
     slotFree: () => {
       state.slotAsks += 1;
       return state.slotHeld ? new Promise<void>((resolve) => slots.push(resolve)) : Promise.resolve();
@@ -129,9 +130,9 @@ function setup(options: { pairing?: boolean; restore?: boolean; slotHeld?: boole
     for (let i = 0; i < 12; i++) await Promise.resolve();
   };
   const restore = () => ob.restoreCode!;
-  /** Language, disclaimer, "Not now", then the source screen's last row: the code's screen on its field. */
+  /** Language, the terms, "Continue", then the source screen's last row: the code's screen on its field. */
   const toScreen = (): void => {
-    press('OK', 'OK', 'RIGHT', 'OK');
+    press('OK', 'RIGHT', 'OK', 'OK');
     const rows = (ob.nav.top.zone('types') as { count: number }).count;
     for (let i = 1; i < rows; i++) press('DOWN');
     press('OK');
@@ -209,7 +210,7 @@ describe("the source screen's row", () => {
 
   it("is the last row, after the phone's and the types', and opens the code's screen on its field", () => {
     const s = setup({ pairing: true });
-    s.press('OK', 'OK', 'RIGHT', 'OK');
+    s.press('OK', 'RIGHT', 'OK', 'OK');
     expect(s.at()).toBe('source · types 0');
     expect((s.ob.nav.top.zone('types') as { count: number }).count).toBe(4);
     // The first row, with the focus, is the phone's.
@@ -228,7 +229,7 @@ describe("the source screen's row", () => {
 
   it('is the third row without a way to pair', () => {
     const s = setup();
-    s.press('OK', 'OK', 'RIGHT', 'OK');
+    s.press('OK', 'RIGHT', 'OK', 'OK');
     expect((s.ob.nav.top.zone('types') as { count: number }).count).toBe(3);
     s.press('DOWN', 'DOWN', 'OK');
     expect(s.at()).toBe(`${RESTORE_CODE_SCREEN} · field 0`);
@@ -237,7 +238,7 @@ describe("the source screen's row", () => {
   it("isn't there without the host, nor the screen", () => {
     const s = setup({ restore: false, pairing: true });
     expect(s.ob.restoreCode).toBeNull();
-    s.press('OK', 'OK', 'RIGHT', 'OK');
+    s.press('OK', 'RIGHT', 'OK', 'OK');
     expect((s.ob.nav.top.zone('types') as { count: number }).count).toBe(3);
     s.press('OK');
     expect(s.pairing.open).toHaveBeenCalledTimes(1);
@@ -334,27 +335,27 @@ describe('restoring', () => {
     s.slots[0]!();
     await s.flush();
     expect(s.calls).toHaveLength(1);
-    expect(s.calls[0]!.request).toEqual({ ...BUILD, code: SHOWN });
+    expect(s.calls[0]!.request).toEqual({ ...BUILD, code: SHOWN, underId: false });
     expect(s.timers).toHaveLength(1);
     expect(s.timers[0]!.ms).toBe(1234);
   });
 
   it("uses the look-up's time limit by default", async () => {
     const s = setup();
-    const { engine, build, slotFree, restart, timers, warn } = s.host;
+    const { engine, build, underId, slotFree, restart, timers, warn } = s.host;
     const ob = createOnboarding({
       platform: { rootBackPolicy: () => 'exit-dialog', exitApp: vi.fn(), textKey: () => null, onSoftKeyboard: () => () => undefined },
       loader: { start: () => ({ done: new Promise(() => undefined), cancel: () => undefined }) },
       find: () => new FakeInput(),
-      restoreCode: { engine, build, slotFree, restart, timers, warn },
+      restoreCode: { engine, build, underId, slotFree, restart, timers, warn },
     });
     ob.restoreCode!.open();
     ob.restoreCode!.setText(CODE);
     ob.nav.handle('DOWN');
     ob.nav.handle('OK');
     await s.flush();
-    expect(s.timers.map((t) => t.ms)).toEqual([CODE_LIMIT_MS]);
-    expect(CODE_LIMIT_MS).toBe(LOOKUP_LIMIT_MS);
+    expect(s.timers.map((t) => t.ms)).toEqual([RESTORE_LIMIT_MS]);
+    expect(RESTORE_LIMIT_MS).toBe(30_000);
   });
 
   it("shows scrypt's progress", async () => {
@@ -578,6 +579,20 @@ describe('restoring', () => {
   });
 });
 
+describe("whose backup this TV keeps", () => {
+  it.each([
+    ['under its own ID', true, true],
+    ['under the code', false, false],
+    // Unknown: the code stays the other TV's.
+    ["an answer that can't be read", null, true],
+  ])('says it with the restore: %s', async (_, underId, said) => {
+    const s = setup();
+    s.state.underId = underId;
+    await s.restoring();
+    expect(s.calls[0]!.request.underId).toBe(said);
+  });
+});
+
 describe('nothing resolves twice', () => {
   it("drops a cancelled restore's answer", async () => {
     const s = setup();
@@ -623,12 +638,15 @@ describe('nothing resolves twice', () => {
   it('starts the app once, whatever comes after', async () => {
     const s = setup();
     const first = await s.restoring();
-    // Cancelled just after its restore committed, and a second restore asked for at once.
-    s.state.profile = WITH_SOURCE;
+    // Cancelled just after its restore committed, and a second restore asked for before the profile is read back.
+    let read!: (profile: LoadedProfile) => void;
+    s.host.engine.profile = () => new Promise((resolve) => (read = resolve));
     s.press('OK');
     s.press('OK');
     await s.flush();
     expect(s.calls).toHaveLength(2);
+    read(WITH_SOURCE);
+    await s.flush();
     expect(s.restart).toHaveBeenCalledTimes(1);
     expect(s.restart).toHaveBeenCalledWith(true);
     // The second one's answer starts nothing more.
@@ -710,7 +728,7 @@ describe('nothing resolves twice', () => {
 
   it('opens nothing once disposed', () => {
     const s = setup();
-    s.press('OK', 'OK', 'RIGHT', 'OK');
+    s.press('OK', 'RIGHT', 'OK', 'OK');
     s.restore().dispose();
     s.restore().open();
     expect(s.at()).toBe('source · types 0');

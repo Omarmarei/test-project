@@ -72,11 +72,11 @@ An order's address goes into the signed widget URL (`email`; Paymentwall's docs 
 ### H. How long an address is kept, and how it goes
 - **Unpaid order:** with the order (the 30-day unpaid sweep).
 - **Unused code:** at most 365 days after payment (`BUYER_UNUSED_KEPT_MS`); then "Lost your code?" ends for it, and support's reissue still works.
-- **A used pass bought for oneself, and a confirmed household address:** until 30 days after the owner's stacked end (`BUYER_ENDED_KEPT_MS`); at once when the owner has a lifetime licence or none left. Never while its code mail is still due.
-- **A used lifetime code or a gift:** once the code is used and its mail went (or its 7 days ended).
+- ~~**A used pass bought for oneself, and a confirmed household address:** until 30 days after the owner's stacked end (`BUYER_ENDED_KEPT_MS`); at once when the owner has a lifetime licence or none left. Never while its code mail is still due.~~ Gone with the passes (the amendment of 2026-12-11 above).
+- **A used code or a gift:** once the code is used and its mail went (or its 7 days ended).
 - **A refund:** deleted in the refund's transaction (the pingback's type 2 and the CLI's).
-- **The stop link:** every row with that address, and its claimed reminders, at once.
-- **Support:** `pnpm licence forget-email` deletes an address's rows (a data-deletion request); the address is typed at a prompt and never printed.
+- **The stop link:** every purchase row with that address, at once. The email updates are a list of their own (`Subscriber`), with their own stop link.
+- **Support:** `pnpm licence forget-email` deletes an address's purchase rows (a data-deletion request); the address is typed at a prompt and never printed. The panel's "Forget this address" also deletes its email-updates row.
 - The privacy text quotes these numbers from `LEGAL_FACTS.buyerMail`, pinned to the constants above (apps/web/test/legal-page.test.ts).
 
 ### I. No mail provider until step 34

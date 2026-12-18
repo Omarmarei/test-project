@@ -1,12 +1,15 @@
 import type { VNode } from 'preact';
 import { signal } from '@preact/signals';
 import type { LicenceResult } from '@lablo/data/client';
+import { LEGAL_CONTACT } from '@lablo/protocol/legal-common';
 import { LICENCE_SEATS_MAX } from '@lablo/protocol/licence';
 import type { ItemBinding } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import { appI18n } from '../../i18n';
+import { AR } from '../../i18n/ar';
 import type { LicenceView } from '../licence-schedule';
+import type { LicenceCheck } from './licence-page';
 import { LICENCE_ACTIONS, LICENCE_SCREEN, LICENCE_SEAT_LIMIT, createLicencePage } from './licence-page';
 import { LicencePageView, checkLine, licenceText } from './LicencePage';
 
@@ -77,7 +80,7 @@ describe('the Licence page’s state', () => {
   it('keeps its screen, its buttons and the seats’ limit by value', () => {
     expect(LICENCE_SCREEN).toBe('licence');
     // (No "Get reminders by email" since Q6, step 90b4b.)
-    expect(LICENCE_ACTIONS).toEqual(['buy', 'allow', 'make', 'add', 'join', 'show', 'tvs', 'check', 'close']);
+    expect(LICENCE_ACTIONS).toEqual(['buy', 'allow', 'make', 'add', 'join', 'show', 'tvs', 'renew', 'refund', 'copy', 'check', 'close']);
     expect(LICENCE_SEAT_LIMIT).toBe(5);
     expect(LICENCE_SEAT_LIMIT).toBe(LICENCE_SEATS_MAX);
   });
@@ -178,16 +181,16 @@ describe('the Licence page’s words', () => {
     expect(licenceText(en, view('licensed', { ends: T0 - 1, kind: 'pass' }), T0).line).toBe('Your pass has ended.');
   });
 
-  it('names a One and a Home (decision 20, step 90b3): what each covers, with no end', () => {
+  it('names a One and a Home (decision 20, step 90b3): what each covers, for as long as Lablo is offered (legal Task 10: never "no end date")', () => {
     expect(licenceText(en, view('licensed', { seats: 3, kind: 'one', code: { kind: 'one', ones: 1 } }), T0)).toEqual({
       heading: 'One licence',
-      line: 'It covers this TV and has no end date.',
+      line: 'It covers this TV, for as long as we offer Lablo for it.',
       seats: 'TVs on your Lablo code: 3 of 5',
       elsewhere: null,
     });
     expect(licenceText(en, view('licensed', { seats: 5, kind: 'home', code: { kind: 'home' } }), T0)).toEqual({
       heading: 'Home licence',
-      line: 'It covers all your TVs, up to 5, and has no end date.',
+      line: 'It covers all your TVs, up to 5, for as long as we offer Lablo for them.',
       seats: 'TVs on your Lablo code: 5 of 5',
       elsewhere: null,
     });
@@ -218,13 +221,60 @@ describe('the Licence page’s words', () => {
       seats: null,
       elsewhere: null,
     });
+    // A licence on a TV with no internet for more than 60 days.
+    expect(licenceText(en, view('locked', { reason: 'unchecked', overdue: true }), T0).line).toBe('This TV has had no internet for more than 60 days. Connect it, then choose Check now: your licence is still yours.');
     // A TV with no free trial (step 78x1b).
     expect(licenceText(en, view('locked', { reason: 'no-trial' }), T0)).toEqual({ heading: 'Lablo is locked', line: "You chose not to use this TV's ID at setup, so it has no free trial.", seats: null, elsewhere: null });
     expect(licenceText(ar, view('locked', { reason: 'no-trial' }), T0).line).toBe('اخترت عدم استخدام معرّف هذا التلفاز عند الإعداد، فليست له فترة تجريبية مجانية.');
+    // A used TV: its trial went before (terms 12.5); only a lock `over` says so.
+    expect(licenceText(en, view('locked', { reason: 'over', before: true }), T0).line).toBe('This TV had its free trial before, perhaps with an earlier owner.');
+    expect(licenceText(ar, view('locked', { reason: 'over', before: true }), T0).line).toBe(AR['licence.trialBefore']);
+    expect(licenceText(en, view('locked', { reason: 'unchecked', before: true }), T0).line).toBe("Lablo couldn't check your licence for too long. Connect the TV to the internet, then choose Check now.");
+  });
+
+  it('says that a licence from a stopped code ends, on which day and where to write (terms 9.3, legal Task 13), for a One, a Home and a pass', () => {
+    const until = T0 + 20 * 86_400_000;
+    const notice = { kind: 'stopping', until } as const;
+    const date = en.date(new Date(until), 'full');
+    const words = `This licence came from a code that was sold against our terms, so it ends on ${date}. Until then, write to ${LEGAL_CONTACT}, tell us where the offer came from, and remove the sources that came with it. If we were paid for the code, we give you a new one or pay back what we received for it.`;
+    expect(licenceText(en, view('licensed', { kind: 'home', notice }), T0)).toEqual({ heading: 'Home licence', line: words, seats: null, elsewhere: null });
+    expect(licenceText(en, view('licensed', { kind: 'one', notice }), T0).line).toBe(words);
+    expect(licenceText(en, view('licensed', { kind: 'pass', ends: until + 86_400_000, notice }), T0).line).toBe(words);
+    expect(licenceText(ar, view('licensed', { kind: 'home', notice }), T0).line).toContain(LEGAL_CONTACT);
+    expect(licenceText(en, view('licensed', { kind: 'home' }), T0).line).not.toBe(words);
+  });
+
+  it('says a warning’s reason, its date, what may follow and where to write (terms 20.3, legal Task 13), in any state; a locked TV keeps its own line first', () => {
+    const until = T0 + 14 * 86_400_000;
+    const date = en.date(new Date(until), 'full');
+    const after = `Please put this right by ${date}. If it goes on, we may block this TV or end its licence. If you think this is a mistake, write to ${LEGAL_CONTACT} with this TV's number.`;
+    const warn = (why: 'order' | 'notice' | 'security' | 'misuse') => ({ kind: 'warn', why, until }) as const;
+    expect(licenceText(en, view('licensed', { kind: 'home', notice: warn('misuse') }), T0)).toEqual({ heading: 'Home licence', line: `We have seen misuse on this TV, as our terms describe it. ${after}`, seats: null, elsewhere: null });
+    expect(licenceText(en, view('trial', { ends: T0 + 30 * 86_400_000, notice: warn('notice') }), T0).line).toBe(`We have a notice, or facts we hold, that a source used on this TV offers content without the right to do so. ${after}`);
+    expect(licenceText(en, view('exempt', { notice: warn('security') }), T0).line).toBe(`A use of Lablo on this TV puts the security of its users, of Lablo or of others at risk. ${after}`);
+    expect(licenceText(en, view('locked', { reason: 'over', notice: warn('order') }), T0).line).toBe(`Your free trial has ended. An official order or a law obliges us to ask you to stop a use of Lablo on this TV. ${after}`);
+    expect(licenceText(ar, view('licensed', { kind: 'one', notice: warn('misuse') }), T0).line).toBe(`${AR['licence.warnMisuse']} ${AR['licence.warnUntil'].replace('{date}', ar.date(new Date(until), 'full')).replace('{email}', LEGAL_CONTACT)}`);
+  });
+
+  it('says that our server is down, in place of the failed check’s line, on a TV with a licence only; never with a lock', () => {
+    const page = (shown: LicenceView, check: LicenceCheck = 'idle') => LicencePageView({ i18n: en, view: shown, check, clock: T0, button: () => idle });
+    const words = "Lablo's server isn't answering. There is nothing to do: your licence goes on.";
+    const down = view('licensed', { kind: 'home', reach: 'us-down' });
+    for (const check of ['idle', 'failed'] as const) {
+      expect(textOf(byTestId(page(down, check), 'licence-us-down')), check).toBe(words);
+      expect(byTestId(page(down, check), 'licence-check-line'), check).toHaveLength(0);
+    }
+    expect(byTestId(page(down, 'checking'), 'licence-check-line')).toHaveLength(1);
+    const none = [view('licensed', { kind: 'home', reach: 'answered' }), view('licensed', { kind: 'home', reach: 'checking' }), view('licensed', { kind: 'home' }), view('locked', { reason: 'unchecked', overdue: true, reach: 'no-internet' }), view('locked', { reason: 'over', reach: 'us-down' }), view('trial', { ends: T0 + DAY, reach: 'us-down' }), view('exempt', { reach: 'us-down' })];
+    for (const shown of none) {
+      expect(byTestId(page(shown, 'failed'), 'licence-us-down'), JSON.stringify(shown)).toHaveLength(0);
+      expect(textOf(byTestId(page(shown, 'failed'), 'licence-check-line')), JSON.stringify(shown)).toBe("Lablo couldn't check it. Try again later.");
+    }
+    expect(textOf(byTestId(LicencePageView({ i18n: ar, view: down, check: 'idle', clock: T0, button: () => idle }), 'licence-us-down'))).toBe(AR['licence.usDown']);
   });
 
   it('says the lock is off here, or that it hasn’t checked yet', () => {
-    expect(licenceText(en, view('exempt'), T0)).toEqual({ heading: 'No licence needed', line: 'Lablo needs no licence here for now.', seats: null, elsewhere: null });
+    expect(licenceText(en, view('exempt'), T0)).toEqual({ heading: 'No licence needed', line: 'Lablo needs no licence here for now. It locks only if this TV goes 42 days without reaching our server.', seats: null, elsewhere: null });
     expect(licenceText(en, null, T0)).toEqual({ heading: 'Checking your licence', line: "Lablo hasn't checked your licence yet.", seats: null, elsewhere: null });
   });
 
@@ -233,7 +283,7 @@ describe('the Licence page’s words', () => {
     expect(licenceText(ar, view('trial', { ends: T0 + 12 * DAY }), T0)).toEqual({ heading: 'الفترة التجريبية المجانية', line: `تبقّى 12 يومًا، حتى ${when}.`, seats: null, elsewhere: null });
     expect(licenceText(ar, view('trial', { ends: T0 + 2 * DAY }), T0).line).toBe(`تبقّى يومان، حتى ${ar.date(new Date(T0 + 2 * DAY), 'full')}.`);
     expect(licenceText(ar, view('trial', { ends: T0 + 3 * DAY }), T0).line).toBe(`تبقّى 3 أيام، حتى ${ar.date(new Date(T0 + 3 * DAY), 'full')}.`);
-    expect(licenceText(ar, view('licensed', { seats: 2, kind: 'home' }), T0)).toEqual({ heading: 'ترخيص لكل أجهزة التلفاز', line: 'يغطي كل أجهزة التلفاز لديك، حتى 5، ولا تاريخ لانتهائه.', seats: 'أجهزة التلفاز على رمز لابلو: 2 من 5', elsewhere: null });
+    expect(licenceText(ar, view('licensed', { seats: 2, kind: 'home' }), T0)).toEqual({ heading: 'ترخيص لكل أجهزة التلفاز', line: 'يغطي كل أجهزة التلفاز لديك، حتى 5، ما دمنا نتيح لابلو لها.', seats: 'أجهزة التلفاز على رمز لابلو: 2 من 5', elsewhere: null });
   });
 
   it('words the header’s chip (main’s catalog: a trial reads as a trial, a pass as a pass, step 96h1; short enough for Arabic with Larger text)', () => {

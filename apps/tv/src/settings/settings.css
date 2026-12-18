@@ -20,30 +20,6 @@
   background: var(--color-bg);
 }
 
-.settings__page {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.settings__header {
-  display: flex;
-  flex: none;
-  align-items: center;
-  height: 56px;
-  margin-bottom: var(--space-5);
-}
-
-.settings__title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--font-size-title);
-  line-height: var(--line-height-title);
-  font-weight: var(--font-weight-bold);
-}
-
 .settings__end {
   flex: none;
   margin-left: var(--space-7);
@@ -982,19 +958,6 @@ html[data-large-text='on'] .settings__row > .settings__hint {
  * then "Close" (24 + 56) and the line that says how to turn the parts. An item is a term (an error code, left to right, or a key's name) and
  * what it says beside it.
  */
-.help__body {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.help__p {
-  margin: 0 0 var(--space-4);
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
-}
-
 .help__item {
   display: flex;
   align-items: baseline;
@@ -1035,11 +998,6 @@ html[data-large-text='on'] .settings__row > .settings__hint {
   font-weight: var(--font-weight-bold);
 }
 
-.help__address {
-  unicode-bidi: isolate;
-  color: var(--color-accent);
-}
-
 .help__none {
   color: var(--color-text-muted);
 }
@@ -1048,57 +1006,11 @@ html[data-large-text='on'] .settings__row > .settings__hint {
   color: var(--color-warn);
 }
 
-.help__buttons {
-  display: flex;
-  flex: none;
-  align-items: center;
-  margin-top: var(--space-5);
-}
-
 .help__turn {
   margin-left: var(--space-6);
   color: var(--color-text-muted);
   font-size: var(--font-size-label);
   line-height: var(--line-height-label);
-}
-
-.help__buttons .z-button {
-  flex: none;
-  height: 56px;
-}
-
-.help__buttons .z-button + .z-button {
-  margin-left: var(--space-4);
-}
-
-/*
- * "About Lablo" (step 40d): the draft mark, a document section's heading and its page counter, and
- * the three buttons of a document page. The body is `help__body` (it clips what does not fit: the
- * sections are written to fit in every language and in en-XA).
- */
-.about__draft {
-  display: inline-block;
-  margin: 0 0 var(--space-3);
-  padding: 2px var(--space-4);
-  border: 2px solid var(--color-warn);
-  border-radius: 6px;
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
-  font-weight: var(--font-weight-bold);
-}
-
-.about__heading {
-  margin: 0 0 var(--space-3);
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
-  font-weight: var(--font-weight-bold);
-  color: var(--color-accent);
-}
-
-.about__page {
-  margin: 0;
-  font-size: var(--font-size-body);
-  color: var(--color-text-muted);
 }
 
 /* "Add a source" on the TV (step 40f): the header's two buttons, the kind's buttons, the load's progress and the counts. */
@@ -1165,4 +1077,70 @@ html[data-large-text='on'] .settings__row > .settings__hint {
   flex: none;
   width: 960px;
   margin-left: 360px;
+}
+
+/* "Your data" (legal run, Task 11): what is kept on the left, the buttons and the address on the right. */
+.your-data__body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.your-data__kept {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.your-data__side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+  width: 680px;
+  margin-left: var(--space-6);
+}
+
+.your-data__side > * + * {
+  margin-top: var(--space-4);
+}
+
+/*
+ * The buttons' words wrap, never cut: "Erase what you keep about this TV" is longer than the column
+ * in French and Spanish, and in English with Larger text. A button grows to two lines; one line
+ * keeps the 72 px height.
+ */
+.your-data__side > .z-button {
+  height: auto;
+  min-height: 72px;
+  max-width: none;
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+  white-space: normal;
+}
+
+.your-data__side > .z-button > .z-button__label {
+  overflow: visible;
+}
+
+.your-data__heading {
+  margin: var(--space-4) 0 var(--space-2);
+  color: var(--color-text);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: 600;
+}
+
+.your-data__text {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  text-align: left;
+}
+
+.your-data__lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }

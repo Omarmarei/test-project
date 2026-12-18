@@ -6,7 +6,6 @@ import type { StoredGuide, UserGuide } from './epg-sources';
 import { EPG_OFFSET_MAX, EPG_OFFSET_STEP, epgOffsetsOf, isEpgOffset } from './epg-sources';
 import type { AnyProfile, GuideChange, LastChannel, PlayerChange, ProfileDoc, ProfileMigration, ShowProgress, SourceRecord, SourceRecordV3, SourceRecordV7, StoredSource, StoredTrackChoice, WatchProgress } from './profile';
 import { MAX_NOTICES } from './config-constants';
-import { backupDoc } from './logins';
 import {
   MAX_CHANNELS,
   MAX_PROGRESS,
@@ -28,7 +27,6 @@ import {
   readEpgOffsets,
   readEpgOverrides,
   restoreSnapshot,
-  putProfileIfNone,
   putProfileOver,
   saveProfile,
   storedProfileDoc,
@@ -382,23 +380,6 @@ describe('the stored document for the backup (step 32c1)', () => {
     db.close();
   });
 
-  it("puts a restored document only where there is none, in the caller's transaction", async () => {
-    const db = await openDatabase(freshFactory());
-    const put = (doc: AnyProfile, now: number): Promise<boolean> =>
-      transact<boolean>(db, [STORE.profile, STORE.kv], 'readwrite', (tx, done) => {
-        putProfileIfNone(tx.objectStore(STORE.profile), doc, now, done);
-      });
-    expect(await put(withFavs(1), 5 * DAY)).toBe(true);
-    expect(await transact<unknown>(db, STORE.profile, 'readonly', (tx, done) => onRequest(tx.objectStore(STORE.profile).get('current'), done))).toEqual({ id: 'current', savedAt: 5 * DAY, doc: withFavs(1) });
-    expect(await put(withFavs(2), 6 * DAY)).toBe(false);
-    expect((await loadProfile(db))!.doc).toEqual(withFavs(1));
-    // A broken document there counts as one.
-    await writeCurrent(db, null);
-    expect(await put(withFavs(3), 7 * DAY)).toBe(false);
-    expect(await listSnapshots(db)).toEqual([]);
-    db.close();
-  });
-
   it('puts a held backup over the profile, the replaced one kept as a snapshot (step 32d2a)', async () => {
     const db = await openDatabase(freshFactory());
     const over = (doc: AnyProfile, now: number): Promise<boolean> =>
@@ -537,13 +518,12 @@ describe('applyProfileEdit', () => {
     const one = applyProfileEdit(doc, { kind: 'answers', answers: { language: 'ar' } });
     expect(one).toEqual({ ...doc, onboarding: { ...NO_ANSWERS, language: 'ar' } });
     expect(doc.onboarding).toEqual(NO_ANSWERS);
-    const two = applyProfileEdit(one!, { kind: 'answers', answers: { disclaimerAt: 5, consent: false } });
-    expect(two!.onboarding).toEqual({ language: 'ar', disclaimerAt: 5, consent: false });
-    expect(applyProfileEdit(two!, { kind: 'answers', answers: { language: 'ar', consent: false } })).toBeNull();
+    const two = applyProfileEdit(one!, { kind: 'answers', answers: { disclaimerAt: 5 } });
+    expect(two!.onboarding).toEqual({ language: 'ar', disclaimerAt: 5, consent: null });
+    expect(applyProfileEdit(two!, { kind: 'answers', answers: { language: 'ar', disclaimerAt: 5 } })).toBeNull();
     expect(applyProfileEdit(two!, { kind: 'answers', answers: {} })).toBeNull();
     // A language can be cleared again (back to the TV's).
     expect(applyProfileEdit(two!, { kind: 'answers', answers: { language: null } })!.onboarding.language).toBeNull();
-    expect(applyProfileEdit(two!, { kind: 'answers', answers: { consent: true } })!.onboarding.consent).toBe(true);
   });
 
   it('adds a source at the end, and replaces one with the same id in place', () => {
@@ -657,25 +637,11 @@ describe('applyProfileEdit: the backup without logins (step 32d4a)', () => {
     }
   });
 
-  it("keeps telemetry's switch off as `telemetry: false` (step 33b1), takes the field away when on, and changes nothing for the same choice", () => {
-    const doc = withFavs(1);
-    expect(applyProfileEdit(doc, { kind: 'telemetry', on: true })).toBeNull();
-    const off = applyProfileEdit(doc, { kind: 'telemetry', on: false })!;
-    expect(off).toEqual({ ...doc, telemetry: false });
-    expect('telemetry' in doc).toBe(false);
-    expect(applyProfileEdit(off, { kind: 'telemetry', on: false })).toBeNull();
-    const on = applyProfileEdit(off, { kind: 'telemetry', on: true })!;
-    expect(on).toEqual(doc);
-    expect('telemetry' in on).toBe(false);
-    expect(off.telemetry).toBe(false);
-    for (const odd of ['yes', 1, null, undefined]) {
-      expect(applyProfileEdit(doc, { kind: 'telemetry', on: odd as unknown as boolean })).toBeNull();
-      expect(applyProfileEdit(off, { kind: 'telemetry', on: odd as unknown as boolean })).toBeNull();
-    }
-    // The backup's choice and this one are apart, and both travel in what a backup sends.
-    const both = applyProfileEdit(applyProfileEdit(doc, { kind: 'backupLogins', on: false })!, { kind: 'telemetry', on: false })!;
-    expect(both).toEqual({ ...doc, backupLogins: false, telemetry: false });
-    expect((backupDoc(both) as { telemetry?: unknown }).telemetry).toBe(false);
+  it("leaves an older app's fields about what may leave the TV as they are, and takes no edit of them: this TV's answers have their own record", () => {
+    const old: ProfileDoc = { ...withFavs(1), telemetry: false, onboarding: { language: 'ar', disclaimerAt: 5, consent: true } };
+    const next = applyProfileEdit(old, { kind: 'answers', answers: { language: 'en' } })!;
+    expect(next).toEqual({ ...old, onboarding: { language: 'en', disclaimerAt: 5, consent: true } });
+    expect(applyProfileEdit(old, { kind: 'answers', answers: { consent: false } as never })).toBeNull();
   });
 
   it('gives a source its login back in its place (the source edit)', () => {

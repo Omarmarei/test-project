@@ -19,6 +19,7 @@ import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow } from './settings-rows';
+import { answerShare } from './tv-answers';
 
 /**
  * RELAY step 73b2b2: Your TVs › "Add a TV" against the real API (`next start` and `lablo_e2e`,
@@ -152,8 +153,10 @@ for (const { locale, tag } of [
         key = await deriveHouseholdKey(code);
         await page.unroute(CHECK);
         // Back where "Make a Lablo code" was: "Your TVs" now ("Show the Lablo code" first, "Check now" after them: step 96k2).
-        await remote.go('OK', 'licence/actions/1');
-        expect(await page.locator('.licence__buttons [data-testid]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid')))).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+        await remote.press('OK');
+        await answerShare(remote, false, next);
+        await remote.expectFocus('licence/actions/1');
+        expect(await page.locator('.licence__buttons [data-testid]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid')))).toEqual(['licence-show', 'licence-tvs', 'licence-renew', 'licence-check', 'licence-close']);
         await remote.go('OK', 'licence-tvs/rows/0');
         await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-count', '1', { timeout: 60_000 });
         // Past "Keep this TV in sync" (step 80f3).

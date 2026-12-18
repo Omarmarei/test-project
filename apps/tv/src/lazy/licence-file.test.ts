@@ -9,12 +9,14 @@ import { LICENCE_ADD_TV_SCREEN } from '../licence/screens/add-tv';
 import { LICENCE_BUY_SCREEN } from '../licence/screens/buy';
 import type { LicenceFile, LicenceFileOptions } from '../licence/screens/licence';
 import { LICENCE_CODE_SCREEN } from '../licence/screens/household';
-import { LICENCE_SCREEN } from '../licence/screens/licence-page';
+import { LICENCE_COPY_SCREEN, LICENCE_SCREEN } from '../licence/screens/licence-page';
 import { LICENCE_LINK_SCREEN } from '../licence/screens/link';
 import { LICENCE_EXIT_SCREEN } from '../licence/screens/lock-card';
 import { LICENCE_JOIN_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_TVS_SCREEN } from '../licence/screens/seats';
 import { LICENCE_VOUCHER_SCREEN } from '../licence/screens/voucher';
 import { LICENCE_ALLOW_SCREEN } from '../licence/screens/allow';
+import { LICENCE_SHARE_SCREEN } from '../licence/screens/share';
+import { LICENCE_SURE_SCREEN } from '../licence/screens/sure';
 import { LICENCE_PHONE_SCREEN } from '../licence/screens/phone';
 import { EN } from '../i18n/en';
 import { EN_LICENCE } from '../i18n/en-licence';
@@ -178,7 +180,7 @@ describe('createLicenceFileHost', () => {
     const { nav, host } = setup();
     host.open();
     await expect.poll(() => nav.top.id, LOAD).toBe(LICENCE_SCREEN);
-    expect(host.file.loaded.value?.screens).toEqual([LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_LINK_SCREEN, LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_ADD_TV_SCREEN, LICENCE_BUY_SCREEN, LICENCE_VOUCHER_SCREEN, LICENCE_PHONE_SCREEN, LICENCE_ALLOW_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN]);
+    expect(host.file.loaded.value?.screens).toEqual([LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_COPY_SCREEN, LICENCE_LINK_SCREEN, LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_ADD_TV_SCREEN, LICENCE_BUY_SCREEN, LICENCE_VOUCHER_SCREEN, LICENCE_PHONE_SCREEN, LICENCE_ALLOW_SCREEN, LICENCE_SHARE_SCREEN, LICENCE_SURE_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN]);
   });
 
   it("brings licence.js's English words with it (step 74a1): in before its first screen paints", async () => {

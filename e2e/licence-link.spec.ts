@@ -17,6 +17,7 @@ import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow } from './settings-rows';
+import { answerShare } from './tv-answers';
 
 /**
  * RELAY step 73b2a: "Add this TV to your Lablo code", in English and Arabic, against the e2e config
@@ -161,13 +162,14 @@ for (const { locale, tag } of [
       await page.screenshot({ path: path.join(SHOTS, `licence-link-${tag}-unknown.png`) });
     });
 
-    await test.step('"Show a new code"; the phone sends the household’s code: joined, the screen and the card close, the TV licensed on the code', async () => {
+    await test.step('"Show a new code"; the phone sends the household’s code: joined, the screen closes; whether to share, over the card, which then closes too; the TV licensed on the code', async () => {
       await remote.press('OK');
       const second = await linkCode(page);
       expect(second).not.toBe(first);
       config.licence.next = { state: 'licensed', licence: { kind: 'home' }, seats: 3 };
       await phoneLinks(config.origin, second, KNOWN);
-      await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^live\//);
+      await answerShare(remote, false, next);
+      await expect.poll(() => focus(page)).toMatch(/^live\//);
       await expect(page.getByTestId('channels')).toBeVisible();
       await expect.poll(() => statusOf(second), { timeout: 15_000 }).toBe('joined');
       expect(await licence(page)).toMatchObject({ state: 'licensed', seats: 3, household: true });
@@ -250,11 +252,12 @@ test('from the Licence page: a full code’s TVs, one removed, then joined (en-U
     await remote.press('OK');
     const code = await linkCode(page);
     await phoneLinks(config.origin, code, KNOWN);
-    await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
+    await answerShare(remote, false);
+    await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
     await expect.poll(() => statusOf(code), { timeout: 15_000 }).toBe('joined');
     expect(await text(page, 'licence-household-line')).toBe(ENGLISH['licence.joined']);
     await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.seats, v.household])), { timeout: 15_000 }).toEqual([5, true]);
-    expect(await page.locator('.licence__buttons [data-testid]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid')))).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+    expect(await page.locator('.licence__buttons [data-testid]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid')))).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-renew', 'licence-check', 'licence-close']);
   });
 
   expect(errors).toEqual([]);

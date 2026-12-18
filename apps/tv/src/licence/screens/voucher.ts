@@ -1,8 +1,10 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { batch, signal } from '@preact/signals';
 import type { LicenceResult } from '@lablo/data/client';
+import type { DeviceInfo } from '@lablo/platform-api';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
 import { codeTyped } from '../../onboarding/code-text';
+import { seatLabel } from './household';
 import type { LicenceSource } from './licence-page';
 
 /**
@@ -16,6 +18,10 @@ import type { LicenceSource } from './licence-page';
  *   licence run on main's schedule (`checkNow({voucher})`), in place of the check. While it runs:
  *   "Redeeming your voucher…" and "Close"; Back or Close leaves, and the run goes on (its answer
  *   sets the view);
+ * - it gave a licence that was paid for (a website's code: a One or a Home) to a TV on no Lablo
+ *   code, with none kept: the code is made next, as a store's purchase makes it, so that the
+ *   licence can be taken to another TV; the Buy screen's end then shows it. A create that fails
+ *   changes nothing: the licence is this TV's, and the page offers "Make a Lablo code";
  * - it works: the screen closes (when on top) and `redeemed` closes the Buy screen; the page thanks
  *   when the answer is a licence (step 74b: a reviewer's `lock` code is taken but gives none);
  *   it doesn't: a line under the field, the focus on the field (`unknown`: no such voucher;
@@ -35,8 +41,8 @@ export const VOUCHER_LENGTH = 12;
 export type VoucherPhase = 'typing' | 'redeeming';
 /** Why the typed text can't be a voucher. */
 export type VoucherProblem = 'required' | 'length' | 'invalid';
-/** Why a voucher wasn't taken: none has the code, it was used, it is for another country's TVs (step 90e), it is past its redeem-by date (step 94d1), or the run failed. */
-export type VoucherNotice = 'unknown' | 'used' | 'country' | 'expired' | 'blocked' | 'failed';
+/** Why a voucher wasn't taken: none has the code, it was used, it is for another country's TVs (step 90e), it is past its redeem-by date (step 94d1), we stopped it (terms 9.3), or the run failed. */
+export type VoucherNotice = 'unknown' | 'used' | 'stopped' | 'country' | 'expired' | 'blocked' | 'failed';
 /** The screen's buttons. */
 export type VoucherAction = 'redeem' | 'close';
 
@@ -82,7 +88,7 @@ export function voucherProblem(typed: string): VoucherProblem | null {
 export function voucherNotice(result: LicenceResult | null): VoucherNotice | null {
   if (result === null) return 'failed';
   if (result.failure === null) return null;
-  if (result.failure === 'unknown' || result.failure === 'used' || result.failure === 'country' || result.failure === 'expired' || result.failure === 'blocked') return result.failure;
+  if (result.failure === 'unknown' || result.failure === 'used' || result.failure === 'stopped' || result.failure === 'country' || result.failure === 'expired' || result.failure === 'blocked') return result.failure;
   return 'failed';
 }
 
@@ -94,8 +100,11 @@ export interface VoucherOptions {
   /**
    * A voucher was taken (this screen closed already when it was on top). `licensed`: its answer
    * says a licence (a reviewer's `lock` code gives none: the trial ends instead, step 74b).
+   * `made`: a Lablo code was made for it.
    */
-  readonly redeemed: (licensed: boolean) => void;
+  readonly redeemed: (licensed: boolean, made: boolean) => void;
+  /** The TV, for its label on a code made for a paid licence. */
+  readonly info: () => Promise<Pick<DeviceInfo, 'platform' | 'model'>>;
 }
 
 export interface VoucherScreen {
@@ -130,15 +139,32 @@ export function createVoucher(options: VoucherOptions): VoucherScreen {
     if (form !== null && form.open) for (const zone of zones(phase.peek())) form.update(zone);
   };
 
+  const taken = (licensed: boolean, made: boolean): void => {
+    batch(() => {
+      text.value = '';
+      phase.value = 'typing';
+    });
+    if (form !== null && nav.top === form) nav.pop();
+    options.redeemed(licensed, made);
+  };
+
   const answered = (result: LicenceResult | null): void => {
     const found = voucherNotice(result);
     if (found === null) {
-      batch(() => {
-        text.value = '';
-        phase.value = 'typing';
-      });
-      if (form !== null && nav.top === form) nav.pop();
-      options.redeemed(result!.status.state === 'licensed');
+      const { status, household } = result!;
+      const licensed = status.state === 'licensed';
+      if (!licensed || status.kind === 'pass' || household || status.seats > 0) taken(licensed, false);
+      else
+        options
+          .info()
+          .then((info) => licence.checkNow({ label: seatLabel(info) }))
+          .then(
+            (made) => taken(true, made !== null && made.failure === null),
+            (error: unknown) => {
+              console.warn('The Lablo code for the voucher was not made', error);
+              taken(true, false);
+            },
+          );
       return;
     }
     batch(() => {

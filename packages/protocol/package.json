@@ -17,9 +17,15 @@
     "./legal-ar": "./src/legal-ar.ts",
     "./legal-fr": "./src/legal-fr.ts",
     "./legal-es": "./src/legal-es.ts",
+    "./legal-key-en": "./src/legal-key-en.ts",
+    "./legal-key-ar": "./src/legal-key-ar.ts",
+    "./legal-key-fr": "./src/legal-key-fr.ts",
+    "./legal-key-es": "./src/legal-key-es.ts",
+    "./legal-version": "./src/legal-version.ts",
     "./scrub": "./src/scrub.ts",
     "./telemetry-buckets": "./src/telemetry-buckets.ts",
     "./rules": "./src/rules.ts",
+    "./refunds": "./src/refunds.ts",
     "./licence": "./src/licence.ts",
     "./pairing": "./src/pairing.ts",
     "./relay": "./src/relay.ts",
@@ -27,6 +33,7 @@
     "./sync": "./src/sync.ts",
     "./sync-limits": "./src/sync-limits.ts",
     "./tv-id": "./src/tv-id.ts",
+    "./tv-data": "./src/tv-data.ts",
     "./mark": "./src/mark.ts"
   },
   "scripts": {

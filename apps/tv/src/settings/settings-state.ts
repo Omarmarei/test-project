@@ -27,6 +27,12 @@ import type { RemindersHost, RemindersPage } from './reminders-page';
 import { REMINDER_SCREENS, createRemindersPage } from './reminders-page';
 import type { HelpersEngine, HelpersPage } from './helpers-page';
 import { HELPER_SCREENS, createHelpersPage } from './helpers-page';
+import { signal } from '@preact/signals';
+import type { YourDataPage } from '../your-data/your-data';
+import type { YourDataParts } from '../your-data/your-data-host';
+import type { YourDataFile } from '../your-data/yourdata';
+import { SUPPORT_EMAIL } from './help-text';
+import { YOUR_DATA_SCREENS } from './your-data-screens';
 import type { FollowsEngine, FollowsHost, FollowsPage } from './follows-page';
 import { FOLLOW_SCREENS, createFollowsPage } from './follows-page';
 import type { PrayerHost, PrayerPage } from './prayer-page';
@@ -43,7 +49,9 @@ import { createReportRow } from './diag-report';
 import type { ConnectionCheck, ConnectionOptions } from './connection-check';
 import { CONNECTION_SCREEN, TEST_SCREEN, createConnectionCheck } from './connection-check';
 import type { AboutPage } from './about-page';
-import { ABOUT_DOC_SCREEN, ABOUT_INFO_SCREEN, ABOUT_SCREEN, createAboutPage } from './about-page';
+import { DOC_SCREEN } from '../legal/doc-page';
+import type { LegalLanguage } from '../legal/legal-text';
+import { ABOUT_INFO_SCREEN, ABOUT_SCREEN, createAboutPage } from './about-page';
 import type { HelpPage } from './help-page';
 import { HELP_SCREEN, HELP_TOPIC_SCREEN, createHelpPage } from './help-page';
 import type { TelemetrySwitch, TelemetrySwitchOptions } from './telemetry-switch';
@@ -101,7 +109,7 @@ export const SETTINGS_SCREENS: readonly string[] = [
   ADD_SCREEN,
   BACKUP_SCREEN,
   BACKUP_CONFIRM,
-].concat(GROUP_SCREENS, [CHANNELS_SCREEN], EDIT_SCREENS, REMINDER_SCREENS, FOLLOW_SCREENS, [PRAYER_SCREEN, PRAYER_TIME_SCREEN, PRAYER_CALC_SCREEN, PRAYER_REMOVE_SCREEN], PARENTAL_SCREENS, [PLAYER_SETTINGS_SCREEN, PLAYER_ACCESS_SCREEN, APPEARANCE_SCREEN, LANGUAGE_SCREEN, CONNECTION_SCREEN, TEST_SCREEN, HELP_SCREEN, HELP_TOPIC_SCREEN, ABOUT_SCREEN, ABOUT_INFO_SCREEN, ABOUT_DOC_SCREEN], HELPER_SCREENS);
+].concat(GROUP_SCREENS, [CHANNELS_SCREEN], EDIT_SCREENS, REMINDER_SCREENS, FOLLOW_SCREENS, [PRAYER_SCREEN, PRAYER_TIME_SCREEN, PRAYER_CALC_SCREEN, PRAYER_REMOVE_SCREEN], PARENTAL_SCREENS, [PLAYER_SETTINGS_SCREEN, PLAYER_ACCESS_SCREEN, APPEARANCE_SCREEN, LANGUAGE_SCREEN, CONNECTION_SCREEN, TEST_SCREEN, HELP_SCREEN, HELP_TOPIC_SCREEN, ABOUT_SCREEN, ABOUT_INFO_SCREEN, DOC_SCREEN], HELPER_SCREENS, YOUR_DATA_SCREENS);
 
 /** "Licence" (step 72b): main's licence state, and its page (licence.js, main's host). */
 export interface LicenceRow {
@@ -135,6 +143,8 @@ export interface SettingsOptions extends Omit<GuidesOptions, 'openUnmatched' | '
   readonly telemetry?: TelemetrySwitchOptions;
   /** The app's version, shown on "About Lablo" (step 40d, main's `__APP_VERSION__`); without it the page shows none. */
   readonly version?: string;
+  /** The legal text of "About Lablo": loads it in the language on show, and which that is; without it (tests) English's is in. */
+  readonly legal?: { readonly load: () => Promise<unknown>; readonly language: () => LegalLanguage };
   /** The diagnostics report's send (step 33d2); without it there is no "Send a report to support" row. */
   readonly report?: ReportOptions;
   /** "Check the connection"'s online flag, last stream and servers' check (step 40a); without them there is no such row. */
@@ -167,10 +177,20 @@ export interface SettingsOptions extends Omit<GuidesOptions, 'openUnmatched' | '
   readonly remote?: { open(): void };
   /** "Family helpers" (step 79a2): the phones kept as helpers, read and removed through the data engine; without it there is no row. */
   readonly helpers?: HelpersEngine;
+  /** "Your data" (legal run, Task 11): what the server keeps and its erase, the reports' and the backup's erase, and the wipe; without it there is no row. */
+  readonly yourData?: Omit<YourDataParts, 'email'>;
+  /** yourdata.js's loader (main's `loadYourData`: only main.js may hold a lazy file's `import()`); without it there is no row. */
+  readonly loadYourData?: () => Promise<YourDataFile>;
   /** "Who's watching?" (step 81c3): main's start again, where the start asks; given only while the TV has more than one viewer, else no row. */
   readonly viewers?: { open(): void };
   /** "Viewers" (step 81d1): opens the page (startup.js, main's host); without it there is no row. */
   readonly viewerList?: { open(kids?: { closed(): void }): void };
+}
+
+/** "Your data" once yourdata.js is in: its page and the component that draws it. */
+export interface YourDataShown {
+  readonly page: YourDataPage;
+  readonly Screen: YourDataFile['YourDataPageScreen'];
 }
 
 export interface Settings {
@@ -215,6 +235,8 @@ export interface Settings {
   readonly prayer: PrayerPage | null;
   /** "Family helpers" (step 79a2), when the app gives its engine for it. */
   readonly helpers: HelpersPage | null;
+  /** "Your data" (legal run, Task 11), when the app gives its host. */
+  readonly yourData: ReadonlySignal<YourDataShown | null>;
   /** The settings screen's rows, as at the last opening (step 72b: "Licence" while `licenceListed`, on top in the trial or the lock, step 96d): `settingsOrder` of `SETTINGS_ITEMS`, "Backup" only with its page, "Usage and crash reports" only with its switch, "Send a report to support" only with its send, "Check the connection" only with its options, "Parental control" only with the pad, "Player" and "Appearance" (step 82b) only with the player's values, "Language" only with the switch, "Reminders" only with main's reminders, "Phone remote" only with its host (step 78a1), "Family helpers" only with its engine (step 79a2), "Who's watching?" only with main's switch (step 81c3). */
   readonly items: readonly SettingsItem[];
   /**
@@ -280,6 +302,8 @@ export function createSettings(options: SettingsOptions): Settings {
   const licenceRow = options.licence;
   const about = createAboutPage({
     nav,
+    texts: options.legal?.load,
+    language: options.legal?.language,
     version: options.version,
     tvId: () => {
       const view = licenceRow === undefined ? null : licenceRow.view.value;
@@ -318,6 +342,31 @@ export function createSettings(options: SettingsOptions): Settings {
   const licence = options.licence;
   const remote = options.remote;
   const helpers = options.helpers === undefined ? null : createHelpersPage(nav, options.helpers, options.remote);
+  // "Your data" (legal run, Task 11): yourdata.js, loaded the first time the row opens.
+  const yourDataParts = options.loadYourData === undefined ? undefined : options.yourData;
+  const loadYourDataFile = options.loadYourData;
+  const yourData = signal<YourDataShown | null>(null);
+  let yourDataAsked = false;
+  /** Settings was disposed: a file that comes in after is dropped. */
+  let disposed = false;
+  const openYourData = (): void => {
+    const shown = yourData.peek();
+    if (shown !== null) return shown.page.open();
+    if (yourDataParts === undefined || loadYourDataFile === undefined || yourDataAsked) return;
+    yourDataAsked = true;
+    loadYourDataFile().then(
+      (file) => {
+        if (disposed) return;
+        const page = file.createYourDataPage(nav, file.yourDataHost({ ...yourDataParts, email: SUPPORT_EMAIL }));
+        yourData.value = { page, Screen: file.YourDataPageScreen };
+        page.open();
+      },
+      (error: unknown) => {
+        yourDataAsked = false;
+        console.warn('yourdata.js could not be loaded', error);
+      },
+    );
+  };
   const viewers = options.viewers;
   // The rows: worked out at each opening ("Licence" follows the licence's state, step 72b).
   // In the trial or the lock "Licence" is on top (step 96d, T3).
@@ -339,6 +388,7 @@ export function createSettings(options: SettingsOptions): Settings {
         (item !== 'prayer' || prayer !== null) &&
         (item !== 'remote' || remote !== undefined) &&
         (item !== 'helpers' || helpers !== null) &&
+        (item !== 'yourData' || yourDataParts !== undefined) &&
         (item !== 'viewers' || viewers !== undefined) &&
         (item !== 'viewerList' || viewerList !== undefined),
       view !== null && (view.state === 'trial' || view.state === 'locked'),
@@ -383,6 +433,7 @@ export function createSettings(options: SettingsOptions): Settings {
     else if (item === 'licence') licence?.open();
     else if (item === 'remote') remote?.open();
     else if (item === 'helpers') helpers?.open();
+    else if (item === 'yourData') openYourData();
     else if (item === 'viewers') viewers?.open();
     else if (item === 'viewerList') viewerList?.open();
   };
@@ -408,6 +459,7 @@ export function createSettings(options: SettingsOptions): Settings {
     follows,
     prayer,
     helpers,
+    yourData,
     get items() {
       return items;
     },
@@ -442,6 +494,8 @@ export function createSettings(options: SettingsOptions): Settings {
       follows?.dispose();
       prayer?.dispose();
       helpers?.dispose();
+      disposed = true;
+      yourData.peek()?.page.dispose();
     },
   };
 }

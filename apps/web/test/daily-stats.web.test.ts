@@ -305,15 +305,15 @@ describe('a day’s totals (RELAY step 94f2)', () => {
     expect(done['2031-01-15']).toBe(0);
   });
 
-  it('takes the snapshots at the run, for the run’s own day only: active TVs (a check within 14 days), blocked TVs and frozen households', async () => {
+  it('takes the snapshots at the run, for the run’s own day only: active TVs (a check within 35 days), blocked TVs and frozen households', async () => {
     const before = async (): Promise<[number, number]> => [
       Number((await raw.query<{ n: string }>('SELECT count(*) AS n FROM "Trial" WHERE "blockedAt" IS NOT NULL AND "platform" = \'tizen\'')).rows[0]!.n),
       Number((await raw.query<{ n: string }>('SELECT count(*) AS n FROM "Household" WHERE "frozenAt" IS NOT NULL')).rows[0]!.n),
     ];
     const [blocked, frozen] = await before();
-    await trial('webos', '2031-01-01T00:00:00Z', { lastCheckAt: new Date(NOW - 13 * DAY).toISOString(), version: '1.1.0' });
+    await trial('webos', '2031-01-01T00:00:00Z', { lastCheckAt: new Date(NOW - 34 * DAY).toISOString(), version: '1.1.0' });
     await trial('webos', '2031-01-01T00:00:00Z', { lastCheckAt: new Date(NOW - 1000).toISOString(), version: '1.1.0' });
-    await trial('webos', '2031-01-01T00:00:00Z', { lastCheckAt: new Date(NOW - 15 * DAY).toISOString(), version: '1.0.0' });
+    await trial('webos', '2031-01-01T00:00:00Z', { lastCheckAt: new Date(NOW - 36 * DAY).toISOString(), version: '1.0.0' });
     await trial('tizen', '2031-01-01T00:00:00Z', { lastCheckAt: new Date(NOW - DAY).toISOString(), blocked: true });
     await household(true);
     await aggregateDays(client, NOW, never);
@@ -495,15 +495,33 @@ describe('JobRun(daily) (RELAY step 94f2)', () => {
   });
 
   it('records a run that failed with its error’s kind, then throws the error as before', async () => {
+    const services = (): Promise<never> => Promise.reject(Object.assign(new Error('the database went away'), { code: 'DB_GONE' }));
+    await expect(dailyJob({ db: () => client, mail: noMail, ...noted, services, now: () => NOW }, 'https://lablo.example')).rejects.toThrow('the database went away');
+    const { rows: got } = await raw.query('SELECT "ok", "error", "counts", "finishedAt" FROM "JobRun" WHERE "name" = $1', [DAILY_JOB]);
+    expect(got).toStrictEqual([{ ok: false, error: 'DB_GONE', counts: null, finishedAt: new Date(NOW) }]);
+  });
+
+  it('a sweep that fails ends only itself: the next ones and the run go on (legal task 12)', async () => {
     let asked = 0;
     const db = (): PrismaClient => {
       asked += 1;
       if (asked > 1) throw Object.assign(new Error('the database went away'), { code: 'DB_GONE' });
       return client;
     };
-    await expect(dailyJob({ db, mail: noMail, ...noted, now: () => NOW }, 'https://lablo.example')).rejects.toThrow('the database went away');
-    const { rows: got } = await raw.query('SELECT "ok", "error", "counts", "finishedAt" FROM "JobRun" WHERE "name" = $1', [DAILY_JOB]);
-    expect(got).toStrictEqual([{ ok: false, error: 'DB_GONE', counts: null, finishedAt: new Date(NOW) }]);
+    const errors: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => void errors.push(args.map(String).join(' ')));
+    const counts = await dailyJob({ db, mail: noMail, ...noted, now: () => NOW }, 'https://lablo.example');
+    // The three sweeps that ask for the database themselves fail; those around them ran.
+    expect([counts.subscribers, counts.telemetry, counts.telemetryTrimmed, counts.diag]).toStrictEqual([null, null, null, null]);
+    expect([counts.unpaidOrders, counts.remoteCodes, counts.tvCountries]).toStrictEqual([0, 0, 0]);
+    expect(errors.filter((line) => line.includes('sweep failed'))).toStrictEqual([
+      'daily: the subscribers sweep failed (DB_GONE)',
+      'daily: the telemetry sweep failed (DB_GONE)',
+      'daily: the telemetry trim sweep failed (DB_GONE)',
+      'daily: the reports sweep failed (DB_GONE)',
+    ]);
+    const { rows: got } = await raw.query('SELECT "ok", "error" FROM "JobRun" WHERE "name" = $1', [DAILY_JOB]);
+    expect(got).toStrictEqual([{ ok: true, error: null }]);
   });
 
   it('shows a run in progress as neither ok nor failed, and a new run clears the last one’s end', async () => {

@@ -18,6 +18,7 @@ import { chips, pad, toLastEntry, typePin, untranslated } from './parental-steps
 import { appIdle, restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, toSettingsRow } from './settings-rows';
+import { addFromPhone } from './tv-answers';
 
 /**
  * The PIN's login check by phone (RELAY step 38c4), on the mock's panel with no PIN at first,
@@ -251,6 +252,7 @@ test('sets a PIN on a file-only TV with the same file sent again from the phone,
       const onboarding = await toSourceTypes(remote, `locale=en-US&${api}`);
       const add = await usePhone(remote);
       await phoneSendsFile(server.origin, add, file, { name: 'Phone file' });
+      await addFromPhone(remote, 'Phone file');
       await expect(onboarding).toHaveAttribute('data-screen', 'done', { timeout: 30_000 });
       await toStartButton(remote, onboarding);
       await remote.press('OK');

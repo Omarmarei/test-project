@@ -6,9 +6,9 @@
  * this process (`pair-phone.ts`) takes the typed-code path with the fixture's playlist link.
  *
  * Each walk:
- * 1. the language, the disclaimer, the consent ("Allow"), then DOWN twice to the source screen's
- *    third row and OK: the pair screen, its code shown (the pair worker started, the key pair
- *    made, the code asked for);
+ * 1. the language, the terms' "I agree", "New here", the trial started, the backup turned on in "Your
+ *    choices", then OK on the source screen's first row: the pair screen, its code shown (the
+ *    pair worker started, the key pair made, the code asked for);
  * 2. the code checked: the text in two groups of four, the address to type, and the QR code
  *    module by module against `encodeQr` of the link the TV must hold (`<api>/p#c=<code>&k=<tvPk>`,
  *    the TV's key as the stand-in got it), at whole pixels per module, unmirrored, on the end
@@ -34,9 +34,12 @@ import { FIXTURE_ORIGIN } from './fixture';
 import { SAFE_AREA } from './gallery';
 import type { Expectation, Key, StoredProfile, WalkLanguage, WalkState } from './onboarding';
 import {
+  ANSWERED,
   KEY,
   PROFILE_EXPRESSION,
   PROFILE_RESULT,
+  QUESTION_STEPS,
+  agreeSteps,
   STALE_MARK,
   WALK_EXPRESSION,
   WALK_LANGUAGES,
@@ -51,6 +54,15 @@ import { phonePadded, phoneSees, phoneSends, phoneSendsFile } from './pair-phone
 import type { PairServer } from './pair-server';
 import type { RunOptions, TvPlatform } from './scenario';
 import { delay, pressKey, readProbe, waitForProbe, watchErrors } from './scenario';
+
+/**
+ * Where the app starts again after a restore, the backup's look-up's or a typed code's (apps/tv
+ * `restartUrl`; a root test pins the two equal).
+ */
+export function restartedUrl(url: string): string {
+  const q = url.indexOf('?');
+  return q === -1 ? `${url}?restored=1` : `${url.slice(0, q)}?restored=1&${url.slice(q + 1)}`;
+}
 
 /** The container's own port forwarded to the host's stand-in. */
 export const PAIR_PORT = 8091;
@@ -82,7 +94,19 @@ export function phonePayload(check: Pick<DataCheck, 'file'>, language: WalkLangu
 /** The link the TV's QR code must hold for `code` and the TV's key. */
 export const pairLink = (code: string, tvPk: string): string => `${PAIR_ORIGIN}/p#c=${code}&k=${tvPk}`;
 
-export type PairStepId = 'start' | 'pick-arabic' | 'language' | 'disclaimer' | 'consent' | 'to-phone' | 'phone' | 'added';
+/**
+ * The phone's source is on the pairing screen, waiting for its answer: OK on "Add", the button in
+ * focus. `null`, or what was there instead. `shot` runs with the question up.
+ */
+export async function addPhoneSource(client: CdpClient, timeoutMs: number, shot?: () => Promise<void>): Promise<string | null> {
+  const asked = await waitForProbe<PairState | null>(client, PAIR_EXPRESSION, (s) => s !== null && s.view === 'confirm', timeoutMs);
+  if (asked.state?.view !== 'confirm') return `the pair screen shows ${asked.state?.view ?? 'nothing'}, not the question before the phone's source`;
+  if (shot !== undefined) await shot();
+  await pressKey(client, KEY.enter);
+  return null;
+}
+
+export type PairStepId = 'start' | 'pick-arabic' | 'language' | 'to-agree' | 'agree' | 'new-here' | 'trial' | 'backup-on' | 'choices' | 'to-phone' | 'phone' | 'added';
 
 export interface PairStep {
   readonly id: PairStepId;
@@ -106,11 +130,14 @@ export function pairSteps(language: WalkLanguage): PairStep[] {
       id: 'language',
       label: ar ? 'OK on العربية' : 'OK on English',
       keys: [KEY.enter],
-      expect: { screen: 'disclaimer', zone: 'actions', index: 0, language, dir: ar ? 'rtl' : 'ltr' },
+      expect: { screen: 'agree', zone: 'points', index: 0, language, dir: ar ? 'rtl' : 'ltr' },
       wait: 'key',
     },
-    { id: 'disclaimer', label: 'OK on "I understand"', keys: [KEY.enter], expect: { screen: 'consent', zone: 'actions', index: 0 }, wait: 'key' },
-    { id: 'consent', label: 'OK on "Allow"', keys: [KEY.enter], expect: { screen: 'source', zone: 'types', index: 0 }, wait: 'key' },
+    ...agreeSteps(language),
+    QUESTION_STEPS.newHere,
+    QUESTION_STEPS.trial,
+    QUESTION_STEPS.backupOn,
+    QUESTION_STEPS.choices,
     // Step 96f1 (S1): "Use your phone" is the first row, so it has the focus already.
     { id: 'phone', label: 'OK on "Use your phone"', keys: [KEY.enter], expect: { screen: 'pair', zone: 'actions', index: 0 }, wait: 'key' },
     { id: 'added', label: "the phone's playlist added", expect: { screen: 'done', zone: 'actions', index: 0 }, wait: 'load' },
@@ -303,7 +330,7 @@ export interface PairingRun {
 
 export interface PairingOptions extends RunOptions {
   readonly loadTimeoutMs: number;
-  readonly screenshot: ((language: WalkLanguage, view: 'code' | 'done') => string) | null;
+  readonly screenshot: ((language: WalkLanguage, view: 'code' | 'confirm' | 'done') => string) | null;
   readonly save: (file: string, png: Buffer) => void;
   /** The staged playlist's text (the plain one): what the phone sends as a file. */
   readonly playlist: string;
@@ -314,7 +341,7 @@ const SETTLE_MS = 400;
 /** The phone's status read until the TV's `ok` is in (it is posted beside the load's end). */
 const STATUS_WAIT_MS = 5_000;
 
-async function shoot(client: CdpClient, options: PairingOptions, language: WalkLanguage, view: 'code' | 'done', into: string[]): Promise<string | null> {
+async function shoot(client: CdpClient, options: PairingOptions, language: WalkLanguage, view: 'code' | 'confirm' | 'done', into: string[]): Promise<string | null> {
   if (options.screenshot === null) return null;
   const file = options.screenshot(language, view);
   await delay(SETTLE_MS);
@@ -380,6 +407,10 @@ async function pairOnce(
         phoneError = error instanceof Error ? error.message : String(error);
         break;
       }
+      phoneError = await addPhoneSource(client, options.bootTimeoutMs, async () => {
+        screenshotError ??= await shoot(client, options, language, 'confirm', screenshots);
+      });
+      if (phoneError !== null) break;
     }
     for (const key of step.keys ?? []) await pressKey(client, key);
     const landed = await waitForProbe<WalkState>(
@@ -489,8 +520,8 @@ export function evaluatePairWalk(walk: PairWalk): string[] {
   else {
     const sources = profile.sources === null ? 'no profile' : profile.sources.map((s) => s.join(',')).join('; ') || 'none';
     if (sources !== want) failures.push(`the stored profile has the sources ${sources}, expected ${want}`);
-    if (profile.language !== walk.language || profile.consent !== true) {
-      failures.push(`the stored answers are language ${profile.language ?? '-'}, consent ${String(profile.consent)}, expected ${walk.language} and true`);
+    if (profile.language !== walk.language || profile.answers !== ANSWERED) {
+      failures.push(`the stored answers are language ${profile.language ?? '-'}, ${profile.answers}, expected ${walk.language}, ${ANSWERED}`);
     }
   }
   return failures;

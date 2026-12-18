@@ -3,7 +3,9 @@ import type { ProtocolSample, SampleSchema } from './check-samples';
 import { SAMPLE_SCHEMAS, SAMPLES } from './check-samples';
 import { licenceTokenDocSchema3da5dda5 } from './fixtures/licence-token-doc-3da5dda5';
 import {
+  BLOCK_REASONS,
   base64UrlLength,
+  RECEIPT_TOKEN,
   codeLicenceSchema,
   householdSeatRequestSchema,
   LICENCE_DEV_SEED_LABEL,
@@ -172,6 +174,28 @@ describe('the token', () => {
     expect(licenceTokenDocSchema.parse({ ...doc, state: 'licensed', licence: { kind: 'home' } })).not.toHaveProperty('blocked');
   });
 
+  it('keeps a block’s `why` on a locked token, one of the terms’ reasons only (legal Task 13); a token without it reads as before', () => {
+    const doc = JSON.parse(blockedDoc) as Record<string, unknown>;
+    for (const why of BLOCK_REASONS) expect(licenceTokenDocSchema.parse({ ...doc, why })).toMatchObject({ state: 'locked', blocked: true, why });
+    expect(licenceTokenDocSchema.parse(doc)).not.toHaveProperty('why');
+    for (const why of ['business', 'Order', '', 1]) expect(licenceTokenDocSchema.safeParse({ ...doc, why }).success, String(why)).toBe(false);
+    expect(BLOCK_REASONS).toEqual(['order', 'notice', 'security', 'misuse']);
+    // A build from before it drops it, and locks as blocked (the frozen copy keeps neither).
+    expect(licenceTokenDocSchema3da5dda5.parse({ ...doc, why: 'notice' })).not.toHaveProperty('why');
+  });
+
+  it('keeps a warning (`warn`: a reason and a date) in any state (terms 20.3, legal Task 13); a build from before drops it', () => {
+    const doc = JSON.parse(blockedDoc) as Record<string, unknown>;
+    const { blocked: _blocked, why: _why, ...plain } = doc;
+    const warn = { why: 'misuse', until: 1_900_000_000_000 };
+    for (const state of [{ state: 'locked' }, { state: 'exempt' }, { state: 'licensed', licence: { kind: 'one' } }, { state: 'trial', trialEnds: 1_900_000_000_000 }]) {
+      expect(licenceTokenDocSchema.parse({ ...plain, ...state, warn }), state.state).toMatchObject({ ...state, warn });
+    }
+    expect(licenceTokenDocSchema.parse(plain)).not.toHaveProperty('warn');
+    for (const bad of [{ why: 'business', until: 1 }, { why: 'misuse' }, { until: 1 }, { why: 'misuse', until: -1 }]) expect(licenceTokenDocSchema.safeParse({ ...plain, warn: bad }).success, JSON.stringify(bad)).toBe(false);
+    expect(licenceTokenDocSchema3da5dda5.parse({ ...plain, warn })).not.toHaveProperty('warn');
+  });
+
   it('reads as plain `locked` on a build from before step 94c3a (a frozen copy of its schema): the TV locks', () => {
     const old = licenceTokenDocSchema3da5dda5.parse(JSON.parse(blockedDoc));
     expect(old).toStrictEqual({ v: 1, tvIdHash: 'x'.repeat(42) + 'w', seats: 0, serverNow: 1_000, expiresAt: 2_000, state: 'locked' });
@@ -209,6 +233,16 @@ describe('the token', () => {
       const sample = valid('licenceTokenDoc').find((s) => s.name === 'licence.token-' + kind)!.input;
       expect(licenceTokenDocSchema.parse(sample)).toMatchObject({ state: 'licensed', licence: { kind } });
     }
+  });
+
+  it('carries a licensed TV’s copy of the contract (`receipt`), of its shape only; another state drops it', () => {
+    const one = valid('licenceTokenDoc').find((s) => s.name === 'licence.token-one')!.input as Record<string, unknown>;
+    const signature = 'Ab_-'.repeat(10) + 'xyz';
+    for (const receipt of [`42.${signature}`, `o${'0123456789abcdef'.repeat(2)}.${signature}`]) expect(licenceTokenDocSchema.parse({ ...one, receipt })).toMatchObject({ receipt });
+    for (const receipt of ['', '42', `0.${signature}`, `42.${signature}=`, `o${'A'.repeat(32)}.${signature}`, `b${'0'.repeat(32)}.${signature}`, 42]) expect(licenceTokenDocSchema.safeParse({ ...one, receipt }).success, String(receipt)).toBe(false);
+    const trial = valid('licenceTokenDoc').find((s) => s.name === 'licence.token-trial')!.input as Record<string, unknown>;
+    expect(licenceTokenDocSchema.parse({ ...trial, receipt: `42.${signature}` })).not.toHaveProperty('receipt');
+    expect(RECEIPT_TOKEN.test(`42.${signature}`)).toBe(true);
   });
 
   it('carries what the TV’s code holds (`codeLicence`, decision 20) on every state, or none', () => {

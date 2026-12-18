@@ -1,10 +1,13 @@
+import { LEGAL_CONTACT } from '@lablo/protocol/legal-common';
+import type { RefundLine, WarrantyLine } from '@lablo/protocol/refunds';
+import { refundLine, warrantyLine } from '@lablo/protocol/refunds';
 import type { ComponentChildren } from 'preact';
 import type { StoreProduct, StoreShelf } from '@lablo/platform-api';
 import type { EditorBinding, FieldEditing, Focus, FocusBinding, ItemBinding } from '@lablo/ui';
 import { Badge, Button, ListRow, Spinner, TextField, useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../../i18n';
 import { QrCode } from '../../pairing/PairPage';
-import type { BuyAction, BuyNotice, BuyPhase, BuyScreen } from './buy';
+import type { BuyAction, BuyChoice, BuyNotice, BuyPhase, BuyScreen } from './buy';
 import { buyActions } from './buy';
 import { elsewhereText } from './LicencePage';
 import type { PhoneAction, PhoneCode, PhonePhase, PhoneScreen } from './phone';
@@ -35,28 +38,60 @@ const BUY_BUTTONS: Readonly<Record<BuyAction, readonly [MessageKey, string, 'pri
   retry: ['loading.retry', 'licence-buy-retry', 'primary'],
   again: ['licence.checkAgain', 'licence-buy-again', 'primary'],
   close: ['action.close', 'licence-buy-close', undefined],
+  // The box's (Task 10): the pay button's words name the price (`payWords`).
+  pay: ['licence.agreePhone', 'licence-buy-pay', 'primary'],
+  back: ['action.cancel', 'licence-buy-back', undefined],
+};
+
+/** The box's button (Task 10): "I agree and pay {price}", on the phone, or Samsung's prices to see. */
+function payWords(t: Translate, chosen: BuyChoice | null): string {
+  if (chosen === 'terms') return t('licence.agreeSee');
+  return chosen === null || chosen === 'phone' ? t('licence.agreePhone') : t('licence.agreePay', { price: chosen.price });
+}
+
+/** What a buyer is paid back, by the buyer's country (the website's words: test/buy-words.test.ts). */
+const REFUNDS: Readonly<Record<RefundLine, MessageKey>> = {
+  EG: 'licence.refundEgypt',
+  QA: 'licence.refundQatar',
+  SA: 'licence.refundSaudiArabia',
+  none: 'licence.refundNone',
+  unknown: 'licence.refundUnknown',
+};
+
+/** The warranty the law gives where the buyer is, told in the box (`warrantyLine`). */
+const WARRANTIES: Readonly<Record<WarrantyLine, MessageKey>> = {
+  SA: 'licence.boxWarrantySA',
 };
 
 const BUY_NOTICES: Readonly<Record<BuyNotice, MessageKey>> = {
   failed: 'licence.buyFailed',
   // A create refused (step 96k1, T10): "You haven't paid anything", then the cause.
   full: 'licence.buyFull',
+  replaced: 'licence.replaced',
   elsewhere: 'licence.buyElsewhere',
   changed: 'licence.upgradeChanged',
+  // The payment start didn't get its yes: nothing was paid.
+  'no-answer': 'licence.buyNoAnswer',
+  'not-offered': 'licence.buyNotOffered',
+  // The server wants newer terms than this app showed (Task 10).
+  agree: 'licence.buyAgree',
+  // The box for Samsung's prices was left (Task 10): no prices until the terms are agreed.
+  terms: 'licence.buyTerms',
 };
 
 /**
  * The line under the refund: loading, nothing for sale, buying, or not confirmed; the store's own
  * screens open, the payment being confirmed, or not come yet (step 75a2). `null`: the offers.
  */
-function buyLine(t: Translate, phase: BuyPhase, shelf: StoreShelf | null): string | null {
+function buyLine(t: Translate, phase: BuyPhase, shelf: StoreShelf | null, notice: BuyNotice | null): string | null {
   if (phase === 'loading') return t('licence.buyLoading');
   if (phase === 'buying') return t('licence.buying');
   if (phase === 'paying') return t('licence.paying');
   if (phase === 'confirming') return t('licence.confirming');
   if (phase === 'late') return t('licence.late');
   if (phase === 'unconfirmed') return t('licence.buyUnconfirmed');
-  return shelf === null ? t('licence.buyNone') : null;
+  // (No shelf for the terms, in their box or after it: the box or the notice says why, not "doesn't sell Lablo here".)
+  return phase === 'ready' && shelf === null && notice !== 'terms' && notice !== 'agree' ? t('licence.buyNone') : null;
 }
 
 /** A spinner under the line while something runs. */
@@ -68,10 +103,12 @@ export function BuyScreenView({
   phase,
   shelf,
   notice,
+  country = null,
   english = false,
   web = false,
   elsewhere = null,
   oneOwned = false,
+  chosen = null,
   row,
   button,
 }: {
@@ -79,10 +116,14 @@ export function BuyScreenView({
   phase: BuyPhase;
   shelf: StoreShelf | null;
   notice: BuyNotice | null;
+  /** The country the refund's line is for (`BuyScreen.country`; `null`: not known). */
+  country?: string | null;
   /** That the Lablo code's Ones cover other TVs (step 90b3: `elsewhereText`), or null. */
   elsewhere?: string | null;
   /** The store account holds a One for the household already, so the shelf has none (step 90b3b). */
   oneOwned?: boolean;
+  /** What the box is open for (`BuyScreen.chosen`, Task 10). */
+  chosen?: BuyChoice | null;
   /** The store's own screens are in English only (Paymentwall's, step 75a2): said in Arabic. */
   english?: boolean;
   /** "Buy on your phone" is offered (step 78w4b2a). */
@@ -91,9 +132,12 @@ export function BuyScreenView({
   button: (index: number) => ItemBinding;
 }) {
   const { t } = i18n;
-  const line = buyLine(t, phase, shelf);
+  const line = buyLine(t, phase, shelf, notice);
   const offers = phase === 'ready' && shelf !== null ? shelf.offers : [];
   const busy = BUSY.indexOf(phase) >= 0;
+  const box = phase === 'agree';
+  // (In the box only, before its button.)
+  const warranty = box ? warrantyLine(country, Date.now()) : null;
   return (
     <div class="licence__page" data-testid="licence-buy" data-phase={phase} data-notice={notice ?? ''} data-count={offers.length}>
       <header class="licence__header">
@@ -102,12 +146,28 @@ export function BuyScreenView({
         </h1>
       </header>
       <div class="licence__body">
-        {elsewhere !== null && (
+        {/* The box beside the pay button (Task 10): what the button below agrees to, then the promise and the refund as on the offers. */}
+        {box && (
+          <h2 class="licence__heading" data-testid="licence-buy-box">
+            {t('licence.boxTitle')}
+          </h2>
+        )}
+        {box && chosen !== 'terms' && (
+          <p class="licence__p" data-testid="licence-buy-choice">
+            {chosen === null || chosen === 'phone' ? t('licence.phone') : t(PRODUCTS[chosen.product][0]) + (i18n.locale.language === 'ar' ? '، ' : ', ') + chosen.price}
+          </p>
+        )}
+        {box && (
+          <p class="licence__p" data-testid="licence-buy-licence">
+            {t('licence.boxLicence')}
+          </p>
+        )}
+        {!box && elsewhere !== null && (
           <p class="licence__p" data-testid="licence-buy-elsewhere">
             {elsewhere}
           </p>
         )}
-        {oneOwned && (
+        {!box && oneOwned && (
           <p class="licence__p" data-testid="licence-buy-owned">
             {t('licence.oneOwned')}
           </p>
@@ -115,6 +175,24 @@ export function BuyScreenView({
         <p class="licence__p" data-testid="licence-buy-promise">
           {t('licence.buyPromise')}
         </p>
+        {box && (
+          <p class="licence__p" data-testid="licence-buy-tax">
+            {t('licence.boxTax')}
+          </p>
+        )}
+        <p class="licence__p" data-testid="licence-buy-refund">
+          {t(REFUNDS[refundLine(country, Date.now())])}
+        </p>
+        {warranty !== null && (
+          <p class="licence__p" data-testid="licence-buy-warranty">
+            {t(WARRANTIES[warranty])}
+          </p>
+        )}
+        {box && (
+          <p class="licence__p" data-testid="licence-buy-terms">
+            {t(chosen === 'terms' ? 'licence.boxTermsSee' : 'licence.boxTerms')}
+          </p>
+        )}
         {line !== null && (
           <p class={phase === 'unconfirmed' ? 'licence__p licence__check licence__check--warn' : 'licence__p'} role="status" data-testid="licence-buy-line">
             {line}
@@ -162,7 +240,7 @@ export function BuyScreenView({
       <div class="licence__buttons">
         {buyActions(phase, web, notice).map((action, i) => {
           const [words, testId, variant] = BUY_BUTTONS[action];
-          return <Button key={action} label={t(words)} variant={variant} {...button(i)} testId={testId} />;
+          return <Button key={action} label={action === 'pay' ? payWords(t, chosen) : t(words)} variant={variant} {...button(i)} testId={testId} />;
         })}
       </div>
     </div>
@@ -180,6 +258,7 @@ export function voucherProblemText(t: Translate, problem: VoucherProblem | null)
 const VOUCHER_NOTICES: Readonly<Record<VoucherNotice, MessageKey>> = {
   unknown: 'licence.voucherUnknown',
   used: 'licence.voucherUsed',
+  stopped: 'licence.voucherStopped',
   country: 'licence.voucherCountry',
   expired: 'licence.voucherExpired',
   blocked: 'licence.blocked',
@@ -246,7 +325,7 @@ export function VoucherScreenView({
         </div>
         {notice !== null && (
           <p class="licence__p licence__check licence__check--warn" role="alert" data-testid="licence-voucher-notice" data-notice={notice}>
-            {t(VOUCHER_NOTICES[notice])}
+            {t(VOUCHER_NOTICES[notice], { email: LEGAL_CONTACT })}
           </p>
         )}
       </div>
@@ -286,7 +365,7 @@ export function BuyScreenOn({ buy, i18n, binding, focus }: { buy: BuyScreen; i18
     i18n,
     focus,
     'licence-buy-screen',
-    <BuyScreenView i18n={i18n} phase={buy.phase.value} shelf={buy.shelf.value} notice={buy.notice.value} english={buy.english} web={buy.web.value} elsewhere={elsewhereText(i18n, buy.view.value)} oneOwned={buy.oneOwned.value} row={(i) => rows.item(i)} button={(i) => buttons.item(i)} />,
+    <BuyScreenView i18n={i18n} phase={buy.phase.value} shelf={buy.shelf.value} notice={buy.notice.value} country={buy.country.value} english={buy.english} web={buy.web.value} elsewhere={elsewhereText(i18n, buy.view.value)} oneOwned={buy.oneOwned.value} chosen={buy.chosen.value} row={(i) => rows.item(i)} button={(i) => buttons.item(i)} />,
   );
 }
 

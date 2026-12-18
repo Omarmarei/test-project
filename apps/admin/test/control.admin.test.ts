@@ -1,6 +1,6 @@
 import type * as WebAdmin from '@lablo/web/admin';
 import type { MainDb, TvGroup } from '@lablo/web/admin';
-import { activeTvGroups, bundledConfig, createMainDb, panelLiveConfig, releaseConfig, releaseHistory, tvsBelow, tvsMatching } from '@lablo/web/admin';
+import { activeTvGroups, activeTvsByCountry, bundledConfig, createMainDb, panelLiveConfig, releaseConfig, releaseHistory, tvsBelow, tvsMatching } from '@lablo/web/admin';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
@@ -146,10 +146,10 @@ beforeEach(async () => {
   await owner.trial.createMany({
     data: [
       trial(TVS[0]!, 'webos', '9.8.7', 'AQ', ago(1)),
-      // Exactly 14 days ago: still active.
-      trial(TVS[1]!, 'webos', '9.8.7', 'AQ', ago(14)),
-      // 15 days ago: no longer active.
-      trial(TVS[2]!, 'webos', '9.8.7', 'AQ', ago(15)),
+      // Exactly 35 days ago: still active.
+      trial(TVS[1]!, 'webos', '9.8.7', 'AQ', ago(35)),
+      // 36 days ago: no longer active.
+      trial(TVS[2]!, 'webos', '9.8.7', 'AQ', ago(36)),
       trial(TVS[3]!, 'tizen', '9.8.6', 'AQ', ago(2)),
       // Never sent its version.
       trial(TVS[4]!, 'tizen', null, 'AQ', ago(2)),
@@ -170,6 +170,15 @@ describe('the impact preview', () => {
       { platform: 'tizen', version: '9.8.7', country: null, tvs: 1 },
       { platform: 'webos', version: '9.8.7', country: 'AQ', tvs: 2 },
     ]);
+  });
+
+  it('counts the active TVs by country: their store’s, else the one they connect from', async () => {
+    const counted = async (): Promise<Map<string | null, number>> => new Map((await activeTvsByCountry(reader, START)).map(({ country, tvs }) => [country, tvs]));
+    const before = await counted();
+    expect(before.get('AQ')).toBe(4);
+    await owner.trial.update({ where: { tvIdHash: TVS[0]! }, data: { storeCountry: 'BV' } });
+    const after = await counted();
+    expect([after.get('AQ'), after.get('BV'), after.get(null)]).toStrictEqual([3, 1, before.get(null)]);
   });
 
   it('counts about how many TVs a rule takes in, and how many a forced update asks', async () => {

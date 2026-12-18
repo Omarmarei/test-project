@@ -85,6 +85,8 @@ export { MAX_SEARCHES, searchesOf, withSearch } from './searches';
 // and config-constants.ts import no schema, so main gets none of the config worker's code.
 export type { ConfigPlatform, ConfigPolicy, PolicyMessage, PolicyRule } from './config-policy';
 export { KILL_STRENGTH, neverOnlinePolicy, noPolicy, policyStops } from './config-policy';
+// Where the config says Lablo is offered: main asks it of the TV's store country.
+export { offeredIn } from '@lablo/protocol/rules';
 export { CONFIG_REFRESH_MS, CONFIG_RETRY_MS, MAX_NOTICES, isRuleId } from './config-constants';
 export type { ConfigEvents, ConfigFailure, ConfigResult, ConfigRunRequest, ConfigStatus } from './config-service';
 
@@ -199,7 +201,7 @@ export type BackupHandlers = ReturnType<typeof backupHandlers>;
 export type BackupClient = RpcClient<BackupHandlers, BackupEvents>;
 
 // Telemetry (RELAY step 33b1): the request and the answer.
-export type { DiagParts, DiagSendRequest, DiagSendResult, TelemetrySendRequest, TelemetrySendResult } from './telemetry-service';
+export type { DiagParts, DiagSendRequest, DiagSendResult, TelemetryEraseResult, TelemetrySendRequest, TelemetrySendResult } from './telemetry-service';
 
 /** The telemetry worker's RPC methods (telemetry.worker.ts, RELAY step 33b1). */
 export type TelemetryHandlers = ReturnType<typeof telemetryHandlers>;
@@ -251,7 +253,12 @@ export function createBackupClient(port: RpcPort & { onerror?: ((event: ErrorEve
 
 // The licence (RELAY step 72a): the run's request and its answer, which main reads as a small state.
 export type {
+  LicenceAgreed,
+  LicenceDataRequest,
+  LicenceDataResult,
+  LicenceEraseResult,
   LicenceFailure,
+  LicenceHeldCount,
   LicenceLinkFailure,
   LicenceLinkProgress,
   LicenceLinkRequest,
@@ -269,7 +276,7 @@ export type {
   LicenceSeatsResult,
   LicenceTokenSource,
 } from './licence-service';
-export type { LicenceHeld, LicenceLockReason, LicenceStatus, LicenceViewState } from './licence-state';
+export type { LicenceHeld, LicenceLockReason, LicenceStatus, LicenceViewState, ServerReach } from './licence-state';
 export type { PolicyLicence } from './config-policy';
 
 /** The licence worker's RPC methods (licence.worker.ts, RELAY step 72a). */
@@ -327,13 +334,16 @@ export function createHelperListenerClient(port: RpcPort & { onerror?: ((event: 
   return createRelayClient(port) as unknown as HelperListenerClient;
 }
 
-// The extras worker (RELAY steps 62b and 68c): the scan's request and its answer.
-export type { GuideScanFound, GuideScanRequest, GuideScanResult, TextScan } from './extras-service';
+// The extras worker (RELAY steps 62b and 68c): the scan's request and its answer, and an answer given at this TV.
+export type { GuideScanFound, GuideScanRequest, GuideScanResult, TextScan, TvAnswerRequest } from './extras-service';
+export type { TvAnswers } from './tv-answers';
+export type { TvTexts } from './tv-answers-store';
+export { answeredYes, readTvAnswers, saidYes } from './tv-answers';
 
 /** The extras worker's RPC methods (extras.worker.ts, RELAY step 62b). */
 export type ExtrasHandlers = ReturnType<ExtrasService['handlers']>;
 
-/** Calls the extras worker: `scan`, `setBusy`. */
+/** Calls the extras worker: `scan`, `setBusy`, `answerTv`. */
 export type ExtrasClient = RpcClient<ExtrasHandlers>;
 
 /**

@@ -14,11 +14,22 @@ export type ApiError =
   | 'not_found'
   | 'conflict'
   | 'other_country'
+  /** Lablo isn't offered in the buyer's or the TV's country (the config's `offer`): a 403. */
+  | 'not_offered'
+  /** A payment without the terms now published: the page or the TV shows the box beside the pay button again. A 403. */
+  | 'agree_first'
   /** The admin panel blocked the TV or froze the household (RELAY step 94c3a): a 403 with no more detail. */
   | 'blocked'
   /** A page of another site asked a route of our own pages (step 98d1): a 403. */
   | 'other_site'
   | 'expired'
+  /** The household's licences moved to another one: its code was replaced (a 410). */
+  | 'replaced'
+  /** A refund asked for where the purchase's country gives none for a change of mind, or after its days (a 409). */
+  | 'none_here'
+  | 'too_late'
+  /** A code the admin panel closed, or one of a closed batch (terms 9.3): a 409, which an older app reads as used up. */
+  | 'stopped'
   | 'rate_limited'
   | 'unavailable';
 

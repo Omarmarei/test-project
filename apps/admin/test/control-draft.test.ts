@@ -133,6 +133,9 @@ describe('the forms’ edits', () => {
   });
 
   it('set the grace within the schema’s days, and refuse licence forms without a licence policy', () => {
+    expect(edit(draft(), { kind: 'offer', countries: ['EG', 'US'] }).offer).toStrictEqual({ countries: ['EG', 'US'] });
+    expect(edit({ ...draft(), offer: { countries: ['SA'] } }, { kind: 'offer', countries: ['EG', 'US'] }).offer).toStrictEqual({ countries: ['EG', 'US'] });
+    for (const countries of [[], ['us'], ['US', 'US'], ['*']]) expect(refusal(draft(), { kind: 'offer', countries }), countries.join()).toBe('bad-value');
     expect(edit(draft(), { kind: 'grace', days: 14 }).licence?.graceDays).toBe(14);
     expect(refusal(draft(), { kind: 'grace', days: 91 })).toBe('bad-value');
     const { licence: _licence, ...bare } = draft();

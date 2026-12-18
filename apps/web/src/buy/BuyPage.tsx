@@ -24,6 +24,7 @@
  * says the codes work only on TVs there, and another under "It's a gift" says so for a gift.
  */
 import type { LicenceProduct } from '@lablo/protocol';
+import type { RefundLine, WarrantyLine } from '@lablo/protocol/refunds';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BuyApi } from '../phone/api';
@@ -42,6 +43,7 @@ import type { KeptOrder, StorageOf } from './keep';
 import { forgetOrder, keepOrder, keptOrder, purgeKept } from './keep';
 import type { BuyOffer } from './order';
 import { isHouseholdId, isOrderId } from './order';
+import { REFUND_KEYS, WARRANTY_KEYS } from './refund-keys';
 import '../ui/page.css';
 import './buy.css';
 
@@ -53,12 +55,18 @@ export interface BuyPageProps {
   readonly order: string | null;
   /** `?h=` as given (a TV's QR, step 78w4a: its household), or null. */
   readonly household?: string | null;
+  /** The server knows no country for that household (or no such household): no price to show, so the page asks for a new QR. */
+  readonly nowhere?: boolean;
   /** `?paid=1` (Paymentwall's success URL for a TV's QR). */
   readonly paid?: boolean;
   /** Whether the server can mail (step 87b2, `mailOffered`): the address box and "Lost your code?" show only then. */
   readonly mail?: boolean;
   /** The name of the country a code bought here is locked to (step 90e), in the page's language; null or absent: none. */
   readonly locked?: string | null;
+  /** The refund line of the country the prices are for; absent: the country isn't known. */
+  readonly refund?: RefundLine;
+  /** The warranty line of that country, when its law gives one (`warrantyLine`); absent or null: none. */
+  readonly warranty?: WarrantyLine | null;
   /** Support's address, for a lost code. */
   readonly contact: string;
   /** The site's footer with the legal pages' links, drawn by the server (step 89e): the legal text stays out of the page's script. */
@@ -75,12 +83,12 @@ const LINE: Readonly<Record<LicenceProduct, MessageKey>> = { one: 'buy.oneLine',
 const localStore: StorageOf = () => window.localStorage;
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function BuyPage({ lang, model, order: givenOrder, household = null, paid = false, mail = false, locked = null, contact, footer, notice = null, api: givenApi }: BuyPageProps): ReactNode {
+export function BuyPage({ lang, model, order: givenOrder, household = null, nowhere = false, paid = false, mail = false, locked = null, refund = 'unknown', warranty = null, contact, footer, notice = null, api: givenApi }: BuyPageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createBuyApi(), [givenApi]);
   // A TV's QR (step 78w4a) wins over an order: no code, no poll.
   const tv = household !== null && isHouseholdId(household) ? household : null;
   const order = household === null ? givenOrder : null;
-  const [view, setView] = useState<BuyView>(() => firstView(order, household, paid));
+  const [view, setView] = useState<BuyView>(() => firstView(order, household, paid, nowhere));
   const [canCopy, setCanCopy] = useState(false);
   const [copied, setCopied] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
@@ -181,7 +189,9 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
         return tv === null || model.kind === 'unavailable' ? 'buy.title' : 'buy.tvTitle';
       case 'leaving':
       case 'limited':
+      case 'dayLimit':
       case 'failed':
+      case 'agree':
       case 'confirming':
       case 'late':
         return 'buy.title';
@@ -313,10 +323,25 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
                 {t('buy.tvBody')}
               </p>
             )}
-            {/* Q4's promise beside the prices, as the TV's Buy screen (step 90b4); it holds the refund's days. */}
-            <p className="site-page__p" data-testid="buy-promise">
-              {t('buy.promise')}
-            </p>
+            {/* What each button below agrees to: it stands over them, on the same screen as the prices. */}
+            <section className="site-page__card buy__box" aria-labelledby="buy-box-title" data-testid="buy-box">
+              <h2 className="buy__name" id="buy-box-title">
+                {t('buy.boxTitle')}
+              </h2>
+              <ul className="buy__facts" role="list">
+                <li data-testid="buy-licence">{t('buy.boxLicence')}</li>
+                <li data-testid="buy-promise">{t('buy.promise')}</li>
+                <li data-testid="buy-tax">{t('buy.boxTax')}</li>
+                <li data-testid="buy-refund">{t(REFUND_KEYS[refund])}</li>
+                {warranty === null ? null : <li data-testid="buy-warranty">{t(WARRANTY_KEYS[warranty])}</li>}
+              </ul>
+              <p className="site-page__p" data-testid="buy-box-terms">
+                {t('buy.boxTerms')}{' '}
+                <a href={`/terms?lang=${lang}`} target="_blank" rel="noreferrer" data-testid="buy-terms-link">
+                  {t('buy.boxRead')}
+                </a>
+              </p>
+            </section>
             {lockedTo === null ? null : (
               <p className="site-page__p site-page__strong" data-testid="buy-locked">
                 {t('buy.locked', { country: lockedTo })}
@@ -372,12 +397,22 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
             {again('buy.tryAgain', () => setView({ kind: 'offers' }), 'buy-retry')}
           </>
         );
+      case 'agree':
+        return (
+          <>
+            <p className="site-page__p" role="alert" data-testid="buy-agree">
+              {t('buy.agree')}
+            </p>
+            {again('buy.reload', () => window.location.reload(), 'buy-reload')}
+          </>
+        );
       case 'limited':
+      case 'dayLimit':
       case 'failed':
         return (
           <>
             <p className="site-page__p" role="alert">
-              {t(view.kind === 'limited' ? 'buy.limited' : 'buy.failed')}
+              {t(view.kind === 'limited' ? 'buy.limited' : view.kind === 'dayLimit' ? 'buy.dayLimit' : 'buy.failed')}
             </p>
             {again('buy.tryAgain', () => setView({ kind: 'offers' }), 'buy-retry')}
           </>

@@ -1,9 +1,15 @@
+import { REFUND_RULES } from '@lablo/protocol/refunds';
 import { describe, expect, it } from 'vitest';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { EN } from '../apps/tv/src/i18n/en';
 import { EN_LICENCE } from '../apps/tv/src/i18n/en-licence';
 import { ES } from '../apps/tv/src/i18n/es';
 import { FR } from '../apps/tv/src/i18n/fr';
+import { arabicHelp } from '../apps/tv/src/i18n/help-ar';
+import { englishHelp } from '../apps/tv/src/i18n/help-en';
+import { spanishHelp } from '../apps/tv/src/i18n/help-es';
+import { frenchHelp } from '../apps/tv/src/i18n/help-fr';
+import { helpNamesBy } from '../apps/tv/src/settings/help-text';
 import type { MessageKey as WebKey } from '../apps/web/src/phone/catalog';
 import { t } from '../apps/web/src/phone/catalog';
 import type { Lang } from '../apps/web/src/phone/lang';
@@ -21,6 +27,12 @@ const TV: Readonly<Record<Lang, Readonly<Record<string, string>>>> = { en: { ...
 /** Each website key and the TV's key it repeats. */
 const SAME: readonly (readonly [WebKey, string])[] = [
   ['buy.promise', 'licence.buyPromise'],
+  ['buy.refundEgypt', 'licence.refundEgypt'],
+  ['buy.refundQatar', 'licence.refundQatar'],
+  ['buy.refundSaudiArabia', 'licence.refundSaudiArabia'],
+  ['buy.refundNone', 'licence.refundNone'],
+  ['buy.refundUnknown', 'licence.refundUnknown'],
+  ['buy.boxWarrantySA', 'licence.boxWarrantySA'],
   ['buy.one', 'licence.one'],
   ['buy.home', 'licence.home'],
   ['buy.homeLine', 'licence.buyHomeLine'],
@@ -38,9 +50,29 @@ describe('the website’s offers in the TV’s words (step 90b4)', () => {
     }
   });
 
+  it.each(['en', 'ar', 'fr', 'es'] as const)('in %s: each country’s refund line holds its rule’s numbers, and no other line has one', (lang) => {
+    const numbers = (key: WebKey): number[] => (t(lang, key).match(/\d+/g) ?? []).map(Number);
+    const { EG, QA, SA } = REFUND_RULES;
+    expect(numbers('buy.refundEgypt')).toEqual([EG.days, EG.moneyDays]);
+    expect(numbers('buy.refundQatar')).toEqual([QA.days]);
+    expect(numbers('buy.refundSaudiArabia')).toEqual([SA.days, SA.moneyDays]);
+    for (const key of ['buy.refundNone', 'buy.refundUnknown'] as const) expect(numbers(key), key).toEqual([]);
+    // Saudi Arabia's warranty (the terms' Saudi Arabia 7): at least a year (in Arabic the word, "سنة").
+    if (lang === 'ar') expect([numbers('buy.boxWarrantySA'), t(lang, 'buy.boxWarrantySA').includes('سنة على الأقل')]).toEqual([[], true]);
+    else expect(numbers('buy.boxWarrantySA')).toEqual([1]);
+  });
+
+  it.each(['en', 'ar', 'fr', 'es'] as const)('in %s: the Help names each country’s days, and the Licence page’s button', (lang) => {
+    const help = { en: englishHelp, ar: arabicHelp, fr: frenchHelp, es: spanishHelp }[lang](helpNamesBy((_, name) => name)).licence.blocks.map((block) => ('text' in block ? block.text : ''));
+    const line = help.filter((text) => text.includes(TV[lang]['licence.refund']!.replace(/'/g, '’')));
+    expect(line).toHaveLength(1);
+    const { EG, QA, SA } = REFUND_RULES;
+    expect((line[0]!.match(/\d+/g) ?? []).map(Number)).toEqual([EG.days, QA.days, SA.days, +SA.from.slice(8), +SA.from.slice(0, 4)]);
+  });
+
   it('keeps the One’s line the website’s own: a code covers the TV it is typed on, not "this TV"', () => {
     for (const lang of ['en', 'ar', 'fr', 'es'] as const) expect(t(lang, 'buy.oneLine'), lang).not.toBe(TV[lang]['licence.buyOneLine']);
-    expect(t('en', 'buy.oneLine')).toBe('One TV: the one you type the code on.');
-    expect(t('en', 'buy.tvOneLine')).toBe('This TV: the one that showed this QR code.');
+    expect(t('en', 'buy.oneLine')).toBe('One TV: the one you type the code on. You can move it to another later.');
+    expect(t('en', 'buy.tvOneLine')).toBe('This TV: the one that showed this QR code. You can move it to another later.');
   });
 });

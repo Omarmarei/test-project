@@ -4,7 +4,7 @@ Paste into the store's test-information field at submission. The values in angle
 
 ---
 
-**About this app.** Lablo is a player for the user's own IPTV playlist. It ships with no content. To test it you add a playlist; a permanent test account is provided below. The test content is ffmpeg test patterns and the Blender open movies (Big Buck Bunny, Sintel, Tears of Steel, Cosmos Laundromat), credited in the app's About page.
+**About this app.** Lablo is a player for the user's own IPTV playlist. It ships with no content. To test it you add a playlist; a permanent test account is provided below. The test content is ffmpeg test patterns and the Blender open movies (Big Buck Bunny, Sintel, Tears of Steel, Cosmos Laundromat), credited by the test server at `/attribution`.
 
 **Test account (Xtream login)**
 - Server: `<test server address>`
@@ -13,7 +13,7 @@ Paste into the store's test-information field at submission. The values in angle
 - The account never expires and allows unlimited device activations and 4 simultaneous streams.
 
 **How to add it**
-1. First launch: choose a language (English, Arabic, French or Spanish), press "I understand" on the notice, then "Allow" on the question about the TV's ID ("Not now" works too, but where Lablo needs a licence the TV then has no trial: see "Licence" below).
+1. First launch: choose a language (English, Arabic, French or Spanish), then the terms of use in ten points: press Right (Left in Arabic) to "I agree" and OK ("Read everything" below it opens the whole text). Then "New here". Where Lablo needs a licence, one question comes next, "Start your 6-week free trial?": **press "Start the trial"**. ("Not now (no free trial)" works too, but the TV is then locked from the start: see "Licence" below.) On "Your choices" both switches are off: press Continue, or turn the backup on first if you want to see it in Settings.
 2. Choose "Add a source" › "Type it on the TV" (or scan the QR code and use a phone).
 3. Pick Xtream, enter the server, user and password above, then Done. Wait for the library to load (about 10 seconds).
 4. The app opens on Live TV.
@@ -38,12 +38,12 @@ Paste into the store's test-information field at submission. The values in angle
 
 **Special accounts for edge cases (optional).** `<expired account>` shows the expired-account message; `<maxed account>` shows the "too many connections" message.
 
-**Licence** (step 85b; only for a build and country where Lablo needs a licence: leave this part out where the signed config keeps the lock off). Lablo is a paid app. Every TV gets the whole app for 6 weeks from its install, with the days left on screen, then it locks until a licence is bought: One for that TV or Home for up to 5 TVs, each paid once. Settings, Check the connection, Help and the backup stay open while it is locked. Two voucher codes let you see both states, each good for 5 TVs:
+**Licence** (step 85b; only for a build and country where Lablo needs a licence: leave this part out where the signed config keeps the lock off). Lablo is a paid app. Each TV can have the whole app for 6 weeks, once, after a yes to the trial's question at setup, with the days left on screen. Then it locks until a licence is bought: One for that TV or Home for up to 5 TVs, each paid once. Settings, Check the connection, Help and the backup stay open while it is locked. Two voucher codes let you see both states, each good for 5 TVs:
 1. **The lock:** Settings › Licence › "Buy a licence" › "I have a voucher", type `<lock voucher>`, then Redeem. The trial ends at once: the page says Lablo is locked, and Settings stays open. Press Back out of Settings: the lock card shows.
 2. **The full app:** on the lock card, choose "Buy" › "I have a voucher", type `<home voucher>`, then Redeem: "Thank you. Your licence is on." Everything opens again.
 3. **A purchase (Samsung only):** sign in to the TV with the sandbox test buyer `<test buyer account>` (password `<test buyer password>`), then Settings › Licence › "Buy a licence", pick Home or One and pay with `<test card>`. Nothing renews by itself.
 
-Use the lock voucher first: a TV that has a licence stays open. If you chose "Not now" at the first launch, the TV is locked from the start: the Home voucher opens it.
+Use the lock voucher first: a TV that has a licence stays open. If you chose "Not now (no free trial)" at the first launch, the TV is locked from the start: the Home voucher opens it.
 
 **Contact.** info@lablo.net
 

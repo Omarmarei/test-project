@@ -38,16 +38,17 @@ const ar = appI18n('ar-SA');
 const focused: ItemBinding = { state: 'focused', onHover: () => undefined, onPress: () => undefined };
 const idle: ItemBinding = { state: 'idle', onHover: () => undefined, onPress: () => undefined };
 
-const ON_HINT = 'Anonymous: never your links, logins or channel names';
+const ON_HINT = 'Under a random number, never your links, logins or channel names';
 const OFF_HINT = 'Nothing is sent while they are off';
 const FAILED = "Couldn't change it. Try again.";
 
-function fakeSwitch(value: boolean | null, failed = false, busy = false): TelemetrySwitch {
+function fakeSwitch(value: boolean | null, failed = false, busy = false, notOffered = false): TelemetrySwitch {
   return {
     value: signal(value),
     busy: signal(busy),
     failed: signal(failed),
     pending: signal(0),
+    notOffered: signal(notOffered),
     read: () => undefined,
     press: () => undefined,
     dispose: () => undefined,
@@ -67,8 +68,15 @@ describe('the usage reports’ row’s words (RELAY step 33b3)', () => {
     expect(telemetryText(en.t, true, true)).toEqual({ value: 'On', hint: FAILED });
     expect(telemetryText(en.t, false, true)).toEqual({ value: 'Off', hint: FAILED });
     expect(telemetryText(en.t, null, true)).toEqual({ value: '', hint: FAILED });
+    // Where Lablo isn't offered: why nothing goes out, while they are on.
+    const why = "Lablo isn't offered in this TV's country yet, so nothing is sent.";
+    expect(telemetryText(en.t, true, false, true)).toEqual({ value: 'On', hint: why });
+    expect(telemetryText(en.t, false, false, true)).toEqual({ value: 'Off', hint: OFF_HINT });
+    expect(telemetryText(en.t, true, true, true)).toEqual({ value: 'On', hint: FAILED });
+    expect(JSON.stringify(TelemetryRow({ i18n: en, item: idle, telemetry: fakeSwitch(true, false, false, true) }))).toContain(why);
+    expect(JSON.stringify(TelemetryRow({ i18n: en, item: idle, telemetry: fakeSwitch(true) }))).not.toContain(why);
     // In Arabic, the value agrees with the reports (feminine).
-    expect(telemetryText(ar.t, true, false)).toEqual({ value: 'مفعّلة', hint: 'مجهولة الهوية: لا تتضمن أبدًا روابطك أو بيانات دخولك أو أسماء قنواتك' });
+    expect(telemetryText(ar.t, true, false)).toEqual({ value: 'مفعّلة', hint: 'برقم عشوائي، ولا تتضمن أبدًا روابطك أو بيانات دخولك أو أسماء قنواتك' });
     expect(telemetryText(ar.t, false, false)).toEqual({ value: 'متوقفة', hint: 'لا يُرسل شيء ما دامت متوقفة' });
     expect(telemetryText(ar.t, false, true).hint).toBe('تعذّر تغييره. حاول مرة أخرى.');
   });
@@ -127,7 +135,7 @@ describe('the usage reports’ row as drawn (RELAY step 33b3)', () => {
     expect(textOf(walk(root).filter((v) => v.type === 'h1')[0])).toBe('Settings');
     const rows = walk(root).filter((v) => (v.props as Props)['role'] === 'menuitem');
     expect(rows.map((v) => (v.props as Props)['data-testid'])).toEqual(['settings-guides', 'settings-sources', 'settings-backup']);
-    expect(textOf(rows[2])).toBe('BackupAn encrypted copy of your sources and settings, and its code');
+    expect(textOf(rows[2])).toBe('BackupAn encrypted copy of your data in Lablo, and its code');
     const row = walk(root).filter((v) => v.type === TelemetryRow);
     expect(row).toHaveLength(1);
     expect(row[0]!.props as Props).toMatchObject({ i18n: en, item: focused, telemetry });

@@ -137,7 +137,7 @@ describe('"Allow this TV\'s ID" (step 96y)', () => {
     const drawn = AllowScreenView({ i18n: en, state: 'idle', button: () => idle });
     expect(byId(drawn, 'licence-allow-title')!.children).toBe("Allow Lablo to use this TV's ID?");
     expect(byId(drawn, 'licence-allow-body')!.children).toContain("if this TV hasn't had one");
-    expect(byId(drawn, 'licence-allow-id')!.children).toBe('The ID never leaves this TV.');
+    expect(byId(drawn, 'licence-allow-id')!.children).toBe("Lablo makes a number from the TV's ID and sends that number, not the ID.");
     expect(buttons(drawn)).toEqual(['licence-allow-yes', 'licence-allow-no']);
     expect(line('idle')).toBeUndefined();
     expect(line('allowing')).toMatchObject({ 'data-tone': 'info', children: ENGLISH['licence.allowing'] });
@@ -173,7 +173,7 @@ describe('where it is offered (step 96y)', () => {
     expect(setup({ view: view({ canAllow: undefined }) }).card.allow.value).toBe(false);
     const drawn = (reason: LicenceLockReason, allow: boolean) => LockCardView({ i18n: en, reason, check: 'idle', exit: false, allow, button: () => idle, exitButton: () => idle });
     expect(buttons(drawn('no-trial', true))).toEqual(['lock-buy', 'lock-allow', 'lock-have', 'lock-check', 'lock-settings']);
-    expect(byId(drawn('no-trial', true), 'licence-lock-allow')!.children).toBe("To start a free trial, choose Allow this TV's ID.");
+    expect(byId(drawn('no-trial', true), 'licence-lock-allow')!.children).toBe("To start a free trial, if this TV hasn't had one, choose Allow this TV's ID.");
     expect(byId(drawn('no-trial', false), 'licence-lock-allow')).toBeUndefined();
     // Past a pass ("Your free trial has ended"), the button without the line.
     expect(byId(drawn('over', true), 'licence-lock-allow')).toBeUndefined();

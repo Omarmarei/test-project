@@ -13,7 +13,7 @@ import { ES } from '../apps/tv/src/i18n/es';
 import { FR } from '../apps/tv/src/i18n/fr';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { LICENCE_CHECK_PATH, lockingLicence, webEveryTv } from '../tools/engines/src/licence-stand-in';
-import { phoneLinks } from '../tools/engines/src/pair-phone';
+import { phoneLinks, phoneSends } from '../tools/engines/src/pair-phone';
 import { REMINDER, expectAnswer, expectShown, pushAlert, shownAlert } from './alerts';
 import { setHidden } from './tv-clock';
 import type { ConfigServer } from './config-server';
@@ -27,6 +27,7 @@ import { chooseAll } from './search-steps';
 import { SETTINGS_FIRST, SETTINGS_ROWS, fromSettingsRow, openSettings, settingsRow, toSettingsRow, goSettingsRow } from './settings-rows';
 import type { Misfit } from './text-fit';
 import { misfits } from './text-fit';
+import { agreeAndPay, answerOnTv, answerShare } from './tv-answers';
 
 /**
  * RELAY step 58a: every screen's text inside its box, in English and Arabic (and French and Spanish since step 84f), at both text sizes
@@ -325,8 +326,8 @@ for (const { locale, tag } of [
       };
 
       await test.step('onboarding', async () => {
-        // The consent screen first (step 78x1b), with no trial at stake; the trial's words are in the test of a TV with none, below.
-        const onboarding = await toSourceTypes(remote, `locale=${locale}`, 'allow', size === 'normal' ? () => look('onboarding-consent') : undefined);
+        // "Your choices" first, with no trial at stake; the trial's question is in the test of a TV with none, below.
+        const onboarding = await toSourceTypes(remote, `locale=${locale}`, 'allow', size === 'normal' ? (screen) => look(`onboarding-${screen}`) : undefined);
         if (size === 'normal') {
           await look('onboarding-types');
           // The M3U form too (step 96f2: since the Xtream form lost them, the guide link and the
@@ -830,6 +831,8 @@ for (const { locale, tag } of [
         // (step 96h1, ux-pass T1): "Free trial: 7 days" in the accent colour, the last week's chip. The TV keeps the token,
         // and the check fails again from here ("Licence" below starts on a failed check).
         config.licence.next = { state: 'trial', trialEnds: Date.now() + 7 * 86_400_000 - 3_600_000 };
+        // (Setup had no config, so it asked about no trial; the question itself is in the walk below and in setup-questions.spec.ts.)
+        await answerOnTv(page, ['trialId'], true);
         await licensed();
         await expect(page.getByTestId('live-licence')).toHaveAttribute('data-urgent', 'true');
         await expect(page.getByTestId('live-licence')).toHaveAttribute('data-days', '7');
@@ -852,7 +855,7 @@ for (const { locale, tag } of [
           // "Send a report to support" sends one: nothing to see past its row.
           if (item === 'report') continue;
           if (item === 'licence') await licensed();
-          else await fresh(item === 'connection' ? `&api=${encodeURIComponent(config.origin)}` : '');
+          else await fresh(item === 'connection' || item === 'sources' ? `&api=${encodeURIComponent(config.origin)}` : '');
           if (item === 'connection') await expect.poll(() => page.evaluate(() => window.__LABLO_TEST__?.config()?.status ?? null)).toBe('fresh');
           // "Reminders" (step 68b2): one made in the guide first (the first channel's next programme), so the page has a row.
           if (item === 'reminders') {
@@ -884,6 +887,16 @@ for (const { locale, tag } of [
           // (licence.js loaded, its page on "Check now".)
           if (item === 'licence') await expect.poll(() => focus(page), { timeout: 10_000 }).toBe('licence/actions/0');
           await look(`settings-${item}`);
+          // Its logins left out: the row's other line.
+          if (item === 'backup') {
+            const logins = page.getByTestId('backup');
+            await expect(logins).toHaveAttribute('data-logins', 'true');
+            await remote.go('DOWN', 'backup/switch/1');
+            await remote.press('OK');
+            await expect(logins).toHaveAttribute('data-logins', 'false', { timeout: 20_000 });
+            await expect(logins).toHaveAttribute('data-busy', '', { timeout: 30_000 });
+            await look('settings-backup-logins-out');
+          }
           // Its dialog, then "Remove reminder": the page empty (and no reminder left for a later clock jump).
           if (item === 'reminders') {
             await remote.go('OK', 'reminder-menu/actions/0');
@@ -1143,7 +1156,11 @@ for (const { locale, tag } of [
             await look('settings-licence-make-failed');
             config.licence.household = { state: 'trial', trialEnds: Date.now() + 42 * 86_400_000 };
             await remote.press('OK');
-            await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-code/actions/0');
+            // The failed make kept its code, so the question before the sync comes first, then the code.
+            await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-share/actions/0');
+            await look('licence-share');
+            await answerShare(remote, false, next);
+            await remote.expectFocus('licence-code/actions/0');
             await look('licence-code');
             // Your TVs (step 73b1): this TV and four with the longest labels a TV makes (40 characters), sealed under its code.
             const made = householdKeys(await deriveHouseholdKey((await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? ''));
@@ -1157,13 +1174,12 @@ for (const { locale, tag } of [
             await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-count', '5', { timeout: 30_000 });
             await expect(page.getByTestId('licence-tv-covered')).toHaveCount(5);
             await look('licence-tvs');
-            // "Keep this TV in sync" (step 80f3) under the five, with its longest line: off, then on again, whose
-            // run's pull the server refuses ("Lablo couldn't sync just now…"); then off's line.
+            // "Keep this TV in sync" (step 80f3) under the five, with its longest line: off until this TV says yes,
+            // then on, whose run's pull the server refuses ("Lablo couldn't sync just now…"); then off's line.
             await page.route('**/v1/sync/pull', (route) => route.fulfill({ status: 503, body: '' }));
             for (let i = 1; i < 5; i += 1) await remote.go('DOWN', `licence-tvs/rows/${i}`);
             await remote.go('DOWN', 'licence-tvs/sync/0');
             const syncRow = page.getByTestId('licence-sync');
-            await remote.press('OK');
             await expect(syncRow).toHaveAttribute('data-line', 'off', { timeout: 15_000 });
             await remote.press('OK');
             await expect(syncRow).toHaveAttribute('data-line', 'failed', { timeout: 30_000 });
@@ -1231,12 +1247,15 @@ for (const { locale, tag } of [
             await expect.poll(() => focus(page)).toMatch(/^licence-tvs\//);
             await remote.go('BACK', 'licence/actions/2');
             config.licence.household = null;
-            // "Check now", just before "Close" (step 96k2).
+            // "Check now", just before "Close" (step 96k2), past "Make a new code".
             await remote.go(next, 'licence/actions/3');
+            await remote.go(next, 'licence/actions/4');
             // The lock card (step 72c): the server says locked; Back out of Settings meets the card. Then "Check now"
             // failing, "Exit Lablo?" over it, and the longer line of a TV not checked for too long; a trial lifts it again.
             // First a TV its code's One covers (step 90c2): the page's Buy button says "Upgrade to Home".
-            config.licence.next = { state: 'licensed', licence: { kind: 'one' }, seats: 2, codeLicence: { kind: 'one', ones: 1 } };
+            // Bought on it a short while ago: "Ask for your money back" too, so every button the page can have at once.
+            const covered = { state: 'licensed', licence: { kind: 'one' }, seats: 2, codeLicence: { kind: 'one', ones: 1 } } as const;
+            config.licence.next = { ...covered, refund: { state: 'open', until: Date.now() + 10 * 86_400_000 } };
             // The page is licensed already, so its state can't tell this check's answer from the last one: wait for the
             // stand-in to take the check and the page to finish it, or the next OK joins it under load (step 95c).
             const checks = (): number => config.licence.requests.filter((request) => request.path === LICENCE_CHECK_PATH).length;
@@ -1246,9 +1265,42 @@ for (const { locale, tag } of [
             await expect(shown).toHaveAttribute('data-check', 'checked', { timeout: 15_000 });
             await expect(shown).toHaveAttribute('data-state', 'licensed', { timeout: 15_000 });
             await expect(page.locator('.licence__buttons [data-testid=licence-buy]')).toContainText(CATALOG[tag]['licence.upgrade']);
+            await expect(page.locator('.licence__buttons [data-testid]')).toHaveCount(7);
             await look('settings-licence-upgrade');
             // Still on "Check now" (step 96k2); "Upgrade to Home" first.
-            await remote.expectFocus('licence/actions/3');
+            await remote.expectFocus('licence/actions/5');
+            // The questions before the money is asked back and before a new code, each with its lines: no answer, the
+            // days over; the code's five removals used up.
+            const sure = page.getByTestId('licence-sure');
+            await remote.go(back, 'licence/actions/4');
+            await remote.go('OK', 'licence-sure/actions/0');
+            await expect(page.getByTestId('licence-sure-note')).toBeVisible();
+            await remote.press('OK');
+            await expect(sure).toHaveAttribute('data-state', 'failed', { timeout: 30_000 });
+            await look('licence-refund-failed');
+            config.licence.refund = { status: 409 };
+            await remote.press('OK');
+            await expect(sure).toHaveAttribute('data-state', 'late', { timeout: 30_000 });
+            await look('licence-refund-late');
+            config.licence.refund = null;
+            await remote.go('OK', 'licence/actions/4');
+            await remote.go(back, 'licence/actions/3');
+            await remote.go('OK', 'licence-sure/actions/0');
+            await look('licence-renew');
+            removals.push(...[20, 15, 10, 5, 1].map((days) => Date.now() - days * 86_400_000));
+            await remote.press('OK');
+            await expect(sure).toHaveAttribute('data-state', 'capped', { timeout: 30_000 });
+            await look('licence-renew-capped');
+            removals.splice(0);
+            await remote.go('OK', 'licence/actions/3');
+            // Asked: its line on the page, the button gone.
+            config.licence.next = { ...covered, refund: { state: 'asked' } };
+            await remote.go(next, 'licence/actions/4');
+            await remote.go(next, 'licence/actions/5');
+            await remote.press('OK');
+            await expect(page.getByTestId('licence-refund-line')).toBeVisible({ timeout: 15_000 });
+            await look('settings-licence-refund-asked');
+            await remote.expectFocus('licence/actions/4');
             // From here the code holds a One that covers another TV (step 90b3): the page, the card and the Buy screen add
             // its line, the longer of the language's two (one One, or several).
             const ones = CATALOG[tag]['licence.onesElsewhere'].length > CATALOG[tag]['licence.oneElsewhere'].length ? 2 : 1;
@@ -1334,6 +1386,10 @@ for (const { locale, tag } of [
             await remote.go('UP', 'licence-buy/offers/1');
             config.licence.household = { status: 409 };
             await remote.press('OK');
+            // The box beside the pay button (legal Task 10), for One: its lines and "I agree and pay", then the pay.
+            await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-phase', 'agree');
+            await look('licence-buy-box');
+            await agreeAndPay(remote);
             // A seated TV: this TV is on another code (step 96k1, T10). Then a full code's line and its "See the TVs"
             // before the voucher, drawn in, then the button taken out again.
             await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-notice', 'elsewhere', { timeout: 30_000 });
@@ -1360,6 +1416,10 @@ for (const { locale, tag } of [
             config.licence.household = { state: 'locked' };
             await remote.go('DOWN', 'licence-buy/actions/0');
             await remote.press('OK');
+            // Its box first (Task 10), "I agree and pay on my phone".
+            await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-phase', 'agree');
+            await look('licence-buy-box-phone');
+            await agreeAndPay(remote, CATALOG[tag]['licence.agreePhone']);
             await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-phone/actions/0');
             await look('licence-phone');
             await page.evaluate(
@@ -1379,6 +1439,7 @@ for (const { locale, tag } of [
             config.licence.household = { state: 'locked' };
             config.licence.purchase = { status: 503 };
             await remote.press('OK');
+            await agreeAndPay(remote);
             await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-phase', 'unconfirmed', { timeout: 30_000 });
             await look('licence-buy-unconfirmed');
             config.licence.household = null;
@@ -1434,18 +1495,20 @@ for (const { locale, tag } of [
             await remote.go('BACK', 'licence-exit/buttons/0');
             await look('licence-lock-exit');
             await remote.go('OK', 'licence-lock/actions/2');
-            // A blocked TV (step 94c4): its card ("This TV is blocked", French `licence.blocked` the
-            // longest line, the TV ID; "Check now" and Settings), Settings › Licence (why, the ID,
-            // "Check now" and Close) and About's page with the ID; then back on the card's "Check now".
-            config.licence.next = { state: 'locked', blocked: true };
+            // A blocked TV (step 94c4): its card ("This TV is blocked", why: `notice`, the longest
+            // reason (legal Task 13), where to write, the TV ID; "Check now" and Settings), Settings ›
+            // Licence (why and where to write, the ID, "Check now" and Close) and About's page with the
+            // ID; then back on the card's "Check now".
+            config.licence.next = { state: 'locked', blocked: true, why: 'notice' };
             await remote.press('OK');
             await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'blocked', { timeout: 15_000 });
             await expect.poll(() => focus(page), { timeout: 10_000 }).toBe('licence-lock/actions/0');
             await expect(page.getByTestId('licence-lock-tv-id')).toBeVisible();
+            await expect(page.getByTestId('licence-lock-write')).toBeVisible();
             // (The walk wrote over the line's text above, so Preact no longer updates that box: its line written in.)
             await page.evaluate((line) => {
               document.querySelector('[data-testid=licence-lock-line]')!.textContent = line;
-            }, CATALOG[tag]['licence.blocked']);
+            }, CATALOG[tag]['licence.blockedNotice']);
             await look('licence-lock-blocked');
             await remote.go(next, 'licence-lock/actions/1');
             await remote.go('OK', SETTINGS_FIRST);
@@ -1497,6 +1560,15 @@ for (const { locale, tag } of [
             await remote.go(next, 'sources/header/1');
             await remote.go('OK', 'source-add/fields/0');
             await look('settings-sources-add');
+            // A phone's source waits for "Add": a long server and a long name, the question's most words.
+            await remote.go('BACK', 'sources/header/1');
+            await remote.go(back, 'sources/header/0');
+            await remote.go('OK', 'pair/actions/0');
+            const pair = page.getByTestId('pair');
+            await expect(pair).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+            await phoneSends(config.origin, (await pair.getAttribute('data-code')) ?? '', { v: 1, source: { type: 'm3u', url: 'http://playlists-for-the-living-room.eu-west-3.example.com/a.m3u' }, name: LONG_LABEL[tag] });
+            await expect(pair).toHaveAttribute('data-view', 'confirm', { timeout: 15_000 });
+            await look('settings-sources-pair-confirm');
           }
         }
       });
@@ -1571,8 +1643,8 @@ for (const { locale, tag } of [
 }
 
 /**
- * A TV that said "Not now" to its ID where the config locks it (step 96y): the consent with the trial's words and "Not
- * now (no free trial)" (at the normal size: a first start is never large), the lock card with its five buttons, both
+ * A TV that said "Not now" to its ID where the config locks it (step 96y): the trial's question with "Not now (no free
+ * trial)" (at the normal size: a first start is never large), the lock card with its five buttons, both
  * its lines and a failed "Check now", "Allow this TV's ID" (with no ID to give, then with the server down), and the
  * Licence page with "Allow this TV's ID". No text is written in: every screen is the app's own.
  */
@@ -1609,9 +1681,10 @@ for (const { locale, tag } of [
       };
 
       config.licence.next = null;
-      const onboarding = await fillXtream(remote, { host, username: U, password: P }, query, 'not-now', async () => {
-        await expect(page.getByTestId('action-1')).toHaveText(CATALOG[tag]['onboarding.notNowNoTrial']);
-        if (size === 'normal') await look('onboarding-consent-trial');
+      const onboarding = await fillXtream(remote, { host, username: U, password: P }, query, 'not-now', async (screen) => {
+        if (screen !== 'trial') return;
+        await expect(page.getByTestId('action-1')).toHaveText(CATALOG[tag]['trial.no']);
+        if (size === 'normal') await look('onboarding-trial');
       });
       await remote.press('OK');
       await expect(onboarding).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });

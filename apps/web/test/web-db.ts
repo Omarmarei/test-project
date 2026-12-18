@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 
 /**
  * Helpers for `pnpm test:web` (vitest.web.config.ts, RELAY step 29a): the database the tests
@@ -27,6 +29,12 @@ function testDatabase(name: string | undefined): string {
 export const E2E_DATABASE = 'lablo_e2e';
 
 /**
+ * What a TV's payment start and Samsung's product list carry (Task 10): the terms now published,
+ * agreed to in the box beside the pay button. Spread into a request's body.
+ */
+export const AGREED_NOW = { agreed: { version: TERMS_VERSION, lang: 'en', at: 1_797_000_000_000 } } as const;
+
+/**
  * Paymentwall's keys on the `pnpm e2e:web` server (RELAY step 71c2), so the e2e can sign a
  * pingback as Paymentwall would. Made up for the tests; never a real project's.
  */
@@ -40,7 +48,7 @@ export const E2E_PAYMENTWALL_ENV = { PAYMENTWALL_PROJECT_KEY: 'e2e-paymentwall-p
  */
 export const E2E_SALE_ENV = {
   LABLO_WEB_PRICES: JSON.stringify({
-    '*': { currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' },
+    US: { currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' },
     SA: { currency: 'SAR', one: '49.00', home: '94.00', upgrade: '45.00' },
     EG: { currency: 'EGP', one: '299.00', home: '499.00', upgrade: '200.00', lock: true },
   }),
@@ -88,6 +96,14 @@ export const E2E_BOOK_DATABASE = 'lablo_e2e_book';
 
 /** The third server's port (playwright.web.config.ts). */
 export const E2E_BOOK_PORT = Number(process.env.LABLO_WEB_E2E_BOOK_PORT ?? 3103);
+
+/** Shows the whole site on the e2e's servers: a built one is "under construction" without it (`src/server/site-gate.ts`). */
+export const E2E_OPEN_ENV = { LABLO_SITE_OPEN: '1' } as const;
+
+/** The closed site's server (`pnpm e2e:web`, apps/web/e2e/site-closed.spec.ts) and its made-up preview key. */
+export const E2E_CLOSED_PORT = Number(process.env.LABLO_WEB_E2E_CLOSED_PORT ?? 3104);
+export const E2E_PREVIEW_KEY = 'a-made-up-preview-key';
+export const E2E_CLOSED_ENV = { LABLO_SITE_PREVIEW_HASH: createHash('sha256').update(E2E_PREVIEW_KEY).digest('hex') } as const;
 
 /**
  * The country the third server's config release locks (step 94f1): apps/web/e2e/global-setup.ts

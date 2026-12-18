@@ -115,7 +115,8 @@ describe('the bundled licence worker', () => {
     console.log(formatBudget(budget));
     expect(budget.ok).toBe(true);
     // Only the licence's schemas: not the config's, the telemetry's or the backup's.
-    expect(code).not.toContain('blocklist');
+    // (It reads the kept config's blocklist and speed test file by hand, as the query worker does the first.)
+    expect(code).not.toContain('testStream');
     expect(code).not.toContain('telemetry');
 
     const tv = freshFactory();
@@ -126,7 +127,7 @@ describe('the bundled licence worker', () => {
     const seedKeys = licenceKeys(new Uint8Array(32).fill(7));
     const tvId = tvIdLabel(seedKeys.tvIdHash)!;
     expect(first.cached).toEqual([{ status: { ...trial, changesAt: NOW + 42 * DAY }, token: 'none', failure: null, household: false, tvId }]);
-    expect(first.result).toEqual({ status: trial, token: 'fresh', failure: null, household: false, tvId });
+    expect(first.result).toEqual({ status: trial, token: 'fresh', failure: null, household: false, tvId, reach: 'answered' });
     expect(posts).toHaveLength(1);
     expect([posts[0]!.url, posts[0]!.method, posts[0]!.headers]).toEqual(['http://api.test:8091/v1/licence/check', 'POST', { 'content-type': 'application/json' }]);
     expect(posts[0]!.body).toBe(`{"tvId":"${seedKeys.tvId}","secret":"${seedKeys.secret}","platform":"webos","appVersion":"1.1.0"}`);

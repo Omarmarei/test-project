@@ -17,17 +17,19 @@ import { LICENCE_HOUSEHOLD_KEY } from './household-record';
 import { getValue, openDatabase, transact } from './idb';
 import { LICENCE_MASTER_KEY } from './licence-master';
 import type { ProfileDoc, ProfileSnapshot, StoredSource } from './profile';
-import { listSnapshots, loadProfile, putProfileIfNone, saveProfile, updateProfile } from './profile';
+import { listSnapshots, loadProfile, putProfileFromCode, saveProfile, updateProfile } from './profile';
 import { STORE } from './schema';
 import { SYNC_SNAPSHOT_ITEMS, openSlot, sealDoc } from './sync-run';
 import type { SectionName } from './sync-sections';
 import type { SyncRunDone, SyncRunResult } from './sync-service';
 import { SyncService, syncHandlers } from './sync-service';
 import type { SectionState, SyncIdsRecord } from './sync-state';
-import { SYNC_IDS_KEY, SYNC_OFF_KEY, syncSectionKey } from './sync-state';
+import { SYNC_IDS_KEY, syncSectionKey } from './sync-state';
 import { SECTIONS, edit as channelEdit, fav, profile } from './sync-test-support';
 // (`edit` below is this file's profile edit.)
-import { freshFactory } from './test-support';
+import { freshFactory, giveAnswers } from './test-support';
+import type { TvAnswers } from './tv-answers';
+import { TV_ANSWERS_KEY, readTvAnswers, saidYes } from './tv-answers';
 import type { Clock } from './throttle';
 
 const BASE = 'http://api.test:8091';
@@ -201,6 +203,8 @@ interface TvOptions {
   household?: boolean;
   master?: boolean;
   seated?: boolean;
+  /** This TV hasn't said yes to the sync (the others have). */
+  unanswered?: boolean;
   /** Wraps each opened database. */
   wrap?: (db: IDBDatabase) => IDBDatabase;
   /** This master, already seated (a wiped TV: its master comes back from the device, its seat stays). */
@@ -215,6 +219,7 @@ async function makeTv(house: House, doc: ProfileDoc | null, options: TvOptions =
   const master = options.seed ?? new Uint8Array(32).fill(tvs);
   if (options.master !== false) await putKv(factory, LICENCE_MASTER_KEY, { source: 'seed', master: toBase64Url(master) });
   if (options.household !== false) await putKv(factory, LICENCE_HOUSEHOLD_KEY, { code: CODE, key: toBase64Url(HK) });
+  if (options.unanswered !== true) await giveAnswers(factory, { sync: true });
   if (doc !== null) await saveProfile(await open(factory), doc, { now: 1 });
   if (options.seated !== false && options.seed === undefined) house.seat(master);
   const skew = options.skew ?? 0;
@@ -535,7 +540,7 @@ describe('the sync service: a wiped TV restores, then pulls (step 80g, ADR-018 Â
     await putKv(wiped.factory, LICENCE_HOUSEHOLD_KEY, { code: CODE });
     // The restore at the first start (over no profile): with no sync.ids, it stamps nothing.
     const put = await transact<boolean>(await open(wiped.factory), [STORE.profile, STORE.kv], 'readwrite', (tx, done) => {
-      putProfileIfNone(tx.objectStore(STORE.profile), backup, wiped.clock.now(), done);
+      putProfileFromCode(tx.objectStore(STORE.profile), backup, wiped.clock.now(), done);
     });
     expect(put).toBe(true);
     expect(await kv(wiped, SYNC_IDS_KEY)).toBeUndefined();
@@ -811,14 +816,14 @@ describe('the sync service: snapshots and "Keep this TV in sync" (step 80f1)', (
     expect(await syncSnapshots(b)).toHaveLength(1);
   });
 
-  it('answers off while the switch is off: nothing sent or taken, and the edits made meanwhile go once it is on again', async () => {
+  it('answers off without a yes: nothing sent or taken, and the edits made meanwhile go once it is on again', async () => {
     const house = new House();
     const a = await makeTv(house, withFav(K1)(profile({ sources: [S1] })));
     const b = await makeTv(house, profile({ sources: [S1] }));
     synced(await run(a));
     const calls = callsOf(house, a);
-    expect(await a.service.run({ base: BASE, on: false })).toEqual({ state: 'off' });
-    expect(await kv(a, SYNC_OFF_KEY)).toBe(true);
+    expect(await a.service.run({ base: BASE, on: false, lang: 'ar' })).toEqual({ state: 'off' });
+    expect((await kv(a, TV_ANSWERS_KEY)) as TvAnswers).toEqual({ v: 1, sync: { yes: false, at: a.clock.now(), lang: 'ar' } });
     await edit(a, withFav(K2));
     expect(await run(a)).toEqual({ state: 'off' });
     synced(await run(b));
@@ -828,19 +833,23 @@ describe('the sync service: snapshots and "Keep this TV in sync" (step 80f1)', (
     expect(await run(a)).toEqual({ state: 'off' });
     expect(callsOf(house, a)).toBe(calls);
     expect(favKeys(await profileOf(a))).toEqual([K1, K2]);
-    synced(await a.service.run({ base: BASE, on: true }));
-    expect(await kv(a, SYNC_OFF_KEY)).toBeUndefined();
+    synced(await a.service.run({ base: BASE, on: true, lang: 'en' }));
+    expect(saidYes(readTvAnswers(await kv(a, TV_ANSWERS_KEY)), 'sync')).toBe(true);
     expect(favKeys(await profileOf(a))).toEqual([K1, K2, K3]);
     synced(await run(b));
     expect(favKeys(await profileOf(b))).toEqual([K1, K2, K3]);
   });
 
-  it("counts a sync.off that isn't true as on, and refuses a switch that isn't on or off", async () => {
+  it("counts no answer, or one it can't read, as off, and refuses a switch that isn't on or off or has no language", async () => {
     const house = new House();
-    const a = await makeTv(house, profile({ sources: [S1] }));
-    await putKv(a.factory, SYNC_OFF_KEY, 'yes');
-    synced(await run(a));
-    await expect(a.service.run({ base: BASE, on: 'no' as unknown as boolean })).rejects.toThrow(TypeError);
+    const a = await makeTv(house, profile({ sources: [S1] }), { unanswered: true });
+    expect(await run(a)).toEqual({ state: 'off' });
+    await putKv(a.factory, TV_ANSWERS_KEY, { v: 1, sync: 'yes' });
+    expect(await run(a)).toEqual({ state: 'off' });
+    expect(house.calls).toEqual([]);
+    await expect(a.service.run({ base: BASE, on: 'no' as unknown as boolean, lang: 'en' })).rejects.toThrow(TypeError);
+    await expect(a.service.run({ base: BASE, on: true })).rejects.toThrow(TypeError);
+    expect(await run(a)).toEqual({ state: 'off' });
   });
 });
 

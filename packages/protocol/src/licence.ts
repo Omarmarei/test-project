@@ -30,7 +30,7 @@ export const LICENCE_SEATS_MAX = 5;
  */
 export const SEAT_REMOVALS_MAX = 5;
 export const SEAT_REMOVALS_DAYS = 30;
-/** The longest a token holds after the server's time in it; the TV checks every 12 h. */
+/** The longest a token holds after the server's time in it; the TV checks every 12 h (once in 30 days where nothing locks it). */
 export const LICENCE_TOKEN_MAX_DAYS = 31;
 /** The token's text (a few hundred characters today). */
 export const LICENCE_TOKEN_MAX_CHARS = 2048;
@@ -85,7 +85,35 @@ export const PURCHASE_STORES = ['samsung', 'fake'] as const;
 export type PurchaseStore = (typeof PURCHASE_STORES)[number];
 /** The token's states. */
 export const LICENCE_STATES = ['trial', 'licensed', 'locked', 'exempt'] as const;
+
+/**
+ * Why the admin panel blocked a TV or froze a household (legal Task 13): the terms' closed list
+ * (article 19.2): an official `order` or a law, a `notice` or our clear knowledge, `security`, or
+ * `misuse` (a business showing Lablo to the public is one). Kept beside the block
+ * (`Trial.blockedWhy`, `Household.frozenWhy`) and sent in a blocked TV's token, which shows it.
+ */
+export const BLOCK_REASONS = ['order', 'notice', 'security', 'misuse'] as const;
+export type BlockReason = (typeof BLOCK_REASONS)[number];
+
+/**
+ * The days a licence from a stopped code goes on after the TV was first told (terms 9.3: "A Licence
+ * that already works goes on for 30 days from then, and then ends").
+ */
+export const STOP_NOTICE_DAYS = 30;
+
+/**
+ * The longest time a warning gives to put things right (terms 20.3: "a reasonable time"): the
+ * panel's warning on a TV or a household runs 1 to this many days.
+ */
+export const WARN_DAYS_MAX = 60;
+
+/** A warning on the TV (terms 20.3, legal Task 13): its reason and the date it runs to. */
+export const licenceWarnSchema = z.object({ why: z.enum(BLOCK_REASONS), until: epochMs });
+export type LicenceWarn = z.infer<typeof licenceWarnSchema>;
 export type LicenceState = (typeof LICENCE_STATES)[number];
+
+/** The languages a TV asks in (./legal-common.ts's `LegalLang`). */
+export const AGREEMENT_LANGS = ['en', 'ar', 'fr', 'es'] as const;
 
 /**
  * The platforms a licence request names (step 71b2): the TVs', and the desktop dev app's `browser`,
@@ -121,14 +149,19 @@ export type SealedLabel = z.infer<typeof sealedLabelSchema>;
  */
 const appFields = { platform: z.enum(LICENCE_PLATFORMS), appVersion, trial: z.optional(z.boolean()) };
 
+/** What a TV said yes to: the version it was shown, in which language, and when by the TV's clock. */
+const agreement = z.object({ version: z.string().check(z.regex(/^\d{4}-\d{2}-\d{2}$/)), lang: z.enum(AGREEMENT_LANGS), at: epochMs });
+
 /**
- * `POST /v1/licence/check`, at the first paint and every 12 h: registers the TV the first time,
+ * `POST /v1/licence/check`, at the first paint and every 12 h (once in 30 days where nothing locks the TV): registers the TV the first time,
  * then answers its token. The country comes from the request's geo header, as for the config.
  * `storeCountry` (RELAY step 94c2) is the country the TV's own store says it is in (Samsung's
  * service country, LG's "LG Services country"), two capital letters; the server keeps the latest,
  * for the admin panel's VPN sign. Optional: a TV that gives none still checks.
+ * `agreed` and `abroad` are what this TV said yes to and the server doesn't have yet (the terms, and
+ * the question about data kept abroad): the first one of each version is kept (apps/web's agreements.ts).
  */
-export const licenceCheckRequestSchema = z.object({ ...tvFields, ...appFields, storeCountry: z.optional(country) });
+export const licenceCheckRequestSchema = z.object({ ...tvFields, ...appFields, storeCountry: z.optional(country), agreed: z.optional(agreement), abroad: z.optional(agreement) });
 export type LicenceCheckRequest = z.infer<typeof licenceCheckRequestSchema>;
 
 /** `POST /v1/licence/redeem`: a voucher (a beta tester's Home, a reviewer's). */
@@ -195,6 +228,8 @@ export const purchaseRequestSchema = z.object({
   store: z.enum(PURCHASE_STORES),
   product: z.enum(LICENCE_PRODUCTS),
   receipt: storeRef,
+  /** The terms the buyer agreed to on the TV before the store's own checkout. */
+  agreed: z.optional(agreement),
 });
 export type PurchaseRequest = z.infer<typeof purchaseRequestSchema>;
 
@@ -210,9 +245,11 @@ export type SamsungZone = (typeof SAMSUNG_ZONES)[number];
  * never ships in the app). The product list's (`AppID + CountryCode`) for any TV the server knows;
  * the purchase list's (`AppID + CustomID + CountryCode + "2" + PageNumber`, the household's id as
  * the `CustomID`) for a TV that proves the household. `country` is the TV's own, as for a purchase.
+ * The product list's `agreed` is the terms this TV agreed to last: the server answers it only for
+ * the terms now published (legal Task 10), as Samsung's checkout follows it on the TV.
  */
 export const samsungListRequestSchema = z.discriminatedUnion('list', [
-  z.object({ ...tvFields, country, list: z.literal('products') }),
+  z.object({ ...tvFields, country, list: z.literal('products'), agreed: z.optional(agreement) }),
   z.object({ ...tvFields, ...householdFields, country, list: z.literal('purchases'), page: z.int().check(z.gte(1), z.lte(SAMSUNG_LIST_PAGES_MAX)) }),
 ]);
 export type SamsungListRequest = z.infer<typeof samsungListRequestSchema>;
@@ -235,10 +272,17 @@ export type SamsungListResponse = z.infer<typeof samsungListResponseSchema>;
  * pingback names only the household. The server keeps this TV as the household's payment start,
  * and the One the pingback brings covers it. The answer is 204, with no body. `product` is optional
  * (the phone QR's start doesn't know it); `upgrade` starts only for a code holding a One and no
- * Home, else 409 (RELAY step 90c1).
+ * Home, else 409 (RELAY step 90c1). `agreed` is what the buyer agreed to beside the pay button.
  */
-export const paymentStartRequestSchema = z.object({ ...tvFields, ...householdFields, product: z.optional(z.enum(LICENCE_PRODUCTS)) });
+export const paymentStartRequestSchema = z.object({ ...tvFields, ...householdFields, product: z.optional(z.enum(LICENCE_PRODUCTS)), agreed: z.optional(agreement) });
 export type PaymentStartRequest = z.infer<typeof paymentStartRequestSchema>;
+
+/**
+ * `POST /v1/licence/refund-request`: the TV's buyer changed their mind and asks for the money back.
+ * A person pays it back; the answer is the TV's token, whose `refund` then says `asked`.
+ */
+export const licenceRefundRequestSchema = z.object({ ...tvFields, ...appFields });
+export type LicenceRefundRequest = z.infer<typeof licenceRefundRequestSchema>;
 
 /** The token: the doc's exact text and its signature (check, redeem, household, seat and purchase answer it). */
 export const licenceTokenResponseSchema = z.object({
@@ -271,6 +315,25 @@ export const codeLicenceSchema = z.discriminatedUnion('kind', [
 ]);
 export type CodeLicence = z.infer<typeof codeLicenceSchema>;
 
+/**
+ * Whether this TV may ask the money back for a licence it bought (`REFUND_RULES`, by the country of
+ * the purchase): `open` until `until`, or `asked` already. With `usedFrom`, only a licence that
+ * wasn't used is paid back: playing something from then on uses it, and only the TV knows that.
+ * Absent: nothing to ask for.
+ */
+export const tokenRefundSchema = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('open'), until: epochMs, usedFrom: z.optional(epochMs) }),
+  z.object({ state: z.literal('asked') }),
+]);
+export type TokenRefund = z.infer<typeof tokenRefundSchema>;
+
+/**
+ * A buyer's copy of the contract (the site's `/receipt/<token>`, legal run Task 10 step 3): a
+ * licence's id or a website order's (`o` and 32 hex characters), a dot, and the server's signature.
+ * The site's own check reads the same shape.
+ */
+export const RECEIPT_TOKEN = /^([1-9][0-9]{0,18}|o[0-9a-f]{32})\.([A-Za-z0-9_-]{43})$/;
+
 const tokenFields = {
   v: z.literal(1),
   /** b64url(SHA-256(tvId)): the TV checks the token is its own. */
@@ -283,6 +346,8 @@ const tokenFields = {
   expiresAt: epochMs,
   /** What the TV's code holds (decision 20, RELAY step 90b1), whether or not it covers this TV. */
   codeLicence: z.optional(codeLicenceSchema),
+  /** A warning on this TV or its household while it runs (terms 20.3, legal Task 13); a build that doesn't know it drops it. */
+  warn: z.optional(licenceWarnSchema),
 };
 
 const MAX_TOKEN_MS = LICENCE_TOKEN_MAX_DAYS * 86400000;
@@ -292,13 +357,21 @@ const MAX_TOKEN_MS = LICENCE_TOKEN_MAX_DAYS * 86400000;
  * lock is off for this TV's store and country) nothing more. A field an older app doesn't know
  * is dropped; a new state needs a new `v`. **`blocked`** (RELAY step 94c3a): the admin panel
  * blocked this TV or froze its household, so it is `locked` with `blocked: true`, never a new
- * state: a build that doesn't know the field drops it and locks.
+ * state: a build that doesn't know the field drops it and locks. **`why`** (legal Task 13) beside
+ * it: the block's reason (`BLOCK_REASONS`), which the lock card says; a build that doesn't know it
+ * drops it, and a token without it (a block with no reason) reads as before. **`stopping`**
+ * (terms 9.3, legal Task 13) on a licence: it came from a code the panel stopped (a seller's code
+ * sold against the terms), and this TV's licence ends then (`STOP_NOTICE_DAYS` after the first
+ * check that said so); the token's `expiresAt` is no later, so a build that doesn't know the field
+ * checks again then and is locked. **`warn`** (terms 20.3, legal Task 13), in any state: the panel
+ * warned this TV or its household, with the reason and the date it runs to; sent only while it
+ * runs, never to a blocked TV.
  */
 export const licenceTokenDocSchema = z
   .discriminatedUnion('state', [
     z.object({ ...tokenFields, state: z.literal('trial'), trialEnds: epochMs }),
-    z.object({ ...tokenFields, state: z.literal('licensed'), licence: licenceSchema }),
-    z.object({ ...tokenFields, state: z.literal('locked'), blocked: z.optional(z.literal(true)) }),
+    z.object({ ...tokenFields, state: z.literal('licensed'), licence: licenceSchema, refund: z.optional(tokenRefundSchema), receipt: z.optional(z.string().check(z.regex(RECEIPT_TOKEN))), stopping: z.optional(epochMs) }),
+    z.object({ ...tokenFields, state: z.literal('locked'), blocked: z.optional(z.literal(true)), why: z.optional(z.enum(BLOCK_REASONS)) }),
     z.object({ ...tokenFields, state: z.literal('exempt') }),
   ])
   .check(

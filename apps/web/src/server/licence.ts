@@ -61,14 +61,19 @@
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { sha256, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
-import type { CodeLicence, Licence, LicencePolicy, LicenceProduct, LicenceTokenDoc, LicenceTokenResponse, RuleInput, Seat, SeatRemoveRefusal } from '@lablo/protocol';
+import type { CodeLicence, Licence, LicencePolicy, LicenceProduct, LicenceTokenDoc, LicenceTokenResponse, OfferedCountries, RuleInput, Seat, SeatRemoveRefusal, TokenRefund } from '@lablo/protocol';
+import type { BlockReason, LicenceWarn } from '@lablo/protocol';
 import {
+  BLOCK_REASONS,
+  STOP_NOTICE_DAYS,
   bytes32,
   householdSeatRequestSchema,
   LICENCE_SEATS_MAX,
   licenceCheckRequestSchema,
   licenceRedeemRequestSchema,
+  licenceRefundRequestSchema,
   licenceRuleFor,
+  offeredIn,
   paymentStartRequestSchema,
   purchaseRequestSchema,
   RULE_DAY_MS,
@@ -79,9 +84,12 @@ import {
   seatRemoveRequestSchema,
 } from '@lablo/protocol';
 import { RETENTION_DAYS } from '@lablo/protocol/legal-common';
+import { refundRule } from '@lablo/protocol/refunds';
 import type { PrismaClient } from '../generated/prisma/client';
+import { agreedNow, paidTerms, recordAgreements } from './agreements';
 import { codeMailLater } from './buyer-mail';
-import { requestCountry } from './config';
+import { saleCompany } from './company';
+import { requestCountry, requestRegion } from './config';
 import { db } from './db';
 import { errorKind } from './health';
 import type { ApiError, BodyResult } from './http';
@@ -91,6 +99,8 @@ import { licenceSetup, LicenceSetupError } from './licence-setup';
 import { liveConfig } from './live-config';
 import type { MailSetup } from './mail';
 import { mailSetup } from './mail';
+import type { ReceiptOf } from './receipts';
+import { receiptTokenFor } from './receipts';
 import { alertFrom } from './ntfy-alert';
 import type { EventPush, PaymentEvent } from './payment-alerts';
 import { PaymentAlerts } from './payment-alerts';
@@ -109,8 +119,9 @@ import { samsungCheckout } from './stores/samsung-dpi';
 
 /**
  * How long a token holds (the protocol allows 31 days). The TV checks every 12 h, so a week rides
- * out an outage or a holiday; a refund or a removed seat reaches a TV that stays offline after at
- * most this plus the config's `graceDays`.
+ * out an outage or a holiday. A TV with a licence keeps it at least 60 days (`LICENCE_OFFLINE_DAYS`):
+ * a refund or a removed seat reaches one that stays offline after that, unless it has the internet
+ * and only our server is out of reach.
  */
 export const LICENCE_TOKEN_LIFE_MS = 7 * RULE_DAY_MS;
 
@@ -163,14 +174,14 @@ export function redeemByDay(end: Date): string {
 export const LICENCE_BODY_MAX_BYTES = 2048;
 
 /**
- * The rate limits per caller address. A TV checks at its start and every 12 h, and many TVs may
+ * The rate limits per caller address. A TV checks at its start and every 12 h (once in 30 days where nothing locks it), and many TVs may
  * share one address. New TVs are counted again, per day: each makes a row that is never deleted,
  * and so are new Lablo codes (`code`, step 98d2), whose sync slots are kept beside them.
  * A voucher is 60 bits, so redeems are few; the household's writes (create, join, removal) share
  * one limit, and its seat list has its own. A purchase reads Samsung's list, so it has its own too;
  * so do Samsung's CheckValues (a shelf asks one, a restore one per page of its purchase list).
  */
-export const LICENCE_LIMITS: Readonly<Record<'check' | 'register' | 'redeem' | 'household' | 'code' | 'seats' | 'purchase' | 'store', { readonly scope: string; readonly rule: RateRule }>> = {
+export const LICENCE_LIMITS: Readonly<Record<'check' | 'register' | 'redeem' | 'household' | 'code' | 'seats' | 'purchase' | 'store' | 'refund', { readonly scope: string; readonly rule: RateRule }>> = {
   check: { scope: 'licence-check', rule: { limit: 120, windowMs: 600_000 } },
   register: { scope: 'licence-register', rule: { limit: 100, windowMs: 86_400_000 } },
   redeem: { scope: 'licence-redeem', rule: { limit: 10, windowMs: 3_600_000 } },
@@ -179,6 +190,7 @@ export const LICENCE_LIMITS: Readonly<Record<'check' | 'register' | 'redeem' | '
   seats: { scope: 'licence-seats', rule: { limit: 60, windowMs: 600_000 } },
   purchase: { scope: 'licence-purchase', rule: { limit: 20, windowMs: 600_000 } },
   store: { scope: 'licence-store', rule: { limit: 60, windowMs: 600_000 } },
+  refund: { scope: 'licence-refund', rule: { limit: 10, windowMs: 3_600_000 } },
 };
 
 export interface LicenceDeps {
@@ -189,6 +201,8 @@ export interface LicenceDeps {
   readonly signer: LicenceSigner;
   /** The signed config's licence policy; null when it has none. */
   readonly policy: LicencePolicy | null;
+  /** Where Lablo is offered (the same config's `offer`); undefined: everywhere. */
+  readonly offer?: OfferedCountries | undefined;
   /** On Vercel: the desktop dev app's `browser` platform and the `fake` store are refused with 400. */
   readonly production: boolean;
   /** Samsung Checkout for a purchase; throws a `LicenceSetupError` while its env is unset or malformed. */
@@ -415,6 +429,9 @@ interface KnownTv {
   readonly noTrial: boolean;
 }
 
+/** What `KnownTv` reads of a TV's row. */
+const KNOWN_TV_FIELDS = { tvIdHash: true, firstSeen: true, lockFrom: true, lockCountry: true, noTrial: true } as const;
+
 /**
  * Whether the admin panel refuses this request (RELAY step 94c3a, docs/design/admin-panel.md
  * "### 3. TVs, countries, blocking and abuse"): the TV is blocked (`Trial.blockedAt`), the
@@ -429,6 +446,21 @@ export async function refusalOf(client: Pick<PrismaClient, '$queryRaw'>, tvIdHas
       OR EXISTS (SELECT 1 FROM "Seat" AS s JOIN "Household" AS h ON h."id" = s."householdId" WHERE s."tvIdHash" = ${tvIdHash}::text AND h."frozenAt" IS NOT NULL)
       OR EXISTS (SELECT 1 FROM "Household" WHERE "id" = ${householdId}::text AND "frozenAt" IS NOT NULL) AS "blocked"`;
   return rows[0]!.blocked;
+}
+
+/**
+ * Why a refused TV is refused (legal Task 13), for its token: its own block's reason
+ * (`Trial.blockedWhy`) first, else the reason its household was frozen (`Household.frozenWhy`);
+ * null when neither was given one (a block from before the reasons were kept).
+ */
+export async function blockWhyOf(client: Pick<PrismaClient, '$queryRaw'>, tvIdHash: string): Promise<BlockReason | null> {
+  const rows = await client.$queryRaw<{ why: string | null }[]>`
+    SELECT COALESCE(
+      (SELECT "blockedWhy" FROM "Trial" WHERE "tvIdHash" = ${tvIdHash}::text AND "blockedAt" IS NOT NULL),
+      (SELECT h."frozenWhy" FROM "Seat" AS s JOIN "Household" AS h ON h."id" = s."householdId" WHERE s."tvIdHash" = ${tvIdHash}::text AND h."frozenAt" IS NOT NULL)
+    ) AS "why"`;
+  const why = rows[0]?.why ?? null;
+  return BLOCK_REASONS.find((reason) => reason === why) ?? null;
 }
 
 /** A route's answer to a refused TV (step 94c3a): 403 `blocked`, and nothing more. */
@@ -558,8 +590,28 @@ export function trialStateAt(lockFrom: number, noTrial: boolean, trialDays: numb
  * `now` under the rule the request's `input` matches (with the trial's country once its trial
  * began: `ruleInputOf`), signed with the server's key. A seated TV's "last seen" moves to `now`.
  * A TV `refusalOf` refuses (step 94c3a) is `locked` with `blocked: true`, whatever it holds, and
- * its trial's lock-on date isn't written.
+ * its trial's lock-on date isn't written; `why` (legal Task 13, `blockWhyOf`) when the block has one.
+ * A licence from a code the panel stopped counts until its end and carries `stopping` (terms 9.3,
+ * `stoppingOf`; the first such answer starts its 30 days). A warning (terms 20.3, `warnOf`) rides
+ * in any other answer while it runs.
  */
+/**
+ * The warning on a TV while it runs (terms 20.3, legal Task 13), for its token: its own
+ * (`Trial.warnWhy`, `warnUntil`) first, else its household's; null when neither runs past `now`.
+ */
+export async function warnOf(client: Pick<PrismaClient, '$queryRaw'>, tvIdHash: string, householdId: string | null, now: number): Promise<LicenceWarn | null> {
+  const at = new Date(now);
+  const rows = await client.$queryRaw<{ why: string; until: Date }[]>`
+    SELECT "why", "until" FROM (
+      SELECT 0 AS "rank", "warnWhy" AS "why", "warnUntil" AS "until" FROM "Trial" WHERE "tvIdHash" = ${tvIdHash}::text AND "warnUntil" > ${at}
+      UNION ALL
+      SELECT 1 AS "rank", "warnWhy" AS "why", "warnUntil" AS "until" FROM "Household" WHERE "id" = ${householdId}::text AND "warnUntil" > ${at}
+    ) AS "warns" ORDER BY "rank" LIMIT 1`;
+  const row = rows[0];
+  const why = row === undefined ? undefined : BLOCK_REASONS.find((reason) => reason === row.why);
+  return row === undefined || why === undefined ? null : { why, until: row.until.getTime() };
+}
+
 export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput, now: number): Promise<LicenceTokenResponse> {
   const client = deps.db();
   const seated = await client.seat.updateManyAndReturn({ where: { tvIdHash: tv.tvIdHash }, data: { seenAt: new Date(now) }, select: { householdId: true } });
@@ -568,26 +620,40 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
   let licence: Licence | null = null;
   let seats = 0;
   let codeLicence: CodeLicence | null = null;
+  // Asked only when the answer is `licensed`: a TV the stop takes nothing from, or that isn't shown its licence, isn't told.
+  let stoppingNow: () => Promise<number | null> = () => Promise.resolve(null);
   if (refused) {
     // A refused TV's licences aren't read: `licenceStateAt` answers blocked whatever it holds.
   } else if (householdId === null) {
-    licence = licenceAt(await ownerLicence(client, [{ tvIdHash: tv.tvIdHash }]), now);
+    const rows = notEnded(await client.licence.findMany({ where: { refundedAt: null, tvIdHash: tv.tvIdHash }, select: { id: true, kind: true, until: true, createdAt: true, stoppedAt: true, stopEnds: true } }), now);
+    licence = countingLicence(rows, now);
+    stoppingNow = () => stoppingOf(client, rows, (kept) => countingLicence(kept, now) !== null, now);
   } else {
-    const { tvs, cover } = await coverOfCode(client, householdId, now);
+    const { tvs, blocked, rows, cover } = await coverOfCode(client, householdId, now);
     seats = Math.min(LICENCE_SEATS_MAX, tvs.length);
     licence = cover.covers.get(tv.tvIdHash) ?? null;
     codeLicence = cover.code;
+    stoppingNow = () => stoppingOf(client, rows, (kept) => codeCover(tvs, householdId, kept, now, blocked).covers.has(tv.tvIdHash), now);
   }
 
   const step = licenceStateAt({ refused, licence, rule: tvRuleOf(deps.policy, tv, input) });
   if (step.state === 'blocked') {
-    const doc: LicenceTokenDoc = { v: 1, tvIdHash: tv.tvIdHash, seats: 0, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, state: 'locked', blocked: true };
+    const why = await blockWhyOf(client, tv.tvIdHash);
+    const doc: LicenceTokenDoc = { v: 1, tvIdHash: tv.tvIdHash, seats: 0, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, state: 'locked', blocked: true, ...(why === null ? {} : { why }) };
     return signLicenceToken(JSON.stringify(doc), deps.signer.secretKey);
   }
-  const base = { v: 1 as const, tvIdHash: tv.tvIdHash, seats, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, ...(codeLicence === null ? {} : { codeLicence }) };
+  // Terms 20.3: a warning on this TV or its household rides in every state but a block.
+  const warn = await warnOf(client, tv.tvIdHash, householdId, now);
+  const base = { v: 1 as const, tvIdHash: tv.tvIdHash, seats, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, ...(codeLicence === null ? {} : { codeLicence }), ...(warn === null ? {} : { warn }) };
   let doc: LicenceTokenDoc;
   if (step.state === 'licensed') {
-    doc = { ...base, state: 'licensed', licence: step.licence };
+    const paid = await paidLicencesOf(client, tv.tvIdHash, householdId);
+    const refund = refundOf(deps, tv, paid, input, now);
+    const receipt = receiptOfPaid(deps, paid);
+    // Terms 9.3: a licence from a stopped code says when it ends, and the token holds no longer.
+    const stopping = await stoppingNow();
+    const stop = stopping === null ? {} : { stopping, expiresAt: Math.min(base.expiresAt, stopping) };
+    doc = { ...base, state: 'licensed', licence: step.licence, ...(refund === null ? {} : { refund }), ...(receipt === null ? {} : { receipt }), ...stop };
   } else if (step.state === 'exempt') {
     doc = { ...base, state: 'exempt' };
   } else {
@@ -596,6 +662,138 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
     doc = trial.state === 'trial' ? { ...base, state: 'trial', trialEnds: trial.trialEnds } : { ...base, state: 'locked' };
   }
   return signLicenceToken(JSON.stringify(doc), deps.signer.secretKey);
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Until when a purchase made at `at` in `country` can be taken back for a change of mind
+ * (`refundRule`), or null where there is no rule or no country. The day of the purchase isn't
+ * counted, so the last day is a whole one.
+ */
+export function refundUntil(country: string | null, at: number): { readonly until: number; readonly used: boolean } | null {
+  const rule = refundRule(country, at);
+  return rule === null || rule === 'unknown' ? null : { until: at + (rule.days + 1) * DAY_MS, used: rule.used };
+}
+
+/** A paid licence a TV may ask the money back for, as `paidLicencesOf` reads it. */
+interface PaidLicence {
+  /** The store and the reference's hash its payment is known by (a website code's: its order's). */
+  readonly store: string;
+  readonly refHash: string;
+  readonly householdId: string | null;
+  readonly at: Date;
+  readonly country: string | null;
+  readonly amount: string | null;
+  readonly currency: string | null;
+  /** It came by a code typed on a TV (a website order's). */
+  readonly typed: boolean;
+  /** The money was asked for already. */
+  readonly asked: boolean;
+  /** Whose copy of the contract it has (`receipts.ts`): the licence's id, or for a code's, its order's. */
+  readonly receiptId: string;
+}
+
+/**
+ * The paid licences, not refunded, that this TV may ask the money back for: its own or its
+ * household's (`householdId`), bought by this TV or by no TV the server knows. One that another TV
+ * of the household bought is that TV's to ask for. A voucher counts when a website order paid for it.
+ */
+function paidLicencesOf(client: PrismaClient, tvIdHash: string, householdId: string | null): Promise<PaidLicence[]> {
+  return client.$queryRaw<PaidLicence[]>`
+    SELECT p.*, EXISTS (SELECT 1 FROM "PaymentIssue" AS i WHERE i."kind" = 'refund_asked' AND i."store" = p."store" AND i."refHash" = p."refHash") AS "asked"
+    FROM (
+      SELECT CASE WHEN l."store" = 'voucher' THEN 'paymentwall' ELSE l."store" END AS "store",
+        CASE WHEN l."store" = 'voucher' THEN o."refHash" ELSE l."receiptHash" END AS "refHash",
+        l."householdId" AS "householdId",
+        CASE WHEN l."store" = 'voucher' THEN o."paidAt" ELSE l."createdAt" END AS "at",
+        CASE WHEN l."store" = 'voucher' THEN o."country" ELSE l."country" END AS "country",
+        CASE WHEN l."store" = 'voucher' THEN o."amount" ELSE l."amount" END AS "amount",
+        CASE WHEN l."store" = 'voucher' THEN o."currency" ELSE l."currency" END AS "currency",
+        l."store" = 'voucher' AS "typed",
+        CASE WHEN l."store" = 'voucher' THEN o."id" ELSE l."id"::text END AS "receiptId"
+      FROM "Licence" AS l LEFT JOIN "WebOrder" AS o ON o."codeHash" = l."voucherHash"
+      WHERE l."refundedAt" IS NULL
+        AND (l."tvIdHash" = ${tvIdHash} OR l."householdId" = ${householdId}::text)
+        AND (l."coveredTvIdHash" IS NULL OR l."coveredTvIdHash" = ${tvIdHash})
+        AND (l."store" <> 'voucher' OR o."paidAt" IS NOT NULL)
+    ) AS p
+    ORDER BY p."at", p."refHash"`;
+}
+
+/** `row`'s refund at `now`: null where its country gives none, or where it doesn't once the code was typed. */
+function refundWindow(row: PaidLicence): { readonly until: number; readonly used: boolean } | null {
+  const window = refundUntil(row.country, row.at.getTime());
+  return window === null || (row.typed && !window.used) ? null : window;
+}
+
+/**
+ * The token's `refund` (docs/runbooks/licence.md, "When a buyer wants the money back"): null when this
+ * TV has nothing to ask for now; `asked` once it asked; else until when it may. `usedFrom` is there
+ * where a licence that was used isn't paid back: from then on (the trial's end, or the purchase if
+ * that is later) playing something uses it, which only the TV knows.
+ */
+function refundOf(deps: LicenceDeps, tv: KnownTv, paid: readonly PaidLicence[], input: RuleInput, now: number): TokenRefund | null {
+  const rows = paid.flatMap((row) => {
+    const window = refundWindow(row);
+    return window === null || window.until <= now ? [] : [{ row, window }];
+  });
+  if (rows.length === 0) return null;
+  const open = rows.filter(({ row }) => !row.asked);
+  if (open.length === 0) return { state: 'asked' };
+  // The one that stays open longest: a TV rarely has two.
+  const last = open.reduce((a, b) => (b.window.until > a.window.until ? b : a));
+  if (last.window.used) return { state: 'open', until: last.window.until };
+  const rule = tvRuleOf(deps.policy, tv, input);
+  // With no rule that locks the TV there was no trial to end: it counts from the purchase.
+  const trialEnds = rule === null || !rule.lock ? 0 : lockFromAt(tv, rule.from) + (tv.noTrial ? 0 : (deps.policy?.trialDays ?? 0)) * RULE_DAY_MS;
+  return { state: 'open', until: last.window.until, usedFrom: Math.max(trialEnds, last.row.at.getTime()) };
+}
+
+/**
+ * The token's `receipt` (legal run Task 10 step 3): the copy of the latest paid licence this TV may
+ * ask the money back for (`paidLicencesOf`), which its Licence page shows as a QR. None while no
+ * company sells, or without the mail's secret to sign it with.
+ */
+function receiptOfPaid(deps: LicenceDeps, paid: readonly PaidLicence[]): string | null {
+  const last = paid[paid.length - 1];
+  if (last === undefined) return null;
+  const of: ReceiptOf = last.receiptId.startsWith('o') ? { order: last.receiptId } : { licence: BigInt(last.receiptId) };
+  return receiptTokenFor(of, { mail: deps.mail ?? mailSetup, company: () => saleCompany() });
+}
+
+/**
+ * `POST /v1/licence/refund-request`: the TV's buyer changed their mind. Keeps one `refund_asked` issue for
+ * each paid licence this TV may ask for whose days aren't over (the panel lists them; a person pays
+ * the money back, which ends the licence), then answers the TV's token, whose `refund` says `asked`.
+ * Asking again adds nothing. 409 `conflict` with no paid licence of this TV's, `none_here` where the
+ * country of the purchase gives no refund for a change of mind, `too_late` once its days are over. A
+ * blocked TV may ask too: what it paid is still its buyer's.
+ */
+export async function askRefund(deps: LicenceDeps, request: Request): Promise<Response> {
+  const refused = await limited(deps, request, 'refund');
+  if (refused !== null) return refused;
+  const body = await readAppBody(deps, request, licenceRefundRequestSchema);
+  if (!body.ok) return body.response;
+  const tvIdHash = await knownTv(deps, body.value);
+  if (tvIdHash instanceof Response) return tvIdHash;
+  const now = deps.now();
+  const client = deps.db();
+  const seat = await client.seat.findUnique({ where: { tvIdHash }, select: { householdId: true } });
+  const paid = await paidLicencesOf(client, tvIdHash, seat?.householdId ?? null);
+  if (paid.length === 0) return apiError(409, 'conflict', TV_CORS);
+  const ruled = paid.flatMap((row) => {
+    const window = refundWindow(row);
+    return window === null ? [] : [{ row, window }];
+  });
+  if (ruled.length === 0) return apiError(409, 'none_here', TV_CORS);
+  const open = ruled.filter(({ window }) => window.until > now);
+  if (open.length === 0) return apiError(409, 'too_late', TV_CORS);
+  for (const { row } of open) {
+    await paymentIssue(deps, 'refund_asked', row.store, row.refHash, { householdId: row.householdId, tvIdHash, price: paidPrice(row.amount, row.currency) }, now);
+  }
+  const tv = await client.trial.findUniqueOrThrow({ where: { tvIdHash }, select: KNOWN_TV_FIELDS });
+  return json(await tokenFor(deps, tv, ruleInput(request, body.value), now), 200, TV_CORS);
 }
 
 /**
@@ -656,7 +854,8 @@ async function recordCheck(client: PrismaClient, tvIdHash: string, request: Requ
 
 /**
  * `POST /v1/licence/check`: registers the TV at its first check, records the check
- * (`recordCheck`), then answers its token.
+ * (`recordCheck`) and what the TV agreed to (`recordAgreements`), then answers its token. A TV we don't know yet, whose store says a country where
+ * Lablo isn't offered, gets a 403 (`not_offered`) and no row; one we know goes on as before.
  */
 export async function checkLicence(deps: LicenceDeps, request: Request): Promise<Response> {
   const refused = await limited(deps, request, 'check');
@@ -664,9 +863,11 @@ export async function checkLicence(deps: LicenceDeps, request: Request): Promise
   const body = await readAppBody(deps, request, licenceCheckRequestSchema);
   if (!body.ok) return body.response;
   const now = deps.now();
+  if (!offeredIn(deps.offer, body.value.storeCountry) && (await deps.db().trial.count({ where: { tvIdHash: tokenHash(body.value.tvId)! } })) === 0) return apiError(403, 'not_offered', TV_CORS);
   const tv = await claimTv(deps, request, body.value, now);
   if (tv instanceof Response) return tv;
   await recordCheck(deps.db(), tv.tvIdHash, request, body.value, now);
+  await recordAgreements(deps.db(), tv.tvIdHash, body.value, requestCountry(request.headers), now);
   return json(await tokenFor(deps, tv, ruleInput(request, body.value), now), 200, TV_CORS);
 }
 
@@ -701,12 +902,15 @@ async function useVoucher(
   now: number,
   country: string | null,
   where: string | null,
-): Promise<'given' | { readonly ended: Date; readonly country: string | null } | 'unknown' | 'used' | 'elsewhere' | 'expired'> {
-  const found = await client.voucher.findUnique({ where: { codeHash }, select: { kind: true, redeemBy: true } });
+): Promise<'given' | { readonly ended: Date; readonly country: string | null } | 'unknown' | 'used' | 'elsewhere' | 'expired' | 'stopped'> {
+  const found = await client.voucher.findUnique({ where: { codeHash }, select: { kind: true, redeemBy: true, closedAt: true, batch: { select: { closedAt: true } } } });
   if (found === null) return 'unknown';
+  // The panel closed the code or its batch (terms 9.3, legal Task 13): `stopped`, never `used`.
+  const stopped = found.closedAt !== null || (found.batch !== null && found.batch.closedAt !== null);
   const expired = found.redeemBy !== null && now >= found.redeemBy.getTime();
-  if (found.kind === 'lock') return expired ? 'expired' : endTrial(client, tvIdHash, codeHash, now, country);
+  if (found.kind === 'lock') return stopped ? 'stopped' : expired ? 'expired' : endTrial(client, tvIdHash, codeHash, now, country);
   const receiptHash = voucherReceiptHash(codeHash, tvIdHash);
+  if (stopped) return (await client.licence.count({ where: { store: 'voucher', receiptHash } })) > 0 ? 'given' : 'stopped';
   if (expired) return (await client.licence.count({ where: { store: 'voucher', receiptHash } })) > 0 ? 'given' : 'expired';
   // An order's `lockedTo` is written with it and never changes, so reading it apart is safe.
   const order = await client.webOrder.findUnique({ where: { codeHash }, select: { lockedTo: true } });
@@ -727,13 +931,13 @@ async function useVoucher(
       ), seated AS (
         SELECT "householdId" FROM "Seat" WHERE "tvIdHash" = ${tvIdHash}
       )
-      INSERT INTO "Licence" ("householdId", "tvIdHash", "kind", "until", "store", "receiptHash", "voucherHash", "coveredTvIdHash", "createdAt")
+      INSERT INTO "Licence" ("householdId", "tvIdHash", "kind", "until", "store", "receiptHash", "voucherHash", "coveredTvIdHash", "createdAt", "termsVersion", "agreedAt")
       SELECT (SELECT "householdId" FROM seated),
              CASE WHEN EXISTS (SELECT 1 FROM seated) THEN NULL ELSE ${tvIdHash} END,
              used."kind",
              CASE WHEN used."kind" = 'pass' THEN ${passEnd}::timestamp(3) ELSE NULL END,
-             'voucher', ${receiptHash}, used."codeHash", ${tvIdHash}, ${at}::timestamp(3)
-      FROM used
+             'voucher', ${receiptHash}, used."codeHash", ${tvIdHash}, ${at}::timestamp(3), bought."termsVersion", bought."agreedAt"
+      FROM used LEFT JOIN "WebOrder" AS bought ON bought."codeHash" = used."codeHash"
       RETURNING "id"`;
     if (rows.length > 0) return 'given';
   } catch (error) {
@@ -782,7 +986,8 @@ async function countRefusedRedeem(client: PrismaClient, tvIdHash: string, codeHa
 
 /**
  * `POST /v1/licence/redeem`: a voucher's licence for the TV (or its household), then its token.
- * 404 for an unknown voucher, 409 for one used up, 403 (`other_country`, step 90e) for a website
+ * 404 for an unknown voucher, 409 for one used up (`stopped` for one the panel closed, or of a closed
+ * batch, unless this TV holds its licence already), 403 (`other_country`, step 90e) for a website
  * code locked to a country other than the TV's licence country (`ruleInputOf`'s: its trial's
  * country once its trial began, else the request's), 410 (`expired`, step 94d1) for one past its
  * redeem-by date; the same TV again gets its token.
@@ -799,9 +1004,11 @@ export async function redeemLicence(deps: LicenceDeps, request: Request): Promis
   const input = ruleInput(request, body.value);
   const codeHash = voucherHash(body.value.code);
   const used = await useVoucher(deps.db(), tv.tvIdHash, codeHash, now, input.country, ruleInputOf(tv, input).country);
-  if (used === 'unknown' || used === 'used' || used === 'elsewhere' || used === 'expired') await countRefusedRedeem(deps.db(), tv.tvIdHash, used === 'unknown' ? null : codeHash, now);
+  if (used === 'unknown' || used === 'used' || used === 'elsewhere' || used === 'expired' || used === 'stopped') await countRefusedRedeem(deps.db(), tv.tvIdHash, used === 'unknown' ? null : codeHash, now);
   if (used === 'unknown') return apiError(404, 'not_found', TV_CORS);
   if (used === 'used') return apiError(409, 'conflict', TV_CORS);
+  // A 409 still: an app from before reads it as a code used up.
+  if (used === 'stopped') return apiError(409, 'stopped', TV_CORS);
   if (used === 'elsewhere') return apiError(403, 'other_country', TV_CORS);
   if (used === 'expired') return apiError(410, 'expired', TV_CORS);
   // A lock voucher moved the lock-on date the TV's row was read with, and may have written its country.
@@ -814,22 +1021,24 @@ function newSeatId(): string {
   return toBase64Url(new Uint8Array(randomBytes(16)));
 }
 
-type Locked = { readonly householdId: string } | 'unknown' | 'unauthorized' | 'blocked';
+type Locked = { readonly householdId: string } | 'unknown' | 'unauthorized' | 'blocked' | 'replaced';
 
 /**
  * The household's row, locked until the transaction ends; refused when unknown, for another auth,
- * or frozen (step 94c3a: read again under the lock, so a freeze can't race a join or a removal).
+ * or frozen (step 94c3a: read again under the lock, so a freeze can't race a join or a removal), or
+ * once its licences moved to another household (`movedTo`: its code was replaced).
  */
 async function lockHousehold(tx: Pick<PrismaClient, '$queryRaw'>, householdId: string, authHash: string): Promise<Locked> {
-  const rows = await tx.$queryRaw<{ authHash: string; frozen: boolean }[]>`SELECT "authHash", "frozenAt" IS NOT NULL AS "frozen" FROM "Household" WHERE "id" = ${householdId} FOR UPDATE`;
+  const rows = await tx.$queryRaw<{ authHash: string; frozen: boolean; replaced: boolean }[]>`SELECT "authHash", "frozenAt" IS NOT NULL AS "frozen", "movedTo" IS NOT NULL AS "replaced" FROM "Household" WHERE "id" = ${householdId} FOR UPDATE`;
   if (rows.length === 0) return 'unknown';
   if (!sameHash(rows[0]!.authHash, authHash)) return 'unauthorized';
-  return rows[0]!.frozen ? 'blocked' : { householdId };
+  return rows[0]!.frozen ? 'blocked' : rows[0]!.replaced ? 'replaced' : { householdId };
 }
 
 /** The answer to a household refusal. */
-function refusedBy(outcome: 'unknown' | 'unauthorized' | 'blocked' | 'elsewhere' | 'full' | 'missing'): Response {
+function refusedBy(outcome: 'unknown' | 'unauthorized' | 'blocked' | 'replaced' | 'elsewhere' | 'full' | 'missing'): Response {
   if (outcome === 'blocked') return blockedAnswer();
+  if (outcome === 'replaced') return apiError(410, 'replaced', TV_CORS);
   if (outcome === 'unauthorized') return apiError(401, 'unauthorized', TV_CORS);
   if (outcome === 'unknown' || outcome === 'missing') return apiError(404, 'not_found', TV_CORS);
   return apiError(409, 'conflict', TV_CORS);
@@ -900,15 +1109,43 @@ async function coverOfCode(
   client: PrismaClient,
   householdId: string,
   now: number,
-): Promise<{ readonly tvs: readonly string[]; readonly blocked: ReadonlySet<string>; readonly cover: ReturnType<typeof codeCover> }> {
+): Promise<{ readonly tvs: readonly string[]; readonly blocked: ReadonlySet<string>; readonly rows: readonly (CoverRow & StopRow)[]; readonly cover: ReturnType<typeof codeCover> }> {
   const seatRows = await client.seat.findMany({ where: { householdId }, select: { tvIdHash: true, trial: { select: { blockedAt: true } } }, orderBy: [{ addedAt: 'asc' }, { id: 'asc' }] });
   const tvs = seatRows.map((seat) => seat.tvIdHash);
   const blocked = new Set(seatRows.filter((seat) => seat.trial.blockedAt !== null).map((seat) => seat.tvIdHash));
-  const rows = await client.licence.findMany({
-    where: { refundedAt: null, OR: [{ householdId }, { tvIdHash: { in: tvs } }] },
-    select: { id: true, householdId: true, tvIdHash: true, coveredTvIdHash: true, kind: true, until: true, createdAt: true },
-  });
-  return { tvs, blocked, cover: codeCover(tvs, householdId, rows, now, blocked) };
+  const rows = notEnded(
+    await client.licence.findMany({
+      where: { refundedAt: null, OR: [{ householdId }, { tvIdHash: { in: tvs } }] },
+      select: { id: true, householdId: true, tvIdHash: true, coveredTvIdHash: true, kind: true, until: true, createdAt: true, stoppedAt: true, stopEnds: true },
+    }),
+    now,
+  );
+  return { tvs, blocked, rows, cover: codeCover(tvs, householdId, rows, now, blocked) };
+}
+
+/** A licence row's stop (terms 9.3, legal Task 13): when the panel stopped its code, and its end once a TV was told. */
+export type StopRow = { readonly id: bigint; readonly stoppedAt: Date | null; readonly stopEnds: Date | null };
+
+/** The rows that still count at `now`: a stopped licence until its end (`stopEnds`), then no longer. */
+export function notEnded<T extends StopRow>(rows: readonly T[], now: number): T[] {
+  return rows.filter((row) => row.stopEnds === null || row.stopEnds.getTime() > now);
+}
+
+/**
+ * When this TV's licence ends because the panel stopped the code that gave it (terms 9.3), or
+ * null: `rows` count at `now` (`notEnded`) and cover it, and `covers` says whether the rows that
+ * aren't stopped would cover it alone. When they would, the TV loses nothing and isn't told.
+ * Otherwise this check tells it: each stopped row without an end gets one now, `STOP_NOTICE_DAYS`
+ * from now (a row another check ended first keeps its own), and the licence ends at the latest of
+ * the stopped rows' ends.
+ */
+export async function stoppingOf<T extends StopRow>(client: PrismaClient, rows: readonly T[], covers: (kept: readonly T[]) => boolean, now: number): Promise<number | null> {
+  const stopped = rows.filter((row) => row.stoppedAt !== null);
+  if (stopped.length === 0 || covers(rows.filter((row) => row.stoppedAt === null))) return null;
+  const ends = now + STOP_NOTICE_DAYS * DAY_MS;
+  const fresh = stopped.filter((row) => row.stopEnds === null).map((row) => row.id);
+  if (fresh.length > 0) await client.licence.updateMany({ where: { id: { in: fresh }, stopEnds: null }, data: { stopEnds: new Date(ends) } });
+  return Math.max(...stopped.map((row) => row.stopEnds?.getTime() ?? ends));
 }
 
 /**
@@ -1032,9 +1269,11 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
   const tv = await claimTv(deps, request, body.value, now, { householdId });
   if (tv instanceof Response) return tv;
   const client = deps.db();
-  const home = await client.household.findUnique({ where: { id: householdId }, select: { authHash: true } });
+  const home = await client.household.findUnique({ where: { id: householdId }, select: { authHash: true, movedTo: true } });
   if (home === null) return refusedBy('unknown');
   if (!sameHash(home.authHash, tokenHash(auth)!)) return refusedBy('unauthorized');
+  // Paid on a code that was replaced meanwhile: the licence goes where the household's others went.
+  const ownerId = home.movedTo ?? householdId;
 
   let unapplied = false;
   // Step 94e4 (review line 8): Samsung's price for the invoice (before promotions), when it reads.
@@ -1050,8 +1289,9 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
   const receiptHash = storeRefHash(receipt);
   // Step 94c3a: paid, then refused. The invoice is real (verified), so it is kept as an issue for
   // the admin panel, not applied, and no licence is written.
-  if (tv === 'blocked') {
-    await paymentIssue(deps, 'blocked', store, receiptHash, householdId, tokenHash(body.value.tvId)!, now);
+  // `claimTv` asked about the household the TV named; the one the licence would go to counts too.
+  if (tv === 'blocked' || (ownerId !== householdId && (await refusalOf(client, null, ownerId)))) {
+    await paymentIssue(deps, 'blocked', store, receiptHash, { householdId: ownerId, tvIdHash: tokenHash(body.value.tvId)!, price }, now);
     return blockedAnswer();
   }
   // ON CONFLICT DO NOTHING: a retry, or two at once, keep the one row; it tells whose it is. The
@@ -1060,9 +1300,11 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
   // price is that country's, and the daily re-read asks for the same list. Else the request's geo
   // country (step 94e4).
   const paid = { ...(price ?? NO_PRICE), country: samsung === null ? requestCountry(request.headers) : country };
-  const made = await client.licence.createMany({ data: [{ householdId, kind: product, until: null, store, receiptHash, coveredTvIdHash: tv.tvIdHash, createdAt: new Date(now), ...paid }], skipDuplicates: true });
+  const at = { createdAt: new Date(now), ...paidTerms(body.value.agreed, now) };
+  const region = paid.country === requestCountry(request.headers) ? requestRegion(request.headers) : null;
+  const made = await client.licence.createMany({ data: [{ householdId: ownerId, kind: product, until: null, store, receiptHash, coveredTvIdHash: tv.tvIdHash, ...at, ...paid, region }], skipDuplicates: true });
   const kept = await client.licence.findUnique({ where: { store_receiptHash: { store, receiptHash } }, select: { householdId: true } });
-  if (kept?.householdId !== householdId) return apiError(409, 'conflict', TV_CORS);
+  if (kept?.householdId !== ownerId) return apiError(409, 'conflict', TV_CORS);
   if (samsung !== null && unapplied) await samsung.apply(householdId, country, receipt);
   // Step 94f6a: a Samsung sale's push, once (a retry or a restore wrote nothing).
   if (samsung !== null && made.count > 0) alertLater(deps, () => Promise.resolve({ kind: 'sale', product, channel: 'samsung', country: paid.country, amount: paid.amount, currency: paid.currency, usd: null }));
@@ -1073,7 +1315,9 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
  * `POST /v1/licence/samsung` (step 76a1): what the TV needs to read one of Samsung Checkout's lists
  * itself: the app id, the zone and the list's `CheckValue`. The product list's for the TV's country
  * to any TV the server knows; the household's purchase list's (its id as the `CustomID`, one page)
- * to a TV that proves the household. 503 while Samsung's env is unset (before the database), 401 for
+ * to a TV that proves the household. The product list is refused (403, `not_offered`) for a country
+ * where Lablo isn't offered: it is the one call before Samsung's own checkout. The purchases stay
+ * readable there, for what was paid before. 503 while Samsung's env is unset (before the database), 401 for
  * an unknown TV or another secret or auth, 404 for no household. Nothing is written or registered.
  */
 export async function samsungList(deps: LicenceDeps, request: Request): Promise<Response> {
@@ -1087,7 +1331,12 @@ export async function samsungList(deps: LicenceDeps, request: Request): Promise<
   const ask = body.value;
   // Step 94c3a: a blocked TV, or a frozen household (after its auth), gets no shelf, so it can't
   // start a purchase.
-  if (ask.list === 'products') return (await refusalOf(deps.db(), tvIdHash)) ? blockedAnswer() : json(samsung.productsKey(ask.country), 200, TV_CORS);
+  if (ask.list === 'products') {
+    if (await refusalOf(deps.db(), tvIdHash)) return blockedAnswer();
+    if (saleCompany() === null || !offeredIn(deps.offer, ask.country)) return apiError(403, 'not_offered', TV_CORS);
+    // Task 10: Samsung's own checkout runs on the TV, so the last word before it is this list's.
+    return agreedNow(ask.agreed) ? json(samsung.productsKey(ask.country), 200, TV_CORS) : apiError(403, 'agree_first', TV_CORS);
+  }
   const home = await deps.db().household.findUnique({ where: { id: ask.householdId }, select: { authHash: true } });
   if (home === null) return refusedBy('unknown');
   if (!sameHash(home.authHash, tokenHash(ask.auth)!)) return refusedBy('unauthorized');
@@ -1102,8 +1351,9 @@ export async function samsungList(deps: LicenceDeps, request: Request): Promise<
  * start's), which the pingback reads while it is under `PAYMENT_START_MS` old: the licence it
  * writes covers that TV. 204 with no body; 401 for an unknown TV or another auth, 404 for no
  * household, 409 for a TV not seated there, and for `product: 'upgrade'` on a household that
- * holds no One or holds a Home (`upgradable`, step 90c1). The purchase rate limit. Step 94e4: the
- * start keeps the TV request's geo country (the purchase country, and the QR's price's since
+ * holds no One or holds a Home (`upgradable`, step 90c1). 403 (`not_offered`), with nothing
+ * written, where Lablo isn't offered: by the country the request comes from, and by the one the
+ * TV's store last said. The purchase rate limit. Step 94e4: the start keeps the TV request's geo country (the purchase country, and the QR's price's since
  * step 98c2) and clears a QR's price.
  */
 export async function startPayment(deps: LicenceDeps, request: Request): Promise<Response> {
@@ -1115,10 +1365,11 @@ export async function startPayment(deps: LicenceDeps, request: Request): Promise
   if (tvIdHash instanceof Response) return tvIdHash;
   const { householdId, auth } = body.value;
   const client = deps.db();
-  const home = await client.household.findUnique({ where: { id: householdId }, select: { authHash: true } });
+  const home = await client.household.findUnique({ where: { id: householdId }, select: { authHash: true, movedTo: true } });
   if (home === null) return refusedBy('unknown');
   if (!sameHash(home.authHash, tokenHash(auth)!)) return refusedBy('unauthorized');
   if (await refusalOf(client, tvIdHash, householdId)) return blockedAnswer();
+  if (home.movedTo !== null) return refusedBy('replaced');
   const seat = await client.seat.findUnique({ where: { tvIdHash }, select: { householdId: true } });
   if (seat?.householdId !== householdId) return refusedBy('elsewhere');
   // Step 90c1: the upgrade starts only for a code holding a One and no Home; nothing written.
@@ -1127,11 +1378,19 @@ export async function startPayment(deps: LicenceDeps, request: Request): Promise
   // Step 94e4 (review line 8): the TV's geo country, where this purchase is made (a QR's order is
   // priced by it, step 98c2); a start clears an earlier QR's price, as LG's form signs none.
   const country = requestCountry(request.headers);
+  const store = await client.trial.findUnique({ where: { tvIdHash }, select: { storeCountry: true } });
+  if (saleCompany() === null || !offeredIn(deps.offer, country) || !offeredIn(deps.offer, store?.storeCountry)) return apiError(403, 'not_offered', TV_CORS);
+  // Task 10: the box beside the pay button, on the TV (or, for a QR, the terms the TV agreed to last).
+  if (!agreedNow(body.value.agreed)) return apiError(403, 'agree_first', TV_CORS);
+  const { termsVersion, agreedAt } = paidTerms(body.value.agreed, at.getTime());
+  const region = requestRegion(request.headers);
   // One statement, so two starts at once leave one row: the later write's.
   await client.$executeRaw`
-    INSERT INTO "PaymentStart" ("householdId", "tvIdHash", "createdAt", "country") VALUES (${householdId}, ${tvIdHash}, ${at}::timestamp(3), ${country})
+    INSERT INTO "PaymentStart" ("householdId", "tvIdHash", "createdAt", "country", "region", "termsVersion", "agreedAt")
+    VALUES (${householdId}, ${tvIdHash}, ${at}::timestamp(3), ${country}, ${region}, ${termsVersion}, ${agreedAt}::timestamp(3))
     ON CONFLICT ("householdId") DO UPDATE SET "tvIdHash" = EXCLUDED."tvIdHash", "createdAt" = EXCLUDED."createdAt",
-      "country" = EXCLUDED."country", "amount" = NULL, "currency" = NULL`;
+      "country" = EXCLUDED."country", "region" = EXCLUDED."region", "termsVersion" = EXCLUDED."termsVersion", "agreedAt" = EXCLUDED."agreedAt",
+      "amount" = NULL, "currency" = NULL`;
   return new Response(null, { status: 204, headers: { ...TV_CORS, 'cache-control': 'no-store' } });
 }
 
@@ -1140,13 +1399,17 @@ interface PaymentStartRead {
   readonly tvIdHash: string;
   readonly price: PaidPrice | null;
   readonly country: string | null;
+  readonly region: string | null;
+  /** What the buyer agreed to on the TV, or on the phone that its QR opened. */
+  readonly termsVersion: string | null;
+  readonly agreedAt: Date | null;
 }
 
 /** A household's payment start at `now` (`null`: none, or `PAYMENT_START_MS` old or more). */
 async function paymentStartAt(client: PrismaClient, householdId: string, now: number): Promise<PaymentStartRead | null> {
-  const start = await client.paymentStart.findUnique({ where: { householdId }, select: { tvIdHash: true, createdAt: true, amount: true, currency: true, country: true } });
+  const start = await client.paymentStart.findUnique({ where: { householdId }, select: { tvIdHash: true, createdAt: true, amount: true, currency: true, country: true, region: true, termsVersion: true, agreedAt: true } });
   if (start === null || now - start.createdAt.getTime() >= PAYMENT_START_MS) return null;
-  return { tvIdHash: start.tvIdHash, price: paidPrice(start.amount, start.currency), country: start.country };
+  return { tvIdHash: start.tvIdHash, price: paidPrice(start.amount, start.currency), country: start.country, region: start.region, termsVersion: start.termsVersion, agreedAt: start.agreedAt };
 }
 
 /** The country of the household's TV that checked last, of those whose country is known (`recordCheck`); null with none. */
@@ -1161,22 +1424,37 @@ async function seatsCountry(client: PrismaClient, householdId: string): Promise<
 /**
  * The country a household buys in (step 98c2): its TVs', never the phone's that opened its QR. Its
  * payment start's (`startPayment`: the TV that is about to pay), else the one of its TV that
- * checked last; null when neither is known, and then the default's price is its price.
+ * checked last; null when neither is known, and then it has no price.
  */
 export async function householdCountry(client: PrismaClient, householdId: string, now: number): Promise<string | null> {
   return (await paymentStartAt(client, householdId, now))?.country ?? (await seatsCountry(client, householdId));
 }
 
 /**
- * A payment taken with no licence written, which the admin panel lists (`PaymentIssue`) for
- * support to refund or apply: kind `blocked` for a blocked TV or a frozen household (RELAY step
- * 94c3a), `under_floor` for a Paymentwall purchase under its product's floor (step 94e2, review
- * line 3; Paymentwall resends it), `paid_twice` for a second payment of a paid website order (step
- * 94f3, the panel's red list). Its reference's hash only; a repeat (a restore, a resent
- * pingback) adds nothing.
+ * The payments that wait for a person, which the admin panel lists (`PaymentIssue`, CHECK
+ * `PaymentIssue_kind`):
+ * - no licence was written: `blocked` for a blocked TV or a frozen household (RELAY step 94c3a),
+ *   `under_floor` for a Paymentwall purchase under its product's floor (step 94e2, review line 3;
+ *   Paymentwall resends it), `paid_twice` for a second payment of a paid website order (step 94f3),
+ *   `unknown_order` for one of a household, an order or a product the server doesn't have;
+ * - `paid_late`: a website order paid after its code could still be mailed (`ORDER_LATE_MS`), so its
+ *   buyer may never have seen the code;
+ * - `refund_asked`: the buyer asked for the money back on a TV (`askRefund`);
+ * - `samsung_cancelled`: Samsung took the payment back (the daily re-read, samsung-recheck.ts).
  */
-async function paymentIssue(deps: LicenceDeps, kind: 'blocked' | 'under_floor' | 'paid_twice', store: string, refHash: string, householdId: string | null, tvIdHash: string | null, now: number): Promise<void> {
-  const made = await deps.db().paymentIssue.createMany({ data: [{ kind, store, refHash, householdId, tvIdHash, at: new Date(now) }], skipDuplicates: true });
+export const PAYMENT_ISSUES = ['blocked', 'under_floor', 'paid_twice', 'unknown_order', 'paid_late', 'refund_asked', 'samsung_cancelled'] as const;
+export type PaymentIssueKind = (typeof PAYMENT_ISSUES)[number];
+
+/** Whose payment an issue is, and what was paid, as far as the store said. */
+interface IssueOf {
+  readonly householdId: string | null;
+  readonly tvIdHash: string | null;
+  readonly price: PaidPrice | null;
+}
+
+/** Keeps a payment's issue: its reference's hash only; a repeat (a restore, a resent pingback) adds nothing. */
+async function paymentIssue(deps: LicenceDeps, kind: PaymentIssueKind, store: string, refHash: string, { householdId, tvIdHash, price }: IssueOf, now: number): Promise<void> {
+  const made = await deps.db().paymentIssue.createMany({ data: [{ kind, store, refHash, householdId, tvIdHash, at: new Date(now), ...(price ?? NO_PRICE) }], skipDuplicates: true });
   if (made.count > 0) alertLater(deps, () => Promise.resolve({ kind: 'issue', issue: kind, store }));
 }
 
@@ -1220,7 +1498,7 @@ async function floorRefusal(deps: LicenceDeps, params: ReadonlyMap<string, strin
     return pingbackRefused(503, 'unavailable', `floor: ${error.name}`);
   }
   if (paidAtLeast(params.get('REVENUE_PAYMENT'), floor)) return null;
-  if (params.get('is_test') !== '1') await paymentIssue(deps, 'under_floor', 'paymentwall', storeRefHash(params.get('ref')!), householdId, null, deps.now());
+  if (params.get('is_test') !== '1') await paymentIssue(deps, 'under_floor', 'paymentwall', storeRefHash(params.get('ref')!), { householdId, tvIdHash: null, price: pingbackPrice(params) }, deps.now());
   return pingbackRefused(400, 'bad_request', 'price');
 }
 
@@ -1230,6 +1508,43 @@ async function floorRefusal(deps: LicenceDeps, params: ReadonlyMap<string, strin
  */
 function pingbackPaidPrice(params: ReadonlyMap<string, string>): PaidPrice | null {
   return paidPrice(params.get(PAYMENTWALL_PAID_PARAMS.amount), params.get(PAYMENTWALL_PAID_PARAMS.currency));
+}
+
+/** What a pingback says was paid, for an issue: in the buyer's currency, else its US dollars. */
+function pingbackPrice(params: ReadonlyMap<string, string>): PaidPrice | null {
+  return pingbackPaidPrice(params) ?? paidPrice(paidUsd(params.get('REVENUE_PAYMENT')), 'USD');
+}
+
+/**
+ * A pingback for something the server doesn't have (`why`: the household, the order or the
+ * product): 404 when live (Paymentwall resends, and its dashboard shows it), and a payment (type 0)
+ * is kept as an `unknown_order` issue, since nobody got a licence for it. `OK` with nothing written
+ * for a test pingback.
+ */
+async function pingbackUnknown(deps: LicenceDeps, params: ReadonlyMap<string, string>, type: '0' | '2', why: string): Promise<Response> {
+  if (params.get('is_test') === '1') {
+    console.info(`licence: paymentwall test pingback changed nothing (${why})`);
+    return pingbackOk();
+  }
+  if (type === '0') await paymentIssue(deps, 'unknown_order', 'paymentwall', storeRefHash(params.get('ref')!), { householdId: null, tvIdHash: null, price: pingbackPrice(params) }, deps.now());
+  return pingbackRefused(404, 'not_found', why);
+}
+
+/**
+ * Tells the phone when a refund left a paid upgrade with no One beside it: it counts for nothing
+ * now, so its price goes back too (the panel's red list names it, with its amount).
+ */
+function upgradeAloneLater(deps: LicenceDeps, licence: { readonly voucherHash: string } | { readonly receiptHash: string }): void {
+  alertLater(deps, async () => {
+    const client = deps.db();
+    const owners = await client.licence.findMany({ where: { ...licence, kind: 'one', householdId: { not: null } }, select: { householdId: true } });
+    for (const { householdId } of owners) {
+      const kinds = (await client.licence.findMany({ where: { householdId, refundedAt: null, kind: { in: ['one', 'upgrade'] } }, select: { kind: true, store: true } }));
+      const upgrade = kinds.find((row) => row.kind === 'upgrade');
+      if (upgrade !== undefined && !kinds.some((row) => row.kind === 'one')) return { kind: 'issue', issue: 'upgrade_alone', store: upgrade.store };
+    }
+    return null;
+  });
 }
 
 /** The pingback's answer: `OK`, as plain text. Paymentwall resends anything else every 30 minutes. */
@@ -1262,8 +1577,9 @@ function pingbackRefused(status: number, error: ApiError, why: string): Response
  * - **Type 2** marks it refunded in one statement, writing it refunded if its purchase never came,
  *   so the purchase arriving later adds nothing; a second refund keeps the first date.
  * - **Any other type** answers `OK` and changes nothing.
- * - **An unknown household or product:** 404 when live (Paymentwall resends, and its dashboard
- *   shows it); `OK` with nothing written for a test pingback (`is_test=1`).
+ *   It goes by `ref` alone where its licence is here, whatever household holds it now.
+ * - **An unknown household or product:** `pingbackUnknown`. A household whose code was replaced
+ *   (`movedTo`) stands for the one its licences moved to.
  * - **A test purchase in production** (`is_test=1`, type 0; step 98c1) counts only while
  *   `PAYMENTWALL_TEST_UNTIL` says so (`testPaymentsOpen`); else `OK` with nothing written or read.
  *
@@ -1288,17 +1604,19 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
   const product = productOfStoreId(field('goodsid'));
   const orderId = pingbackOrderId(field('uid'));
   if (orderId !== null) return orderPingback(deps, query.params, type, product, orderId, new URL(request.url).origin);
-  const householdId = pingbackHouseholdId(field('uid'));
-  // A uid that can't be a household id is unknown without a database read.
-  const unknown = product === null ? 'product' : !bytes32.safeParse(householdId).success || (await deps.db().household.count({ where: { id: householdId } })) === 0 ? 'household' : null;
-  if (unknown !== null) {
-    if (query.params.get('is_test') !== '1') return pingbackRefused(404, 'not_found', unknown);
-    console.info(`licence: paymentwall test pingback changed nothing (${unknown})`);
-    return pingbackOk();
-  }
   const now = deps.now();
   const at = new Date(now);
   const receiptHash = storeRefHash(field('ref'));
+  if (type === '2') {
+    // By the payment first: its licence may have moved to another household since.
+    const known = await refundKept(deps, receiptHash, at, field('is_test') === '1');
+    if (known) return pingbackOk();
+  }
+  const uid = pingbackHouseholdId(field('uid'));
+  if (product === null) return pingbackUnknown(deps, query.params, type, 'product');
+  // A uid that can't be a household id is unknown without reading for one.
+  const householdId = bytes32.safeParse(uid).success ? await heldBy(deps.db(), uid) : null;
+  if (householdId === null) return pingbackUnknown(deps, query.params, type, 'household');
   const client = deps.db();
   // No product sold ends (decision 20): the rows have no `until`.
   if (type === '0') {
@@ -1306,13 +1624,13 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
     const start = await paymentStartAt(client, householdId, now);
     // Where it was bought, as `householdCountry` says it, from this read of the start.
     const country = start?.country ?? (await seatsCountry(client, householdId));
-    const refusal = await floorRefusal(deps, query.params, product!, country, householdId);
+    const refusal = await floorRefusal(deps, query.params, product, country, householdId);
     if (refusal !== null) return refusal;
     const coveredTvIdHash = start?.tvIdHash ?? null;
     // Step 94c3a: paid for a frozen household or from a blocked TV: answered as ever (no resends),
     // no licence, an issue for the admin panel. A refund (type 2) is still recorded below.
     if (await refusalOf(client, coveredTvIdHash, householdId)) {
-      await paymentIssue(deps, 'blocked', 'paymentwall', receiptHash, householdId, coveredTvIdHash, now);
+      await paymentIssue(deps, 'blocked', 'paymentwall', receiptHash, { householdId, tvIdHash: coveredTvIdHash, price: pingbackPaidPrice(query.params) ?? start?.price ?? pingbackPrice(query.params) }, now);
       console.warn('licence: paymentwall payment refused (blocked): no licence, kept as a payment issue');
       return pingbackOk();
     }
@@ -1327,11 +1645,14 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
     // what was paid where the row has none; a ref another household holds is left alone.
     // `xmax = 0` is true for a row this statement inserted, false for one it updated (step 94f6a).
     const written = await client.$queryRaw<{ inserted: boolean }[]>`
-      INSERT INTO "Licence" ("householdId", "kind", "until", "store", "receiptHash", "coveredTvIdHash", "createdAt", "amount", "currency", "usd", "country", "channel")
-      VALUES (${householdId}, ${product}, NULL, 'paymentwall', ${receiptHash}, ${coveredTvIdHash}, ${at}::timestamp(3), ${price?.amount ?? null}, ${price?.currency ?? null}, ${usd}::numeric, ${country}, ${channel})
+      INSERT INTO "Licence" ("householdId", "kind", "until", "store", "receiptHash", "coveredTvIdHash", "createdAt", "amount", "currency", "usd", "country", "channel", "region", "termsVersion", "agreedAt")
+      VALUES (${householdId}, ${product}, NULL, 'paymentwall', ${receiptHash}, ${coveredTvIdHash}, ${at}::timestamp(3), ${price?.amount ?? null}, ${price?.currency ?? null}, ${usd}::numeric, ${country}, ${channel}, ${start?.region ?? null}, ${start?.termsVersion ?? null}, ${start?.agreedAt ?? null}::timestamp(3))
       ON CONFLICT ("store", "receiptHash") DO UPDATE SET
         "usd" = COALESCE("Licence"."usd", EXCLUDED."usd"),
         "country" = COALESCE("Licence"."country", EXCLUDED."country"),
+        "region" = CASE WHEN "Licence"."country" IS NULL THEN EXCLUDED."region" ELSE "Licence"."region" END,
+        "termsVersion" = CASE WHEN "Licence"."termsVersion" IS NULL THEN EXCLUDED."termsVersion" ELSE "Licence"."termsVersion" END,
+        "agreedAt" = CASE WHEN "Licence"."termsVersion" IS NULL THEN EXCLUDED."agreedAt" ELSE "Licence"."agreedAt" END,
         "channel" = COALESCE("Licence"."channel", EXCLUDED."channel"),
         "amount" = CASE WHEN "Licence"."amount" IS NULL THEN EXCLUDED."amount" ELSE "Licence"."amount" END,
         "currency" = CASE WHEN "Licence"."amount" IS NULL THEN EXCLUDED."currency" ELSE "Licence"."currency" END
@@ -1339,25 +1660,55 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
       RETURNING ("xmax" = 0) AS inserted`;
     // The sale's push, for a new row only: not a resend, nor a purchase its refund came before.
     if (written[0]?.inserted === true) {
-      const sale: PaymentEvent = { kind: 'sale', product: product!, channel, country, amount: price?.amount ?? null, currency: price?.currency ?? null, usd, test: field('is_test') === '1' };
+      const sale: PaymentEvent = { kind: 'sale', product, channel, country, amount: price?.amount ?? null, currency: price?.currency ?? null, usd, test: field('is_test') === '1' };
       alertLater(deps, () => Promise.resolve(sale));
     }
   } else {
-    // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
-    // `fresh`: this refund set the date (a second refund keeps the first), for its push (step 94f6a).
-    const refunded = await client.$queryRaw<{ fresh: boolean; kind: string; amount: string | null; currency: string | null; usd: string | null; country: string | null; channel: string | null }[]>`
-      INSERT INTO "Licence" ("householdId", "kind", "until", "store", "receiptHash", "refundedAt", "createdAt")
-      VALUES (${householdId}, ${product}, NULL, 'paymentwall', ${receiptHash}, ${at}::timestamp(3), ${at}::timestamp(3))
-      ON CONFLICT ("store", "receiptHash") DO UPDATE SET "refundedAt" = COALESCE("Licence"."refundedAt", EXCLUDED."refundedAt")
-      RETURNING ("refundedAt" = ${at}::timestamp(3)) AS fresh, "kind", "amount", "currency", "usd"::text AS usd, "country", "channel"`;
-    const row = refunded[0];
-    if (row?.fresh === true) {
-      const refund: PaymentEvent = { kind: 'refund', product: row.kind, channel: row.channel, country: row.country, amount: row.amount, currency: row.currency, usd: row.usd, test: field('is_test') === '1' };
-      alertLater(deps, () => Promise.resolve(refund));
-    }
+    // Its purchase never came (`refundKept` found no licence): written refunded, so the purchase
+    // arriving later adds nothing. One that arrived since, or another refund, wrote the row first:
+    // then it is marked as any other.
+    const test = field('is_test') === '1';
+    const made = await client.licence.createMany({ data: [{ householdId, kind: product, until: null, store: 'paymentwall', receiptHash, refundedAt: at, createdAt: at }], skipDuplicates: true });
+    if (made.count === 0) await refundKept(deps, receiptHash, at, test);
+    else alertLater(deps, () => Promise.resolve({ kind: 'refund', product, channel: null, country: null, amount: null, currency: null, usd: null, test }));
   }
   return pingbackOk();
 }
+
+/** The household `id`'s licences are in now: itself, or the one they moved to when its code was replaced; null for one the server doesn't have. */
+async function heldBy(client: PrismaClient, id: string): Promise<string | null> {
+  const row = await client.household.findUnique({ where: { id }, select: { movedTo: true } });
+  if (row === null) return null;
+  if (row.movedTo === null) return id;
+  return (await client.household.count({ where: { id: row.movedTo } })) === 0 ? null : row.movedTo;
+}
+
+/**
+ * Marks the licence of a Paymentwall payment refunded at `at`, found by the payment alone; a second
+ * refund keeps the first date. False when the server has no licence for it.
+ */
+async function refundKept(deps: LicenceDeps, receiptHash: string, at: Date, test: boolean): Promise<boolean> {
+  // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
+  // `fresh`: this refund set the date (a second refund keeps the first), for its push (step 94f6a).
+  const refunded = await deps.db().$queryRaw<{ fresh: boolean; kind: string; amount: string | null; currency: string | null; usd: string | null; country: string | null; channel: string | null }[]>`
+    UPDATE "Licence" SET "refundedAt" = COALESCE("refundedAt", ${at}::timestamp(3))
+    WHERE "store" = 'paymentwall' AND "receiptHash" = ${receiptHash}
+    RETURNING ("refundedAt" = ${at}::timestamp(3)) AS fresh, "kind", "amount", "currency", "usd"::text AS usd, "country", "channel"`;
+  const row = refunded[0];
+  if (row === undefined) return false;
+  if (row.fresh) {
+    alertLater(deps, () => Promise.resolve({ kind: 'refund', product: row.kind, channel: row.channel, country: row.country, amount: row.amount, currency: row.currency, usd: row.usd, test }));
+    upgradeAloneLater(deps, { receiptHash });
+  }
+  return true;
+}
+
+/**
+ * How long after its making a website order's payment is late: past this its code can't be taken for
+ * shown or mailed any more (its browser and its mail keep it as long), so a payment is kept as `paid_late`
+ * unless the code is still there to mail.
+ */
+export const ORDER_LATE_MS = 7 * DAY_MS;
 
 /**
  * The pingback for a website order's `uid` (step 78w2; `sale.ts` makes the orders), after the
@@ -1370,7 +1721,8 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
  *   writes nothing and is logged: support refunds it in Paymentwall's dashboard. Then, after the
  *   answer (`deps.later`), the code mail to the address given with the order, if any (step 87b1,
  *   `deliverCodeMail`): a resent `ref` tries it again, and it goes at most once. The answer is
- *   `OK` whatever the mail does.
+ *   `OK` whatever the mail does. A payment `ORDER_LATE_MS` after the order, with no code left to
+ *   mail, is kept as a `paid_late` issue: support gives the buyer the code.
  * - **Type 2**, in one transaction of four statements: the order takes its refund time (and the
  *   `ref`'s hash if its payment never came) where its `ref` is none or this one; its voucher is
  *   closed; then every licence the voucher gave is refunded; then the buyer's row (its address and
@@ -1381,13 +1733,9 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
  */
 async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, string>, type: '0' | '2', product: LicenceProduct | null, orderId: string, origin: string): Promise<Response> {
   const client = deps.db();
-  const order = product === null ? null : await client.webOrder.findUnique({ where: { id: orderId }, select: { kind: true, country: true } });
+  const order = product === null ? null : await client.webOrder.findUnique({ where: { id: orderId }, select: { kind: true, country: true, createdAt: true, amount: true, currency: true } });
   const unknown = product === null ? 'product' : order === null ? 'order' : order.kind !== product ? 'product' : null;
-  if (unknown !== null) {
-    if (params.get('is_test') !== '1') return pingbackRefused(404, 'not_found', unknown);
-    console.info(`licence: paymentwall test pingback changed nothing (${unknown})`);
-    return pingbackOk();
-  }
+  if (unknown !== null) return pingbackUnknown(deps, params, type, unknown);
   if (type === '0') {
     const refusal = await floorRefusal(deps, params, product!, order!.country, null);
     if (refusal !== null) return refusal;
@@ -1413,12 +1761,14 @@ async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, stri
       if (kept !== null && kept.refHash !== refHash) {
         console.warn('licence: paymentwall order paid twice (refund the second payment in Paymentwall)');
         // The panel's red list (step 94f3, review line 12): one row per second payment.
-        await paymentIssue(deps, 'paid_twice', 'paymentwall', refHash, null, null, at.getTime());
+        await paymentIssue(deps, 'paid_twice', 'paymentwall', refHash, { householdId: null, tvIdHash: null, price: pingbackPrice(params) }, at.getTime());
         return pingbackOk();
       }
       // Step 94e4 (review line 8): an order its refund came before still takes its dollars.
       if (kept !== null) await client.$executeRaw`UPDATE "WebOrder" SET "usd" = COALESCE("usd", ${usd}::numeric) WHERE "id" = ${orderId} AND "refHash" = ${refHash}`;
     } else {
+      const late = at.getTime() - order!.createdAt.getTime() > ORDER_LATE_MS && (await client.buyerMail.count({ where: { orderId, sealedCode: { not: null } } })) === 0;
+      if (late) await paymentIssue(deps, 'paid_late', 'paymentwall', refHash, { householdId: null, tvIdHash: null, price: paidPrice(order!.amount, order!.currency) }, at.getTime());
       // Step 94f6a: the sale's push, once (this payment made the voucher).
       alertLater(deps, () => orderEvent(deps, 'sale', orderId));
     }
@@ -1434,15 +1784,18 @@ async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, stri
       RETURNING "codeHash", ("refundedAt" = ${at}::timestamp(3)) AS fresh`;
     if (closed.length === 0) {
       console.info('licence: paymentwall order refund of another payment changed nothing');
-      return false;
+      return null;
     }
     const codeHash = closed[0]!.codeHash;
     await tx.$executeRaw`UPDATE "Voucher" SET "uses" = "maxUses" WHERE "codeHash" = ${codeHash}`;
     await tx.$executeRaw`UPDATE "Licence" SET "refundedAt" = ${at}::timestamp(3) WHERE "voucherHash" = ${codeHash} AND "refundedAt" IS NULL`;
     await tx.buyerMail.deleteMany({ where: { orderId } });
-    return closed[0]!.fresh;
+    return closed[0]!.fresh ? codeHash : null;
   });
-  if (fresh) alertLater(deps, () => orderEvent(deps, 'refund', orderId));
+  if (fresh !== null) {
+    alertLater(deps, () => orderEvent(deps, 'refund', orderId));
+    upgradeAloneLater(deps, { voucherHash: fresh });
+  }
   return pingbackOk();
 }
 
@@ -1454,12 +1807,12 @@ async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, stri
 export async function licenceDeps(): Promise<LicenceDeps> {
   const { limiter, rateSecret } = services();
   const { signer, production } = licenceSetup();
-  const { policy } = await liveConfig();
+  const { policy, doc } = await liveConfig();
   // Step 94f6a: the routes that set `later` (`after()`) push their sales, refunds and issues, once
   // `LABLO_ALERT_NTFY_URL` names a topic (unset in development and the tests: no `after()` then).
   const push = alertFrom(process.env);
   const alerts = typeof push === 'string' ? {} : { alerts: new PaymentAlerts({ limiter: () => limiter, alert: push, now: Date.now }) };
-  return { db, limiter, rateSecret, now: Date.now, signer, policy, production, samsung: () => samsungCheckout(), paymentwall: () => paymentwallSetup(), testUntil: process.env[PAYMENTWALL_TEST_ENV], mail: () => mailSetup(), ...alerts };
+  return { db, limiter, rateSecret, now: Date.now, signer, policy, offer: doc.offer, production, samsung: () => samsungCheckout(), paymentwall: () => paymentwallSetup(), testUntil: process.env[PAYMENTWALL_TEST_ENV], mail: () => mailSetup(), ...alerts };
 }
 
 /**

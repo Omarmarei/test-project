@@ -1,3 +1,4 @@
+import type { GalleryKey } from './en-gallery';
 import type { LicenceKey } from './en-licence';
 import type { OnboardingKey } from './en-onboarding';
 import type { RemoteKey } from './en-remote';
@@ -18,18 +19,7 @@ import type { ViewersKey } from './en-viewers';
  * settings.js. `MessageKey` has every part.
  */
 export const EN = {
-  // The component gallery (?screen=gallery).
-  'gallery.title': 'Components',
-  'gallery.channelCount': '{n, plural, one {# channel} other {# channels}}',
-  'gallery.selected': 'Selected: {what}',
-  'gallery.pressOk': 'Press OK on any item',
-  'gallery.guideTitle': 'TV guide',
-  'gallery.continueWatching': 'Continue watching',
-  'gallery.status': 'Progress and status',
-  'gallery.loading': 'Loading channels',
-  'gallery.guideUpdated': 'Guide updated',
-  'gallery.timeline': 'Media timeline',
-  'gallery.playMessage': 'Playback arrives with the player. This is the Dialog component.',
+  // The component gallery (?screen=gallery): its words are in ./en-gallery.ts, added by the developer screens.
 
   // Actions.
   'action.play': 'Play',
@@ -143,9 +133,6 @@ export const EN = {
   'restore.fieldHint': 'Upper or lower case, with or without spaces',
 
   // The backup's look-up at a start with no profile (RELAY step 32c2), and the restore's welcome.
-  'backup.lookingTitle': 'Looking for your backup',
-  'backup.lookingBody': 'Lablo is checking whether this TV has a backup of your sources. This takes a few seconds.',
-  'backup.skip': 'Skip',
   'backup.welcomeTitle': 'Welcome back',
   'backup.welcomeBody': 'Your sources, favourites and settings are back. Your channels are loading now.',
   // No source loads by itself: each is a file to send again or needs its login (RELAY step 32d4b).
@@ -175,7 +162,7 @@ export const EN = {
   'pair.waiting': 'Waiting for your phone…',
   'pair.trouble': "Can't reach Lablo's server. Still trying…",
   'pair.unreadable': "What your phone sent couldn't be read. Send it again with this new code.",
-  'pair.private': 'Your details are encrypted on your phone. Only this TV can read them.',
+  'pair.private': 'Your details are encrypted on your phone, for this TV only.',
   'pair.opening': 'Getting a code…',
   'pair.unavailable': "Couldn't get a code. Check your internet connection and try again.",
   'pair.rate': 'Too many codes were asked for. Try again in a few minutes.',
@@ -183,6 +170,12 @@ export const EN = {
   'pair.newCode': 'Show a new code',
   'pair.done': 'Done',
   'pair.fileName': 'Playlist from your phone',
+  'pair.confirmTitle': 'Add this source?',
+  'pair.confirmServer': 'Your phone sent a source from this server:',
+  'pair.confirmFile': 'Your phone sent this playlist file:',
+  'pair.confirmName': 'Its name: {name}',
+  'pair.confirmNote': "Lablo doesn't open it until you choose Add.",
+  'pair.add': 'Add',
   'pair.checkTitle': 'Confirm a source from your phone',
   'pair.mismatch': "That isn't the login of a source on this TV. Show a new code to send it again.",
   'pair.mismatchFile': "That isn't the file of a source on this TV. Show a new code to send it again.",
@@ -425,7 +418,7 @@ export const EN = {
   'licence.chipPass': '1-year pass: {n, plural, one {# day} other {# days}}',
   // The card before the trial ends (RELAY step 96h2, ux-pass T2): at 7, 3 and 1 day(s) left, on the alert host.
   'trialWarn.title': '{n, plural, one {Your free trial ends within a day} other {Your free trial ends in # days}}',
-  'trialWarn.body': 'When it ends, Lablo locks until you buy. Your sources and favourites stay.',
+  'trialWarn.body': 'When it ends, Lablo locks until this TV has a licence. Your sources and favourites stay.',
   'trialWarn.buy': 'Buy',
   'trialWarn.later': 'Later',
   'guides.title': 'Guide sources',
@@ -603,4 +596,4 @@ export const EN = {
 } as const;
 
 /** Every key of the app's catalogs: main's English, licence.js's (./en-licence.ts), remote.js's (./en-remote.ts), startup.js's (./en-viewers.ts), tips.js's (./en-tips.ts) and Settings' (./en-settings.ts); type-only imports, so no words come with them. */
-export type MessageKey = keyof typeof EN | LicenceKey | OnboardingKey | RemoteKey | SettingsKey | TipsKey | ViewersKey;
+export type MessageKey = keyof typeof EN | GalleryKey | LicenceKey | OnboardingKey | RemoteKey | SettingsKey | TipsKey | ViewersKey;

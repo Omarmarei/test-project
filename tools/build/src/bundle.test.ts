@@ -405,10 +405,14 @@ describe('the split build (RELAY step 35e)', () => {
       await expect(build([{ module: SHARED, from: 'tools/build/test/fixtures/split/', as: 'lazy-shared.two.ts' }])).rejects.toThrow('lazy-shared.two.js is shared by lazy files');
     }, 60_000);
 
-    it("copies core's QR encoder into licence.js's screens, data's viewers' reader with its parental.ts into startup.js (step 81c2), the backup code's helpers into onboarding.js and settings.js, and the day's prayer times with core's maths into settings.js (step 96a), under names that are no files on disk", () => {
+    it("copies core's QR encoder into licence.js's screens, data's viewers' reader with its parental.ts into startup.js (step 81c2), the backup code's helpers into onboarding.js and settings.js, the legal documents' page with the facts it quotes and the QR encoder into onboarding.js, and the day's prayer times with core's maths into settings.js (step 96a), under names that are no files on disk", () => {
       const ROOT = path.resolve(import.meta.dirname, '../../..');
       expect(LAZY_COPIES).toEqual([
         { module: 'packages/core/src/qr.ts', from: 'apps/tv/src/licence/screens/', as: 'qr.licence.ts' },
+        { module: 'packages/core/src/qr.ts', from: 'apps/tv/src/your-data/', as: 'qr.yourdata.ts' },
+        { module: 'packages/protocol/src/refunds.ts', from: 'apps/tv/src/licence/screens/', as: 'refunds.licence.ts' },
+        { module: 'packages/protocol/src/legal-common.ts', from: 'apps/tv/src/licence/screens/', as: 'legal-common.licence.ts' },
+        { module: 'packages/protocol/src/refunds.ts', from: 'packages/protocol/src/legal-common.licence.ts', as: 'refunds.licence.ts' },
         { module: 'packages/data/src/viewers.ts', from: 'apps/tv/src/startup/', as: 'viewers.startup.ts' },
         { module: 'packages/data/src/parental.ts', from: 'packages/data/src/viewers.startup.ts', as: 'parental.startup.ts' },
         { module: 'apps/tv/src/onboarding/code-text.ts', from: 'apps/tv/src/onboarding/restore-code.ts', as: 'code-text.onboarding.ts' },
@@ -416,6 +420,17 @@ describe('the split build (RELAY step 35e)', () => {
         { module: 'apps/tv/src/backup/code-groups.ts', from: 'apps/tv/src/settings/BackupPage.tsx', as: 'code-groups.settings.ts' },
         { module: 'packages/crypto/src/backup-code.ts', from: 'apps/tv/src/onboarding/code-text.onboarding.ts', as: 'backup-code.onboarding.ts' },
         { module: 'packages/crypto/src/backup-code.ts', from: 'apps/tv/src/onboarding/RestoreCodePage.tsx', as: 'backup-code.onboarding.ts' },
+        { module: 'apps/tv/src/legal/doc-page.ts', from: 'apps/tv/src/onboarding/', as: 'doc-page.onboarding.ts' },
+        { module: 'apps/tv/src/legal/doc-page.ts', from: 'apps/tv/src/legal/DocPage.onboarding.tsx', as: 'doc-page.onboarding.ts' },
+        { module: 'apps/tv/src/legal/DocPage.tsx', from: 'apps/tv/src/onboarding/', as: 'DocPage.onboarding.tsx' },
+        { module: 'apps/tv/src/legal/legal-text.ts', from: 'apps/tv/src/onboarding/', as: 'legal-text.onboarding.ts' },
+        { module: 'apps/tv/src/legal/legal-text.ts', from: 'apps/tv/src/legal/doc-page.onboarding.ts', as: 'legal-text.onboarding.ts' },
+        { module: 'apps/tv/src/legal/legal-text.ts', from: 'apps/tv/src/legal/DocPage.onboarding.tsx', as: 'legal-text.onboarding.ts' },
+        { module: 'packages/protocol/src/legal-common.ts', from: 'apps/tv/src/onboarding/', as: 'legal-common.onboarding.ts' },
+        { module: 'packages/protocol/src/legal-common.ts', from: 'apps/tv/src/legal/legal-text.onboarding.ts', as: 'legal-common.onboarding.ts' },
+        { module: 'packages/protocol/src/legal-common.ts', from: 'apps/tv/src/legal/DocPage.onboarding.tsx', as: 'legal-common.onboarding.ts' },
+        { module: 'packages/protocol/src/refunds.ts', from: 'packages/protocol/src/legal-common.onboarding.ts', as: 'refunds.onboarding.ts' },
+        { module: 'packages/core/src/qr.ts', from: 'apps/tv/src/onboarding/', as: 'qr.onboarding.ts' },
         { module: 'apps/tv/src/prayer/day-times.ts', from: 'apps/tv/src/settings/prayer-page.ts', as: 'day-times.settings.ts' },
         { module: 'packages/core/src/prayer-times.ts', from: 'apps/tv/src/prayer/day-times.settings.ts', as: 'prayer-times.settings.ts' },
       ]);

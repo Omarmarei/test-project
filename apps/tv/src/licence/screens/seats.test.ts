@@ -86,13 +86,10 @@ function fakeSync() {
   const at = signal(0);
   const keeps: boolean[] = [];
   let running = false;
-  let pulls = 0;
-  const sync: HouseholdSync = { last, at, idle: () => !running, keep: (on) => void keeps.push(on), pull: () => void (pulls += 1) };
+  const sync: HouseholdSync = { last, at, idle: () => !running, keep: (on) => void keeps.push(on) };
   return {
     sync,
     keeps,
-    /** The pulls asked for (step 80g: on joining). */
-    pulls: () => pulls,
     /** A run's answer at `time`: `at` first, as the schedule sets them; a copy, as each comes from the worker. */
     answer(result: SyncRunResult | null, time: number): void {
       at.value = time;
@@ -384,27 +381,6 @@ describe('"Type a Lablo code"', () => {
     expect(t.nav.top.id).toBe(LICENCE_SCREEN);
     expect(t.page.making.value).toBe('idle');
   });
-
-  it('asks main’s schedule for a pull once the join works, its first sync (step 80g): none while it runs, none for one that fails', async () => {
-    const s = fakeSync();
-    const t = setup(view(), 'none', { sync: s.sync });
-    t.page.open();
-    t.press('join');
-    t.seats.join.setText(CODE);
-    t.nav.top.focus('actions', 0);
-    t.nav.handle('OK');
-    await settle();
-    t.asks[0]!.resolve(answer('unknown'));
-    await settle();
-    expect(s.pulls()).toBe(0);
-    t.nav.top.focus('actions', 0);
-    t.nav.handle('OK');
-    await settle();
-    expect([t.asks.length, s.pulls()]).toEqual([2, 0]);
-    t.asks[1]!.resolve(answer(null));
-    await settle();
-    expect([t.page.making.value, s.pulls()]).toEqual(['joined', 1]);
-  });
 });
 
 describe('Your TVs', () => {
@@ -637,6 +613,12 @@ describe('Your TVs’ sync row (step 80f3)', () => {
     expect(SYNC_TICK_MS).toBe(30_000);
   });
 
+  it('where Lablo isn’t offered: why nothing is sent while it is on, whatever the last answer was; off stays off', () => {
+    const answers: Array<SyncRunResult | null> = [null, { state: 'none' }, { state: 'gone' }, OFF, SYNCED, NEWER, FAILED, TOO_LARGE];
+    expect(answers.map((last) => syncLine(last, null, true))).toEqual(['not-offered', 'not-offered', 'not-offered', 'off', 'not-offered', 'not-offered', 'not-offered', 'not-offered']);
+    expect([syncLine(SYNCED, false, true), syncLine(OFF, true, true)]).toEqual(['off', 'not-offered']);
+  });
+
   it('is on the kept code’s list alone, with a host that syncs: between the TVs and the buttons', async () => {
     const s = fakeSync();
     const h = handTimers();
@@ -865,7 +847,7 @@ describe('the household’s screens as drawn', () => {
     const until = Date.UTC(2026, 11, 31, 9);
     const capped = TvsScreenView({ i18n: en, state: 'ready', seats: [SELF, DEN], removing: DEN, remove: 'capped', until, row: () => idle, button: () => idle, dialogButton: () => idle });
     expect(propsOf(byTestId(capped, 'licence-remove')[0])['message']).toBe(
-      `Lablo allows 5 removals from a Lablo code in 30 days. You can remove a TV again on ${en.date(new Date(until), 'full')}, or send a report to support from Settings.`,
+      `Lablo allows 5 removals from a Lablo code in 30 days. You can remove a TV again on ${en.date(new Date(until), 'full')}, or write to us with this TV's number, shown in Settings.`,
     );
     expect(buttonsOf(capped).slice(-1)).toEqual([['licence-remove-close', 'Close']]);
     expect(byTestId(capped, 'licence-remove-confirm')).toHaveLength(0);

@@ -158,5 +158,13 @@ The harness checks both lines on every engine, each against a control without is
 
 **Consequences.** fr.js 71.1 → 78.6 KB of 200 and es.js 69.5 → 76.4 (Tizen); settings.js 173.7, main.js 480.7, unchanged in effect. legal.test checks all four: the same sections and paragraph counts, each section under the TV page's 620 characters (French's "No warranty" needed two sentences tightened), no line shared between languages, each title its About row's name, the facts, and French and Spanish typography. about-page.test checks the rows, buttons and the support button's quote against each catalog; `e2e/about.spec.ts` walks a French and a Spanish TV in their own text; `e2e/tv-bundle.spec.ts` finds each language's legal line in its own file alone; the web's legal-page.test and e2e read each language's own text.
 
+### The legal text in files of its own (2026-12-17)
+**Decision.** Each language's terms, privacy policy and key points are a lazy file of their own (`legal-en.js`, `legal-ar.js`, `legal-fr.js`, `legal-es.js`), no longer part of ar.js, fr.js, es.js and en-settings.js. This replaces where steps 84e1 and 84e3 put them.
+- **Why:** setup shows the terms before "I agree", in English too, and setup has no Settings file; the full text will be several times longer; and every Arabic, French or Spanish start loaded it for nothing.
+- **How:** `apps/tv/src/legal/legal-files.ts`'s `loadLegal(language)` puts the file into `LEGAL`. Setup waits for it with the language's catalog: with no terms to show nothing can be agreed to, so the pick stays and the next press asks again. Settings' "About Lablo" waits for it too. A TV that is asked at its start and whose file doesn't load starts as before, and is asked at the next start.
+- **The documents' page** (`apps/tv/src/legal/DocPage.tsx`, with its CSS in `doc.css`) is settings.js's, and onboarding.js has a copy (`LAZY_COPIES`), as ADR-014 does for other shared parts.
+
+**Consequences.** ar.js and the others are smaller by their text; the four files are 18 to 28 KB, and drafts of the full length measured 128 KB of 200 in Arabic.
+
 ### Reversing the digit default
 Set `DEFAULT_DIGITS = 'arab'` in `packages/ui/src/i18n/format.ts`, or pass `{ digits: 'arab' }` from a settings screen through `resolveLocale`. Nothing else changes: the formatters, tests and fonts (U+0660–066C are in the Arabic subset) already handle it.

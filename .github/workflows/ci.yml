@@ -268,6 +268,9 @@ jobs:
 
       - run: pnpm build:tv --skip-package
 
+      # Without the Docker Hub login the runner carries: a refused one fails every pull (2026-12-16); signed out, they work.
+      - run: docker logout
+
       - run: pnpm verify:engines --engine ${{ matrix.engine }} ${{ matrix.run == 'seeds' && '--seeds-only' || '' }}
 
       # The report, and the component gallery (RELAY step 11c), onboarding's form and done
@@ -313,7 +316,9 @@ jobs:
           - part: web 2/2
     services:
       postgres:
-        image: postgres:17-alpine
+        # Docker's official image from Amazon's copy: on 2026-12-16 Docker Hub refused the login GitHub's runners carry,
+        # and a service container is pulled before any step could sign out.
+        image: public.ecr.aws/docker/library/postgres:17-alpine
         env:
           POSTGRES_USER: lablo
           POSTGRES_DB: lablo
@@ -347,6 +352,9 @@ jobs:
 
       # Its postinstall generates the Prisma client (apps/web/src/generated, gitignored).
       - run: pnpm install --frozen-lockfile
+
+      # Without the Docker Hub login the runner carries: a refused one fails every pull (2026-12-16); signed out, they work.
+      - run: docker logout
 
       # An S3 server and Redis behind an Upstash-style REST API (apps/web/docker-compose.yml's
       # `stand-ins` profile, without its Postgres: the service container above is that).
@@ -432,7 +440,9 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:17-alpine
+        # Docker's official image from Amazon's copy: on 2026-12-16 Docker Hub refused the login GitHub's runners carry,
+        # and a service container is pulled before any step could sign out.
+        image: public.ecr.aws/docker/library/postgres:17-alpine
         env:
           POSTGRES_USER: lablo
           POSTGRES_DB: lablo
@@ -563,6 +573,9 @@ jobs:
 
       - name: Benchmark baselines
         run: pnpm bench --iterations 2 --json artifacts/bench.json
+
+      # Without the Docker Hub login the runner carries: a refused one fails every pull (2026-12-16); signed out, they work.
+      - run: docker logout
 
       - name: Build and probe the mock's Docker image
         run: |

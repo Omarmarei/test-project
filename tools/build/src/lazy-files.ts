@@ -10,10 +10,10 @@ import type { BundleResult } from './bundle';
  */
 /**
  * The terms and the privacy policy (step 40d), shared with the web app, in parts since step 84e1:
- * the types and the facts the texts quote, which only the settings read, so only settings.js may
- * hold them, and each language's text, which only its language's file may hold (English
- * en-settings.js's, Arabic ar.js's, French fr.js's and Spanish es.js's, step 84e3). legal.ts, which puts the languages together for the web app,
- * is in no TV file: e2e/tv-bundle.spec.ts looks for each language's lines in every file.
+ * the types and the facts the texts quote, which settings.js holds (onboarding.js has its own copy,
+ * for the agreement), and each language's text with its ten key points, which only its own file may
+ * hold (legal-en.js, legal-ar.js, legal-fr.js, legal-es.js). legal.ts, which puts the languages
+ * together for the web app, is in no TV file: e2e/tv-bundle.spec.ts looks for each language's lines in every file.
  */
 export const LEGAL_MODULE = 'packages/protocol/src/legal-common.ts';
 export const LEGAL_EN = 'packages/protocol/src/legal-en.ts';
@@ -36,19 +36,23 @@ export interface LazyRule {
 /**
  * The app's (its test copy's too):
  * - settings.js holds everything under apps/tv/src/settings/ and the legal text's shared part
- *   (legal-common.ts). What main.js keeps to open it is elsewhere (apps/tv/src/lazy/, the guide's
+ *   (legal-common.ts) with the documents' page (apps/tv/src/legal/). What main.js keeps to open it is elsewhere (apps/tv/src/lazy/, the guide's
  *   MappingReading, the backup code's codeGroups).
  * - en-settings.js holds Settings' English words (apps/tv/src/i18n/en-settings.ts, step 82c1: the
  *   words only settings.js reads). A file of its own, since settings.js has no room for them:
  *   main.tsx asks for it beside settings.js and adds the words before Settings paints. Settings ›
- *   "Help" and the terms and privacy policy in English (apps/tv/src/i18n/help-en.ts and
- *   packages/protocol/src/legal-en.ts, step 84e1) ride it too.
+ *   "Help" in English (apps/tv/src/i18n/help-en.ts, step 84e1) rides it too.
  * - ar.js holds the Arabic catalog (step 61d): main.js keeps English, the fallback, and
  *   apps/tv/src/i18n/index.ts's `loadLanguage`. fr.js and es.js hold the French and Spanish
  *   catalogs the same way (steps 84c and 84d). Each also holds its language's "Help"
- *   (apps/tv/src/i18n/help-<language>.ts, step 84e1) and its terms and privacy policy
- *   (packages/protocol/src/legal-<language>.ts, steps 84e1 and 84e3), so settings.js holds none
- *   of either.
+ *   (apps/tv/src/i18n/help-<language>.ts, step 84e1), so settings.js holds none of it.
+ * - legal-en.js, legal-ar.js, legal-fr.js and legal-es.js each hold one language's terms, privacy
+ *   policy and ten key points (packages/protocol/src/legal-<language>.ts and legal-key-<language>.ts):
+ *   only setup's agreement and Settings' "About Lablo" read them, and main.js keeps
+ *   apps/tv/src/legal/legal-files.ts's `import()`s.
+ * - yourdata.js holds everything under apps/tv/src/your-data/ (legal run, Task 11: Settings › "Your
+ *   data") with its own copy of the QR encoder: settings.js had no room for it. main.js keeps
+ *   apps/tv/src/lazy/your-data-file.ts's `loadYourData`, which settings.js asks.
  * - cities.js holds everything under apps/tv/src/cities/ (step 69c1: GeoNames' cities for prayer
  *   times, the country table, the search): main.js keeps apps/tv/src/lazy/cities-file.ts's
  *   `loadCities`, which settings.js asks too.
@@ -77,7 +81,8 @@ export interface LazyRule {
  *   view (main passes it in), and apps/tv/src/lazy/onboarding-file.ts's `import()`. Its own
  *   copies of the backup code's typing, grouping and reading (bundle.ts's `LAZY_COPIES`:
  *   `code-text.onboarding.ts`, `code-groups.onboarding.ts`, `backup-code.onboarding.ts`), whose
- *   originals licence.js holds;
+ *   originals licence.js holds, and of the legal documents' page, the facts it quotes and the QR
+ *   encoder (the agreement: `DocPage.onboarding.tsx` and the others);
  *   settings.js's Backup page has its own copy of the grouping (`code-groups.settings.ts`).
  * - prayer.js holds the prayer alerts' clock with its Pause and Mute, the Ramadan countdowns, the
  *   day's times and core's prayer maths (step 96a: apps/tv/src/prayer/prayer.ts): main.js keeps the
@@ -94,11 +99,15 @@ export interface LazyRule {
  */
 export const APP_LAZY: LazyRule = {
   files: [
-    { file: 'settings.js', only: ['apps/tv/src/settings/', LEGAL_MODULE, 'apps/tv/src/backup/code-groups.settings.ts', 'apps/tv/src/prayer/day-times.settings.ts', 'packages/core/src/prayer-times.settings.ts'] },
-    { file: 'en-settings.js', only: ['apps/tv/src/i18n/en-settings.ts', 'apps/tv/src/i18n/help-en.ts', LEGAL_EN] },
-    { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts', 'apps/tv/src/i18n/help-ar.ts', LEGAL_AR] },
-    { file: 'fr.js', only: ['apps/tv/src/i18n/fr.ts', 'apps/tv/src/i18n/help-fr.ts', LEGAL_FR] },
-    { file: 'es.js', only: ['apps/tv/src/i18n/es.ts', 'apps/tv/src/i18n/help-es.ts', LEGAL_ES] },
+    { file: 'settings.js', only: ['apps/tv/src/settings/', LEGAL_MODULE, 'packages/protocol/src/refunds.ts', 'apps/tv/src/legal/legal-text.ts', 'apps/tv/src/legal/doc-page.ts', 'apps/tv/src/legal/DocPage.tsx', 'apps/tv/src/backup/code-groups.settings.ts', 'apps/tv/src/prayer/day-times.settings.ts', 'packages/core/src/prayer-times.settings.ts'] },
+    { file: 'en-settings.js', only: ['apps/tv/src/i18n/en-settings.ts', 'apps/tv/src/i18n/help-en.ts'] },
+    { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts', 'apps/tv/src/i18n/help-ar.ts'] },
+    { file: 'fr.js', only: ['apps/tv/src/i18n/fr.ts', 'apps/tv/src/i18n/help-fr.ts'] },
+    { file: 'es.js', only: ['apps/tv/src/i18n/es.ts', 'apps/tv/src/i18n/help-es.ts'] },
+    { file: 'legal-en.js', only: ['apps/tv/src/legal/legal-en.ts', LEGAL_EN, 'packages/protocol/src/legal-key-en.ts'] },
+    { file: 'legal-ar.js', only: ['apps/tv/src/legal/legal-ar.ts', LEGAL_AR, 'packages/protocol/src/legal-key-ar.ts'] },
+    { file: 'legal-fr.js', only: ['apps/tv/src/legal/legal-fr.ts', LEGAL_FR, 'packages/protocol/src/legal-key-fr.ts'] },
+    { file: 'legal-es.js', only: ['apps/tv/src/legal/legal-es.ts', LEGAL_ES, 'packages/protocol/src/legal-key-es.ts'] },
     { file: 'cities.js', only: ['apps/tv/src/cities/'] },
     { file: 'licence.js', only: ['apps/tv/src/licence/screens/', 'apps/tv/src/i18n/en-licence.ts', 'packages/platform-tizen/src/samsung-checkout.ts', 'packages/core/src/qr.licence.ts'] },
     { file: 'remote.js', only: ['apps/tv/src/remote/', 'apps/tv/src/i18n/en-remote.ts', 'packages/core/src/qr.ts'] },
@@ -112,7 +121,17 @@ export const APP_LAZY: LazyRule = {
         'apps/tv/src/onboarding/onboarding.ts',
         'apps/tv/src/onboarding/onboarding-state.ts',
         'apps/tv/src/onboarding/OnboardingApp.tsx',
+        'apps/tv/src/onboarding/agree.ts',
+        'apps/tv/src/onboarding/AgreePage.tsx',
+        'apps/tv/src/legal/doc-page.onboarding.ts',
+        'apps/tv/src/legal/DocPage.onboarding.tsx',
+        'apps/tv/src/legal/legal-text.onboarding.ts',
+        'packages/protocol/src/legal-common.onboarding.ts',
+        'packages/protocol/src/refunds.onboarding.ts',
+        'packages/core/src/qr.onboarding.ts',
+        'apps/tv/src/onboarding/look-back.ts',
         'apps/tv/src/onboarding/restore-code.ts',
+        'apps/tv/src/onboarding/restore-run.ts',
         'apps/tv/src/onboarding/RestoreCodePage.tsx',
         'apps/tv/src/i18n/en-onboarding.ts',
         'apps/tv/src/onboarding/code-text.onboarding.ts',
@@ -126,6 +145,7 @@ export const APP_LAZY: LazyRule = {
     },
     { file: 'tips.js', only: ['apps/tv/src/tips/tips.ts', 'apps/tv/src/tips/TipStrip.tsx', 'apps/tv/src/i18n/en-tips.ts'] },
     { file: 'search.js', only: ['apps/tv/src/search/search.ts', 'apps/tv/src/search/search-state.ts', 'apps/tv/src/search/SearchScreen.tsx'] },
+    { file: 'yourdata.js', only: ['apps/tv/src/your-data/', 'packages/core/src/qr.yourdata.ts'] },
   ],
 };
 

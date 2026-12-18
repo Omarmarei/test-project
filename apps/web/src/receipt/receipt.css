@@ -1,0 +1,97 @@
+/*
+ * The buyer's copy (`/receipt/<token>`): one card per language, side by side when there are two and
+ * the window is wide enough, else one under the other. Printed, it is the copy alone in black on
+ * white: no header, no footer, no button.
+ */
+
+.receipt__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-24);
+}
+
+@media (min-width: 52rem) {
+  .receipt__columns--two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.receipt .receipt__column {
+  padding: var(--space-24);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-panel);
+}
+
+.receipt__heading {
+  margin: 0 0 var(--space-24);
+  font-size: var(--text-h3);
+  font-weight: 700;
+}
+
+.receipt__rows {
+  margin: 0;
+}
+
+.receipt__row {
+  padding: var(--space-8) 0;
+  border-block-start: 1px solid var(--color-line);
+}
+
+.receipt__row:first-child {
+  border-block-start: 0;
+}
+
+.receipt__row dt {
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.receipt__row dd {
+  margin: var(--space-4) 0 0;
+  overflow-wrap: anywhere;
+}
+
+/* A number or a code breaks anywhere rather than leave "L-" alone on its line. */
+.receipt__row dd[dir='ltr'] {
+  word-break: break-all;
+}
+
+/* A value in its own direction still sits at the Arabic column's right edge, under its label. */
+.receipt__column[dir='rtl'] .receipt__row dd[dir] {
+  text-align: right;
+}
+
+/* The terms' link stands alone in its row: a full tap's height (the site's 48 px). */
+.receipt__row dd a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}
+
+.receipt .receipt__print {
+  margin-block-start: var(--space-24);
+}
+
+@media print {
+  .site-notice,
+  .site-header,
+  .site-footer,
+  .receipt__print {
+    display: none !important;
+  }
+
+  .site,
+  .receipt .receipt__column {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  .receipt__row dt {
+    color: #333 !important;
+  }
+
+  .receipt .receipt__column {
+    break-inside: avoid;
+  }
+}

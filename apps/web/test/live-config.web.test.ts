@@ -1,17 +1,21 @@
 import { randomBytes } from 'node:crypto';
 import type { LicenceKeys } from '@lablo/crypto';
 import { fromBase64Url, licenceKeys, sha256, signKeyPairFromSeed, toBase64Url, utf8, verifyLicenceToken, verifySignature } from '@lablo/crypto';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import type { LicenceTokenDoc } from '@lablo/protocol';
 import { configResponseSchema, LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema, licenceTokenResponseSchema } from '@lablo/protocol';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import * as configRouteModule from '../src/app/v1/config/route';
 import * as checkRouteModule from '../src/app/v1/licence/check/route';
+import * as orderRouteModule from '../src/app/v1/licence/order/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createDb } from '../src/server/db';
 import { resetLicenceSetup } from '../src/server/licence-setup';
 import { LIVE_CONFIG_TTL_MS, resetLiveConfig } from '../src/server/live-config';
+import { liveOffer, resetSalePrices } from '../src/server/sale';
 import { resetServices } from '../src/server/services';
+import { resetPaymentwallSetup } from '../src/server/stores/paymentwall';
 import type { ReleaseRow } from './config-release';
 import { committedConfig, CONFIG_DEV_PUBLIC_KEY, releaseRow } from './config-release';
 
@@ -32,11 +36,11 @@ function newTv(): LicenceKeys {
   return licenceKeys(new Uint8Array(randomBytes(32)));
 }
 
-function checkRequest(tv: LicenceKeys, country = 'SA'): Request {
+function checkRequest(tv: LicenceKeys, country = 'SA', storeCountry?: string): Request {
   return new Request('http://localhost:3100/v1/licence/check', {
     method: 'POST',
     headers: { 'x-forwarded-for': '203.0.113.7', 'content-type': 'application/json', 'x-vercel-ip-country': country },
-    body: JSON.stringify({ tvId: tv.tvId, secret: tv.secret, platform: 'webos', appVersion: '1.1.0' }),
+    body: JSON.stringify({ tvId: tv.tvId, secret: tv.secret, platform: 'webos', appVersion: '1.1.0', ...(storeCountry === undefined ? {} : { storeCountry }) }),
   });
 }
 
@@ -118,6 +122,37 @@ describe('a config release', () => {
     const answer = await served();
     expect(answer).toStrictEqual({ doc: row.doc, sig: row.sig });
     expect(verifySignature(utf8(answer.doc), fromBase64Url(answer.sig)!, [fromBase64Url(CONFIG_DEV_PUBLIC_KEY)!])).toBe(true);
+  });
+
+  it('that lists the countries decides where the website sells and whether a new TV is taken, through the routes’ own dependencies', async () => {
+    vi.stubEnv('LABLO_WEB_PRICES', JSON.stringify({ SA: { currency: 'SAR', one: '49.00' }, AE: { currency: 'AED', one: '45.00' } }));
+    vi.stubEnv('PAYMENTWALL_PROJECT_KEY', 'test-project-key-offer');
+    vi.stubEnv('PAYMENTWALL_SECRET_KEY', 'test-secret-offer');
+    resetSalePrices();
+    const order = async (country: string): Promise<[number, unknown]> => {
+      const response = await orderRouteModule.POST(new Request('http://localhost:3100/v1/licence/order', { method: 'POST', headers: { 'x-forwarded-for': '203.0.113.7', 'content-type': 'application/json', 'x-vercel-ip-country': country }, body: JSON.stringify({ product: 'one', lang: 'en', terms: TERMS_VERSION }) }) as never);
+      const body = (await response.json()) as { error?: string };
+      return [response.status, body.error ?? null];
+    };
+    try {
+      // The committed config has no list: everywhere.
+      expect(await liveOffer()).toBeUndefined();
+      expect(await order('SA')).toStrictEqual([201, null]);
+      await upload(releaseRow({ doc: { offer: { countries: ['AE'] } } }));
+      advance(LIVE_CONFIG_TTL_MS);
+      expect(await liveOffer()).toStrictEqual({ countries: ['AE'] });
+      expect(await order('SA')).toStrictEqual([403, 'not_offered']);
+      expect(await order('AE')).toStrictEqual([201, null]);
+      const refused = await checkRouteModule.POST(checkRequest(newTv(), 'AE', 'SA'));
+      expect([refused.status, await refused.json()]).toStrictEqual([403, { error: 'not_offered' }]);
+      expect(await client.trial.count()).toBe(0);
+      expect((await checkRouteModule.POST(checkRequest(newTv(), 'SA', 'AE'))).status).toBe(200);
+    } finally {
+      await raw.query('DELETE FROM "WebOrder"');
+      vi.unstubAllEnvs();
+      resetSalePrices();
+      resetPaymentwallSetup();
+    }
   });
 
   it('that fails a check is skipped by both routes: the bundled file still decides', async () => {

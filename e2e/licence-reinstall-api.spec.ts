@@ -17,9 +17,10 @@ import { appIdFor } from '../tv-defines.config';
 import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
 import { doc } from './config-server';
-import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { addXtreamAndWatch, lookForBackup, settled, trackErrors, welcomeBack } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
+import { agreeAndPay, answerShare } from './tv-answers';
 
 /**
  * RELAY step 74b: after a purchase, a reinstall, then a refund, against the real API (`next start`
@@ -186,11 +187,13 @@ for (const { locale, tag } of [
         await remote.go('OK', 'licence/actions/0');
       };
       /**
-       * From the page's button `at` to "Close" (the fifth: the One covers this TV, so "Upgrade to
+       * From the page's button `at` to "Close" (the sixth: the One covers this TV, so "Upgrade to
        * Home" is listed, step 90c2, first since step 96k2), then out of Settings to the live list.
        */
       const leave = async (at: number): Promise<void> => {
-        for (let i = at + 1; i <= 4; i++) await remote.go(next, `licence/actions/${i}`);
+        // To "Close", the last button (six or seven of them: "Your copy" after a purchase).
+        const last = (await testIds(page, '.licence__buttons [data-testid]')).length - 1;
+        for (let i = at + 1; i <= last; i++) await remote.go(next, `licence/actions/${i}`);
         await goSettingsRow(remote, 'OK', 'licence');
         await remote.press('BACK');
         await expect.poll(() => focus(page)).toMatch(/^live\//);
@@ -206,6 +209,8 @@ for (const { locale, tag } of [
         // Home first, the focus on One: no code yet (step 90b3).
         await remote.go('OK', 'licence-buy/offers/1');
         await remote.press('OK');
+        // The box beside the pay button (legal Task 10).
+        await agreeAndPay(remote);
         await expect.poll(() => focus(page), { timeout: 60_000 }).toBe('licence-code/actions/0');
         code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
         expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
@@ -216,11 +221,12 @@ for (const { locale, tag } of [
         // The TV that bought it is the one the One covers.
         expect((await licences(householdId)).map((l) => [l.kind, l.until, l.store, l.refundedAt, l.coveredTvIdHash])).toEqual([['one', null, 'fake', null, tokenHash(tv.tvId)]]);
         await remote.press('OK');
+        await answerShare(remote, false, next);
         await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
         expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
         // Step 96k2: the focus follows its button. "Buy a licence" went while the TV was exempt (made, not paid yet), so
         // the focus took "Show the Lablo code" at the first place and moved with it when "Upgrade to Home" came first.
-        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-renew', 'licence-copy', 'licence-check', 'licence-close']);
         await remote.expectFocus('licence/actions/1');
         await leave(1);
         expect(['sent', 'same']).toContain(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup()));
@@ -230,8 +236,8 @@ for (const { locale, tag } of [
         await wipe(page);
         await page.unroute(CHECK);
         const before = posts('/v1/licence/check').length;
-        await page.goto(`/?${query}`);
-        await expect(page.getByTestId('backup-start')).toHaveAttribute('data-screen', 'welcome', { timeout: 30_000 });
+        await lookForBackup(remote, query);
+        await welcomeBack(remote, next === 'LEFT');
         await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
         await settled(page.getByTestId('live'));
         await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.ends, v.seats, v.household])), { timeout: 30_000 }).toEqual(['licensed', null, 1, true]);
@@ -252,7 +258,7 @@ for (const { locale, tag } of [
         await openPage();
         expect(await text(page, 'licence-heading')).toBe(words['licence.one']);
         expect(await text(page, 'licence-line')).toBe(words['licence.oneLine']);
-        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-renew', 'licence-copy', 'licence-check', 'licence-close']);
         expect(await text(page, 'licence-buy')).toBe(words['licence.upgrade']);
         await remote.go(next, 'licence/actions/1');
         await remote.press('OK');

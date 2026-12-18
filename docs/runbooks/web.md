@@ -109,6 +109,24 @@ each within 2 s (`HEALTH_TIMEOUT_MS`, all three at once). Anything down gives 50
 - **On a bigger Upstash plan,** raise `SHARED_ASKS_A_DAY` and `SHARED_ASKS_A_CALLER`
   (`layered-rate-limiter.ts`): they are set for the free plan's 500,000 commands a month.
 
+## Under construction: the public site's switch
+
+Until Omar says "publish" (2026-12-16), lablo.net shows "Lablo, under construction" at every page's
+address and says nothing about the app. The site goes on being built, merged and deployed behind it.
+
+- **The switch:** `SITE_PUBLISHED` in `apps/web/src/server/site-gate.ts`, read by `apps/web/src/proxy.ts`
+  before any page or picture. **To publish:** set it to true in a PR, on Omar's word only. No Vercel
+  setting opens the site.
+- **Open while it is closed:** `/v1/*` (the TV app, the stores, the cron job), but not the email sign-up
+  (`POST /v1/subscribe` answers 404); the stop links of mails already sent, with their token.
+- **The private preview:** `https://lablo.net/?preview=<key>` opens the whole site in that browser for 180
+  days, the phone pages behind a TV's QR codes too. The code holds only the key's hash; the link is in
+  Omar's private checklist. A new key is a new `PREVIEW_HASH`.
+- **A live check of a page after a merge** needs that link. `/v1/health` doesn't.
+- **On this machine:** `pnpm web:dev` shows the site. A built one (`next start`) is closed without
+  `LABLO_SITE_OPEN=1`, which the e2e's servers set; one more server (port 3104) stays closed for
+  `apps/web/e2e/site-closed.spec.ts`.
+
 ## No outbound network
 
 `eslint.config.js`'s `NO_OUTBOUND_RULES`, for every file in `apps/web` except its tests and e2e
@@ -335,7 +353,7 @@ they answer 503).
 | `LABLO_RELAY_ORIGIN` | **the build** (step 77d2) | The relay's https origin (no path, no trailing slash), from step 34's Cloudflare route. The build fails on Vercel without it: the remote page `/r` connects to it, and its `connect-src` names it. Changing it needs a new deploy. |
 | `PAYMENTWALL_PROJECT_KEY`, `PAYMENTWALL_SECRET_KEY` | the runtime (Paymentwall's pingback; the website's widget URL, step 78w2) | Both or none. Unset or malformed: the pingback and the website's orders answer 503 (Paymentwall resends a pingback every 30 minutes) and the log names the variables; every other route goes on. |
 | `PAYMENTWALL_TEST_UNTIL` | the runtime (Paymentwall's pingback, step 98c1) | Optional, and unset but for a test sale on the live site: the last day, `YYYY-MM-DD` in UTC, a **test** purchase (`is_test=1`) gives anything on Vercel; at most 14 days ahead. Unset, past, further ahead or not a day: a test purchase answers `OK`, writes nothing and logs `test purchases are closed`. Live purchases and refunds, and a test refund, don't read it. A change needs a new deploy. |
-| `LABLO_WEB_PRICES` | the runtime (the website sale, step 78w2) | **The fallback for one release (step 94e):** read only while the admin panel's price book has no website (`web`) row; from its first one the env is ignored, never merged (admin.md "Prices"; the panel's "Copy from LABLO_WEB_PRICES" moves its prices in). Remove it after the release that follows 94e. **Unset or empty, with no website price in the book: the website sale is off** (`POST /v1/licence/order` answers 404). Set: JSON prices by country, for example `{"*": {"currency": "USD", "one": "12.99", "home": "24.99"}, "SA": {"currency": "SAR", "one": "49.00", "home": "94.00"}}` ("The website sale"). The prices are Omar's (decision 20: One US$12.99, Home US$24.99; local prices his too). Malformed: the order route answers 503 and the log names the variable, never the value. Read once per process: a change needs a new deploy. |
+| `LABLO_WEB_PRICES` | the runtime (the website sale, step 78w2) | **The fallback for one release (step 94e):** read only while the admin panel's price book has no website (`web`) row; from its first one the env is ignored, never merged (admin.md "Prices"; the panel's "Copy from LABLO_WEB_PRICES" moves its prices in). Remove it after the release that follows 94e. **Unset or empty, with no website price in the book: the website sale is off** (`POST /v1/licence/order` answers 404). Set: JSON prices by country, for example `{"US": {"currency": "USD", "one": "12.99", "home": "24.99"}, "SA": {"currency": "SAR", "one": "49.00", "home": "94.00"}}` ("The website sale"). There is no default price: a `*` key is refused, and a country without an entry is sold nothing. The prices are Omar's (decision 20: One US$12.99, Home US$24.99; local prices his too). Malformed: the order route answers 503 and the log names the variable, never the value. Read once per process: a change needs a new deploy. |
 | `LABLO_STORE_TIZEN`, `LABLO_STORE_WEBOS` | the runtime (the landing page `/`, step 83a; the phone page's "Rate Lablo", step 83b) | Each store's https page for Lablo, set once that store lists the app (no store ID exists before). Unset, empty or anything but an `https:` URL with a host: that TV shows "Coming soon" with no link, never an error (`src/server/store-pages.ts`). Read per request. |
 | `LABLO_MAIL_SECRET` | the runtime (every mail: steps 83c1 and 87) | At least 32 characters. **Never rotate it:** it signs every stop link and confirm link already mailed, and seals the codes still waiting for their code mail; a new value breaks those links and makes those codes unreadable ([ADR-019](../adr/ADR-019-buyer-email.md), Consequences). Until this and `RESEND_API_KEY`, `LABLO_MAIL_FROM` and `LABLO_SITE_ORIGIN` are set, `mailSetup()` throws on Vercel and the log names the missing ones: the subscribe routes, every buyer-mail route and `/v1/licence/mail-link` answer 503, the buy page hides its email box and the TV's "Get reminders by email" says they aren't available. |
 | `LABLO_SITE_ORIGIN` | the runtime (every mail's links) | `https://<domain>`: no path, no trailing slash; https on Vercel. Mail links never use the request's Host. |
@@ -1020,10 +1038,10 @@ is in `apps/web/src/server/telemetry.ts`; `src/app/v1/telemetry/route.ts` is a t
 
 architecture.md §3.4 "Built in step 33b1" has the design; this is how to see it work.
 
-- **When:** from onboarding's consent screen on (step 63b: its note says what telemetry sends;
-  at once when an earlier start showed it), 60 s after the first event not yet sent, at most every
-  15 minutes, and once when the app is hidden. So a TV that leaves onboarding after the note still
-  sends what its start recorded. The config's `disable-app` stops it, in onboarding too.
+- **When:** only on a TV that said yes to the reports, in setup's "Your choices" or in Settings
+  (2026-12-17): from that yes on, 60 s after the first event not yet sent, at most every 15 minutes,
+  and once when the app is hidden. So a TV that leaves onboarding after the yes still sends what it
+  recorded since. The config's `disable-app` stops it, in onboarding too.
 - **What:** `app_start` and `capability` at each start; `capability` goes once per app version,
   model, firmware and probe set. Step 33b2 adds:
   - `ingest_done` after each catalog or guide download (none for a 304 or a failure);
@@ -1031,7 +1049,7 @@ architecture.md §3.4 "Built in step 33b1" has the design; this is how to see it
   - `play_result` once per play (its first frame, or its give-up);
   - `stall` at the end of each "Reconnecting…".
 
-  Step 63a adds `funnel`, `{step}` alone, each step once per install ID: `install` (the first
+  Step 63a adds `funnel`, `{step}` alone, each step once per install: `install` (the first
   start), `first_source` (the first catalog read with items), `first_play` (the first play to its
   first frame) and `return_d7` (the first send 7 days or more after `install`, by the TV's clock).
   Step 72c adds the licence's: `trial_start` (the first time the licence reads a trial, so only
@@ -1049,15 +1067,17 @@ architecture.md §3.4 "Built in step 33b1" has the design; this is how to see it
   console, then `await window.__LABLO_TEST__.sendTelemetry()`: the batch holds
   `Uncaught Error: test [url]` with its frames.
 - **Where it waits:** the TV's IndexedDB, store `kv`: `telemetry.id` (the install ID),
+  `telemetry.idAt` (when it was made: after 30 days the next send makes a new one),
   `telemetry.queue` (at most 200 events not yet stored), `telemetry.capability` (the last one
-  queued), `telemetry.funnel` (each funnel step queued with this ID, and its time: step 63a). The
-  profile's `telemetry: false` deletes all four at the next send, and nothing is posted. To see the
+  queued), `telemetry.funnel` (each funnel step queued, and its time: step 63a). Without
+  this TV's yes (`tv.answers`' `reports`, same store) the next send deletes all five, and nothing is posted.
+  While a kids profile is in use, `sendTelemetry()` answers `{state: "kids"}` and changes none. To see the
   day-7 return in the dev app, set `telemetry.funnel`'s `install` 8 days back in the `kv` store,
   then `await window.__LABLO_TEST__.sendTelemetry()`: the batch holds `return_d7`, once.
-- **The switch (step 33b3):** Settings' fourth row, "Usage and crash reports": OK switches it in
-  place. Off stores `telemetry: false` and sends once at once, so the four records above are gone
-  before the row takes OK again; on again makes a new install ID at the next send. The consent
-  screen says so in a note under its buttons. To check it by hand in the dev app: switch it off,
+- **The switch (step 33b3):** Settings' row "Usage and crash reports", off until this TV turns it on: OK switches it in
+  place. Off keeps a no and sends once at once, so the five records above are gone
+  before the row takes OK again; on again makes a new install ID at the next send.
+  Onboarding says nothing of them. To check it by hand in the dev app: switch it on, then off,
   then `await window.__LABLO_TEST__.sendTelemetry()` answers `{state: "off"}` and the `kv` store
   holds no `telemetry.*` key.
 - **The dev app** posts as `platform: "browser"`, which this route refuses (400): the TV drops
@@ -1093,6 +1113,7 @@ ORDER BY array_position(ARRAY['install', 'first_source', 'first_play', 'return_d
 
 - It counts distinct install IDs, so a step sent twice (a post cut off mid-way) counts once.
 - A `return_d7` needs 7 days: the last week's installs can't have it yet.
+- An install ID lasts 30 days, so a step an install reaches later (a 42-day trial's lock) comes under another ID and isn't in its cohort. The panel's daily counts have it.
 - Rows live 90 days. A step the list doesn't name (step 72's) sorts last.
 
 ## Diagnostics reports (step 33d1)
@@ -1149,18 +1170,19 @@ store. Step 71a makes the tables; the routes come in step 71b, so nothing writes
 
 | Table | Holds | Notes |
 |---|---|---|
-| `Trial` | `tvIdHash`, `secretHash`, `platform`, `firstSeen`, `lockFrom` | One row per TV, kept for good (a deleted row would start that TV's trial again). `lockFrom` is the lock-on date, written once. |
+| `Trial` | `tvIdHash`, `secretHash`, `platform`, `firstSeen`, `lockFrom` | One row per TV, kept 24 months after its last check, and longer while a licence, a seat or a block names it (a deleted row would start that TV's trial again; the daily job's end sweeps only count until the owner's yes, `record-ends.ts`). `lockFrom` is the lock-on date, written once. |
 | `Household` | `id`, `authHash`, `createdAt` | `id` is the `householdId` the TV sends. |
 | `Seat` | `id`, `householdId`, `tvIdHash`, `labelNonce`, `labelCt`, `addedAt`, `seenAt` | A TV sits in one household (`tvIdHash` unique). The label is sealed on the TV. |
 | `Licence` | `id`, `householdId` or `tvIdHash`, `kind`, `until`, `store`, `receiptHash`, `voucherHash`, `refundedAt`, `createdAt` | One owner. `(store, receiptHash)` unique. |
-| `Voucher` | `codeHash`, `kind`, `maxUses`, `uses`, `createdAt` | Only the code's hash. |
+| `Voucher` | `codeHash`, `kind`, `maxUses`, `uses`, `createdAt`, `sealedCode`, `sealKeyId` | The code's hash, and since step 94d the code sealed to the admin panel's key (only the panel can open it; null for older codes). |
 
 - **The CHECK constraints** (by hand, at the end of `licence_tables`'s `migration.sql`):
   `Licence_one_owner`, `Licence_until_by_kind`, `Licence_voucher_by_store`,
   `Voucher_uses_within_max`.
-- **Deleting:** every foreign key refuses. Remove a household's licences, then its seats, then
-  the household. A TV's row goes only once no seat and no licence names it. The admin CLI
-  (`pnpm licence`, step 71d) deletes seats only ([licence.md](licence.md)).
+- **Deleting:** every foreign key refuses a delete out of order. A household is erased by the
+  admin panel's erase (`eraseHouseholdIn`, `apps/web/admin/compliance.ts`), which keeps that
+  order and also clears its data, its payment issues' links and its TVs' records; never by hand.
+  The admin CLI (`pnpm licence`, step 71d) deletes seats only ([licence.md](licence.md)).
 - **The migration** `licence_tables` is applied to the local development database only
   (`prisma migrate deploy`, leg 217). Production is step 34's, with Omar's OK.
 - **Tests:** `pnpm test:web` (`apps/web/test/database.web.test.ts`: the nine tables, each licence
@@ -1183,7 +1205,8 @@ TVs, countries, blocking and abuse"):
   rows not seen for 365 days (94c2).
 - `lablo_admin` may write `Trial.blockedAt` and `Household.frozenAt` and nothing else there
   (`admin-role.web.test.ts` pins both with a pair each).
-- **No address is stored.** `vpnSeenAt` is only a date: `isListedAddress`
+- **No internet address is stored** here (the countries above come from it, and rate limits keep
+  a keyed hash of it elsewhere). `vpnSeenAt` is only a date: `isListedAddress`
   (`apps/web/src/server/ranges.ts`) reads the request's address in memory and answers yes or no.
 - **What a check writes (94c2):** `recordCheck` in `licence.ts`, one statement after the TV is
   known: `lastCheckAt` and `lastAppVersion` always; `country` and one more check in `TvCountry`
@@ -1266,7 +1289,8 @@ wrapper.
   Keep the seed in the password manager and on paper, like the config keys.
 - **Rotating it** (ADR-016 §D): add the new public key to `tokenKeys` and sign the config; wait a
   day (TVs refresh the config every 6 h); change `LABLO_LICENCE_KEY` and redeploy; drop the old
-  key from `tokenKeys` 7 days later, once the last token it signed has expired.
+  key from `tokenKeys` 70 days later, never sooner: a TV with a licence keeps its last token 60 days
+  without our server (longer while we are down), and one whose key is gone counts for nothing.
 - **The refusals:** 400 a body the protocol refuses (the dev app's `browser` platform too, on
   Vercel); 413 over 2 KB; 401 another secret for a claimed `tvId`; 429 past 120 checks in 10
   minutes from one address, or past 100 new TVs in a day from one address (`Retry-After`; a TV
@@ -1288,6 +1312,7 @@ wrapper.
   | `POST /v1/licence/redeem` | `{tvId, secret, platform, appVersion, code}` | the token |
   | `POST /v1/licence/household` | `{tvId, secret, platform, appVersion, householdId, auth, label: {nonce, ct}}` | the token (the household made, the TV seated) |
   | `POST /v1/licence/seat` | the same | the token (the TV joins; at most 5) |
+  | `POST /v1/licence/refund-request` | `{tvId, secret, platform, appVersion}` | the token, whose `refund` says `asked`; 409 `none_here`, `too_late`, or `conflict` with no paid licence of this TV's ([licence.md](licence.md), "When a buyer wants the money back") |
   | `POST /v1/licence/seats` | `{tvId, secret, householdId, auth}` | `{seats: [{seat, label, addedAt, seenAt, self}]}` |
   | `POST /v1/licence/seat/remove` | the same, plus `seat` | the seats left |
 
@@ -1354,7 +1379,7 @@ wrapper.
 
   | Call | Body | Answers |
   |---|---|---|
-  | `POST /v1/licence/samsung` | `{tvId, secret, country, list: "products"}`, or `{tvId, secret, householdId, auth, country, list: "purchases", page}` | `{appId, zone, checkValue}` |
+  | `POST /v1/licence/samsung` | `{tvId, secret, country, list: "products", agreed}` (403 `agree_first` without the terms now published, Task 10), or `{tvId, secret, householdId, auth, country, list: "purchases", page}` | `{appId, zone, checkValue}` |
 
   - **Why:** the TV reads Samsung Checkout's product list and its household's purchase list itself
     (`webapis.billing`, step 76a2), and each needs a `CheckValue` keyed with the DPI key, which
@@ -1395,17 +1420,21 @@ wrapper.
   - **Type 0** gives the household the licence (no end; a One's row names the TV of the
     household's payment start, `POST /v1/licence/payment`, while under 7 days old; that start
     may name its `product`, and answers 409 for `upgrade` on a household holding no One or a
-    Home already, step 90c1, writing nothing); a resent
+    Home already, step 90c1, writing nothing, and **403 `not_offered`** where Lablo isn't
+    offered, by the request's country or the one the TV's store last said, writing nothing,
+    and **403 `agree_first`** without `agreed` naming the terms now published (`TERMS_VERSION`:
+    the box beside the TV's pay button, legal Task 10), writing nothing;
+    the TV opens the form or the QR only after this route's yes); a resent
     `ref` writes nothing. **It must say what was paid** (step 75a1): `REVENUE_PAYMENT` at or above
     the product's floor (step 94e2: the admin panel's `PriceFloor` row, read with the price book
     and kept a minute; while the table has no row for the product, `PAYMENTWALL_FLOOR_USD`: One
     US$3, Home US$5, upgrade US$2), because the Smart TV SDK sends the price from the TV unsigned.
     **And two-thirds of the product's price in its country** (step 98c2, `paymentFloorUsd`; the
     higher of the two counts): the price is the price book's, in US dollars, the lower of the
-    website's and LG's there (`leastUsd`: the country's own rows, else the default's; a price that
-    ended, and the default's beside a country's new one, count 14 days more, since LG's prices are
+    website's and LG's there (`leastUsd`: the country's own rows, else the least that channel
+    charges anywhere; a price that ended counts 14 days more, since LG's prices are
     set by hand). The country is the household's (its payment start's, else the one of its TV that
-    checked last) or the website order's; not known: the default's price. With no `web` or `lg`
+    checked last) or the website order's; not known: the least anywhere. With no `web` or `lg`
     row for the product, only the product's floor holds: **put LG's and the website's prices in the
     panel's book before the sale opens.**
     Missing, malformed or under it: 400, no licence, the log says `price`, and (not for an
@@ -1506,23 +1535,29 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
 
 - **The order** makes the order id (`o` and 32 hex characters: Paymentwall's `uid`), a voucher
   code (12 characters, answered once; the `WebOrder` row keeps its hash) and the widget URL,
-  signed with `PAYMENTWALL_SECRET_KEY` for the price of the geo header's country (`*` when it has
-  no entry). The server never calls Paymentwall: the buyer's browser opens the URL. It sends
+  signed with `PAYMENTWALL_SECRET_KEY` for the price of the geo header's country. The server
+  never calls Paymentwall: the buyer's browser opens the URL. It sends
   nothing about the buyer but the optional `email` a buyer typed (step 87: "A buyer's email"
   below), so Paymentwall mails its own receipt there too.
 - **The code is no voucher until the payment:** the type 0 pingback for the order writes its
   `Voucher` row (one use), and a TV then redeems it on the Licence page as any voucher. A type 2
   (refund, chargeback) closes the code and refunds the licence it gave; the TV locks at its next
   check.
+- **Where it sells:** only in a country with a price of its own, and only where Lablo is offered
+  (the signed config's `offer`: runbook config.md, "Where Lablo is offered"). There is no default
+  price: without one, or for a buyer whose country isn't known, `/buy` has no offers and the
+  order answers 404; for a country off the list the order answers 403 `not_offered`. **A payment
+  already made is never refused for either** (the pingbacks and the redeem don't read the list).
+  An old `*` row of the price book stays in it and sells nothing.
 - **`LABLO_WEB_PRICES`** (the fallback for one release: read only while the admin panel's price
-  book has no website row; admin.md "Prices"): a JSON object whose keys are `*` (the default) or a country's two
-  capital letters; each value has `currency` (three capital letters), `one` and/or `home`, and
+  book has no website row; admin.md "Prices"): a JSON object whose keys are a country's two
+  capital letters (`*` is refused); each value has `currency` (three capital letters), `one` and/or `home`, and
   optionally `upgrade` (each price text, 1 to 6 digits and two decimals, above zero) and a
   country's `lock` (below). `upgrade`
   (a One's upgrade to Home, step 90b4) sells only on a TV's QR (`/buy?h=`) whose household holds
   a One and no Home, not refunded (`upgradable`, step 90c1; a TV's own One doesn't count); a
   website code is never an upgrade (`WEB_PRODUCTS`). A product left out of a country's entry
-  isn't sold there, even if the default has it. `/buy` shows Home first, then One (the TV's order,
+  isn't sold there. `/buy` shows Home first, then One (the TV's order,
   decision 20's Q4).
 - **The QR's upgrade** (step 90c1): for such a household, when its country's entry prices
   `upgrade`, `/buy?h=` shows the upgrade's card ("Upgrade to Home", Home's accent) in Home's place,
@@ -1535,17 +1570,18 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   household (<kind>)`.
   **The QR's price is the one of the country its TVs are in** (step 98c2, `householdCountry`: the
   payment start's, else the one of the TV that checked last), on the page and in the order,
-  whatever the phone's address. Not known: the default's price. Only when the page can't read the
+  whatever the phone's address. Not known: no price, and the page says to scan a new QR code
+  (the TV's next payment start brings its country). Only when the page can't read the
   household (a database failure, or past the caller's limit) does it show the phone's country's
   prices; the order reads it again, and charges the TVs' country's.
   **Keep each price above the pingback's floor** (`REVENUE_PAYMENT` in US dollars: the panel's
   `PriceFloor`, else One $3, Home $5, upgrade $2; and two-thirds of the country's price), or its
   payments are refused with 400 (`price`) and kept as `under_floor` payment issues.
-- **Codes locked to their country** (step 90e; `codeLock` in `sale.ts`): a country's entry may
-  add `"lock": true` (only `true` or `false`; refused on `*`, which has no country to lock to).
-  A code bought on `/buy` at that entry's price then redeems only on a TV in that country: the
-  order keeps the country as `WebOrder.lockedTo` when it is made, so a later price change never
-  locks or frees a code already sold, and a reissue keeps it. `/buy` says so under the promise
+- **Every code is locked to its country** (step 90e; `codeLock` in `sale.ts`): a code bought on
+  `/buy` redeems only on a TV in the country whose price was paid, with or without the entry's
+  `lock`: the order keeps the country as `WebOrder.lockedTo` when it is made, so a later price change never
+  locks or frees a code already sold (one sold at the old default
+  price has none, and works anywhere), and a reissue keeps it. `/buy` says so under the promise
   ("Codes bought here work only on TVs in <country>") and under the gift tick. A TV's country is
   the one its licence rules are matched with: its trial's country once its trial began under a
   rule that locks, else the request's geo header (a VPN can pass today; step 94c adds VPN signs).
@@ -1553,16 +1589,16 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   any write (the TV says "This code works only on a TV in the country where it was bought"); the
   TV that already holds the code's licence still gets its token. The QR route (`/buy?h=`) sells
   to a household, not a code, and never locks.
-- **Egypt sells a code only locked to Egypt** (decision 20's Q7, steps 90b4 and 90e;
-  `HOUSEHOLD_ONLY_COUNTRIES` in `sale.ts`): an `EG` entry with `"lock": true` prices `/buy?h=`
-  and codes that redeem only in Egypt. Without the lock it prices `/buy?h=` (and its order with
+- **Egypt sells codes only with `"lock": true`** (decision 20's Q7, steps 90b4 and 90e;
+  `HOUSEHOLD_ONLY_COUNTRIES` in `sale.ts`; only `true` or `false`): an `EG` entry with it prices
+  `/buy?h=` and codes. Without it the entry prices `/buy?h=` (and its order with
   `household`) and nothing else: `/buy` without `h=` from Egypt says "not sold in your country",
-  and an order of a code answers 404. The default (`*`) never stands in for an `EG` entry on the
-  code route. Without an `EG` entry, Egypt gets the default on both routes.
-  For example: `{"*": {"currency": "USD", "one": "12.99", "home": "24.99", "upgrade": "12.00"},
+  and an order of a code answers 404. Without an `EG` entry, Egypt is sold nothing.
+  For example: `{"US": {"currency": "USD", "one": "12.99", "home": "24.99", "upgrade": "12.00"},
   "EG": {"currency": "EGP", "one": "299.00", "home": "499.00", "upgrade": "200.00", "lock": true}}`.
 - **Its refusals:** 404 while the sale is off or the product has no price in the buyer's
-  country, or (with `household`) a household the server doesn't know; 409 an upgrade to a
+  country, or (with `household`) a household the server doesn't know; 403 `not_offered` where
+  Lablo isn't offered; 409 an upgrade to a
   household that may not have one; 400 a body other than exactly `product` and `lang`, or those
   and a well-formed `household` (only with `household` may `product` be `upgrade`); 413 over 256 bytes; 429 past 30
   orders an hour, or 120 state reads in 10 minutes, per address; 503 when the prices, the
@@ -1582,7 +1618,7 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   on the e2e server).
 - **By hand** (after `pnpm web:dev` with made-up `PAYMENTWALL_*` values and `LABLO_WEB_PRICES` in
   `apps/web/.env`): `curl -X POST http://localhost:3100/v1/licence/order -H "content-type:
-  application/json" -d "{\"product\":\"home\",\"lang\":\"en\"}"` answers 201; sign a type 0
+  application/json" -H "x-vercel-ip-country: US" -d "{\"product\":\"home\",\"lang\":\"en\"}"` answers 201; sign a type 0
   pingback with that `order` as `uid` (the Node line above, `goodsid` `LABLO_HOME`); then
   `curl http://localhost:3100/v1/licence/order/<order>` says `paid`. Don't open the widget URL
   with made-up keys.
@@ -1593,8 +1629,10 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
 - **While the sale is off** (`LABLO_WEB_PRICES` unset or empty) `/buy` is a 404, as the order
   route. With malformed prices it shows "try later" and logs `sale: the buy page's prices refused
   (<error>)`, naming the variable only.
-- **What the buyer sees:** the offers for the geo header's country (none: "not sold in your
-  country"), in English or Arabic (`?lang=`, else the browser's language). Buying keeps the code in
+- **What the buyer sees:** the offers for the geo header's country (none, or Lablo isn't offered
+  there: "not sold in your country"), with the refund of that country under them (`refundLine`,
+  `packages/protocol/src/refunds.ts`: the one table the TV's Buy screen, the code mail and the
+  terms read too), in English or Arabic (`?lang=`, else the browser's language). Buying keeps the code in
   the browser's `localStorage` (`lablo.buy.<order>`: `{code, product, expires}`, 30 days from the
   order), then opens Paymentwall's widget in the same tab. A browser that won't keep it gets "This
   browser won't keep your code while you pay" and no payment starts. Paymentwall sends the buyer
@@ -1613,8 +1651,8 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
 - **"This browser doesn't have the code"** (another browser or device, storage cleared, 30 days
   past, or "I've saved it" tapped): a buyer who gave an email has the code mail, and "Lost your
   code?" (`/buy/lost`, step 87e) makes a new code by themselves. Without an email, the buyer
-  writes to the contact address with the reference on Paymentwall's receipt. The server keeps only
-  the code's hash; support replaces the code with `pnpm licence reissue --order <id>` (step 78w3b,
+  writes to the contact address with the reference on Paymentwall's receipt. The website keeps the
+  code's hash, and a copy sealed to the panel's key that only the panel can show; support replaces the code with `pnpm licence reissue --order <id>` (step 78w3b,
   [licence.md](licence.md) "Reissues"), which closes the lost one. It refuses when a TV used the
   code.
 - **By hand** (`pnpm build:web`, then `next start` with made-up `PAYMENTWALL_*` values and
@@ -1628,7 +1666,7 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   the browser. Paymentwall's `uid` is the household as 64 hex characters (the LG's form), so the
   pingback's household branch gives the licence: `pnpm licence lookup --store paymentwall --ref
   <ref>` shows the household. Paymentwall sends the buyer back to `/buy?h=<id>&paid=1&lang=`,
-  which says "Your TV unlocks by itself within a minute" and, if it hasn't after a few minutes,
+  which says "Your TV unlocks by itself, usually within a minute" and, if it hasn't after a few minutes,
   to choose Check now in the TV's Settings › Licence. **This page doesn't confirm the payment**:
   the TV does, at its next check. A malformed `h`, or a household the server doesn't know (404),
   shows "This link from your TV doesn't work" with "Buy a code instead" (the code's sale). A refund (type 2) refunds the household's licence; its TVs lock
@@ -1711,7 +1749,9 @@ One plain line to Omar's phone through the same ntfy topic as the mail warnings.
     that sold it, step 98c2);
   - a refund: Paymentwall's refund pingback (a licence or a website order) and a refund at the
     admin panel's desk (pushed by the panel, below);
-  - a new payment issue (`PaymentIssue`: `blocked`, `under_floor`, `paid_twice`) with its store.
+  - a new payment issue (`PaymentIssue`: `blocked`, `under_floor`, `paid_twice`, `unknown_order`,
+    `paid_late`, `refund_asked`) with its store, and `upgrade_alone` when Paymentwall's refund of a
+    One leaves a paid upgrade with none (the panel finds it from the licences; it is no row).
   - The words: "Lablo sale: home, web, SA, 99.99 SAR", "Lablo refund: one, lg, AE, US$12.99",
     "Lablo payment issue: paid_twice (paymentwall). Refund or apply it from the panel's home."
     Paymentwall's test pingbacks say "Lablo test sale". The product, channel, country and
@@ -1777,7 +1817,8 @@ Samsung tells nobody when it cancels (refunds) a sale, so the daily job reads th
   `refundedAt` is set, and the TV locks at its next check. In the same statement the payment is kept
   as a `PaymentIssue` of kind `samsung_cancelled` (store `samsung`, the household and the TV that
   paid), which the household's and the TV's pages show. Nothing is left to press: the panel's home
-  doesn't list it. A run that ends any pushes one line: "Lablo: 2 sales refunded at Samsung. Their
+  doesn't list it, nor an older issue of the same payment. A licence that moved to another household
+  and isn't in that one's list is looked for in those of the households that moved to it. A run that ends any pushes one line: "Lablo: 2 sales refunded at Samsung. Their
   licences have ended." (counted apart from the 50 event pushes a day: one a run at most; a run a
   failure cuts short says what it ended first).
 - **Samsung marked a sale by mistake:** make one code of the same product in the panel (`/batches`,

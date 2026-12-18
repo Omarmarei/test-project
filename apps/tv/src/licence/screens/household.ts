@@ -1,4 +1,5 @@
-import type { LicenceLinkProgress, LicenceLinkResult, LicencePaymentStartResult, LicenceSamsungResult, LicenceSeatsResult } from '@lablo/data/client';
+import type { ReadonlySignal } from '@preact/signals';
+import type { LicenceAgreed, LicenceLinkProgress, LicenceLinkResult, LicencePaymentStartResult, LicenceSamsungResult, LicenceSeatsResult } from '@lablo/data/client';
 import type { DeviceInfo, StoreProduct } from '@lablo/platform-api';
 import type { SamsungAsk } from '@lablo/platform-tizen/checkout';
 import type { PairSession } from '../../data/engine';
@@ -36,14 +37,16 @@ export const LICENCE_CODE_SCREEN = 'licence-code';
 /** A label's characters at most (the server keeps 160 bytes of UTF-8: 40 characters at 4 bytes each). */
 export const HOUSEHOLD_LABEL_MAX = 40;
 
-/** The page's household buttons: make the code, add this TV with the kept one, type one, show it, the TVs. */
-export type HouseholdAction = 'make' | 'add' | 'join' | 'show' | 'tvs';
+/** The page's household buttons: make the code, add this TV with the kept one, type one, show it, the TVs, a new code in its place. */
+export type HouseholdAction = 'make' | 'add' | 'join' | 'show' | 'tvs' | 'renew';
 
 /**
  * "Make a Lablo code"'s (and "Add this TV"'s) state: none since the page opened, making, why it
- * didn't work, or `joined` (step 73b1: this TV is on a code now, by "Add this TV" or a typed code).
+ * didn't work (`replaced`: the kept code's licences moved to a new one), or that it did: `joined`
+ * (step 73b1: this TV is on a code now, by "Add this TV" or a typed code) or `renewed` (by "Make a
+ * new code").
  */
-export type HouseholdMaking = 'idle' | 'making' | 'failed' | 'conflict' | 'joined';
+export type HouseholdMaking = 'idle' | 'making' | 'failed' | 'conflict' | 'replaced' | 'joined' | 'renewed';
 
 /** What licence.js needs from main for the household. */
 export interface HouseholdHost {
@@ -90,30 +93,37 @@ export interface HouseholdHost {
    * worker's `paymentStart` on the API's base), so the One paid covers this TV. Without it, the
    * One covers the code's earliest-added TV that no licence covers. `product`: the upgrade, when
    * that is what Paymentwall's form sells (step 90c2), which the server may refuse (`conflict`).
+   * `agreed`: the box beside the pay button (Task 10); none, the terms this TV agreed to last.
    */
-  paymentStart?(product?: StoreProduct): Promise<LicencePaymentStartResult>;
+  paymentStart?(product?: StoreProduct, agreed?: LicenceAgreed): Promise<LicencePaymentStartResult>;
+  /** Keeps the Buy screen's box's agreement as this TV's own (Task 10: main's `answerTv` with the terms' version). */
+  agree?(agreed: LicenceAgreed): Promise<unknown>;
+  /** The country the TV's own store is in (main's; `null`: not known): the Buy screen's refund line where the shelf names none. */
+  readonly country?: ReadonlySignal<string | null>;
+  /** Lablo isn't offered in this TV's country (main's): the sync sends nothing, and its row says so. */
+  readonly notOffered?: ReadonlySignal<boolean>;
   /**
    * The sync with the household (step 80f3: main's schedule, `sync/sync-schedule.ts`): its last
    * answer and when it came, whether a run is in progress, and "Keep this TV in sync". Without it,
-   * Your TVs has no sync row. Step 80g: the page asks it for a pull once this TV is on a code
-   * (made, added or joined), which makes its first sync.
+   * Your TVs has no sync row, and nothing asks to share (share.ts): once this TV is on a code (made,
+   * added or joined) the page asks, and the answer is a `keep`, whose yes makes the first sync.
    */
   readonly sync?: HouseholdSync;
 }
 
-/** What Your TVs reads of main's sync schedule (step 80f3), and the page's pull on joining (step 80g). */
-export type HouseholdSync = Pick<SyncSchedule, 'last' | 'at' | 'idle' | 'keep' | 'pull'>;
+/** What Your TVs reads of main's sync schedule (step 80f3), and where this TV's answer goes. */
+export type HouseholdSync = Pick<SyncSchedule, 'last' | 'at' | 'idle' | 'keep'>;
 
 /**
  * The household's buttons for `view`: with no seat, `make` (no code kept) or `add` (a code kept:
  * a create that failed, a restored code, or this TV removed, seats the TV with that code), then
- * `join`; with a seat and a code kept, `show` and `tvs`; with a seat and no code kept (its code is
+ * `join`; with a seat and a code kept, `show`, `tvs` and `renew` (sure.ts); with a seat and no code kept (its code is
  * on the other TVs), `join`.
  */
 export function householdActions(view: LicenceView | null): HouseholdAction[] {
   if (view === null) return [];
   if (view.seats === 0) return [view.household ? 'add' : 'make', 'join'];
-  return view.household ? ['show', 'tvs'] : ['join'];
+  return view.household ? ['show', 'tvs', 'renew'] : ['join'];
 }
 
 /** This TV's label in the household: its brand and model, at most `HOUSEHOLD_LABEL_MAX` characters. */
@@ -137,9 +147,10 @@ export function householdLine(i18n: AppI18n, view: LicenceView | null, making: H
   if (making === 'making') return { text: t(adding ? 'licence.adding' : 'licence.making'), tone: 'info' };
   if (making === 'failed') return { text: t(adding ? 'licence.addFailed' : 'licence.makeFailed'), tone: 'warn' };
   if (making === 'conflict') return { text: t('licence.makeConflict'), tone: 'warn' };
+  if (making === 'replaced') return { text: t('licence.replaced'), tone: 'warn' };
   if (view === null) return null;
   // Only while the TV has a seat: one removed since (Your TVs) reads as below.
-  if (making === 'joined' && view.seats > 0) return { text: t('licence.joined'), tone: 'info' };
+  if ((making === 'joined' || making === 'renewed') && view.seats > 0) return { text: t(making === 'joined' ? 'licence.joined' : 'licence.renewed'), tone: 'info' };
   if (view.seats === 0) return { text: t(view.household ? 'licence.codeKept' : 'licence.about'), tone: null };
   return view.household ? null : { text: t('licence.codeElsewhere'), tone: null };
 }

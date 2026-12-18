@@ -20,7 +20,9 @@ import type {
   UnmatchedPage,
   UnmatchedRequest,
   UserGuide,
+  TvAnswers,
 } from '@lablo/data';
+import type { TvAnswerRequest } from '@lablo/data/client';
 import { signal } from '@preact/signals';
 import { applyProfileEdit, emptyProfile, removeSourceFromProfile } from '@lablo/data';
 import type { Intent, KeyLike, TextKey } from '@lablo/platform-api';
@@ -1117,15 +1119,12 @@ describe('the settings screen', () => {
 
   it('lists "Usage and crash reports" last with its switch, read at each opening and switched in place by OK (step 33b3)', async () => {
     const t = setup();
-    const doc: Record<string, unknown> = { v: 1, sources: [] };
+    let tv: TvAnswers = { v: 1, reports: { yes: true, at: 1, lang: 'en' } };
     const switchEngine = {
-      profile: vi.fn(() => Promise.resolve({ doc: { ...doc }, newer: false, migratedFrom: null } as unknown as LoadedProfile)),
-      editProfile: vi.fn((edit: ProfileEdit) => {
-        if (edit.kind === 'telemetry') {
-          if (edit.on) delete doc['telemetry'];
-          else doc['telemetry'] = false;
-        }
-        return Promise.resolve(true);
+      profile: vi.fn(() => Promise.resolve({ doc: { v: 1, sources: [] }, newer: false, migratedFrom: null, tv } as unknown as LoadedProfile)),
+      answerTv: vi.fn((request: TvAnswerRequest) => {
+        tv = { v: 1, reports: { yes: request.yes, at: 2, lang: request.lang } };
+        return Promise.resolve(tv);
       }),
     };
     const setOn = vi.fn(() => Promise.resolve());
@@ -1135,7 +1134,7 @@ describe('the settings screen', () => {
       refreshNow: t.refresh.refreshNow,
       offsetChanged: t.offsetChanged,
       platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
-      telemetry: { engine: switchEngine, setOn },
+      telemetry: { engine: switchEngine, lang: () => 'ar', setOn },
     });
     // Step 96d: in "This TV", after "Help and support".
     expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'help', 'telemetry', 'about']);
@@ -1152,19 +1151,19 @@ describe('the settings screen', () => {
     await flush();
     // Switched in place: no screen of its own.
     expect(t.at()).toBe('settings · items 5');
-    expect(switchEngine.editProfile).toHaveBeenCalledWith({ kind: 'telemetry', on: false });
+    expect(switchEngine.answerTv).toHaveBeenCalledWith({ questions: ['reports'], yes: false, lang: 'ar' });
     expect(setOn).toHaveBeenCalledWith(false);
     expect(settings.telemetry!.value.value).toBe(false);
     // Read again at the next opening.
     await t.press('BACK');
     settings.open();
-    expect(switchEngine.profile).toHaveBeenCalledTimes(3);
+    expect(switchEngine.profile).toHaveBeenCalledTimes(2);
     await flush();
     expect(settings.telemetry!.value.value).toBe(false);
     settings.dispose();
     // Disposed with the settings: it reads no more.
     settings.telemetry!.read();
-    expect(switchEngine.profile).toHaveBeenCalledTimes(3);
+    expect(switchEngine.profile).toHaveBeenCalledTimes(2);
 
     // With the backup too: after it.
     const both = createSettings({
@@ -1174,11 +1173,11 @@ describe('the settings screen', () => {
       offsetChanged: t.offsetChanged,
       platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
       backup: { engine: {} as unknown as BackupPageEngine, host: { schedule: { held: signal(false), last: signal(null) } } as unknown as BackupPageHost },
-      telemetry: { engine: switchEngine, setOn },
+      telemetry: { engine: switchEngine, lang: () => 'ar', setOn },
     });
     expect(both.items).toEqual(['sources', 'guides', 'groups', 'channels', 'help', 'backup', 'telemetry', 'about']);
     // Step 96d (G1): six sections, "Who's watching?" under the profiles, "Licence" in "This TV".
-    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'player', 'appearance', 'language', 'viewerList', 'viewers', 'parental', 'reminders', 'follows', 'prayer', 'remote', 'helpers', 'help', 'connection', 'report', 'backup', 'telemetry', 'licence', 'about']);
+    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'player', 'appearance', 'language', 'viewerList', 'viewers', 'parental', 'reminders', 'follows', 'prayer', 'remote', 'helpers', 'help', 'connection', 'report', 'backup', 'telemetry', 'licence', 'yourData', 'about']);
     both.dispose();
   });
 
@@ -1488,7 +1487,7 @@ describe('the settings screen', () => {
       offsetChanged: t.offsetChanged,
       platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
       backup: { engine: {} as unknown as BackupPageEngine, host: { schedule: { held: signal(false), last: signal(null) } } as unknown as BackupPageHost },
-      telemetry: { engine: { profile: vi.fn(() => Promise.resolve(null)), editProfile: vi.fn() }, setOn: vi.fn() },
+      telemetry: { engine: { profile: vi.fn(() => Promise.resolve(null)), answerTv: vi.fn() }, lang: () => 'en', setOn: vi.fn() },
       report: { send: vi.fn() },
       pad,
     });
@@ -1524,7 +1523,7 @@ describe('the settings screen', () => {
       offsetChanged: t.offsetChanged,
       platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
       backup: { engine: {} as unknown as BackupPageEngine, host: { schedule: { held: signal(false), last: signal(null) } } as unknown as BackupPageHost },
-      telemetry: { engine: { profile: vi.fn(() => Promise.resolve(null)), editProfile: vi.fn() }, setOn: vi.fn() },
+      telemetry: { engine: { profile: vi.fn(() => Promise.resolve(null)), answerTv: vi.fn() }, lang: () => 'en', setOn: vi.fn() },
       report: { send: vi.fn() },
       pad: { ask: vi.fn(), choose: vi.fn() },
       language,
@@ -1600,7 +1599,7 @@ describe('the settings screen', () => {
       offsetChanged: t.offsetChanged,
       platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
       backup: { engine: {} as unknown as BackupPageEngine, host: { schedule: { held: signal(false), last: signal(null) } } as unknown as BackupPageHost },
-      telemetry: { engine: { profile: vi.fn(() => Promise.resolve(null)), editProfile: vi.fn() }, setOn: vi.fn() },
+      telemetry: { engine: { profile: vi.fn(() => Promise.resolve(null)), answerTv: vi.fn() }, lang: () => 'en', setOn: vi.fn() },
       report: { send: vi.fn() },
       pad: { ask: vi.fn(), choose: vi.fn() },
       language: { current: vi.fn(() => 'en' as const), set: vi.fn() },
@@ -1769,8 +1768,8 @@ describe('the settings screen', () => {
       platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
     });
     // Step 96d (G1): in sections.
-    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'player', 'appearance', 'language', 'viewerList', 'viewers', 'parental', 'reminders', 'follows', 'prayer', 'remote', 'helpers', 'help', 'connection', 'report', 'backup', 'telemetry', 'licence', 'about']);
-    expect(SETTINGS_SCREENS).toEqual(['settings', 'guides', 'guide-menu', 'guide-offset', 'guide-matches', 'guide-add', 'unmatched', 'guide-map', 'sources', 'pair', 'source-login', 'source-menu', 'source-remove', 'source-rename', 'source-add', 'backup', 'backup-confirm', 'groups', 'group-menu', 'group-rename', 'group-delete', 'group-channels', 'group-channel-menu', 'channels', 'channel-edit', 'channel-rename', 'channel-number', 'reminders', 'reminder-menu', 'follows', 'follow-add', 'follow', 'follow-programme', 'prayer-times', 'prayer-time', 'prayer-calc', 'prayer-remove', 'parental', 'locked-groups', 'pin-pick', 'pin-check', 'pin-none', 'player-settings', 'player-access', 'appearance', 'language', 'connection-check', 'test-stream', 'help', 'help-topic', 'about', 'about-info', 'about-doc', 'helpers', 'helper-remove']);
+    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'player', 'appearance', 'language', 'viewerList', 'viewers', 'parental', 'reminders', 'follows', 'prayer', 'remote', 'helpers', 'help', 'connection', 'report', 'backup', 'telemetry', 'licence', 'yourData', 'about']);
+    expect(SETTINGS_SCREENS).toEqual(['settings', 'guides', 'guide-menu', 'guide-offset', 'guide-matches', 'guide-add', 'unmatched', 'guide-map', 'sources', 'pair', 'source-login', 'source-menu', 'source-remove', 'source-rename', 'source-add', 'backup', 'backup-confirm', 'groups', 'group-menu', 'group-rename', 'group-delete', 'group-channels', 'group-channel-menu', 'channels', 'channel-edit', 'channel-rename', 'channel-number', 'reminders', 'reminder-menu', 'follows', 'follow-add', 'follow', 'follow-programme', 'prayer-times', 'prayer-time', 'prayer-calc', 'prayer-remove', 'parental', 'locked-groups', 'pin-pick', 'pin-check', 'pin-none', 'player-settings', 'player-access', 'appearance', 'language', 'connection-check', 'test-stream', 'help', 'help-topic', 'about', 'about-info', 'about-doc', 'helpers', 'helper-remove', 'your-data', 'your-data-phone', 'your-data-confirm', 'your-data-done']);
     // Without a backup page (step 32d2b) there is no "Backup" row, nor without a switch "Usage and crash reports" (step 33b3).
     expect(settings.backup).toBeNull();
     expect(settings.telemetry).toBeNull();

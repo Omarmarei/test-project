@@ -11,12 +11,13 @@ import type { ApiFront, Received } from './api-front';
 import { startApiFront } from './api-front';
 import { catalog } from './live-rows';
 import { leaks } from './no-plaintext';
-import { addXtreamAndWatch, settled, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto } from './onboard';
+import { addXtreamAndWatch, lookForBackup, settled, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto, welcomeBack } from './onboard';
 import { playlistOnly } from './playlist-only';
 import { SHOTS, shoot } from './pairing-steps';
 import { restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, fromSettingsRow, settingsRow, toSettingsRow } from './settings-rows';
+import { answerOnTv } from './tv-answers';
 
 /**
  * "Include logins and links" off, and the way back (RELAY step 32d4b), against the real API: the
@@ -147,7 +148,7 @@ const SAYS = {
     welcome: 'Welcome back',
     welcomeLine: 'One source needs its login or link again: Sources in Settings opens next.',
     rowName: 'Include logins and links',
-    out: 'Logins and links stay on this TV: after a restore, you type them again.',
+    out: 'They stay on this TV only. After a restore, type them again.',
     needs: 'Needs its login again',
     refused: "The provider didn't accept this username and password. Check them against your provider's message; capital letters matter.",
   },
@@ -156,7 +157,7 @@ const SAYS = {
     welcome: 'مرحبًا بعودتك',
     welcomeLine: 'يحتاج مصدر واحد إلى بيانات الدخول أو الرابط مرة أخرى: تُفتح المصادر في الإعدادات بعد ذلك.',
     rowName: 'تضمين بيانات الدخول والروابط',
-    out: 'تبقى بيانات الدخول والروابط على هذا التلفاز: بعد الاستعادة، تكتبها مرة أخرى.',
+    out: 'تبقى على هذا التلفاز وحده. بعد الاستعادة، اكتبها مرة أخرى.',
     needs: 'يحتاج إلى رابطه مرة أخرى',
     refused: '',
     guidesLine: 'يحتاج دليل واحد إلى الرابط مرة أخرى: في الإعدادات، افتح مصادر الدليل.',
@@ -224,7 +225,7 @@ for (const language of ['en', 'ar'] as const) {
         app.mockState.scenario = playlistOnly();
         await addM3uWithGuide(remote, query);
       }
-      expect(backupCalls(front)).toEqual(['GET 404']);
+      expect(backupCalls(front)).toEqual([]);
       await appIdle(page);
 
       // Settings › Backup: the second row, on; off with no question, and a send at once.
@@ -241,7 +242,7 @@ for (const language of ['en', 'ar'] as const) {
       await expect(page.getByTestId('backup-logins-line')).toHaveText(says.out);
       await shoot(page, `backup-logins-off-${language}`);
       await appIdle(page);
-      expect(backupCalls(front)).toEqual(['GET 404', 'GET 404', 'PUT 200']);
+      expect(backupCalls(front)).toEqual(['GET 404', 'PUT 200']);
 
       // The envelope: the source's server or origin, no login, no link, the choice; the TV keeps them.
       const sent = puts(front, keys.lookupId);
@@ -259,11 +260,11 @@ for (const language of ['en', 'ar'] as const) {
       expect(leaks(JSON.stringify(kept), [P])).toEqual([P]);
       // Nothing changed since: the next upload sends nothing.
       expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('same');
-      expect(backupCalls(front)).toHaveLength(3);
+      expect(backupCalls(front)).toHaveLength(2);
 
-      // The wipe, then a start with no key: "Welcome back" with its line, then the sources screen.
+      // The wipe, then the look-up: "Welcome back" with its line, the questions, then the sources screen.
       await wipe(page);
-      await page.goto(`/?${query}`);
+      await lookForBackup(remote, query);
       const start = page.getByTestId('backup-start');
       await expect(start).toHaveAttribute('data-screen', 'welcome', { timeout: 30_000 });
       await expect(start).toHaveAttribute('data-logins', '1');
@@ -272,6 +273,7 @@ for (const language of ['en', 'ar'] as const) {
       await expect(page.getByTestId('backup-title')).toHaveText(says.welcome);
       expect(stripIsolates((await page.getByTestId('backup-logins').textContent()) ?? '')).toBe(says.welcomeLine);
       await shoot(page, `backup-logins-welcome-${language}`);
+      await welcomeBack(remote, language === 'ar');
       const sources = page.getByTestId('sources');
       await expect(sources).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
       await expect(sources).toHaveAttribute('data-needs', '1');
@@ -281,7 +283,7 @@ for (const language of ['en', 'ar'] as const) {
       expect(await statusOf(page, 0)).toBe(says.needs);
       await expect(page.getByTestId('source-0-status')).toHaveClass('guides__failure');
       await shoot(page, `backup-logins-sources-${language}`);
-      expect(backupCalls(front)).toEqual(['GET 404', 'GET 404', 'PUT 200', 'GET 200']);
+      expect(backupCalls(front)).toEqual(['GET 404', 'PUT 200', 'GET 200']);
       const restored = (await storedDoc(page))!;
       expect(restored.backupLogins).toBe(false);
       expect(restored.sources).toEqual(first.sources);
@@ -375,6 +377,8 @@ for (const language of ['en', 'ar'] as const) {
       await expect.poll(async () => ((await storedDoc(page))?.player as { last?: unknown } | undefined)?.last ?? null, { timeout: 20_000 }).not.toBeNull();
       await remote.press('BACK');
       await appIdle(page);
+      // (The backup brought no answer of this TV's.)
+      await answerOnTv(page, ['backup'], true);
       expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('sent');
       const next = puts(front, keys.lookupId);
       expect(next).toHaveLength(2);

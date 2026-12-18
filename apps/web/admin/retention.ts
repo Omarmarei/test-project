@@ -22,6 +22,8 @@ import { DAILY_JOB } from '../src/server/job-run';
 import { TV_COUNTRY_KEEP_MS } from '../src/server/licence';
 import { LOST_LINK_MS } from '../src/server/lost-code';
 import { PAIR_ROW_TTL_MS } from '../src/server/pair';
+import type { SweepId } from '../src/server/record-ends';
+import { COUNTING_SWEEPS, END_SWEEP_IDS, END_SWEEPS } from '../src/server/record-ends';
 import { ORDER_UNPAID_KEPT_MS } from '../src/server/sale';
 import { SUBSCRIBE_CONFIRM_MS } from '../src/server/subscribe';
 import { SYNC_TTL_MS } from '../src/server/sync';
@@ -31,7 +33,7 @@ import { JOB_STALE_HOURS } from './home';
 /** How long past its limit a row may still be there: until the next daily run, which is red on the home after this long. */
 export const RETENTION_SLACK_MS = JOB_STALE_HOURS * 3_600_000;
 
-export const RETENTION_IDS = ['telemetry', 'reports', 'backups', 'sync', 'tv-countries', 'code-mails', 'unused-orders', 'unpaid-orders', 'subscribers', 'pairs', 'remote-codes'] as const;
+export const RETENTION_IDS = ['telemetry', 'reports', 'backups', 'sync', 'tv-countries', 'code-mails', 'unused-orders', 'unpaid-orders', 'subscribers', 'pairs', 'remote-codes', ...END_SWEEP_IDS] as const;
 export type RetentionId = (typeof RETENTION_IDS)[number];
 
 /** A time limit: where its rows are, which clock ages them, and the daily run's count of what it deleted (`DailyCounts`). */
@@ -48,6 +50,8 @@ export interface RetentionRule {
   readonly from: Prisma.Sql;
   readonly at: Prisma.Sql;
   readonly filter: Prisma.Sql;
+  /** An end sweep's rule (legal task 12): its counts are under the run's `ended` and `would`, not `count`. */
+  readonly sweep?: SweepId;
 }
 
 const ALL = Prisma.sql`TRUE`;
@@ -103,6 +107,20 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
   { id: 'subscribers', where: 'Subscriber.createdAt (unconfirmed)', limitMs: SUBSCRIBE_CONFIRM_MS, count: 'subscribers', route: true, from: Prisma.sql`"Subscriber"`, at: Prisma.sql`"createdAt"`, filter: Prisma.sql`"confirmedAt" IS NULL` },
   { id: 'pairs', where: 'PairSession.createdAt', limitMs: PAIR_ROW_TTL_MS, count: 'pairs', route: true, from: Prisma.sql`"PairSession"`, at: Prisma.sql`"createdAt"`, filter: ALL },
   { id: 'remote-codes', where: 'RemoteCode.createdAt', limitMs: REMOTE_CODE_TTL_MS, count: 'remoteCodes', route: true, from: Prisma.sql`"RemoteCode"`, at: Prisma.sql`"createdAt"`, filter: ALL },
+  // Legal task 12's end dates, measured as the daily job sweeps them (record-ends.ts): a row with no date is never due.
+  ...END_SWEEPS.map(
+    (sweep): RetentionRule => ({
+      id: sweep.id,
+      where: sweep.where,
+      limitMs: sweep.days * 86_400_000,
+      count: sweep.id,
+      route: false,
+      from: sweep.from,
+      at: sweep.at,
+      filter: Prisma.sql`(${sweep.filter}) AND ${sweep.at} IS NOT NULL`,
+      sweep: sweep.id,
+    }),
+  ),
 ];
 
 export interface RetentionLine {
@@ -118,6 +136,10 @@ export interface RetentionLine {
   readonly past: number;
   /** What the last daily run deleted; null when it noted no number (no run, a failed sweep, a run before step 94f5). */
   readonly went: number | null;
+  /** The daily job only counts this rule (legal task 12, `COUNTING_SWEEPS`): its past rows are no fault. */
+  readonly counting: boolean;
+  /** What the last run counted it would have deleted; null for a rule that deletes, or no number noted. */
+  readonly would: number | null;
 }
 
 export interface RetentionRun {
@@ -151,8 +173,14 @@ export function wentOf(counts: unknown, key: string): number | null {
   return typeof value === 'number' ? value : null;
 }
 
+/** The part of the run's counts under `key` (an end sweep's `ended` or `would`), or null. */
+function partOf(counts: unknown, key: 'ended' | 'would'): unknown {
+  return typeof counts === 'object' && counts !== null ? ((counts as Record<string, unknown>)[key] ?? null) : null;
+}
+
 /** A rule's line from its measure at `now` and the last run's counts (pure). */
-export function retentionLine(rule: RetentionRule, measured: Measured, counts: unknown, now: number): RetentionLine {
+export function retentionLine(rule: RetentionRule, measured: Measured, counts: unknown, now: number, counting: ReadonlySet<SweepId> = COUNTING_SWEEPS): RetentionLine {
+  const counted = rule.sweep !== undefined && counting.has(rule.sweep);
   return {
     id: rule.id,
     where: rule.where,
@@ -161,7 +189,9 @@ export function retentionLine(rule: RetentionRule, measured: Measured, counts: u
     rows: measured.rows,
     oldestMs: measured.oldest === null ? null : now - measured.oldest.getTime(),
     past: measured.past,
-    went: wentOf(counts, rule.count),
+    went: counted ? null : wentOf(rule.sweep === undefined ? counts : partOf(counts, 'ended'), rule.count),
+    counting: counted,
+    would: counted ? wentOf(partOf(counts, 'would'), rule.count) : null,
   };
 }
 

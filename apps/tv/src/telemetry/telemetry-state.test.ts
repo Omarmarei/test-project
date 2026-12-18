@@ -1,10 +1,10 @@
-import type { LoadedProfile, TelemetrySendRequest, TelemetrySendResult } from '@lablo/data';
+import type { TelemetrySendRequest, TelemetrySendResult } from '@lablo/data';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import type { TelemetryEvent } from '@lablo/protocol';
 import { describe, expect, it } from 'vitest';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
 import type { TelemetryCall, TelemetryEngine } from './telemetry-state';
-import { TELEMETRY_FIRST_MS, TELEMETRY_GAP_MS, TELEMETRY_MEMORY_MAX, createTelemetry, telemetryOn } from './telemetry-state';
+import { TELEMETRY_FIRST_MS, TELEMETRY_GAP_MS, TELEMETRY_MEMORY_MAX, createTelemetry } from './telemetry-state';
 
 // RELAY step 33b1: when main hands its events to the telemetry worker.
 
@@ -75,7 +75,7 @@ const flush = async (): Promise<void> => {
 
 const SENT = (sent: number, queued = 0): TelemetrySendResult => ({ state: 'sent', sent, queued });
 
-function setup(call: () => TelemetryCall = () => CALL) {
+function setup(call: () => TelemetryCall = () => CALL, closed?: () => boolean) {
   const engine = new FakeEngine();
   const clock = manualTimers(T0);
   let listener: ((event: LifecycleEvent) => void) | null = null;
@@ -85,6 +85,7 @@ function setup(call: () => TelemetryCall = () => CALL) {
   const telemetry = createTelemetry({
     engine,
     request: call,
+    closed,
     lifecycle: (l) => {
       subscriptions += 1;
       listener = l;
@@ -427,6 +428,76 @@ describe('the telemetry schedule', () => {
     expect(v.engine.runs).toHaveLength(0);
   });
 
+  it('where nothing may go out (`closed`): a send asks no worker and drops its events; off still clears the queue', async () => {
+    let closed = true;
+    const t = setup(undefined, () => closed);
+    t.telemetry.load(true);
+    t.telemetry.start();
+    t.telemetry.record(stall(1));
+    t.clock.advance(TELEMETRY_FIRST_MS);
+    await flush();
+    t.telemetry.record(stall(2));
+    t.lifecycle('hidden');
+    await flush();
+    expect([t.engine.runs.length, t.clock.due(), t.warnings]).toEqual([0, [], []]);
+    // Open again: what was dropped stays dropped.
+    closed = false;
+    t.lifecycle('visible');
+    t.telemetry.record(stall(3));
+    t.clock.advance(TELEMETRY_GAP_MS);
+    expect(t.engine.last.request.events).toEqual([stall(3)]);
+    t.engine.last.resolve({ state: 'sent', sent: 1, queued: 0 });
+    await flush();
+    closed = true;
+    void t.telemetry.setOn(false);
+    expect([t.engine.runs.length, t.engine.last.request.events]).toEqual([2, []]);
+  });
+
+  it('a kids profile in use: nothing is recorded, held or sent, whatever came before it was known', async () => {
+    const t = setup();
+    t.telemetry.start();
+    // Before "Who's watching?" was answered.
+    t.telemetry.record(stall(1));
+    t.telemetry.load(true, true);
+    expect(t.telemetry.recent()).toEqual([]);
+    t.telemetry.record(stall(2));
+    expect(t.telemetry.recent()).toEqual([]);
+    expect(t.clock.due()).toEqual([]);
+    t.lifecycle('hidden');
+    t.lifecycle('visible');
+    t.clock.advance(TELEMETRY_GAP_MS * 2);
+    expect(t.engine.runs).toHaveLength(0);
+    // A send asked by the test hook carries nothing, not even what came before.
+    void t.telemetry.sendNow();
+    expect(t.engine.last.request.events).toEqual([]);
+    // The same with a grown-up's profile sends.
+    const u = setup();
+    u.telemetry.start();
+    u.telemetry.record(stall(1));
+    u.telemetry.load(true, false);
+    u.clock.advance(TELEMETRY_FIRST_MS);
+    expect(u.engine.last.request.events).toEqual([stall(1)]);
+  });
+
+  it('a profile that became a kids one while the app runs: the worker says so, and recording stops at once', async () => {
+    const t = setup();
+    t.telemetry.load(true);
+    t.telemetry.start();
+    t.telemetry.record(stall(1));
+    t.clock.advance(TELEMETRY_FIRST_MS);
+    // Recorded while that send runs.
+    t.telemetry.record(stall(2));
+    t.engine.last.resolve({ state: 'kids' });
+    await flush();
+    expect(t.clock.due()).toEqual([]);
+    expect(t.telemetry.recent()).toEqual([]);
+    t.telemetry.record(stall(3));
+    expect(t.clock.due()).toEqual([]);
+    t.lifecycle('hidden');
+    expect(t.engine.runs).toHaveLength(1);
+    expect(t.warnings).toEqual([]);
+  });
+
   it('off from Settings drops what is held and sends once, so the worker clears the queue; on again records', async () => {
     const t = setup();
     t.telemetry.load(true);
@@ -492,16 +563,6 @@ describe('the telemetry schedule', () => {
     w.clock.advance(TELEMETRY_GAP_MS);
     expect(w.engine.runs).toHaveLength(3);
     expect(w.engine.runs[2]!.request.events).toEqual([stall(2)]);
-  });
-
-  it("reads the profile's switch: on unless it says false, and with no profile yet (step 33b3)", () => {
-    const profile = (doc: Record<string, unknown>) => ({ doc, newer: false, migratedFrom: null }) as unknown as LoadedProfile;
-    expect(telemetryOn(null)).toBe(true);
-    expect(telemetryOn(profile({ v: 1 }))).toBe(true);
-    expect(telemetryOn(profile({ v: 1, telemetry: false }))).toBe(false);
-    // Only `false` turns it off (a value an older or newer app wrote otherwise counts as on).
-    expect(telemetryOn(profile({ v: 1, telemetry: 0 }))).toBe(true);
-    expect(telemetryOn(profile({ v: 1, telemetry: true }))).toBe(true);
   });
 
   it("resolves Settings' off once its clearing send has answered, and on, a repeat or off while stopped at once (step 33b3)", async () => {

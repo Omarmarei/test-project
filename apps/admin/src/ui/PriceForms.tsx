@@ -42,7 +42,7 @@ function Choice<T extends string>({ label, name, value, options, names, set }: {
 export function PriceChange({ noteMax }: { readonly noteMax: number }) {
   const [product, setProduct] = useState<(typeof PRODUCTS)[number]>('one');
   const [channel, setChannel] = useState<(typeof CHANNELS)[number]>('web');
-  const [country, setCountry] = useState('*');
+  const [country, setCountry] = useState('');
   const [currency, setCurrency] = useState('USD');
   const [amount, setAmount] = useState('');
   const [usd, setUsd] = useState('');

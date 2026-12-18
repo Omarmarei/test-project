@@ -13,6 +13,7 @@ import { drawnLook } from './looks-drawn';
 import { drawnMovies } from './movies-drawn';
 import type { StepRecord, StoredProfile, Walk, WalkLanguage, WalkState, WalkStep } from './onboarding';
 import {
+  ANSWERED,
   BLANK_URL,
   KEY,
   PAGE_STATE,
@@ -224,8 +225,8 @@ function record(step: WalkStep, at: WalkState = landed(step), met = true): StepR
 }
 
 const PROFILE: Record<WalkLanguage, StoredProfile> = {
-  en: { sources: [['s1', 'm3u', SOURCE_NAME]], language: 'en', consent: true },
-  ar: { sources: [['s1', 'm3u', SOURCE_NAME]], language: 'ar', consent: true },
+  en: { sources: [['s1', 'm3u', SOURCE_NAME]], language: 'en', answers: ANSWERED },
+  ar: { sources: [['s1', 'm3u', SOURCE_NAME]], language: 'ar', answers: ANSWERED },
 };
 
 /** A walk where every step landed. */
@@ -343,10 +344,19 @@ describe('walkSteps', () => {
   it('walks the English flow by keys only, the M3U link typed into its field, then the live screen', () => {
     expect(keys(walkSteps('en', LINK, 'tizen'))).toEqual([
       '(start)',
+      // The language, the terms' "I agree", "New here", the trial's two buttons, "Your choices".
+      'Enter',
+      'ArrowRight',
       'Enter',
       'Enter',
       'ArrowRight',
       'ArrowLeft',
+      'Enter',
+      'ArrowUp',
+      'ArrowUp',
+      'Enter',
+      'ArrowDown',
+      'ArrowDown',
       'Enter',
       // Step 96f1 (S1): the phone row first, then Xtream, then the M3U link.
       'ArrowDown',
@@ -448,9 +458,9 @@ describe('walkSteps', () => {
 
   it('picks Arabic with ArrowRight, and swaps LEFT and RIGHT along a row once it is right to left', () => {
     const steps = walkSteps('ar', LINK, 'tizen');
-    expect(keys(steps).slice(0, 6)).toEqual(['(start)', 'ArrowRight', 'Enter', 'Enter', 'ArrowLeft', 'ArrowRight']);
+    expect(keys(steps).slice(0, 8)).toEqual(['(start)', 'ArrowRight', 'Enter', 'ArrowLeft', 'Enter', 'Enter', 'ArrowLeft', 'ArrowRight']);
     expect(steps.find((s) => s.id === 'language')?.expect).toMatchObject({ language: 'ar', dir: 'rtl' });
-    expect(steps.find((s) => s.id === 'consent-other')?.expect).toEqual({ screen: 'consent', index: 1 });
+    expect(steps.find((s) => s.id === 'trial-other')?.expect).toEqual({ screen: 'trial', index: 1 });
   });
 
   it('expects DOM focus on the input while it is edited, and none after OK ends the edit', () => {
@@ -495,14 +505,14 @@ describe('walkSteps', () => {
     expect(stepOf('add')).toMatchObject({ wait: 'load', shot: 'done', layout: 'done' });
   });
 
-  it('measures the six screens of the e2e test on the way, then the intro, the live screen, its next window, a category, (Tizen) the exit dialog, the guide, the movies screen and the city picker; saves the settings, the picker and the prayer page', () => {
-    const six = ['language', 'disclaimer', 'consent', 'source', 'form', 'done'];
+  it('measures the eight screens of setup on the way ("Your choices" twice, the second with the backup on), then the intro, the live screen, its next window, a category, (Tizen) the exit dialog, the guide, the movies screen and the city picker; saves the settings, the picker and the prayer page', () => {
+    const setup = ['language', 'agree', 'used', 'trial', 'choices', 'choices, the backup on', 'source', 'form', 'done'];
     const guide = ['guide', 'paged guide', 'later guide', 'earlier guide'];
     const movies = ['movies', 'paged movies', 'movies category'];
     const looks = ["dark look's live", "light look's live", "contrast look's live", "black look's live", 'compact guide'];
     const lookShots = ['look-dark', 'look-light', 'look-contrast', 'look-black', 'guide-compact'];
-    expect(walkSteps('ar', LINK, 'tizen').flatMap((s) => (s.layout === undefined ? [] : [s.layout]))).toEqual([...six, 'intro', 'live', 'paged live', 'category', 'exit dialog', ...guide, ...movies, 'city picker', ...looks]);
-    expect(walkSteps('en', LINK, 'webos').flatMap((s) => (s.layout === undefined ? [] : [s.layout]))).toEqual([...six, 'intro', 'live', 'paged live', 'category', ...guide, ...movies, 'city picker', ...looks]);
+    expect(walkSteps('ar', LINK, 'tizen').flatMap((s) => (s.layout === undefined ? [] : [s.layout]))).toEqual([...setup, 'intro', 'live', 'paged live', 'category', 'exit dialog', ...guide, ...movies, 'city picker', ...looks]);
+    expect(walkSteps('en', LINK, 'webos').flatMap((s) => (s.layout === undefined ? [] : [s.layout]))).toEqual([...setup, 'intro', 'live', 'paged live', 'category', ...guide, ...movies, 'city picker', ...looks]);
     expect(walkSteps('en', LINK, 'tizen').flatMap((s) => (s.shot === undefined ? [] : [s.shot]))).toEqual([
       'form',
       'done',
@@ -887,7 +897,7 @@ describe('describeState and describeExpectation', () => {
       'form · fields 0, editing onboarding-playlist, no DOM focus, link "", language en, dir="ltr"',
     );
     expect(describeExpectation({ screen: 'form', editing: PLAYLIST_INPUT, active: PLAYLIST_INPUT })).toBe('form · * *, editing onboarding-playlist, DOM focus on onboarding-playlist');
-    expect(describeExpectation({ screen: 'consent', index: 1 })).toBe('consent · * 1');
+    expect(describeExpectation({ screen: 'trial', index: 1 })).toBe('trial · * 1');
   });
 
   it('name the live screen, a boot error and a failed load', () => {
@@ -973,12 +983,12 @@ describe('evaluateWalk', () => {
 
   it('reports a failed load with its code, and a language that did not switch', () => {
     expect(evaluateWalk(stoppedAt('en', 'add', { screen: 'loading', error: 'network' }), CHECK)[0]).toMatch(/^OK on "Add source": expected done · actions 0; saw .*the load failed: network/);
-    expect(evaluateWalk(stoppedAt('ar', 'language', { language: 'en', dir: 'ltr' }), CHECK)[0]).toMatch(/^OK on العربية: expected disclaimer · actions 0, language ar, dir="rtl"; saw disclaimer/);
+    expect(evaluateWalk(stoppedAt('ar', 'language', { language: 'en', dir: 'ltr' }), CHECK)[0]).toMatch(/^OK on العربية: expected agree · points 0, language ar, dir="rtl"; saw agree · points 0/);
   });
 
   it('says when only the fonts kept a measured screen from settling', () => {
-    expect(evaluateWalk(stoppedAt('en', 'disclaimer', { fontsStatus: 'loading' }), CHECK)).toEqual([
-      'OK on "I understand": expected consent · actions 0; saw the fonts did not settle (loading: la400:loaded la700:loaded ar400:loaded ar700:loaded)',
+    expect(evaluateWalk(stoppedAt('en', 'new-here', { fontsStatus: 'loading' }), CHECK)).toEqual([
+      'OK on "New here": expected trial · actions 0; saw the fonts did not settle (loading: la400:loaded la700:loaded ar400:loaded ar700:loaded)',
     ]);
   });
 
@@ -994,13 +1004,13 @@ describe('evaluateWalk', () => {
   it('measures each screen: the canvas, the scroll, the safe area and cut labels', () => {
     const steps = walkSteps('en', LINK, 'tizen').map((s) => {
       if (s.id === 'start') return record(s, { ...landed(s), viewport: [1919, 974] });
-      if (s.id === 'disclaimer') return record(s, { ...landed(s), scroll: [1920, 1200] });
+      if (s.id === 'new-here') return record(s, { ...landed(s), scroll: [1920, 1200] });
       if (s.id === 'end-edit') return record(s, { ...landed(s), outside: ['z-field: a', 'z-field: b', 'z-field: c', 'z-field: d', 'z-field: e', 'z-field: f'], cut: ['z-field__label: Playlist link'] });
       return record(s);
     });
     expect(evaluateWalk(walk('en', { steps }), CHECK)).toEqual([
       'on the language screen: the viewport is 1919x974, expected 1920x1080',
-      'on the consent screen: the page scrolls: it is 1920x1200',
+      'on the trial screen: the page scrolls: it is 1920x1200',
       'on the form screen: outside the safe area: z-field: a; z-field: b; z-field: c; z-field: d; z-field: e and 1 more',
       'on the form screen: labels cut: z-field__label: Playlist link',
     ]);
@@ -1462,12 +1472,12 @@ describe('resetDatabase', () => {
 describe('profileFailures', () => {
   it('wants the one source as s1, named after the host, and the answers given', () => {
     expect(profileFailures(PROFILE.ar, 'ar')).toEqual([]);
-    expect(profileFailures(PROFILE.en, 'ar')).toEqual(['the stored answers are language en, consent true, expected ar and true']);
-    expect(profileFailures({ ...PROFILE.en, consent: false }, 'en')).toEqual(['the stored answers are language en, consent false, expected en and true']);
+    expect(profileFailures(PROFILE.en, 'ar')).toEqual([`the stored answers are language en, ${ANSWERED}, expected ar, ${ANSWERED}`]);
+    expect(profileFailures({ ...PROFILE.en, answers: 'trial yes, backup no, reports no' }, 'en')).toEqual([`the stored answers are language en, trial yes, backup no, reports no, expected en, ${ANSWERED}`]);
     expect(profileFailures({ ...PROFILE.en, sources: [['s2', 'm3u', SOURCE_NAME]] }, 'en')).toEqual(['the stored profile has the sources s2,m3u,127.0.0.1, expected s1,m3u,127.0.0.1']);
     expect(profileFailures({ ...PROFILE.en, sources: [] }, 'en')).toEqual(['the stored profile has the sources none, expected s1,m3u,127.0.0.1']);
-    expect(profileFailures({ sources: null, language: null, consent: null }, 'en')[0]).toBe('the stored profile has the sources no profile, expected s1,m3u,127.0.0.1');
-    expect(profileFailures({ sources: null, language: null, consent: null, error: 'NotFoundError' }, 'en')).toEqual(['the stored profile could not be read: NotFoundError']);
+    expect(profileFailures({ sources: null, language: null, answers: 'none' }, 'en')[0]).toBe('the stored profile has the sources no profile, expected s1,m3u,127.0.0.1');
+    expect(profileFailures({ sources: null, language: null, answers: 'none', error: 'NotFoundError' }, 'en')).toEqual(['the stored profile could not be read: NotFoundError']);
   });
 });
 

@@ -1,3 +1,4 @@
+import { LEGAL_CONTACT, LICENCE_TERMS } from '@lablo/protocol/legal-common';
 import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
 import { Button, useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../../i18n';
@@ -29,6 +30,9 @@ const BUTTONS: Readonly<Record<LicenceAction, readonly [MessageKey, string, 'pri
   join: ['lock.have', 'licence-join', undefined],
   show: ['licence.show', 'licence-show', undefined],
   tvs: ['licence.tvs', 'licence-tvs', undefined],
+  renew: ['licence.renew', 'licence-renew', undefined],
+  refund: ['licence.refund', 'licence-refund', undefined],
+  copy: ['licence.copy', 'licence-copy', undefined],
   check: ['licence.check', 'licence-check', undefined],
   close: ['action.close', 'licence-close', undefined],
 };
@@ -62,32 +66,90 @@ function leftLine(i18n: AppI18n, view: LicenceView, clock: number, ends: number,
   return days === 0 ? i18n.t(over) : i18n.t('licence.left', { n: days, date: i18n.date(new Date(ends), 'full') });
 }
 
+/** The working days within which we answer an objection to a block (terms 19.6). */
+export const BLOCK_ANSWER_DAYS = 5;
+
+/** Each reason for a block in words (terms 19.2 and 19.5; legal Task 13). */
+const BLOCKED_WHY: Readonly<Record<NonNullable<LicenceView['why']>, MessageKey>> = {
+  order: 'licence.blockedOrder',
+  notice: 'licence.blockedNotice',
+  security: 'licence.blockedSecurity',
+  misuse: 'licence.blockedMisuse',
+};
+
+/** Each reason for a warning in words (terms 20.3; legal Task 13). */
+const WARN_WHY: Readonly<Record<NonNullable<LicenceView['why']>, MessageKey>> = {
+  order: 'licence.warnOrder',
+  notice: 'licence.warnNotice',
+  security: 'licence.warnSecurity',
+  misuse: 'licence.warnMisuse',
+};
+
 /**
- * Why it is locked: not checked for too long, no free trial on this TV (step 78x1b), else the
- * trial ended (decision 20, step 90b3: a pass voucher runs past the trial, and a licence refunded
- * or moved leaves the TV its own trial, so a TV locked `over` is always past its trial).
+ * A warning on the TV or its household (terms 20.3: the reason and the time to put it right), or
+ * null: the reason, the date, what may follow and where to write. It takes the place of the
+ * state's own line while it runs.
  */
-function lockedLine(i18n: AppI18n, reason: LicenceView['reason']): string {
-  if (reason === 'no-trial') return i18n.t('licence.noTrial');
-  if (reason === 'blocked') return i18n.t('licence.blocked');
-  return reason === 'unchecked' ? i18n.t('licence.unchecked') : i18n.t('licence.over');
+export function warnLine(i18n: AppI18n, view: LicenceView): string | null {
+  const notice = view.notice;
+  if (notice === undefined || notice.kind !== 'warn') return null;
+  return `${i18n.t(WARN_WHY[notice.why])} ${i18n.t('licence.warnUntil', { date: i18n.date(new Date(notice.until), 'full'), email: LEGAL_CONTACT })}`;
 }
 
-/** The state in words at `clock` (the TV's: the days count on the trusted clock, as the chip's). */
+/** Why the TV is blocked (the token's `why`), or that it is, for a block without a reason. */
+export function blockedLine(i18n: AppI18n, why: LicenceView['why']): string {
+  return i18n.t(why === undefined ? 'licence.blocked' : BLOCKED_WHY[why]);
+}
+
+/** Where to write about a block, and that we answer within 5 working days (terms 19.5, 19.6). */
+export function blockedWriteLine(i18n: AppI18n): string {
+  return i18n.t('licence.blockedWrite', { email: LEGAL_CONTACT, days: i18n.number(BLOCK_ANSWER_DAYS) });
+}
+
+/**
+ * Why it is locked: not checked for too long (a licence: no internet for more than 60 days), no free trial on this TV (step 78x1b), else the
+ * trial ended (decision 20, step 90b3: a pass voucher runs past the trial, and a licence refunded
+ * or moved leaves the TV its own trial, so a TV locked `over` is always past its trial: its own, or
+ * one before this install, `before`, terms 12.5).
+ */
+function lockedLine(i18n: AppI18n, view: LicenceView): string {
+  const { reason } = view;
+  if (reason === 'no-trial') return i18n.t('licence.noTrial');
+  if (reason === 'blocked') return `${blockedLine(i18n, view.why)} ${blockedWriteLine(i18n)}`;
+  if (reason === 'unchecked') return i18n.t(view.overdue === true ? 'licence.overdue' : 'licence.unchecked');
+  // A used TV: the server ended a trial this install would still run (terms 12.5).
+  return i18n.t(view.before === true && reason === 'over' ? 'licence.trialBefore' : 'licence.over');
+}
+
+/**
+ * The state in words at `clock` (the TV's: the days count on the trusted clock, as the chip's). A
+ * warning (`warnLine`) takes the line's place, after a locked TV's own line.
+ */
 export function licenceText(i18n: AppI18n, view: LicenceView | null, clock: number): LicenceText {
+  const text = stateText(i18n, view, clock);
+  const warned = view === null ? null : warnLine(i18n, view);
+  if (warned === null) return text;
+  return { ...text, line: view?.state === 'locked' ? `${text.line} ${warned}` : warned };
+}
+
+function stateText(i18n: AppI18n, view: LicenceView | null, clock: number): LicenceText {
   const { t } = i18n;
   if (view === null) return { heading: t('licence.unknown'), line: t('licence.unknownLine'), seats: null, elsewhere: null };
   const seats = view.seats > 0 ? t('licence.seats', { n: view.seats, max: LICENCE_SEAT_LIMIT }) : null;
   const elsewhere = elsewhereText(i18n, view);
   if (view.state === 'trial') return { heading: t('licence.trial'), line: view.ends === null ? t('licence.over') : leftLine(i18n, view, clock, view.ends, 'licence.over'), seats, elsewhere };
   if (view.state === 'licensed') {
+    // Legal Task 13: a licence from a code the panel stopped (terms 9.3) says when it ends and where to write.
+    const stop = view.notice;
+    const line = stop?.kind !== 'stopping' ? null : t('licence.stopping', { date: i18n.date(new Date(stop.until), 'full'), email: LEGAL_CONTACT });
     // Decision 20 (step 90b3): a One or a Home, paid once; a pass voucher ends.
-    if (view.ends === null) return view.kind === 'one' ? { heading: t('licence.one'), line: t('licence.oneLine'), seats, elsewhere } : { heading: t('licence.home'), line: t('licence.homeLine'), seats, elsewhere };
+    if (view.ends === null) return view.kind === 'one' ? { heading: t('licence.one'), line: line ?? t('licence.oneLine'), seats, elsewhere } : { heading: t('licence.home'), line: line ?? t('licence.homeLine'), seats, elsewhere };
     const days = licenceDaysLeft(view, clock);
-    return { heading: t('licence.pass'), line: days > PASS_NOTICE_DAYS ? t('licence.until', { date: i18n.date(new Date(view.ends), 'full') }) : leftLine(i18n, view, clock, view.ends, 'licence.passOver'), seats, elsewhere };
+    return { heading: t('licence.pass'), line: line ?? (days > PASS_NOTICE_DAYS ? t('licence.until', { date: i18n.date(new Date(view.ends), 'full') }) : leftLine(i18n, view, clock, view.ends, 'licence.passOver')), seats, elsewhere };
   }
-  if (view.state === 'locked') return { heading: t('licence.locked'), line: lockedLine(i18n, view.reason), seats, elsewhere };
-  return { heading: t('licence.exempt'), line: t('licence.exemptLine'), seats, elsewhere };
+  if (view.state === 'locked') return { heading: t('licence.locked'), line: lockedLine(i18n, view), seats, elsewhere };
+  // The terms' "Free trial": with payments off there is no countdown, but a TV that goes trialDays without our server locks.
+  return { heading: t('licence.exempt'), line: t('licence.exemptLine', { days: LICENCE_TERMS.trialDays }), seats, elsewhere };
 }
 
 /** "Check now"'s line: none before a check, "Checking…", then how it went. */
@@ -114,6 +176,7 @@ export function LicencePageView({
   buy = false,
   allow = false,
   bought = false,
+  copy = false,
 }: {
   i18n: AppI18n;
   view: LicenceView | null;
@@ -127,14 +190,18 @@ export function LicencePageView({
   /** "Allow this TV's ID" can open (step 96y). */
   allow?: boolean;
   bought?: boolean;
+  /** "Your copy of the contract" can show (`LicencePage.copyable`). */
+  copy?: boolean;
 }) {
   const { t } = i18n;
   const text = licenceText(i18n, view, clock);
-  const line = checkLine(i18n, check);
+  // A licence goes on while our server is down: that is the failed check's line.
+  const down = view !== null && view.state === 'licensed' && view.reach === 'us-down';
+  const line = down && check === 'failed' ? null : checkLine(i18n, check);
   // A blocked TV with no code has none of the code's buttons (step 94c4): no line about what one is for.
   const codeless = view !== null && view.reason === 'blocked' && view.seats === 0;
   const home = household && !codeless ? householdLine(i18n, view, making, adding) : null;
-  const actions = licenceActions(view, household, buy, allow);
+  const actions = licenceActions(view, household, buy, allow, copy);
   return (
     <div class="licence__page" data-testid="licence" data-state={view === null ? 'unknown' : view.state} data-reason={view === null || view.reason === null ? '' : view.reason} data-check={check}>
       <header class="licence__header">
@@ -175,6 +242,11 @@ export function LicencePageView({
               {home.text}
             </p>
           ))}
+        {down && (
+          <p class="licence__p licence__check" role="status" data-testid="licence-us-down">
+            {t('licence.usDown')}
+          </p>
+        )}
         {line !== null && (
           <p class={check === 'failed' ? 'licence__p licence__check licence__check--warn' : 'licence__p licence__check'} role="status" data-testid="licence-check-line" data-tone={check === 'failed' ? 'warn' : 'info'}>
             {line}
@@ -183,6 +255,11 @@ export function LicencePageView({
         {bought && (
           <p class="licence__p licence__check" role="status" data-testid="licence-bought-line">
             {t('licence.thanks')}
+          </p>
+        )}
+        {view !== null && view.refund !== undefined && view.refund.state === 'asked' && (
+          <p class="licence__p licence__check" role="status" data-testid="licence-refund-line">
+            {t('licence.refundAsked')}
           </p>
         )}
         {view !== null && view.tvId !== undefined && (
@@ -223,7 +300,7 @@ export function LicenceScreen({ page, i18n, binding, focus }: { page: LicencePag
       data-pointer={String(focus.pointer)}
       data-dir={focus.dir}
     >
-      <LicencePageView i18n={i18n} view={page.view.value} check={page.check.value} clock={Date.now()} button={(i) => buttons.item(i)} household={page.household} making={page.making.value} adding={page.adding.value} buy={page.buy !== null} allow={page.allow} bought={page.bought.value} />
+      <LicencePageView i18n={i18n} view={page.view.value} check={page.check.value} clock={Date.now()} button={(i) => buttons.item(i)} household={page.household} making={page.making.value} adding={page.adding.value} buy={page.buy !== null} allow={page.allow} bought={page.bought.value} copy={page.copyable} />
     </main>
   );
 }

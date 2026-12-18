@@ -13,9 +13,10 @@ import { devSignedAnswer } from '../tools/engines/src/config';
 import { LICENCE_CHECK_PATH, LICENCE_PURCHASE_PATH, lockingLicence } from '../tools/engines/src/licence-stand-in';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
-import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { addXtreamAndWatch, lookForBackup, settled, trackErrors, welcomeBack } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
+import { agreeAndPay, answerShare } from './tv-answers';
 
 /**
  * RELAY step 74b: after a purchase, a reinstall, then a refund, in English and Arabic, against the
@@ -135,9 +136,9 @@ for (const { locale, tag } of [
       await toSettingsRow(remote, 'licence');
       await remote.go('OK', 'licence/actions/0');
     };
-    /** From the page's button `at` to "Close" (the fourth), then out of Settings to the live list. */
+    /** From the page's button `at` to "Close" (the fifth), then out of Settings to the live list. */
     const leave = async (at: number): Promise<void> => {
-      for (let i = at + 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
+      for (let i = at + 1; i <= 4; i++) await remote.go(next, `licence/actions/${i}`);
       expect(await text(page, 'licence-close')).toBe(words['action.close']);
       await goSettingsRow(remote, 'OK', 'licence');
       await remote.press('BACK');
@@ -155,6 +156,8 @@ for (const { locale, tag } of [
       // Home first, the focus on One: no code yet (step 90b3).
       await remote.go('OK', 'licence-buy/offers/1');
       await remote.press('OK');
+      // The box beside the pay button (legal Task 10).
+      await agreeAndPay(remote, words['licence.agreePay'].replace('{price}', FAKE_STORE_PRICES.one));
       await expect.poll(() => focus(page), { timeout: 60_000 }).toBe('licence-code/actions/0');
       code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
       expect(code).toMatch(CODE);
@@ -164,6 +167,7 @@ for (const { locale, tag } of [
       expect([body.householdId, body.product, body.store]).toEqual([householdKeys(await deriveHouseholdKey(code)).householdId, 'one', 'fake']);
       tvId = String(body.tvId);
       await remote.press('OK');
+      await answerShare(remote, false, next);
       await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
       expect(await text(page, 'licence-heading')).toBe(words['licence.one']);
       expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true, kind: 'one' });
@@ -172,14 +176,20 @@ for (const { locale, tag } of [
       await leave(0);
     });
 
-    await test.step('reinstalled: the backup uploaded, the data wiped; the start restores it with no key pressed, the code with it; the first check says licensed, no card', async () => {
+    await test.step('reinstalled: the backup uploaded, the data wiped; "I used Lablo on this TV before" brings it back, the code with it; the first check says licensed, no card', async () => {
       expect(['sent', 'same']).toContain(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup()));
       // From here a check says a TV's own trial is over: a TV the server didn't know would lock.
       config.licence.next = { state: 'locked' };
       const before = config.licence.requests.length;
       await wipe(page);
-      await page.goto(`/?${query}`);
-      await expect(page.getByTestId('backup-start')).toHaveAttribute('data-screen', 'welcome', { timeout: 30_000 });
+      await lookForBackup(remote, query);
+      // The trial's question comes before the licence chooses this TV's number (and says nothing of starting a trial: it may have had one).
+      await welcomeBack(remote, tag === 'ar', 'allow', async (screen) => {
+        if (screen === 'trial') await expect(page.getByTestId('onboarding-title')).toHaveText(words['trial.beforeTitle']);
+        await page.screenshot({ path: path.join(SHOTS, `licence-reinstall-${tag}-${screen}.png`) });
+        // No check goes out before the answers.
+        expect(config.licence.requests).toHaveLength(before);
+      });
       await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
       await settled(page.getByTestId('live'));
       await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.ends, v.seats, v.household])), { timeout: 30_000 }).toEqual(['licensed', null, 1, true]);
@@ -195,7 +205,7 @@ for (const { locale, tag } of [
       await openPage();
       await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
       expect(await text(page, 'licence-heading')).toBe(words['licence.one']);
-      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-renew', 'licence-check', 'licence-close']);
       // On "Show the Lablo code", the first button (step 96k2).
       await remote.expectFocus('licence/actions/0');
       await remote.press('OK');

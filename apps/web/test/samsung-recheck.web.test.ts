@@ -206,7 +206,10 @@ describe('the re-read of Samsung’s invoices (step 94f6c)', () => {
     expect(told).toStrictEqual([2]);
     expect(await refunded('INV-120D', 'INV-121D', 'INV-REFUNDED', 'INV-PW', 'INV-BLOCKED')).toStrictEqual([new Date(NOW), null, new Date(NOW - 1000), null, new Date(NOW)]);
     const kept = ['INV-120D', 'INV-BLOCKED'].map((invoice) => ({ kind: SAMSUNG_CANCELLED, store: 'samsung', refHash: storeRefHash(invoice), householdId: home, tvIdHash: set, at: new Date(NOW) }));
-    expect(await issues()).toStrictEqual(kept.sort((a, b) => (a.refHash < b.refHash ? -1 : 1)));
+    const now = (await issues()) as { kind: string }[];
+    expect(now.filter((row) => row.kind === SAMSUNG_CANCELLED)).toStrictEqual(kept.sort((a, b) => (a.refHash < b.refHash ? -1 : 1)));
+    // The first refusal stays beside it, as it was.
+    expect(now.filter((row) => row.kind !== SAMSUNG_CANCELLED)).toMatchObject([{ kind: 'blocked', refHash: storeRefHash('INV-BLOCKED'), at: new Date(NOW - DAY) }]);
   });
 
   it('asks for the list of the store country a licence was bought in, whatever its TV said since (step 98c2)', async () => {
@@ -219,6 +222,24 @@ describe('the re-read of Samsung’s invoices (step 94f6c)', () => {
     ]);
     expect(await recheckSamsung(deps())).toStrictEqual(result({ read: 2, cancelled: 1 }));
     expect(asked).toStrictEqual([`${home} SA`]);
+  });
+
+  it('finds a licence that moved to another household in the list of the one that bought it', async () => {
+    const [old, now, stranger] = [await household(), await household(), await household()];
+    const set = await tv('AE');
+    await raw.query('UPDATE "Household" SET "movedTo" = $1 WHERE "id" = $2', [now, old]);
+    await licence(now, set, 'INV-MOVED');
+    await licence(now, set, 'INV-HERE');
+    lists.set(now, [{ id: 'INV-HERE', cancelled: false }]);
+    lists.set(old, [{ id: 'INV-MOVED', cancelled: true }]);
+    lists.set(stranger, []);
+    expect(await recheckSamsung(deps())).toStrictEqual(result({ read: 2, cancelled: 1 }));
+    expect(asked).toStrictEqual([`${now} AE`, `${old} AE`]);
+    expect(await refunded('INV-MOVED', 'INV-HERE')).toStrictEqual([new Date(NOW), null]);
+    // With every invoice in its own list, the old one isn't asked for.
+    asked = [];
+    expect(await recheckSamsung(deps())).toStrictEqual(result({ read: 1 }));
+    expect(asked).toStrictEqual([`${now} AE`]);
   });
 
   it('counts as missing a licence with no store country of its own whose TV never said its store country, or whose invoice its list lacks; with nothing to read it asks Samsung nothing', async () => {
