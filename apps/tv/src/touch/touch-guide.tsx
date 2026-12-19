@@ -133,6 +133,26 @@ export function stripRows(row: number, count: number): (number | null)[] {
   return out;
 }
 
+/**
+ * How the guide lays out its channels (RELAY step 103e3): on a phone a strip of plates over the
+ * channel's day, on a tablet (the tab bar a rail, from 800 px) a pane of them beside it, each with
+ * what is on.
+ */
+export type TouchGuideLayout = 'strip' | 'panes';
+
+export function guideLayout(placement: 'bottom' | 'side'): TouchGuideLayout {
+  return placement === 'side' ? 'panes' : 'strip';
+}
+
+/** The programme of `schedule` on air at `now` (minutes): its index, or -1 (none, or not read yet). */
+export function onNowIndex(schedule: GuideSchedule | null, now: number): number {
+  if (schedule === null) return -1;
+  for (let i = 0; i < schedule.start.length; i += 1) {
+    if ((schedule.start[i] ?? 0) <= now && programmeEnd(schedule, i) > now) return i;
+  }
+  return -1;
+}
+
 /** A channel's number as the locale writes it (a provider's text as it is), or `null` when it has none (a row not read yet). */
 export function channelNumber(channel: GuideChannel, i18n: Pick<AppI18n, 'number'>): string | null {
   if (channel.number === undefined || channel.number === '') return null;
@@ -147,6 +167,20 @@ export function pickProgramme(screen: Pick<Screen, 'click'>, row: number, start:
 /** A tap on a day's chip or a channel: the guide's cursor there (the guide reads its days once it rests). */
 export function moveCursor(screen: Pick<Screen, 'focus'>, row: number, minute: number): void {
   screen.focus(GUIDE_GRID, row, minute);
+}
+
+/** The day's list scrolled to item `index` (the programme at the cursor): near its top, one before it in view. */
+function scrollList(box: HTMLElement | null, index: number): void {
+  if (box === null || index < 0) return;
+  const item = box.children[index] as HTMLElement | undefined;
+  if (item === undefined) return;
+  box.scrollTop = Math.max(0, item.offsetTop - item.offsetHeight);
+}
+
+/** The pane (a tablet) scrolled so the channel shown is in its middle. */
+function centrePane(box: HTMLElement | null): void {
+  const current = box?.querySelector('.is-current');
+  if (current !== null && current !== undefined && typeof current.scrollIntoView === 'function') current.scrollIntoView({ block: 'center' });
 }
 
 /** Marks `<html>` while the touch guide shows, so the TV's guide screen hides under it. */
@@ -165,10 +199,12 @@ export interface TouchGuideProps {
   /** The live navigator and its top screen's id: the details or the on-air menu as a sheet over the guide (step 103e2). */
   readonly nav: Navigator;
   readonly top: string;
+  /** A strip of plates over the day (a phone), or a pane of channels beside it (a tablet, step 103e3). */
+  readonly layout: TouchGuideLayout;
 }
 
 /** The Guide tab's view: the title, the days, the channels near the one shown, its line, then its day's programmes. */
-export function TouchGuide({ live, guide, i18n, nav, top }: TouchGuideProps) {
+export function TouchGuide({ live, guide, i18n, nav, top, layout }: TouchGuideProps) {
   useShownMark();
   const { t } = i18n;
   const list = useRef<HTMLOListElement>(null);
@@ -201,17 +237,26 @@ export function TouchGuide({ live, guide, i18n, nav, top }: TouchGuideProps) {
     if (chip !== null && chip !== undefined && typeof chip.scrollIntoView === 'function') chip.scrollIntoView({ block: 'nearest', inline: 'center' });
   }, [day, days.length]);
 
+  // The pane (a tablet): the channel shown in its middle.
+  const pane = useRef<HTMLOListElement>(null);
+  useLayoutEffect(() => centrePane(pane.current), [row, layout]);
+
   // A new channel or day (or its programmes arriving): the programme at the cursor near the top, one before it in view.
-  useLayoutEffect(() => {
-    const box = list.current;
-    if (box === null || scrollTo < 0) return;
-    const item = box.children[scrollTo] as HTMLElement | undefined;
-    if (item === undefined) return;
-    box.scrollTop = Math.max(0, item.offsetTop - item.offsetHeight);
-  }, [row, day, shown.length]);
+  // A turn of the tablet or phone (a resize) does it again, and puts the pane's channel back in its middle.
+  const scrollTarget = useRef(scrollTo);
+  scrollTarget.current = scrollTo;
+  useLayoutEffect(() => scrollList(list.current, scrollTarget.current), [row, day, shown.length]);
+  useEffect(() => {
+    const resized = (): void => {
+      scrollList(list.current, scrollTarget.current);
+      centrePane(pane.current);
+    };
+    window.addEventListener('resize', resized);
+    return () => window.removeEventListener('resize', resized);
+  }, []);
 
   return [
-    <section key="guide" class="tk-guide" data-testid="touch-guide" data-row={row} data-day={day} data-today={today} data-version={version} data-list-version={listVersion} data-pending={pending}>
+    <section key="guide" class={`tk-guide tk-guide--${layout}`} data-testid="touch-guide" data-layout={layout} data-row={row} data-day={day} data-today={today} data-version={version} data-list-version={listVersion} data-pending={pending}>
       <header class="tk-guide__header">
         <h1 class="tk-guide__title">{t('guide.title')}</h1>
       </header>
@@ -232,6 +277,41 @@ export function TouchGuide({ live, guide, i18n, nav, top }: TouchGuideProps) {
           </div>
         ))}
       </div>
+      <div class="tk-guide__body">
+      {layout === 'panes' ? (
+        <ol class="tk-guide__channels" ref={pane} data-testid="touch-guide-channels" aria-label={t('player.channels')}>
+          {stripRows(row, zone.rows).map((r) => {
+            if (r === null) return null;
+            const channel = guide.channel(r);
+            const number = channelNumber(channel, i18n);
+            const rowSchedule = guide.schedule(r);
+            const onNow = onNowIndex(rowSchedule, now);
+            return (
+              <li key={r} class="tk-guide__pane-item">
+                <button
+                  type="button"
+                  class={`tk-guide__pane-row${r === row ? ' is-current' : ''}`}
+                  aria-current={r === row ? 'true' : undefined}
+                  data-row={r}
+                  onClick={() => {
+                    if (screen !== null && r !== row) moveCursor(screen, r, cursor);
+                  }}
+                >
+                  <span class="tk-guide__pane-name">
+                    {number !== null && <span class="tk-guide__pane-number">{number}</span>}
+                    <span dir="auto" translate={false}>
+                      {channel.name}
+                    </span>
+                  </span>
+                  <span class="tk-guide__pane-now" dir="auto" translate={false}>
+                    {onNow < 0 || rowSchedule === null ? '' : (rowSchedule.title[onNow] ?? '')}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      ) : (
       <div class="tk-guide__strip" data-testid="touch-guide-strip">
         {stripRows(row, zone.rows).map((r, i) => {
           if (r === null) return <span key={`gap${i}`} class="tk-guide__plate tk-guide__plate--none" aria-hidden="true" />;
@@ -256,6 +336,8 @@ export function TouchGuide({ live, guide, i18n, nav, top }: TouchGuideProps) {
           );
         })}
       </div>
+      )}
+      <div class="tk-guide__column">
       {head !== null && (
         <p class="tk-guide__channel" data-testid="touch-guide-channel">
           {channelNumber(head, i18n) !== null && <span class="tk-guide__number">{`${channelNumber(head, i18n)} · `}</span>}
@@ -300,6 +382,8 @@ export function TouchGuide({ live, guide, i18n, nav, top }: TouchGuideProps) {
           })}
         </ol>
       )}
+      </div>
+      </div>
     </section>,
     // Beside the view, not in it: the view's layer is under the tab bar, the sheets over both.
     top === DETAILS_SCREEN && <TouchDetails key="details" details={guide.details} nav={nav} i18n={i18n} />,

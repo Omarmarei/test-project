@@ -21,7 +21,7 @@ import type { Movies } from '../movies/movies-state';
 import { MOVIES_SCREEN, SERIES_SCREEN } from '../movies/movies-state';
 import { MOVIE_SCREEN } from '../movies/movie-details';
 import { SHOW_SCREEN } from '../shows/show-details';
-import { TouchGuide, touchGuideShown } from './touch-guide';
+import { TouchGuide, guideLayout, touchGuideShown } from './touch-guide';
 import { TOUCH_ICONS } from './touch-icons';
 import { TouchLiveTab, liveLayout, touchLiveShown } from './touch-live-tab';
 import { TouchPlayer, playerWide, touchPlayerShown } from './touch-player';
@@ -162,7 +162,7 @@ export function touchLive(Live: ComponentType<LiveAppProps>): ComponentType<Live
       <>
         <Live {...props} onLanguage={languageIn} />
         {shown && words.value !== null && <TouchLiveTab live={live} i18n={words.value} favourites={favourites} layout={liveLayout(placement)} />}
-        {guideShown && guide !== null && words.value !== null && <TouchGuide live={live} guide={guide} i18n={words.value} nav={live.binding.nav} top={screen} />}
+        {guideShown && guide !== null && words.value !== null && <TouchGuide live={live} guide={guide} i18n={words.value} nav={live.binding.nav} top={screen} layout={guideLayout(placement)} />}
         {playing && player !== null && words.value !== null && <TouchPlayer live={live} player={player} i18n={words.value} wide={playerWide(width.value, height.value)} />}
         {words.value !== null && !playing && (
           <TouchTabs

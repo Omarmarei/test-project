@@ -8,8 +8,10 @@ import {
   dayCursor,
   dayProgrammes,
   guideDayStarts,
+  guideLayout,
   hasCatchUp,
   moveCursor,
+  onNowIndex,
   pickProgramme,
   programmeAt,
   programmeEnd,
@@ -145,5 +147,24 @@ describe('the Guide tab on a phone (step 103e1)', () => {
     const focus = vi.fn();
     moveCursor({ focus }, 7, 2000);
     expect(focus).toHaveBeenCalledWith('grid', 7, 2000);
+  });
+});
+
+describe('the Guide tab on a tablet (step 103e3)', () => {
+  it('lays the channels out as a pane beside the day where the tab bar is a rail, else as a strip', () => {
+    expect(guideLayout('side')).toBe('panes');
+    expect(guideLayout('bottom')).toBe('strip');
+  });
+
+  it("finds the programme on air for a channel's line in the pane, cut at the next start, none in a gap or unread", () => {
+    const schedule = { start: [0, 30, 100], end: [60, 90, 120], title: ['a', 'b', 'c'] };
+    expect(onNowIndex(schedule, 0)).toBe(0);
+    expect(onNowIndex(schedule, 29)).toBe(0);
+    // The first runs to 60, but the second starts at 30.
+    expect(onNowIndex(schedule, 30)).toBe(1);
+    expect(onNowIndex(schedule, 90)).toBe(-1);
+    expect(onNowIndex(schedule, 119)).toBe(2);
+    expect(onNowIndex(schedule, 120)).toBe(-1);
+    expect(onNowIndex(null, 10)).toBe(-1);
   });
 });
