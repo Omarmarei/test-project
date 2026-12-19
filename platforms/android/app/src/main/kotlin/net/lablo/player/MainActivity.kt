@@ -91,6 +91,12 @@ class MainActivity : Activity() {
         // decision 1). Hidden, and so no hole in the window, until the first load.
         val video = SurfaceView(this)
         video.visibility = View.INVISIBLE
+        // Picture subtitles (DVB, PGS; step 101f part 2): over the picture, under the page.
+        val pictures = PictureCueView(this)
+        // The picture's box (step 101f part 3): the page's rect, cutting off a `cover` picture's overflow.
+        val frame = FrameLayout(this)
+        frame.addView(video, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        frame.addView(pictures, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         web = WebView(this)
         web.setBackgroundColor(Color.TRANSPARENT)
@@ -106,7 +112,7 @@ class MainActivity : Activity() {
         // test copy reaches the local API. A store build keeps the default, MIXED_CONTENT_NEVER_ALLOW.
         if (debuggable) settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         route = NetRoute(netClient, settings.userAgentString)
-        player = ShellPlayer(this, video, playerClient, playerCalls, settings.userAgentString, debuggable) { sendEvent("player", it) }
+        player = ShellPlayer(this, frame, video, pictures, playerClient, playerCalls, settings.userAgentString, debuggable) { sendEvent("player", it) }
 
         val assets = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -136,7 +142,7 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(Bridge(), "LabloShell")
 
         val root = FrameLayout(this)
-        root.addView(video, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        root.addView(frame, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(web, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         setContentView(root)
 
@@ -287,10 +293,13 @@ class MainActivity : Activity() {
         // The player (step 101e; `ExoEngine` in platform-android): each command runs on the main thread,
         // where Media3 lives, under the player's guard. Its events and a stop's answer come up as `player` events.
 
-        /** Opens and plays [url] (its events carry [token]): [container] as the page reads it from the address. */
+        /**
+         * Opens and plays [url] (its events carry [token]): [container] as the page reads it from the address;
+         * [playMs] and [resumeMs] the media to hold before playing and after a stall (-1: Media3's own).
+         */
         @JavascriptInterface
-        fun playerLoad(token: Int, url: String, container: String, live: Boolean, startMs: Long, audioOnly: Boolean) =
-            onPlayer { it.load(token, url, container, live, startMs, audioOnly) }
+        fun playerLoad(token: Int, url: String, container: String, live: Boolean, startMs: Long, audioOnly: Boolean, playMs: Long, resumeMs: Long) =
+            onPlayer { it.load(token, url, container, live, startMs, audioOnly, playMs, resumeMs) }
 
         /** Stops and releases the player; the answer, `stopped` with [seq], comes once its connections are closed. */
         @JavascriptInterface
@@ -309,6 +318,14 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun playerRect(x: Double, y: Double, width: Double, height: Double) = onPlayer { it.rect(x, y, width, height) }
 
+        /** How the picture fills its rect: `contain`, `fill` or `cover` (another is `contain`). */
+        @JavascriptInterface
+        fun playerFit(fit: String) = onPlayer { it.fit(fit) }
+
+        /** The stream's own sound off (true) or on again. */
+        @JavascriptInterface
+        fun playerMute(muted: Boolean) = onPlayer { it.mute(muted) }
+
         /** The player's clock in ms, as the main thread last read it. */
         @JavascriptInterface
         fun playerPosition(): Long = player.positionMs
@@ -316,6 +333,22 @@ class MainActivity : Activity() {
         /** The media's length in ms; 0 while unknown and for a live stream. */
         @JavascriptInterface
         fun playerDuration(): Long = player.durationMs
+
+        /** The audio and text tracks as JSON (step 101f): `{"audio":[…],"text":[…]}`, each `{id, lang, label, selected}`. */
+        @JavascriptInterface
+        fun playerTracks(): String = player.tracksJson
+
+        /** The stream's stats as JSON (step 101f), as the main thread last read them. */
+        @JavascriptInterface
+        fun playerStats(): String = player.statsJson
+
+        /** Plays the audio track [id]; false when the current tracks hold none by that id. */
+        @JavascriptInterface
+        fun playerSelectAudio(id: String): Boolean = player.knowsAudio(id).also { known -> if (known) onPlayer { it.selectAudio(id) } }
+
+        /** Shows the text track [id], or none for ''; false when the current tracks hold none by that id. */
+        @JavascriptInterface
+        fun playerSelectText(id: String): Boolean = player.knowsText(id).also { known -> if (known) onPlayer { it.selectText(id) } }
     }
 
     /** Runs a player command on the main thread; nothing it throws reaches the bridge's thread or ends the app. */

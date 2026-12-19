@@ -5,6 +5,7 @@ import type { AndroidRun, PlayerIo, PlayerOptions, PlayerRun, PlayerSeen, Player
 import {
   ANDROID_ENGINE_MAJOR,
   FIRST_CHAR_TRIES,
+  PACED_CHAR_MS,
   TYPE_TRIES,
   LAST_STEP,
   NO_ANSWER,
@@ -29,11 +30,26 @@ import {
   runRouteChecks,
   sampleConnections,
   setupRouteFailures,
+  setFieldValue,
   typeWhenReady,
   typedLink,
+  valueDiff,
   withFault,
   WALK_PAGE,
+  FIT_CYCLE,
+  FOCUS_PROBE,
+  SHELL_PLAYER_CHECKS,
+  STATS_PROBE,
+  TILES_PROBE,
+  fitsLogged,
+  linesWith,
+  pgsRow,
+  runShellPlayerChecks,
+  shellPlayerFailures,
+  srtRow,
+  statsWrong,
 } from './android-walk';
+import type { ShellPlayerIo } from './android-walk';
 import type { CdpClient } from './cdp';
 import type { StepRecord, WalkState } from './onboarding';
 
@@ -213,14 +229,17 @@ describe('the Android walk', () => {
 /** A field behind DevTools that loses the first `drop` characters typed while it is empty. */
 /**
  * A field that drops the first `drop` characters typed into it while empty, and loses its first
- * character `lose` times as the next one comes (PR #103's CI). Backspace deletes the last.
+ * character `lose` times as the next one comes (PR #103's CI). Backspace deletes the last. A text
+ * set by script (`setFieldValue`) goes in unless `script` is 'ignored'.
  */
-function fieldDropping(drop: number, lose = 0): { client: CdpClient; typed: string[]; value: () => string } {
+function fieldDropping(drop: number, lose = 0, script: 'works' | 'ignored' = 'works'): { client: CdpClient; typed: string[]; value: () => string } {
   let value = '';
   let dropped = 0;
   let lost = 0;
   const typed: string[] = [];
-  const send = (method: string, params?: { text?: string; key?: string; type?: string }): Promise<unknown> => {
+  const send = (method: string, params?: { text?: string; key?: string; type?: string; expression?: string }): Promise<unknown> => {
+    const set = /e\.value=("(?:[^"\\]|\\.)*");/.exec(params?.expression ?? '');
+    if (method === 'Runtime.evaluate' && set?.[1] !== undefined && script === 'works') value = JSON.parse(set[1]) as string;
     if (method === 'Input.dispatchKeyEvent') {
       if (params?.key === 'Backspace') {
         if (params.type === 'rawKeyDown') {
@@ -247,24 +266,126 @@ function fieldDropping(drop: number, lose = 0): { client: CdpClient; typed: stri
 describe('typing in the walk (PR #100: the first character lost on CI)', () => {
   it('types the first character again when the field never showed it, then the rest', async () => {
     const field = fieldDropping(1);
-    await typeWhenReady(field.client, '127.0.0.1', 50);
+    expect(await typeWhenReady(field.client, '127.0.0.1', 50)).toBe('');
     expect(field.value()).toBe('127.0.0.1');
     expect(field.typed.join('')).toBe('1127.0.0.1');
   });
 
   it('types each character once when the field takes the first', async () => {
     const field = fieldDropping(0);
-    await typeWhenReady(field.client, 'abc', 50);
+    expect(await typeWhenReady(field.client, 'abc', 50)).toBe('');
     expect(field.typed).toEqual(['a', 'b', 'c']);
     expect(field.value()).toBe('abc');
   });
 
-  it(`gives up after ${TYPE_TRIES} whole tries of ${FIRST_CHAR_TRIES} first characters each, and leaves the field for the step's check`, async () => {
-    const field = fieldDropping(99);
-    await typeWhenReady(field.client, 'xyz', 20);
-    const once = [...Array<string>(FIRST_CHAR_TRIES).fill('x'), 'y', 'z'];
-    expect(field.typed).toEqual([...once, ...once, ...once]);
+  it(`gives up after ${TYPE_TRIES} tries (the first with ${FIRST_CHAR_TRIES} first characters, the last by script), and leaves the field for the step's check`, async () => {
+    const field = fieldDropping(99, 0, 'ignored');
+    const said = await typeWhenReady(field.client, 'xyz', 20);
+    const first = [...Array<string>(FIRST_CHAR_TRIES).fill('x'), 'y', 'z'];
+    // The second goes one character at a time (nothing to type first and wait for); the last types nothing.
+    expect(field.typed).toEqual([...first, 'x', 'y', 'z']);
     expect(field.value()).toBe('');
+    const empty = 'the field differs from character 1: 0 characters for 3';
+    expect(said).toBe(`not in after ${TYPE_TRIES} tries (try 1: ${empty}; try 2: ${empty}; try 3: ${empty})`);
+  });
+
+  it('sets the text by script on the last try when the keys came out one character too long twice (PR #104’s second run)', async () => {
+    let value = '';
+    const typed: string[] = [];
+    const send = (method: string, params?: { text?: string; key?: string; type?: string; expression?: string }): Promise<unknown> => {
+      if (method === 'Input.dispatchKeyEvent') {
+        if (params?.key === 'Backspace') {
+          if (params.type === 'rawKeyDown') value = value.slice(0, -1);
+          return Promise.resolve({});
+        }
+        typed.push(params?.text ?? '');
+        value += params?.text ?? '';
+        // The whole text typed: the field takes its last character once more.
+        if (value === 'abc') value += 'c';
+        return Promise.resolve({});
+      }
+      const set = /e\.value=("(?:[^"\\]|\\.)*");/.exec(params?.expression ?? '');
+      if (set?.[1] !== undefined) value = JSON.parse(set[1]) as string;
+      return Promise.resolve({ result: { value: JSON.stringify(value) } });
+    };
+    const said = await typeWhenReady({ send } as unknown as CdpClient, 'abc', 30);
+    expect(value).toBe('abc');
+    expect(typed.join('')).toBe('abcabc');
+    const long = 'the field differs from character 4: 4 characters for 3';
+    expect(said).toBe(`set by script on try 3 (try 1: ${long}; try 2: ${long})`);
+  });
+
+  it('setFieldValue sets the focused field’s text, quotes and all, and sends the input event the app reads', () => {
+    const events: string[] = [];
+    const field = {
+      value: 'old',
+      dispatchEvent(event: { type: string; bubbles: boolean }): boolean {
+        events.push(`${event.type} ${String(event.bubbles)} ${this.value}`);
+        return true;
+      },
+    };
+    class FakeEvent {
+      readonly bubbles: boolean;
+      constructor(
+        readonly type: string,
+        init: { bubbles: boolean },
+      ) {
+        this.bubbles = init.bubbles;
+      }
+    }
+    const text = 'http://x/get.php?u="a"&p=\\b\'';
+    const run = (active: unknown): unknown => runInNewContext(setFieldValue(text), { document: { activeElement: active }, Event: FakeEvent, JSON });
+    expect(JSON.parse(run(field) as string)).toBe(text);
+    expect(field.value).toBe(text);
+    expect(events).toEqual([`input true ${text}`]);
+    expect(JSON.parse(run(null) as string)).toBeNull();
+    expect(JSON.parse(run({ checked: true }) as string)).toBeNull();
+  });
+
+  it('types a retry one character at a time once the field is empty, when fast typing lost one and a Backspace was lost too (PR #104)', async () => {
+    let value = '';
+    let last = 0;
+    let backspacesLost = 0;
+    /** Each time from empty, the field loses the character that comes fast after its fifth (it is still drawing). */
+    let armed = true;
+    const gaps: number[] = [];
+    const typed: string[] = [];
+    const send = (method: string, params?: { text?: string; key?: string; type?: string }): Promise<unknown> => {
+      if (method === 'Input.dispatchKeyEvent') {
+        if (params?.key === 'Backspace') {
+          if (params.type !== 'rawKeyDown') return Promise.resolve({});
+          typed.push('⌫');
+          if (backspacesLost++ > 0) value = value.slice(0, -1);
+          if (value === '') armed = true;
+          return Promise.resolve({});
+        }
+        const now = Date.now();
+        gaps.push(now - last);
+        last = now;
+        typed.push(params?.text ?? '');
+        if (armed && value.length === 5 && gaps[gaps.length - 1]! < PACED_CHAR_MS / 2) armed = false;
+        else value += params?.text ?? '';
+        return Promise.resolve({});
+      }
+      if (method === 'Runtime.evaluate') return Promise.resolve({ result: { value: JSON.stringify(value) } });
+      return Promise.resolve({});
+    };
+    expect(await typeWhenReady({ send } as unknown as CdpClient, '127.0.0.1', 50)).toBe(
+      'typed one character at a time on try 2 (try 1: the field differs from character 6: 8 characters for 9)',
+    );
+    expect(value).toBe('127.0.0.1');
+    // Fast: `127.0.0.1` lost its sixth; eight Backspaces, one lost; one more; then typed again, slowly.
+    expect(typed.join('')).toBe(`127.0.0.1${'⌫'.repeat(8)}⌫127.0.0.1`);
+    expect(Math.min(...gaps.slice(-8))).toBeGreaterThanOrEqual(PACED_CHAR_MS - 5);
+  });
+
+  it("names where the field's text first differs, by place and length only", () => {
+    expect(valueDiff('abcdef', 'abcxef')).toBe(' (the field differs from character 4: 6 characters for 6)');
+    expect(valueDiff('abcdef', 'abc')).toBe(' (the field differs from character 4: 3 characters for 6)');
+    expect(valueDiff('abc', 'abcd')).toBe(' (the field differs from character 4: 4 characters for 3)');
+    expect(valueDiff('abc', 'abc')).toBe('');
+    expect(valueDiff(undefined, 'abc')).toBe('');
+    expect(valueDiff('abc', null)).toBe('');
   });
 
   it('empties the field and types it all again when it lost a character it had shown (PR #103)', async () => {
@@ -275,12 +396,14 @@ describe('typing in the walk (PR #100: the first character lost on CI)', () => {
     expect(field.typed.join('')).toBe(`127.0.0.1${'⌫'.repeat(8)}127.0.0.1`);
   });
 
-  it(`stops typing again after ${TYPE_TRIES} tries when the field keeps losing a character`, async () => {
+  it(`types ${TYPE_TRIES - 1} times when the field keeps losing a character, then sets the text by script`, async () => {
     const field = fieldDropping(0, 99);
-    await typeWhenReady(field.client, 'abc', 20);
-    expect(field.typed.filter((char) => char === 'a')).toHaveLength(TYPE_TRIES);
-    // The last try's result stays for the step's check: this field keeps one character.
-    expect(field.value()).toBe('c');
+    const said = await typeWhenReady(field.client, 'abc', 20);
+    expect(field.typed.filter((char) => char === 'a')).toHaveLength(TYPE_TRIES - 1);
+    expect(field.value()).toBe('abc');
+    // This field keeps one character of each try by keys.
+    const one = 'the field differs from character 1: 1 characters for 3';
+    expect(said).toBe(`set by script on try ${TYPE_TRIES} (try 1: ${one}; try 2: ${one})`);
   });
 
   it("types nothing again when the focus isn't on a field", async () => {
@@ -625,5 +748,142 @@ describe("the player's walk (step 101e)", () => {
     const sampled = await sampler.stop();
     expect(sampled.most).toBe(2);
     expect(sampled.samples).toBe(at - 1);
+  });
+});
+
+describe("the shell player's walk (step 101f)", () => {
+  const stats = (frames: number | null, over: Record<string, unknown> = {}): string =>
+    JSON.stringify({ width: 960, height: 540, bitrate: null, droppedFrames: 0, decodedFrames: frames, decodedBytes: null, videoCodec: 'H264', audioCodec: 'AAC', audioChannels: 2, ...over });
+
+  it('takes two readings of a playing channel as right only with a size, both codecs and frames that grew', () => {
+    expect(statsWrong(stats(24), stats(75))).toBeNull();
+    expect(statsWrong(null, stats(75))).toMatch(/no stats/);
+    expect(statsWrong(stats(24), 'not json')).toMatch(/no stats/);
+    expect(statsWrong(stats(24), stats(75, { width: 0 }))).toMatch(/no picture size/);
+    expect(statsWrong(stats(24), stats(75, { height: 0 }))).toMatch(/no picture size/);
+    expect(statsWrong(stats(24), stats(75, { videoCodec: '' }))).toMatch(/codec unnamed/);
+    expect(statsWrong(stats(24), stats(75, { audioCodec: '' }))).toMatch(/codec unnamed/);
+    expect(statsWrong(stats(75), stats(75))).toMatch(/did not grow \(75 → 75\)/);
+    expect(statsWrong(stats(null), stats(75))).toMatch(/did not grow/);
+    expect(statsWrong(stats(24), stats(null))).toMatch(/did not grow/);
+  });
+
+  it("reads the fits and counts the lines the shell logged, Windows' line ends and all", () => {
+    const lines = ['12-19 01:02:03.456 I/LabloPlayer( 4224): fit cover\r', 'I/LabloPlayer( 4224): fit fill', 'I/LabloPlayer( 4224): mute true', 'I/LabloPlayer( 4224): fitted nothing', 'I/LabloPlayer( 4224): picture cues n=1\r', 'I/LabloPlayer( 4224): picture cues n=0'];
+    expect(fitsLogged(lines)).toEqual(['cover', 'fill']);
+    expect(linesWith(lines, 'picture cues n=1')).toBe(1);
+    expect(linesWith(lines, 'stopped seq=')).toBe(0);
+    expect(FIT_CYCLE).toEqual(['cover', 'fill', 'fill', 'contain']);
+  });
+
+  it("knows film 206's English SRT row from its picture rows", () => {
+    expect(['Off', 'Arabic', 'English', 'English (PGS)', 'English (DVB)'].map((text) => [srtRow(text), pgsRow(text)])).toEqual([
+      [false, false],
+      [false, false],
+      [true, false],
+      [false, true],
+      [false, false],
+    ]);
+  });
+
+  it('fails on the first check missed, on a walk stopped short, and on an error', () => {
+    const met = SHELL_PLAYER_CHECKS.map((label) => ({ label, met: true, detail: '', ms: 1 }));
+    expect(shellPlayerFailures({ checks: met, planned: 6, error: null })).toEqual([]);
+    expect(shellPlayerFailures({ checks: [met[0]!, { label: SHELL_PLAYER_CHECKS[1], met: false, detail: '1 stream(s) open', ms: 9 }], planned: 6, error: null })).toEqual([
+      `the shell's player, "${SHELL_PLAYER_CHECKS[1]}": 1 stream(s) open`,
+    ]);
+    expect(shellPlayerFailures({ checks: met.slice(0, 2), planned: 6, error: null })).toEqual(["the shell player's walk stopped after 2 of 6 checks"]);
+    expect(shellPlayerFailures({ checks: met.slice(0, 2), planned: 6, error: 'the page went away' })).toEqual([
+      "the shell player's walk stopped after 2 of 6 checks",
+      "the shell player's walk: the page went away",
+    ]);
+  });
+
+  /**
+   * An app that plays channel 2 on its digit (a first frame logged, one stream at the provider),
+   * counts frames at each stats reading, closes its stream at HOME and opens it again at the launch;
+   * Movies shows no film 206 (`tiles`). `frozen` stats never grow; `holds` keeps the stream at HOME.
+   */
+  function fakeShellApp(options: { frozen?: boolean; holds?: boolean; tiles?: string[] } = {}) {
+    let seen: PlayerSeen = { open: true, state: 'failed', failure: 'PRV-HTTP-404', playing: '4', plays: 5 };
+    let focus = 'player/actions/1';
+    let escapes = 0;
+    let frames = 0;
+    let open = 0;
+    const log: string[] = [];
+    const keys: string[] = [];
+    const answers: Record<string, () => unknown> = {
+      [PLAYER_PROBE]: () => seen,
+      [FOCUS_PROBE]: () => focus,
+      [STATS_PROBE]: () => stats((frames += options.frozen === true ? 0 : 25)),
+      [TILES_PROBE]: () => options.tiles ?? ['Film A', 'Film B', 'Film C'],
+    };
+    const client = {
+      send: async (method: string, params: { type?: string; key?: string; expression?: string }) => {
+        if (method === 'Input.dispatchKeyEvent') {
+          if (params.type !== 'rawKeyDown') return {};
+          const key = params.key ?? '';
+          keys.push(key);
+          if (key === '2')
+            setTimeout(() => {
+              seen = { open: true, state: 'playing', failure: '', playing: '2', plays: seen.plays + 1 };
+              log.push('I/LabloPlayer( 7): first frame token=6');
+              open = 1;
+            }, 30);
+          if (key === 'Escape' && ++escapes >= 2) focus = 'live/list/0';
+          if (key === 'ArrowUp' && focus.startsWith('live/')) focus = 'live/header/1';
+          // Movies opens on OK, and a tile's page on OK, whatever the tile.
+          if (key === 'Enter') focus = focus === 'live/header/1' ? 'movies/grid/0' : focus.startsWith('movies/grid/') ? 'movie/actions/0' : focus;
+          return {};
+        }
+        const answer = answers[params.expression ?? ''];
+        expect(answer, params.expression).toBeDefined();
+        return { result: { value: JSON.stringify(answer!()) } };
+      },
+    } as unknown as CdpClient;
+    const io: ShellPlayerIo = {
+      connections: async () => open,
+      playerLog: () => [...log],
+      home: () => {
+        log.push('I/LabloPlayer( 7): stopped seq=9 open=0');
+        if (options.holds !== true) open = 0;
+      },
+      launch: () => {
+        setTimeout(() => {
+          log.push('I/LabloPlayer( 7): first frame token=6');
+          open = 1;
+        }, 30);
+      },
+      capture: () => Buffer.alloc(0),
+      save: () => undefined,
+    };
+    return { client, io, keys };
+  }
+
+  it("plays channel 2 with moving stats, closes it at HOME and opens it again, and says so when film 206 isn't in Movies", async () => {
+    const app = fakeShellApp();
+    const run = await runShellPlayerChecks(app.client, app.io, { timeoutMs: 300 });
+    expect(run.checks.map((check) => [check.label, check.met])).toEqual([
+      [SHELL_PLAYER_CHECKS[0], true],
+      [SHELL_PLAYER_CHECKS[1], true],
+      [SHELL_PLAYER_CHECKS[2], true],
+      [SHELL_PLAYER_CHECKS[3], false],
+    ]);
+    expect(run.checks[3]!.detail).toMatch(/^film 206 did not play: the header live\/header\/1, the tiles \["Film A","Film B","Film C"\], on movies\/grid\/0, then movie\/actions\/0/);
+    expect(run.error).toBeNull();
+    expect(app.keys.slice(0, 4)).toEqual(['2', 'Escape', 'Escape', 'ArrowUp']);
+    expect(shellPlayerFailures(run)).toHaveLength(1);
+  });
+
+  it('stops at stats that never move, and at a stream the provider still holds after HOME', async () => {
+    const still = fakeShellApp({ frozen: true });
+    const frozen = await runShellPlayerChecks(still.client, still.io, { timeoutMs: 300 });
+    expect(frozen.checks.map((check) => [check.met, check.detail])).toEqual([[false, 'the frames shown did not grow (0 → 0)']]);
+    const holding = fakeShellApp({ holds: true });
+    const held = await runShellPlayerChecks(holding.client, holding.io, { timeoutMs: 300 });
+    expect(held.checks.map((check) => [check.met, check.detail])).toEqual([
+      [true, ''],
+      [false, '1 stop(s) logged, 1 stream(s) open at the provider'],
+    ]);
   });
 });

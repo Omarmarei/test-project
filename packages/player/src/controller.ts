@@ -195,6 +195,11 @@ export const CUE_TICK_MS = 250;
 export const ENGINE_CUE_MS = 5000;
 /** Engine cues showing at once (a newer one pushes the oldest out). */
 export const MAX_ENGINE_CUES = 4;
+/**
+ * The longest a `cues` event's cues show (step 101f): the engine sends their end itself, so this
+ * only ends cues whose end never came.
+ */
+export const ENGINE_CUES_HOLD_MS = 60_000;
 
 const NO_SUBTITLES: SubtitleView = { feed: null, cues: [] };
 
@@ -968,6 +973,15 @@ export class PlayerController {
         return;
       case 'cue':
         this.onCue(s, e.text, e.durationMs);
+        return;
+      case 'cues':
+        // The cues on screen now (Media3, step 101f): they replace the engine's before, none clears
+        // them, and each shows until the next change or the hold. (`onCue`'s own code: Samsung's
+        // main.js has no room for a copy.)
+        this.engineCues = [];
+        this.armEngineCueTimer();
+        this.updateSubtitles();
+        for (const raw of e.texts) this.onCue(s, raw, ENGINE_CUES_HOLD_MS);
         return;
     }
   }

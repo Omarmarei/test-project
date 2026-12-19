@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
-import { programmes, slotMinutes } from '../apps/mock-provider/src/epg';
+import { programmes } from '../apps/mock-provider/src/epg';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { stripIsolates } from '../packages/core/src/bidi';
@@ -193,7 +193,11 @@ async function choose(remote: RemoteDriver, from: number, to: number): Promise<v
 /**
  * Every row the list draws has the mock's programme `shift` minutes earlier on air (the guide
  * read `shift` later), or the placeholder for a channel without one. A channel whose slots are
- * an hour or shorter shows another programme than without the offset.
+ * an hour or shorter then shows another programme than without the offset, so a row the offset
+ * missed fails here. Each window takes a minute of slack (a row drawn just before the check), so
+ * in the first minute of an hour a one-hour channel's two windows share a programme: that row
+ * passes either way. (A check that the row is not the unshifted programme failed then: PR #104's
+ * run at 03:00:22 UTC.)
  */
 async function expectRows(page: Page, shift: number): Promise<void> {
   await expect
@@ -205,9 +209,7 @@ async function expectRows(page: Page, shift: number): Promise<void> {
         const channel = ordered[row.index]!;
         const titles = nowTitles(channel, before - shift * MINUTE - MINUTE, after - shift * MINUTE);
         if (titles.length === 0) return row.nowTitle !== null;
-        if (titles.indexOf(row.nowTitle ?? '') === -1) return true;
-        const guide = guideOf(channel)!;
-        return shift !== 0 && slotMinutes(guide) <= shift && nowTitles(channel, before - MINUTE, after).indexOf(row.nowTitle ?? '') !== -1;
+        return titles.indexOf(row.nowTitle ?? '') === -1;
       });
       return drawn.length > 5 && wrong.length === 0 ? 'ok' : wrong.map((r) => `${r.index} ${r.nowTitle}`).join(', ');
     })

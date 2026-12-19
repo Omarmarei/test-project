@@ -3,8 +3,11 @@ import type { Catalog } from '../src/config';
 import { FixtureError, loadCatalog, parseCatalog } from '../src/config';
 import type { FileAsset, LiveAsset } from '../src/media-plan';
 import {
+  DVB_SUBTITLE_FILE,
+  PICTURE_SUBTITLE_FILE,
   assetHash,
   asciiLabel,
+  dvbSubtitleArgs,
   fileClipArgs,
   fileMuxArgs,
   filterPath,
@@ -12,6 +15,7 @@ import {
   liveArgs,
   planMedia,
   srtText,
+  subtitleCodec,
 } from '../src/media-plan';
 
 const catalog = loadCatalog();
@@ -36,7 +40,7 @@ describe('media plan for the shipped catalog', () => {
     expect(file('movie:205').video).toMatchObject({ codec: 'hevc', width: 3840, height: 2160 });
     const multi = file('movie:206');
     expect(multi.audio.map((a) => `${a.lang}:${a.codec}:${a.channels}`)).toEqual(['ara:aac:2', 'eng:aac:2', 'spa:aac:2', 'eng:ac3:6', 'eng:eac3:6']);
-    expect(multi.subtitles.map((s) => s.lang)).toEqual(['ara', 'eng']);
+    expect(multi.subtitles.map((s) => `${s.lang}:${subtitleCodec(s, multi.ext)}`)).toEqual(['ara:subrip', 'eng:subrip', 'eng:hdmv_pgs_subtitle', 'eng:dvb_subtitle']);
     expect(file('movie:201').openMovie).toBe('big-buck-bunny');
     expect(file('movie:201').clipSecs).toBeLessThan(file('movie:201').durationSecs);
     expect(file('episode:3001').clipSecs).toBe(300); // encoded in full: the burned-in time is real
@@ -66,6 +70,28 @@ describe('media plan for the shipped catalog', () => {
     expect(after(hevc, '-t')).toEqual(['60']);
     expect(fileClipArgs(file('movie:205'), null)).toContain('libx265');
     expect(fileClipArgs(file('movie:205'), null)).not.toContain('-filter_complex'); // no font: no text
+  });
+
+  it('builds picture subtitles from our PGS file: copied as PGS, and as DVB through a TS with its durations fixed (step 101f)', () => {
+    const multi = fileMuxArgs(file('movie:206'), 'out.mkv');
+    // The SRT files, the PGS file, then the DVB track that step 1b encoded into a TS.
+    expect(after(multi, '-i')).toEqual(['clip.mkv', 'sub-ara.srt', 'sub-eng.srt', PICTURE_SUBTITLE_FILE, DVB_SUBTITLE_FILE]);
+    expect(after(multi, '-map')).toEqual(['0:v', '0:a', '1:s', '2:s', '3:s', '4:s']);
+    expect(after(multi, '-c:s')).toEqual([]);
+    expect(['-c:s:0', '-c:s:1', '-c:s:2', '-c:s:3'].map((flag) => after(multi, flag)[0])).toEqual(['srt', 'srt', 'copy', 'copy']);
+    expect(after(multi, '-bsf:s:2')).toEqual(['pgs_frame_merge']);
+    expect(after(multi, '-bsf:s:3')).toEqual([]);
+    expect(after(multi, '-metadata:s:s:2')).toEqual(['language=eng', 'title=English (PGS)']);
+    // Step 1b: the fix applies to the PGS input it stands before; a TS gives the track its page ids.
+    const dvb = dvbSubtitleArgs();
+    expect(after(dvb, '-i')).toEqual([PICTURE_SUBTITLE_FILE]);
+    expect(dvb[dvb.indexOf('-i') - 1]).toBe('-fix_sub_duration');
+    expect([after(dvb, '-c:s'), after(dvb, '-f'), dvb.at(-1)]).toEqual([['dvbsub'], ['mpegts'], DVB_SUBTITLE_FILE]);
+    // Text-only files keep their one codec for every track.
+    expect(fileMuxArgs(file('episode:3001'), 'out.mkv')).not.toContain(PICTURE_SUBTITLE_FILE);
+    // No picture track in an MP4.
+    const mp4 = file('episode:3011');
+    expect(() => fileMuxArgs({ ...mp4, subtitles: [{ lang: 'eng', title: 'x', picture: 'pgs' }] }, 'out.mp4')).toThrow(/MKV only/);
   });
 
   it('hashes assets stably and changes the hash with the content or the font', () => {

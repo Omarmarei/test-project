@@ -1,6 +1,7 @@
 package net.lablo.player
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -15,11 +16,14 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -39,6 +43,8 @@ import androidx.media3.common.util.Log as Media3Log
  *   nothing of a channel left behind reaches the next one's token.
  * - **`stop`** answers (`stopped`) only once the player's connections are closed: [CallTracker] cancels
  *   them and counts them down, for at most [PlayerRules.STOP_WAIT_MS]. Providers often allow one.
+ * - **Subtitles** (step 101f): text cues go up to the page, which draws them with its own settings;
+ *   picture cues (DVB, PGS) the shell draws itself, in [pictures] over the picture.
  * - **Retries** belong to the page's controller: none of Media3's own on a live stream
  *   ([PlayerRules.mayRetry]).
  * - **Errors** go up with Media3's error code name and the HTTP status when one came; the page sorts
@@ -50,7 +56,11 @@ import androidx.media3.common.util.Log as Media3Log
 @OptIn(UnstableApi::class)
 internal class ShellPlayer(
     private val context: Context,
+    /** The picture's box, the page's rect: it holds [surface] and [pictures] and cuts off what overflows it. */
+    private val frame: FrameLayout,
     private val surface: SurfaceView,
+    /** Picture subtitles (step 101f part 2), over [surface]. */
+    private val pictures: PictureCueView,
     private val client: OkHttpClient,
     private val tracker: CallTracker,
     private val userAgent: String,
@@ -76,6 +86,39 @@ internal class ShellPlayer(
     var durationMs = 0L
         private set
 
+    /** The page's stats (`playerStats`, step 101f part 3), read at each tick and read on the bridge's thread. */
+    @Volatile
+    var statsJson: String = PlayerRules.NO_STATS
+        private set
+
+    /** The media bytes a player may hold, from the device's memory class ([PlayerRules.bufferBytes]). */
+    private val bufferBytes by lazy {
+        val memoryClass = (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.memoryClass ?: 0
+        PlayerRules.bufferBytes(memoryClass, DefaultLoadControl.DEFAULT_VIDEO_BUFFER_SIZE + DefaultLoadControl.DEFAULT_AUDIO_BUFFER_SIZE)
+    }
+
+    /** The page's track lists (`playerTracks`, step 101f), kept at each change and read on the bridge's thread. */
+    @Volatile
+    var tracksJson: String = NO_TRACKS
+        private set
+
+    // The ids the lists hold, so the bridge can answer a selection at once (the change itself runs on the main thread).
+    @Volatile
+    private var audioIds: Set<String> = emptySet()
+
+    @Volatile
+    private var textIds: Set<String> = emptySet()
+
+    /** A text track is on: its cues go up to the page. Off at each load, as on the TVs, until the page picks one. */
+    private var textOn = false
+
+    /** The picture cues on show (a debug build logs each change, for the walk). */
+    private var pictureCount = 0
+
+    // The page's fit and mute (step 101f part 3), kept for every later load as the rect is.
+    private var fit = PlayerRules.FIT_CONTAIN
+    private var muted = false
+
     init {
         if (!debuggable) Media3Log.setLogLevel(Media3Log.LOG_LEVEL_OFF)
     }
@@ -87,8 +130,11 @@ internal class ShellPlayer(
         var failed = false
     }
 
-    /** Opens [url] and plays it; its events carry [token]. */
-    fun load(token: Int, url: String, container: String, live: Boolean, startMs: Long, audioOnly: Boolean) {
+    /**
+     * Opens [url] and plays it; its events carry [token]. [playMs] and [resumeMs] are the media to hold
+     * before playing and after a stall ([PlayerRules.BUFFER_UNSET]: Media3's own).
+     */
+    fun load(token: Int, url: String, container: String, live: Boolean, startMs: Long, audioOnly: Boolean, playMs: Long, resumeMs: Long) {
         // The page always stops first; a load without a stop replaces the player all the same.
         release()
         loads++
@@ -99,8 +145,10 @@ internal class ShellPlayer(
         video = VideoSize.UNKNOWN
         surface.visibility = View.VISIBLE
         layout()
-        val exo = build(live)
+        val exo = build(live, playMs, resumeMs)
         player = exo
+        exo.volume = if (muted) 0f else 1f
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
         exo.addListener(Watch(load))
         exo.setVideoSurfaceView(surface)
         val item = MediaItem.Builder().setUri(url).setMimeType(PlayerRules.mimeFor(container)).build()
@@ -108,7 +156,7 @@ internal class ShellPlayer(
         exo.playWhenReady = true
         exo.prepare()
         main.postDelayed(tick, PlayerRules.TICK_MS)
-        log("load token=$token container=$container live=$live")
+        log("load token=$token container=$container live=$live start=$startMs buffer=$playMs/$resumeMs")
     }
 
     /** Releases the player, then answers stop [seq] once its connections are closed. */
@@ -129,6 +177,36 @@ internal class ShellPlayer(
         player?.pause()
     }
 
+    /** Whether [id] is one of the current audio tracks (`playerSelectAudio` answers this at once). */
+    fun knowsAudio(id: String): Boolean = id in audioIds
+
+    /** Whether [id] is one of the current text tracks, or '' (subtitles off). */
+    fun knowsText(id: String): Boolean = id.isEmpty() || id in textIds
+
+    /** Plays the audio track [id] (`group:track`) from now on. */
+    fun selectAudio(id: String) {
+        val exo = player ?: return
+        val override = overrideFor(exo, id, C.TRACK_TYPE_AUDIO) ?: return
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setOverrideForType(override).build()
+    }
+
+    /** Shows the text track [id] (its cues go up to the page), or none for ''. */
+    fun selectText(id: String) {
+        val exo = player ?: return
+        val params = exo.trackSelectionParameters.buildUpon()
+        if (id.isEmpty()) {
+            textOn = false
+            pictureCount = 0
+            pictures.clear()
+            params.clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        } else {
+            val override = overrideFor(exo, id, C.TRACK_TYPE_TEXT) ?: return
+            textOn = true
+            params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setOverrideForType(override)
+        }
+        exo.trackSelectionParameters = params.build()
+    }
+
     fun seek(ms: Long) {
         val exo = player ?: return
         exo.seekTo(ms)
@@ -139,6 +217,20 @@ internal class ShellPlayer(
     fun rect(x: Double, y: Double, width: Double, height: Double) {
         rect = doubleArrayOf(x, y, width, height)
         layout()
+    }
+
+    /** How the picture fills the page's rect (`contain`, `fill`, `cover`; another is `contain`); kept for every later load. */
+    fun fit(name: String) {
+        fit = PlayerRules.fitFor(name)
+        layout()
+        log("fit $fit")
+    }
+
+    /** The stream's own sound off or on again; kept for every later load. */
+    fun mute(on: Boolean) {
+        muted = on
+        player?.volume = if (on) 0f else 1f
+        log("mute $on")
     }
 
     /** The activity ends: the player goes, with no answer to anyone. */
@@ -159,6 +251,13 @@ internal class ShellPlayer(
     private fun release() {
         main.removeCallbacks(tick)
         current = null
+        textOn = false
+        pictureCount = 0
+        pictures.clear()
+        tracksJson = NO_TRACKS
+        statsJson = PlayerRules.NO_STATS
+        audioIds = emptySet()
+        textIds = emptySet()
         val old = player ?: return
         player = null
         // Stops its loads and sends no more events.
@@ -185,17 +284,47 @@ internal class ShellPlayer(
                 positionMs = exo.currentPosition.coerceAtLeast(0)
                 val duration = exo.duration
                 durationMs = if (exo.isCurrentMediaItemLive || duration == C.TIME_UNSET) 0 else duration
+                keepStats(exo)
                 main.postDelayed(this, PlayerRules.TICK_MS)
             }
         }
     }
 
-    private fun build(live: Boolean): ExoPlayer {
+    /** The playing formats and the video decoder's counters, for the page's stream info. */
+    private fun keepStats(exo: ExoPlayer) {
+        val videoFormat = exo.videoFormat
+        val audioFormat = exo.audioFormat
+        val counters = exo.videoDecoderCounters
+        // The decoder counts on the playback thread: this makes its figures seen here.
+        counters?.ensureUpdated()
+        statsJson = PlayerRules.statsJson(
+            exo.videoSize.width,
+            exo.videoSize.height,
+            PlayerRules.declaredBitrate(videoFormat?.bitrate, audioFormat?.bitrate),
+            counters?.droppedBufferCount,
+            counters?.renderedOutputBufferCount,
+            PlayerRules.codecName(videoFormat?.sampleMimeType),
+            PlayerRules.codecName(audioFormat?.sampleMimeType),
+            audioFormat?.channelCount,
+        )
+    }
+
+    private fun build(live: Boolean, playMs: Long, resumeMs: Long): ExoPlayer {
         val data = OkHttpDataSource.Factory(client).setUserAgent(userAgent)
         // Many providers' TS streams key on frames that aren't IDR: without the flag nothing shows.
         val extractors = DefaultExtractorsFactory().setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
         val sources = DefaultMediaSourceFactory(data, extractors).setLoadErrorHandlingPolicy(RetryPolicy(live))
-        return ExoPlayer.Builder(context).setMediaSourceFactory(sources).build()
+        val ms = PlayerRules.bufferDurationsMs(
+            playMs,
+            resumeMs,
+            DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+            DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+            DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+            DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+        )
+        // One load control per player: each load has its own buffer (Fast start or Stable, live or VOD).
+        val loadControl = DefaultLoadControl.Builder().setBufferDurationsMs(ms[0], ms[1], ms[2], ms[3]).setTargetBufferBytes(bufferBytes).build()
+        return ExoPlayer.Builder(context).setMediaSourceFactory(sources).setLoadControl(loadControl).build()
     }
 
     /** Media3's retries, but none on a live stream and none after an HTTP error status ([PlayerRules.mayRetry]). */
@@ -206,19 +335,60 @@ internal class ShellPlayer(
         }
     }
 
+    /**
+     * The frame takes the page's rect; the picture goes inside it as [fit] says, and the frame cuts
+     * off what overflows (`cover`). The picture subtitles' fractions are the picture's, so they take
+     * its place, or the frame's when part of the picture is cut off.
+     */
+    private fun layout() {
+        val parentWidth = (frame.parent as? View)?.width ?: 0
+        val viewWidth = if (parentWidth > 0) parentWidth else context.resources.displayMetrics.widthPixels
+        val box = PlayerRules.box(rect[0], rect[1], rect[2], rect[3], viewWidth)
+        val at = PlayerRules.place(rect[0], rect[1], rect[2], rect[3], viewWidth, video.width, video.height, video.pixelWidthHeightRatio, fit)
+        frame.layoutParams = placed(box[0], box[1], box[2], box[3])
+        surface.layoutParams = placed(at[0] - box[0], at[1] - box[1], at[2], at[3])
+        pictures.layoutParams = if (fit == PlayerRules.FIT_COVER) placed(0, 0, box[2], box[3]) else placed(at[0] - box[0], at[1] - box[1], at[2], at[3])
+    }
+
     // The page's rect is physical: its x counts from the left in Arabic too (the page mirrors itself).
     @SuppressLint("RtlHardcoded")
-    private fun layout() {
-        val parentWidth = (surface.parent as? View)?.width ?: 0
-        val viewWidth = if (parentWidth > 0) parentWidth else context.resources.displayMetrics.widthPixels
-        val (left, top, width, height) = PlayerRules.place(rect[0], rect[1], rect[2], rect[3], viewWidth, video.width, video.height, video.pixelWidthHeightRatio).toList()
+    private fun placed(left: Int, top: Int, width: Int, height: Int): FrameLayout.LayoutParams {
         val params = FrameLayout.LayoutParams(width, height, Gravity.TOP or Gravity.LEFT)
         params.leftMargin = left
         params.topMargin = top
-        surface.layoutParams = params
+        return params
     }
 
     private fun event(load: Load, name: String) = send(PlayerRules.eventJson(load.token, name))
+
+    /** A track of [type] in the current tracks, by the page's id, as Media3's override for it (null: no such track). */
+    private fun overrideFor(exo: ExoPlayer, id: String, type: Int): TrackSelectionOverride? {
+        val at = PlayerRules.parseTrackId(id) ?: return null
+        val group = exo.currentTracks.groups.getOrNull(at[0]) ?: return null
+        if (group.type != type || at[1] >= group.length || !group.isTrackSupported(at[1])) return null
+        return TrackSelectionOverride(group.mediaTrackGroup, at[1])
+    }
+
+    /** Keeps the page's track lists: every audio and text track the device can play, in Media3's order. */
+    private fun keepTracks(tracks: Tracks) {
+        val audio = ArrayList<PlayerRules.TrackInfo>()
+        val text = ArrayList<PlayerRules.TrackInfo>()
+        tracks.groups.forEachIndexed { g, group ->
+            val into = when (group.type) {
+                C.TRACK_TYPE_AUDIO -> audio
+                C.TRACK_TYPE_TEXT -> text
+                else -> null
+            } ?: return@forEachIndexed
+            for (t in 0 until group.length) {
+                if (!group.isTrackSupported(t)) continue
+                val format = group.getTrackFormat(t)
+                into.add(PlayerRules.TrackInfo(PlayerRules.trackId(g, t), format.language ?: "", format.label ?: "", group.isTrackSelected(t)))
+            }
+        }
+        audioIds = audio.mapTo(HashSet()) { it.id }
+        textIds = text.mapTo(HashSet()) { it.id }
+        tracksJson = PlayerRules.tracksJson(audio, text)
+    }
 
     private fun fail(load: Load, code: String, status: Int?) {
         if (load.failed) return
@@ -269,6 +439,20 @@ internal class ShellPlayer(
             if (!load.audioOnly && tracks.containsType(C.TRACK_TYPE_VIDEO) && !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO)) {
                 fail(load, PlayerRules.VIDEO_UNSUPPORTED, null)
             }
+            keepTracks(tracks)
+            event(load, PlayerRules.TRACKS)
+        }
+
+        // The cues on screen now, at each change (Media3 tells no cue's length): the page draws the text
+        // ones, the shell the pictures (DVB, PGS).
+        override fun onCues(cueGroup: CueGroup) = on {
+            if (textOn) {
+                send(PlayerRules.cuesJson(load.token, cueGroup.cues.mapNotNull { it.text?.toString() }))
+                val shown = cueGroup.cues.filter { it.bitmap != null }
+                if (shown.isNotEmpty() || pictureCount > 0) log("picture cues n=${shown.size}")
+                pictureCount = shown.size
+                pictures.show(shown)
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) = on { fail(load, error.errorCodeName, httpStatus(error)) }
@@ -285,6 +469,8 @@ internal class ShellPlayer(
 
     private companion object {
         const val TAG = "LabloPlayer"
+
+        val NO_TRACKS = PlayerRules.tracksJson(emptyList(), emptyList())
 
         /** The HTTP status of a failed load, when the server answered one (a 404, a 403 after a redirect). */
         fun httpStatus(error: Throwable): Int? = generateSequence(error) { it.cause }

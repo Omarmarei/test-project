@@ -103,7 +103,8 @@ export function evaluateAndroidRun(run: AndroidRun, source: Pick<MockSource, 'li
   const failures: string[] = [];
   const missed = run.steps.find((step) => !step.met);
   if (missed !== undefined) {
-    failures.push(`"${missed.label}" did not land: expected ${describeExpectation(missed.expect)}; saw ${missed.state === null ? 'no page' : describeState(missed.state)}`);
+    const saw = missed.state === null ? 'no page' : describeState(missed.state) + valueDiff(missed.expect.value, missed.state.value);
+    failures.push(`"${missed.label}" did not land: expected ${describeExpectation(missed.expect)}; saw ${saw}`);
   } else if (run.steps.length < run.planned) {
     failures.push(`the walk stopped after ${run.steps.length} of ${run.planned} steps`);
   }
@@ -170,10 +171,40 @@ export const FIELD_VALUE = 'JSON.stringify((function(){var e=document.activeElem
 export const FIRST_CHAR_WAIT_MS = 1_000;
 export const FIRST_CHAR_TRIES = 3;
 
-/** How many times the walk types a whole text when the field ended up holding something else. */
+/** How many times the walk puts a whole text in when the field ended up holding something else (the last by script). */
 export const TYPE_TRIES = 3;
 
+/**
+ * The last try's way in: the focused field's text set by script, then the `input` event the app
+ * reads (TextField's `onInput`), as JSON what the field then holds (null: the focus isn't on a field).
+ */
+export function setFieldValue(text: string): string {
+  return `JSON.stringify((function(){var e=document.activeElement;if(!e||typeof e.value!=="string")return null;e.value=${JSON.stringify(text)};e.dispatchEvent(new Event("input",{bubbles:true}));return e.value})())`;
+}
+
+/** A retry types each character alone, this long after the last, as a person's remote would. */
+export const PACED_CHAR_MS = 80;
+
 const BACKSPACE = { key: 'Backspace', keyCode: 8 };
+
+/** Each character alone, `PACED_CHAR_MS` apart: the field shows one before the next comes. */
+async function typePaced(client: CdpClient, text: string): Promise<void> {
+  for (const char of text) {
+    await typeText(client, char);
+    await delay(PACED_CHAR_MS);
+  }
+}
+
+/**
+ * Where a field's text first differs from the one expected, by place and length only: CI's log
+ * masks the link's login, and on PR #104's run the expected and the seen link read the same there.
+ */
+export function valueDiff(expected: string | undefined, seen: string | null): string {
+  if (expected === undefined || seen === null || seen === expected) return '';
+  let at = 0;
+  while (at < expected.length && at < seen.length && expected[at] === seen[at]) at += 1;
+  return ` (the field differs from character ${at + 1}: ${seen.length} characters for ${expected.length})`;
+}
 
 /** The first character alone until the field shows it (typed again while it shows nothing), then the rest. */
 async function typeFirstThenRest(client: CdpClient, text: string, waitMs: number): Promise<void> {
@@ -195,16 +226,32 @@ async function typeFirstThenRest(client: CdpClient, text: string, waitMs: number
  * goes alone and the walk waits until the field shows it. That was not enough: on PR #103's run the
  * field showed the `1` and lost it as the rest came. So once all is typed the walk waits for the whole
  * text, and when the field holds something else it empties it with Backspace and types it again, up to
- * `TYPE_TRIES` times. A field that never takes it is left for the step's own check to report.
+ * `TYPE_TRIES` times. On PR #104's run all three tries at full speed still came out wrong: so a retry
+ * waits for the field to be empty (a Backspace can be lost too) and types each character alone,
+ * `PACED_CHAR_MS` apart. On its next run the paced tries came out one character too long, at the end
+ * (73 characters for 72), which only the emulator's input path can add: so the last try sets the text
+ * by script (`setFieldValue`). The walk types into the page's field, not with the app's own keyboard
+ * as a person would, so no check of the app rests on the keys. A field that never takes it is left
+ * for the step's own check to report. Returns how the text went in when the first try missed ('' when
+ * it didn't), for the walk's log.
  */
-export async function typeWhenReady(client: CdpClient, text: string, waitMs = FIRST_CHAR_WAIT_MS): Promise<void> {
-  if (text === '') return;
+export async function typeWhenReady(client: CdpClient, text: string, waitMs = FIRST_CHAR_WAIT_MS): Promise<string> {
+  if (text === '') return '';
+  const missed: string[] = [];
   for (let tries = 1; ; tries += 1) {
-    await typeFirstThenRest(client, text, waitMs);
+    if (tries === 1) await typeFirstThenRest(client, text, waitMs);
+    else if (tries < TYPE_TRIES) await typePaced(client, text);
+    else await readProbe<string | null>(client, setFieldValue(text));
     const typed = await waitForProbe<string | null>(client, FIELD_VALUE, (value) => value === text, waitMs);
-    // Typed whole, or the focus isn't on a field, or the last try: the step's own check says what the field holds.
-    if (typed.met || typed.state === null || tries >= TYPE_TRIES) return;
-    for (let i = 0; i < typed.state.length; i += 1) await pressKey(client, BACKSPACE);
+    if (typed.met) return tries === 1 ? '' : `${tries < TYPE_TRIES ? 'typed one character at a time' : 'set by script'} on try ${tries} (${missed.join('; ')})`;
+    missed.push(`try ${tries}: ${typed.state === null ? 'no field has the focus' : valueDiff(text, typed.state).trim().slice(1, -1)}`);
+    // The focus isn't on a field, or the last try: the step's own check says what the field holds.
+    if (typed.state === null || tries >= TYPE_TRIES) return `not in after ${tries} tries (${missed.join('; ')})`;
+    let left: string | null = typed.state;
+    for (let round = 0; round < 2 && left !== null && left !== ''; round += 1) {
+      for (let i = 0; i < left.length; i += 1) await pressKey(client, BACKSPACE);
+      left = (await waitForProbe<string | null>(client, FIELD_VALUE, (value) => value === '', waitMs)).state;
+    }
   }
 }
 
@@ -235,7 +282,11 @@ export async function runAndroidWalk(client: CdpClient, url: string, link: strin
       }
       if (step.before !== undefined) await readProbe<unknown>(client, step.before);
       for (const key of step.keys ?? []) await pressKey(client, key);
-      if (step.type !== undefined) await typeWhenReady(client, step.type);
+      if (step.type !== undefined) {
+        // How the text went in when the first try missed: CI's log shows how often the keys came out wrong.
+        const typing = await typeWhenReady(client, step.type);
+        if (typing !== '') console.log(`android walk: ${step.label}: ${typing}`);
+      }
       const landed = await waitForProbe<WalkState>(
         client,
         WALK_EXPRESSION,
@@ -648,5 +699,264 @@ export function playerFailures(run: PlayerRun): string[] {
   if (run.openAfterFailure !== null && run.openAfterFailure !== 0) failures.push(`the provider still had ${run.openAfterFailure} stream(s) open after the error card`);
   if (run.error !== null) failures.push(`the player's walk: ${run.error}`);
   if (run.screenshotError !== null) failures.push(`a player screenshot failed: ${run.screenshotError}`);
+  return failures;
+}
+
+/**
+ * The shell's player beyond a channel (RELAY step 101f part 4), once the player's walk passed, on
+ * its error card: the digit 2 plays channel 2 and the shell's stats move; HOME closes its stream at
+ * the provider and the launcher's intent opens it again with a new first frame; then film 206
+ * (`multi-audio`, the third tile of Movies): its English SRT track's cues reach the page's overlay,
+ * its PGS track's the shell draws (`picture cues n=1`), and the info bar's Picture button gives the
+ * shell each fit (`fit cover`, `fill`, `fill`, `contain`: Zoom, Stretch, 4:3, Fit again, as it
+ * was). The shell's log is a debug build's.
+ */
+export const SHELL_PLAYER_KEYS = {
+  ...PLAYER_KEYS,
+  two: { key: '2', keyCode: 50 },
+  up: { key: 'ArrowUp', keyCode: 38 },
+  left: { key: 'ArrowLeft', keyCode: 37 },
+  right: { key: 'ArrowRight', keyCode: 39 },
+  back: { key: 'Escape', keyCode: 27 },
+  subtitles: { key: 'ClosedCaptionToggle', keyCode: 0 },
+} as const;
+
+/** Where the focus is: the screen, its zone and the index (`live/header/1`, `player/actions/2`). */
+export const FOCUS_PROBE = `JSON.stringify((function(){var r=document.querySelector('#app > [data-screen]');return r===null?null:r.getAttribute('data-screen')+'/'+r.getAttribute('data-zone')+'/'+r.getAttribute('data-index')})())`;
+/** The shell's stats (`playerStats`), as it answers them. */
+export const STATS_PROBE = `JSON.stringify((function(){try{return LabloShell.playerStats()}catch(e){return null}})())`;
+/** Movies' tile titles. */
+export const TILES_PROBE = `JSON.stringify((function(){var t=document.querySelectorAll('[data-testid=movies-grid] .z-tile__title');var out=[];for(var i=0;i<t.length;i++)out.push(t[i].textContent||'');return out})())`;
+/** The subtitle menu's rows (null: closed), Off first. */
+export const TEXT_MENU_PROBE = `JSON.stringify((function(){var l=document.querySelector('[data-testid=tracks-text-list]');if(l===null)return null;var out=[];var items=l.querySelectorAll('[data-testid^=tracks-text-]');for(var i=0;i<items.length;i++){var e=items[i];out.push({text:(e.textContent||'').replace(/[\\u2066-\\u2069]/g,''),selected:e.getAttribute('data-selected')==='true'})}return out})())`;
+/** The overlay's cues on screen now. */
+export const CUES_PROBE = `JSON.stringify((function(){var c=document.querySelectorAll('[data-testid=subtitle-cue]');var out=[];for(var i=0;i<c.length;i++)out.push((c[i].textContent||'').replace(/[\\u2066-\\u2069]/g,''));return out})())`;
+/** Whether the info bar's Picture button has the focus (null: not on screen). */
+export const PICTURE_BUTTON_PROBE = `JSON.stringify((function(){var b=document.querySelector('[data-testid=player-picture]');return b===null?null:b.className.indexOf('is-focused')!==-1})())`;
+
+/** Film 206's tile (its name has this word) and its subtitle rows, by their labels. */
+export const FILM_WORD = 'اختبار';
+export const FILM_TILE = 2;
+export const srtRow = (text: string): boolean => text.indexOf('English') !== -1 && text.indexOf('PGS') === -1 && text.indexOf('DVB') === -1;
+export const pgsRow = (text: string): boolean => text.indexOf('PGS') !== -1;
+/** The fits the Picture button gives from Fit: Zoom, Stretch, 4:3 (a stretch too), and Fit again. */
+export const FIT_CYCLE = ['cover', 'fill', 'fill', 'contain'] as const;
+
+export interface MenuRow {
+  readonly text: string;
+  readonly selected: boolean;
+}
+
+/** The shell's stats as the page reads them, the figures the walk checks. */
+interface StatsSeen {
+  readonly width: number;
+  readonly height: number;
+  readonly videoCodec: string;
+  readonly audioCodec: string;
+  readonly decodedFrames: number | null;
+}
+
+/** Why two readings of the shell's stats, a second apart on a playing channel, are wrong (null: they are right). */
+export function statsWrong(first: string | null, second: string | null): string | null {
+  const read = (value: string | null): StatsSeen | null => {
+    try {
+      return value === null ? null : (JSON.parse(value) as StatsSeen);
+    } catch {
+      return null;
+    }
+  };
+  const a = read(first);
+  const b = read(second);
+  if (a === null || b === null) return `the shell answered no stats (${String(first)}, ${String(second)})`;
+  if (!(b.width > 0 && b.height > 0)) return `no picture size (${b.width} × ${b.height})`;
+  if (b.videoCodec === '' || b.audioCodec === '') return `a codec unnamed (video "${b.videoCodec}", sound "${b.audioCodec}")`;
+  if (a.decodedFrames === null || b.decodedFrames === null || b.decodedFrames <= a.decodedFrames) return `the frames shown did not grow (${String(a.decodedFrames)} → ${String(b.decodedFrames)})`;
+  return null;
+}
+
+/** The fits the shell logged (`fit <fit>`), in order. */
+export function fitsLogged(lines: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const line of lines) {
+    const fit = / fit (\w+)$/.exec(line.trim());
+    if (fit !== null) out.push(fit[1]!);
+  }
+  return out;
+}
+
+/** How many of the shell's log lines hold `part` (`picture cues n=1`, `stopped seq=`). */
+export const linesWith = (lines: readonly string[], part: string): number => lines.filter((line) => line.trim().indexOf(part) !== -1).length;
+
+export interface ShellPlayerIo extends Pick<PlayerIo, 'connections' | 'capture' | 'save'> {
+  /** The shell's player log in the app's process (`LabloPlayer`), one line each. */
+  readonly playerLog: () => string[];
+  /** The remote's HOME (the app goes to the background). */
+  readonly home: () => void;
+  /** The launcher's intent again (the activity comes back; `singleTask`). */
+  readonly launch: () => void;
+}
+
+export interface ShellCheck {
+  readonly label: string;
+  readonly met: boolean;
+  /** What the walk saw when it didn't. */
+  readonly detail: string;
+  readonly ms: number;
+}
+
+export interface ShellPlayerRun {
+  readonly checks: readonly ShellCheck[];
+  readonly planned: number;
+  readonly error: string | null;
+}
+
+/** The checks `runShellPlayerChecks` makes, in order. */
+export const SHELL_PLAYER_CHECKS = [
+  'the digit 2 plays channel 2, and the shell gives its stats',
+  'HOME closes the stream at the provider',
+  'back in the app, the stream opens again with a new first frame',
+  "film 206's English SRT cues reach the page",
+  "film 206's PGS cues are drawn by the shell",
+  'the Picture button gives the shell each fit',
+] as const;
+
+/** Polls `read` until `ok` says yes or `ms` go by; the last reading either way. */
+async function pollUntil<T>(read: () => Promise<T> | T, ok: (value: T) => boolean, ms: number): Promise<{ met: boolean; last: T }> {
+  const deadline = Date.now() + ms;
+  let last = await read();
+  while (!ok(last) && Date.now() < deadline) {
+    await delay(150);
+    last = await read();
+  }
+  return { met: ok(last), last };
+}
+
+/** Runs `runShellPlayerChecks`' checks in the page the client drives, from the player's error card. */
+export async function runShellPlayerChecks(client: CdpClient, io: ShellPlayerIo, options: { readonly timeoutMs: number }): Promise<ShellPlayerRun> {
+  const checks: ShellCheck[] = [];
+  const keys = SHELL_PLAYER_KEYS;
+  const wait = options.timeoutMs;
+  const player = (): Promise<PlayerSeen | null> => readProbe<PlayerSeen>(client, PLAYER_PROBE);
+  const focus = async (): Promise<string> => (await readProbe<string | null>(client, FOCUS_PROBE)) ?? '';
+  const frames = (): number => linesWith(io.playerLog(), 'first frame token=');
+  const check = (label: string, at: number, met: boolean, detail: string): boolean => {
+    checks.push({ label, met, detail: met ? '' : detail, ms: Date.now() - at });
+    return met;
+  };
+  const press = async (key: { key: string; keyCode: number }, times = 1): Promise<void> => {
+    for (let i = 0; i < times; i++) {
+      await pressKey(client, key);
+      await delay(300);
+    }
+  };
+  /** Opens the subtitle menu, picks the row `want` names, and closes it; false when it isn't there. */
+  const pickSubtitles = async (want: (text: string, index: number) => boolean): Promise<string | null> => {
+    await pressKey(client, keys.subtitles);
+    const menu = await pollUntil(() => readProbe<MenuRow[] | null>(client, TEXT_MENU_PROBE), (rows) => rows !== null && rows.length >= 2, wait);
+    const rows = menu.last ?? [];
+    const target = rows.findIndex((row, index) => want(row.text, index));
+    if (target < 0) return `no such row in the subtitle menu (${rows.map((row) => row.text).join(', ') || 'closed'})`;
+    const from = Number((await focus()).split('/')[2] ?? '0');
+    await press(target > from ? keys.down : keys.up, Math.abs(target - from));
+    await pressKey(client, keys.ok);
+    const picked = await pollUntil(() => readProbe<MenuRow[] | null>(client, TEXT_MENU_PROBE), (now) => now?.[target]?.selected === true, wait);
+    await pressKey(client, keys.subtitles);
+    await pollUntil(() => readProbe<MenuRow[] | null>(client, TEXT_MENU_PROBE), (now) => now === null, wait);
+    return picked.met ? null : `row ${target} never showed as picked`;
+  };
+  try {
+    // Channel 2 plays, and the shell's figures move.
+    let at = Date.now();
+    const before = (await player())?.plays ?? 0;
+    const framesBefore = frames();
+    await pressKey(client, keys.two);
+    const tuned = await pollUntil(player, (seen) => seen !== null && seen.state === 'playing' && seen.plays > before, wait);
+    const framed = await pollUntil(frames, (count) => count > framesBefore, wait);
+    let wrong: string | null = `the page shows ${JSON.stringify(tuned.last)}, ${framed.last - framesBefore} new first frame(s) logged`;
+    if (tuned.met && framed.met) {
+      const first = await readProbe<string | null>(client, STATS_PROBE);
+      await delay(1_000);
+      wrong = statsWrong(first, await readProbe<string | null>(client, STATS_PROBE));
+    }
+    if (!check(SHELL_PLAYER_CHECKS[0], at, wrong === null, wrong ?? '')) return { checks, planned: SHELL_PLAYER_CHECKS.length, error: null };
+    // HOME: the shell releases the player, and the provider sees no stream.
+    at = Date.now();
+    const stopsBefore = linesWith(io.playerLog(), 'stopped seq=');
+    io.home();
+    const stopped = await pollUntil(() => linesWith(io.playerLog(), 'stopped seq='), (count) => count > stopsBefore, wait);
+    const closed = await pollUntil(io.connections, (open) => open === 0, wait);
+    if (!check(SHELL_PLAYER_CHECKS[1], at, stopped.met && closed.met, `${stopped.last - stopsBefore} stop(s) logged, ${closed.last} stream(s) open at the provider`)) return { checks, planned: SHELL_PLAYER_CHECKS.length, error: null };
+    // Back: the same channel opens again (the controller waits for its new first frame).
+    at = Date.now();
+    const backFrom = frames();
+    io.launch();
+    const reopened = await pollUntil(frames, (count) => count > backFrom, wait);
+    const playing = await pollUntil(player, (seen) => seen !== null && seen.state === 'playing', wait);
+    const open = await io.connections();
+    if (!check(SHELL_PLAYER_CHECKS[2], at, reopened.met && playing.met && open === 1, `${reopened.last - backFrom} new first frame(s), the page shows ${JSON.stringify(playing.last)}, ${open} stream(s) open`)) return { checks, planned: SHELL_PLAYER_CHECKS.length, error: null };
+    // To Movies' third tile, film 206, and play it.
+    at = Date.now();
+    for (let i = 0; i < 6 && !(await focus()).startsWith('live/'); i++) await press(keys.back);
+    for (let i = 0; i < 25 && !(await focus()).startsWith('live/header/'); i++) await press(keys.up);
+    let place = await focus();
+    for (let i = 0; i < 4 && place.startsWith('live/header/') && place !== 'live/header/1'; i++) {
+      await press(place < 'live/header/1' ? keys.right : keys.left);
+      place = await focus();
+    }
+    await pressKey(client, keys.ok);
+    const grid = await pollUntil(() => readProbe<string[]>(client, TILES_PROBE), (titles) => (titles?.[FILM_TILE] ?? '').indexOf(FILM_WORD) !== -1, wait);
+    await press(keys.right, FILM_TILE);
+    const onFilm = await focus();
+    await pressKey(client, keys.ok);
+    const page = await pollUntil(focus, (f) => f === 'movie/actions/0', wait);
+    await delay(500);
+    await pressKey(client, keys.ok);
+    const film = await pollUntil(player, (seen) => seen !== null && seen.open && seen.state === 'playing', wait);
+    if (!grid.met || onFilm !== `movies/grid/${FILM_TILE}` || !page.met || !film.met) {
+      check(SHELL_PLAYER_CHECKS[3], at, false, `film 206 did not play: the header ${place}, the tiles ${JSON.stringify(grid.last)}, on ${onFilm}, then ${page.last}, the page shows ${JSON.stringify(film.last)}`);
+      return { checks, planned: SHELL_PLAYER_CHECKS.length, error: null };
+    }
+    // Its English SRT: the cues come up to the page's overlay.
+    const srt = await pickSubtitles(srtRow);
+    const cue = srt === null ? await pollUntil(() => readProbe<string[]>(client, CUES_PROBE), (cues) => (cues ?? []).some((text) => text.indexOf('English') !== -1), wait) : null;
+    if (cue?.met === true) io.save('subtitle', io.capture());
+    if (!check(SHELL_PLAYER_CHECKS[3], at, cue?.met === true, srt ?? `no English cue on screen (${JSON.stringify(cue?.last)})`)) return { checks, planned: SHELL_PLAYER_CHECKS.length, error: null };
+    // Its PGS track: the shell draws the pictures, and says so.
+    at = Date.now();
+    const shownBefore = linesWith(io.playerLog(), 'picture cues n=1');
+    const pgs = await pickSubtitles(pgsRow);
+    // (No screen: the info bar covers the picture's lower part, and the picture cue with it.)
+    const drawn = pgs === null ? await pollUntil(() => linesWith(io.playerLog(), 'picture cues n=1'), (count) => count > shownBefore, wait) : null;
+    // Subtitles off again (the menu's first row), as a fresh install has them.
+    const off = await pickSubtitles((_text, index) => index === 0);
+    if (!check(SHELL_PLAYER_CHECKS[4], at, drawn?.met === true && off === null, pgs ?? off ?? 'the shell logged no picture cue')) return { checks, planned: SHELL_PLAYER_CHECKS.length, error: null };
+    // The Picture button: each of its four presses gives the shell a fit, the last Fit again.
+    at = Date.now();
+    for (let i = 0; i < 10 && (await readProbe<boolean | null>(client, PICTURE_BUTTON_PROBE)) !== true; i++) {
+      const f = await focus();
+      const button = /^player\/actions\/(\d+)$/.exec(f);
+      if (button !== null) await press(Number(button[1]) < 2 ? keys.right : keys.left);
+      else await press(f.startsWith('player/') ? keys.down : keys.ok);
+    }
+    const fitsBefore = fitsLogged(io.playerLog()).length;
+    for (let i = 0; i < FIT_CYCLE.length; i++) {
+      await pressKey(client, keys.ok);
+      await pollUntil(() => fitsLogged(io.playerLog()).length, (count) => count > fitsBefore + i, wait);
+    }
+    const fits = fitsLogged(io.playerLog()).slice(fitsBefore);
+    check(SHELL_PLAYER_CHECKS[5], at, fits.join(' ') === FIT_CYCLE.join(' '), `the shell logged ${fits.length === 0 ? 'no fit' : fits.join(', ')}`);
+  } catch (failure) {
+    return { checks, planned: SHELL_PLAYER_CHECKS.length, error: failure instanceof Error ? failure.message : String(failure) };
+  }
+  return { checks, planned: SHELL_PLAYER_CHECKS.length, error: null };
+}
+
+/** Why the shell player's walk failed (empty: it passed). */
+export function shellPlayerFailures(run: ShellPlayerRun): string[] {
+  const failures: string[] = [];
+  const missed = run.checks.find((check) => !check.met);
+  if (missed !== undefined) failures.push(`the shell's player, "${missed.label}": ${missed.detail}`);
+  else if (run.checks.length < run.planned) failures.push(`the shell player's walk stopped after ${run.checks.length} of ${run.planned} checks`);
+  if (run.error !== null) failures.push(`the shell player's walk: ${run.error}`);
   return failures;
 }
