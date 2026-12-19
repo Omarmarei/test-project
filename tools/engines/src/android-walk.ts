@@ -38,6 +38,9 @@ export const appUrl = (page: string): string => `https://${ASSET_HOST}/assets/${
 /** WebView 66: the API 28 TV image's engine, the oldest the app supports on Android (PLAN-3 §2). */
 export const ANDROID_ENGINE_MAJOR = 66;
 
+/** The API level of that image: there the walk takes WebView 66 only, on a newer image no older one (step 101h). */
+export const OLDEST_SDK = 28;
+
 /** The step the walk ends on: "Start watching" on the intro, which opens the live screen. */
 export const LAST_STEP = 'start-watching';
 
@@ -98,8 +101,21 @@ export interface AndroidRun {
   readonly durationMs: number;
 }
 
-/** Why the run failed (empty: it passed). */
-export function evaluateAndroidRun(run: AndroidRun, source: Pick<MockSource, 'live' | 'items'>): string[] {
+/**
+ * Whether the device is a TV: `pm list features` holds the TV launcher's feature (the API 28 TV
+ * image's `ro.build.characteristics` says only `emulator`).
+ */
+export function isTv(features: string): boolean {
+  return features.split('\n').some((line) => line.trim() === 'feature:android.software.leanback');
+}
+
+/**
+ * Why the run failed (empty: it passed); `sdk` is the device's API level (`ro.build.version.sdk`).
+ * The TV's canvas checks (`screenFailures`: 1920x1080, no scroll, the safe area, no label cut) hold a
+ * TV only (`tv`: `isTv`): a phone shows the TV's layout until its own screens (step 103), and no
+ * phone is 16:9 (PR #107's API 36 phone ran portrait, 1648x3660).
+ */
+export function evaluateAndroidRun(run: AndroidRun, source: Pick<MockSource, 'live' | 'items'>, sdk = OLDEST_SDK, tv = true): string[] {
   const failures: string[] = [];
   const missed = run.steps.find((step) => !step.met);
   if (missed !== undefined) {
@@ -110,11 +126,11 @@ export function evaluateAndroidRun(run: AndroidRun, source: Pick<MockSource, 'li
   }
   const first = run.steps.find((step) => step.state !== null)?.state ?? null;
   const major = first === null ? null : chromeMajor(first.userAgent);
-  if (first !== null && major !== ANDROID_ENGINE_MAJOR) {
-    failures.push(`the page ran on ${major === null ? `an engine it could not name (${first.userAgent})` : `Chromium ${major}`}, not WebView ${ANDROID_ENGINE_MAJOR}`);
-  }
+  if (first !== null && major === null) failures.push(`the page ran on an engine it could not name (${first.userAgent})`);
+  else if (first !== null && major !== null && sdk <= OLDEST_SDK && major !== ANDROID_ENGINE_MAJOR) failures.push(`the page ran on Chromium ${major}, not WebView ${ANDROID_ENGINE_MAJOR}`);
+  else if (first !== null && major !== null && major < ANDROID_ENGINE_MAJOR) failures.push(`the page ran on Chromium ${major}, older than WebView ${ANDROID_ENGINE_MAJOR}`);
   for (const step of run.steps) {
-    if (step.met && step.layout !== null && step.state !== null) {
+    if (tv && step.met && step.layout !== null && step.state !== null) {
       for (const failure of screenFailures(step.state)) failures.push(`${step.layout}: ${failure}`);
     }
   }
@@ -891,7 +907,7 @@ export const SHELL_PLAYER_CHECKS = [
 ] as const;
 
 /** Polls `read` until `ok` says yes or `ms` go by; the last reading either way. */
-async function pollUntil<T>(read: () => Promise<T> | T, ok: (value: T) => boolean, ms: number): Promise<{ met: boolean; last: T }> {
+export async function pollUntil<T>(read: () => Promise<T> | T, ok: (value: T) => boolean, ms: number): Promise<{ met: boolean; last: T }> {
   const deadline = Date.now() + ms;
   let last = await read();
   while (!ok(last) && Date.now() < deadline) {

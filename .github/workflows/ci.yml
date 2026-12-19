@@ -364,11 +364,27 @@ jobs:
   # against the mock provider by the remote's keys over the WebView's DevTools (tools/engines;
   # Playwright needs WebView 105+). 101d to 101g add their checks to the walk, 101h the API 36 phone.
   # It walks the test copy the `android` job built (one Gradle build per run).
+  # The walk on two devices (step 101h): the API 28 TV image (WebView 66, the oldest the app takes)
+  # and the API 36 phone image (today's Android: Back as a callback, a current WebView, x86_64 and
+  # FFmpeg's 64-bit libraries), the phone in landscape as the TV layout is until step 102.
   android-emulator:
+    name: android-emulator (${{ matrix.device }})
     needs: [changes, android]
     if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: tv 28
+            image: system-images;android-28;android-tv;x86
+            profile: tv_1080p
+            orientation: landscape
+          - device: phone 36
+            image: system-images;android-36;google_apis;x86_64
+            profile: pixel_6
+            orientation: landscape
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -388,7 +404,11 @@ jobs:
           path: dist/packages
 
       # The SDK's tools run on JDK 17.
-      - name: The TV image and its emulator
+      - name: The image and its emulator
+        env:
+          IMAGE: ${{ matrix.image }}
+          PROFILE: ${{ matrix.profile }}
+          ORIENTATION: ${{ matrix.orientation }}
         run: |
           test -n "$JAVA_HOME_17_X64" && test -n "$ANDROID_HOME"
           export JAVA_HOME="$JAVA_HOME_17_X64"
@@ -397,14 +417,15 @@ jobs:
           echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           (yes || true) | "$SDKMANAGER" --licenses > /dev/null
-          "$SDKMANAGER" --install emulator platform-tools "system-images;android-28;android-tv;x86" > "$RUNNER_TEMP/sdk.log"
+          "$SDKMANAGER" --install emulator platform-tools "$IMAGE" > "$RUNNER_TEMP/sdk.log"
           # One AVD folder for both tools: avdmanager follows the runner's XDG_CONFIG_HOME, the
           # emulator looks in ~/.android/avd (PR #100's first run: "Unknown AVD name").
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n lablo-tv28 -k "system-images;android-28;android-tv;x86" -d tv_1080p
-          test -f "$ANDROID_AVD_HOME/lablo-tv28.ini"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n lablo-walk -k "$IMAGE" -d "$PROFILE"
+          test -f "$ANDROID_AVD_HOME/lablo-walk.ini"
+          echo "hw.initialOrientation=$ORIENTATION" >> "$ANDROID_AVD_HOME/lablo-walk.avd/config.ini"
 
       - name: KVM for the emulator
         run: |
@@ -457,9 +478,10 @@ jobs:
 
       - name: Start the emulator behind the guard
         run: |
-          nohup emulator -avd lablo-tv28 -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -dns-server 127.0.0.1 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          nohup emulator -avd lablo-walk -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -dns-server 127.0.0.1 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           EMULATOR=$!
-          for i in $(seq 150); do
+          # API 36 under swiftshader boots more slowly than the TV image: up to 8 minutes.
+          for i in $(seq 240); do
             if ! kill -0 "$EMULATOR" 2>/dev/null; then echo "The emulator stopped:"; cat "$RUNNER_TEMP/emulator.log"; exit 1; fi
             if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then exit 0; fi
             sleep 2
@@ -486,7 +508,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-emulator-report
+          name: android-emulator-report-${{ matrix.profile }}
           path: |
             artifacts/android/
             ${{ runner.temp }}/dns.log

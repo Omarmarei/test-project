@@ -39,6 +39,18 @@ class ShellRulesTest {
     }
 
     @Test
+    fun rebuildsTheWebViewThreeTimesAMinuteAtMost() {
+        assertTrue(ShellRules.mayRebuild(emptyList(), 5_000))
+        assertTrue(ShellRules.mayRebuild(listOf(1_000, 2_000), 3_000))
+        // A third rebuild in the minute is the last: the page that keeps losing its renderer ends the app.
+        assertFalse(ShellRules.mayRebuild(listOf(1_000, 2_000, 3_000), 4_000))
+        assertFalse(ShellRules.mayRebuild(listOf(1_000, 2_000, 3_000), 60_999))
+        // A minute after the first, it no longer counts.
+        assertTrue(ShellRules.mayRebuild(listOf(1_000, 2_000, 3_000), 61_000))
+        assertEquals(listOf(2_000L, 3_000L), ShellRules.recentRebuilds(listOf(1_000, 2_000, 3_000), 61_000))
+    }
+
+    @Test
     fun handsThePageAnEventByItsHandler() {
         assertEquals(
             "window.__labloShellEvent&&window.__labloShellEvent(\"keydown\",\"GoBack\")",

@@ -33,6 +33,20 @@ internal object ShellRules {
     fun backIsKey(sdk: Int): Boolean = sdk < BACK_CALLBACK_SDK
 
     /**
+     * How many times the shell rebuilds its WebView after the renderer is gone (a crash, or the system
+     * taking its memory; step 101h) within [REBUILD_WINDOW_MS]. A page that loses its renderer again
+     * each time it opens would loop, so past that the app leaves instead.
+     */
+    const val REBUILDS_ALLOWED = 3
+    const val REBUILD_WINDOW_MS = 60_000L
+
+    /** The rebuilds of [earlier] (their times, oldest first) that still count at [now]. */
+    fun recentRebuilds(earlier: List<Long>, now: Long): List<Long> = earlier.filter { now - it < REBUILD_WINDOW_MS }
+
+    /** Whether the shell may rebuild its WebView once more at [now]. */
+    fun mayRebuild(earlier: List<Long>, now: Long): Boolean = recentRebuilds(earlier, now).size < REBUILDS_ALLOWED
+
+    /**
      * The script that hands the page one event: `name` and its text `value`, both as JSON strings,
      * to the adapter's handler if the page has one yet.
      */

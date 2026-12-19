@@ -78,7 +78,7 @@ internal class ShellPlayer(
     /** Counts loads: a stop still waiting for its connections ends its wait when a load comes. */
     private var loads = 0
     /** The page's rect for the picture, in its CSS pixels; the whole page until it says otherwise. */
-    private var rect = doubleArrayOf(0.0, 0.0, PlayerRules.PAGE_WIDTH, PlayerRules.PAGE_WIDTH * 9 / 16)
+    private var rect = pageRect()
     private var video = VideoSize.UNKNOWN
 
     /** The clock as the page reads it, from the bridge's thread (`playerPosition`, `playerDuration`). */
@@ -240,6 +240,24 @@ internal class ShellPlayer(
     /** The activity ends: the player goes, with no answer to anyone. */
     fun destroy() {
         release()
+    }
+
+    /**
+     * The page is gone (its renderer died; the shell opens a new one, step 101h): the player goes and its
+     * connections are cancelled at once, a stop still waiting answers no one (the next page counts its own
+     * stops from 1 again), and the next page starts from the defaults: the whole page, `contain`, sound on.
+     */
+    fun reset() {
+        release()
+        main.removeCallbacksAndMessages(null)
+        tracker.cancelAll()
+        surface.visibility = View.INVISIBLE
+        rect = pageRect()
+        fit = PlayerRules.FIT_CONTAIN
+        muted = false
+        positionMs = 0
+        durationMs = 0
+        log("reset")
     }
 
     /** Runs a step of the player: an exception never ends the app, and the page hears it as its load's error. */
@@ -495,6 +513,9 @@ internal class ShellPlayer(
         const val TAG = "LabloPlayer"
 
         val NO_TRACKS = PlayerRules.tracksJson(emptyList(), emptyList())
+
+        /** The whole page, in its CSS pixels: the picture's rect until the page says otherwise. */
+        fun pageRect() = doubleArrayOf(0.0, 0.0, PlayerRules.PAGE_WIDTH, PlayerRules.PAGE_WIDTH * 9 / 16)
 
         /** The HTTP status of a failed load, when the server answered one (a 404, a 403 after a redirect). */
         fun httpStatus(error: Throwable): Int? = generateSequence(error) { it.cause }

@@ -9,6 +9,7 @@ import {
   TYPE_TRIES,
   LAST_STEP,
   NO_ANSWER,
+  OLDEST_SDK,
   PLAYER_PROBE,
   androidWalkSteps,
   appUrl,
@@ -20,6 +21,7 @@ import {
   fnvHex,
   forwardedPort,
   isPng,
+  isTv,
   openStreams,
   pidOf,
   playerFailures,
@@ -203,6 +205,37 @@ describe('the Android walk', () => {
     const run = passingRun();
     const on68 = run.steps.map((step) => ({ ...step, state: step.state === null ? null : { ...step.state, userAgent: UA66.replace('Chrome/66', 'Chrome/68') } }));
     expect(evaluateAndroidRun({ ...run, steps: on68 }, SOURCE)).toEqual([`the page ran on Chromium 68, not WebView ${ANDROID_ENGINE_MAJOR}`]);
+  });
+
+  it("takes a newer WebView on a newer image (CI's API 36 phone), never an older one (step 101h)", () => {
+    const run = passingRun();
+    const on = (major: number) => run.steps.map((step) => ({ ...step, state: step.state === null ? null : { ...step.state, userAgent: UA66.replace('Chrome/66', `Chrome/${major}`) } }));
+    expect(evaluateAndroidRun({ ...run, steps: on(138) }, SOURCE, 36)).toEqual([]);
+    expect(evaluateAndroidRun({ ...run, steps: on(ANDROID_ENGINE_MAJOR) }, SOURCE, 36)).toEqual([]);
+    expect(evaluateAndroidRun({ ...run, steps: on(65) }, SOURCE, 36)).toEqual([`the page ran on Chromium 65, older than WebView ${ANDROID_ENGINE_MAJOR}`]);
+    // The oldest image must run exactly the oldest engine: a newer one would hide what WebView 66 lacks.
+    expect(evaluateAndroidRun({ ...run, steps: on(138) }, SOURCE, OLDEST_SDK)).toEqual([`the page ran on Chromium 138, not WebView ${ANDROID_ENGINE_MAJOR}`]);
+  });
+
+  it("knows a TV by the TV launcher's feature, as the API 28 TV image and the API 36 phone list theirs", () => {
+    const tv = 'feature:android.hardware.touchscreen\nfeature:android.hardware.type.television\nfeature:android.software.leanback\nfeature:android.software.leanback_only\n';
+    expect(isTv(tv)).toBe(true);
+    expect(isTv(tv.replace(/\r?\n/g, '\r\n'))).toBe(true);
+    expect(isTv('feature:android.hardware.touchscreen\nfeature:android.software.webview\nfeature:android.hardware.telephony\n')).toBe(false);
+    // Only the leanback feature counts, not a longer name that starts with it.
+    expect(isTv('feature:android.software.leanback_only\n')).toBe(false);
+    expect(isTv('')).toBe(false);
+  });
+
+  it("holds a TV to the TV's canvas, and not a phone, whose screens come in step 103 (PR #107's API 36 phone ran portrait)", () => {
+    const portrait = (run: AndroidRun): AndroidRun => ({ ...run, steps: run.steps.map((step) => ({ ...step, state: step.state === null ? null : { ...step.state, viewport: [1648, 3660] } })) });
+    const onTv = evaluateAndroidRun(portrait(passingRun()), SOURCE, 36);
+    expect(onTv.length).toBeGreaterThan(0);
+    expect(onTv.every((failure) => failure.endsWith(': the viewport is 1648x3660, expected 1920x1080'))).toBe(true);
+    expect(evaluateAndroidRun(portrait(passingRun()), SOURCE, 36, true)).toEqual(onTv);
+    expect(evaluateAndroidRun(portrait(passingRun()), SOURCE, 36, false)).toEqual([]);
+    // A phone is still held to the counts.
+    expect(evaluateAndroidRun(portrait(passingRun([39, 100, 6])), SOURCE, 36, false)).toEqual(['the done screen counts 39 live channels, the mock lists 40']);
   });
 
   it("checks the done screen's counts against the mock's playlist", () => {

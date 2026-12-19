@@ -8,7 +8,9 @@
  * (step 101e, `runPlayerChecks`): full screen, three zaps with never more than one stream open at
  * the provider, and a channel that answers 404 (the mock's `provider-errors` scenario). Then the
  * shell's player beyond a channel (step 101f, `runShellPlayerChecks`): its stats, HOME and back,
- * film 206's text and picture subtitles, and the Picture button's fits.
+ * film 206's text and picture subtitles, and the Picture button's fits. Step 101h (src/android-rest.ts)
+ * adds the guide, Settings and the device's own Back before the player, and last the renderer killed
+ * and crashed (the shell rebuilds the page) and Back out of the app.
  *
  * It writes `report.json`, the steps' screenshots and the app's logcat to the out folder (default
  * `artifacts/android`) and fails unless every check passed. Needs adb on PATH, `pnpm mock` running
@@ -23,6 +25,7 @@ import { ANDROID_NET_ROUTE } from '../../tv-defines.config';
 import type { AndroidRun, MockSource, PlayerRun, RouteCheck, ShellPlayerRun } from './src/android-walk';
 import {
   ACTIVITY,
+  OLDEST_SDK,
   TEST_APP_ID,
   WALK_PAGE,
   appUrl,
@@ -31,6 +34,7 @@ import {
   evaluateAndroidRun,
   firstFrames,
   forwardedPort,
+  isTv,
   openStreams,
   pidOf,
   playerFailures,
@@ -44,12 +48,23 @@ import {
   shellPlayerFailures,
   typedLink,
 } from './src/android-walk';
+import type { CheckRun, RebuildRun } from './src/android-rest';
+import { appOnTop, checkFailures, rebuildFailures, runRebuildChecks, runScreenChecks } from './src/android-rest';
 import type { CdpClient } from './src/cdp';
 import { connectToPage, waitForDevtools } from './src/cdp';
 import { delay } from './src/scenario';
 
 /** The app's own logcat tags (MainActivity.kt), its crashes, and the WebView's. */
-const LOG_TAGS = ['LabloConsole:*', 'LabloNet:*', 'LabloKeys:*', 'LabloPlayer:*', 'AndroidRuntime:*', 'chromium:*', '*:S'];
+const LOG_TAGS = ['LabloConsole:*', 'LabloNet:*', 'LabloKeys:*', 'LabloPlayer:*', 'LabloShell:*', 'AndroidRuntime:*', 'chromium:*', '*:S'];
+
+/** The lines of one logcat tag in the app's process `pid` (`adb logcat -v time`), trimmed. */
+const ownLines = (logcat: string, tag: string, pid: number): string[] => {
+  const own = new RegExp(`/${tag}\\(\\s*${pid}\\): `);
+  return logcat
+    .split('\n')
+    .filter((line) => own.test(line))
+    .map((line) => line.trim());
+};
 
 function option(args: readonly string[], name: string): string | undefined {
   const at = args.indexOf(name);
@@ -120,9 +135,19 @@ async function main(): Promise<number> {
   let route: RouteCheck[] = [];
   let player: PlayerRun | null = null;
   let shellPlayer: ShellPlayerRun | null = null;
+  let screens: CheckRun | null = null;
+  let rebuild: Omit<RebuildRun, 'client'> | null = null;
+  let sdk = OLDEST_SDK;
+  let tv = false;
   const failures: string[] = [];
   try {
     must(serial, 'installing the test copy', ['install', '-r', apk], 180_000);
+    // The API level sets the engine the walk takes: WebView 66 on the oldest image, no older one on a newer (step 101h).
+    const level = Number(adb(serial, ['shell', 'getprop', 'ro.build.version.sdk']).out.trim());
+    if (Number.isInteger(level) && level > 0) sdk = level;
+    // A TV is held to the TV's canvas; a phone shows the TV's layout until its own screens (step 103).
+    tv = isTv(adb(serial, ['shell', 'pm', 'list', 'features']).out);
+    console.log(`device: API ${sdk}, ${tv ? 'a TV' : 'not a TV'}`);
     must(serial, "clearing the app's data", ['shell', 'pm', 'clear', TEST_APP_ID]);
     must(serial, 'adb reverse to the mock', ['reverse', `tcp:${mockPort}`, `tcp:${mockPort}`]);
     const answer = await fetch(`${mock}/__lab/source`);
@@ -158,7 +183,7 @@ async function main(): Promise<number> {
     if (devPort === null) throw new Error('DevTools has no forwarded port');
     console.log(`DevTools: ${opened.browser} on port ${devPort} (process ${opened.pid})`);
 
-    const client = opened.client;
+    let client = opened.client;
     try {
       run = await runAndroidWalk(client, appUrl(WALK_PAGE), typedLink(source.m3u), {
         bootTimeoutMs: 90_000,
@@ -177,7 +202,6 @@ async function main(): Promise<number> {
         const listed = await fetch(source.m3u);
         await listed.arrayBuffer();
         route = await runRouteChecks(client, ANDROID_NET_ROUTE, routeCases(source.m3u, listed.headers.get('etag')));
-        // The player (step 101e), on the live screen setup ended on.
         const pid = opened.pid;
         const connections = async (): Promise<number> => {
           const open = await fetch(`${mock}/__mock/connections`);
@@ -187,7 +211,11 @@ async function main(): Promise<number> {
         const playerLog = (): string => adb(serial, ['logcat', '-d', '-v', 'time', 'LabloPlayer:I', '*:S']).out;
         const capture = (): Buffer => screencap(serial);
         const save = (name: string, png: Buffer): void => writeFileSync(path.join(out, `android-${name}.png`), png);
-        player = await runPlayerChecks(
+        const back = (): void => void adb(serial, ['shell', 'input', 'keyevent', 'KEYCODE_BACK']);
+        // The guide, Settings and the device's Back (step 101h), on the live screen setup ended on.
+        screens = await runScreenChecks(client, { back, capture, save }, { timeoutMs: 20_000 });
+        // The player (step 101e), on the live screen's list again.
+        if (checkFailures('', screens).length === 0) player = await runPlayerChecks(
           client,
           {
             connections,
@@ -202,17 +230,13 @@ async function main(): Promise<number> {
           { playTimeoutMs: 30_000, closeTimeoutMs: 5_000, sampleMs: 100, zaps: 3 },
         );
         // The shell's player beyond a channel (step 101f), from the error card the player's walk ended on.
-        if (playerFailures(player).length === 0) {
-          const own = new RegExp(`/LabloPlayer\\(\\s*${pid}\\): `);
+        const ownPlayerLog = (): string[] => ownLines(playerLog(), 'LabloPlayer', pid);
+        if (player !== null && playerFailures(player).length === 0) {
           shellPlayer = await runShellPlayerChecks(
             client,
             {
               connections,
-              playerLog: () =>
-                playerLog()
-                  .split('\n')
-                  .filter((line) => own.test(line))
-                  .map((line) => line.trim()),
+              playerLog: ownPlayerLog,
               home: () => void adb(serial, ['shell', 'input', 'keyevent', 'KEYCODE_HOME']),
               launch: () => void adb(serial, ['shell', 'am', 'start', '-n', `${TEST_APP_ID}/${ACTIVITY}`]),
               capture,
@@ -221,15 +245,42 @@ async function main(): Promise<number> {
             { timeoutMs: 20_000 },
           );
         }
+        // The renderer lost and the page rebuilt, then Back out of the app (step 101h): last, since it leaves.
+        if (shellPlayer !== null && shellPlayerFailures(shellPlayer).length === 0) {
+          const port = devPort;
+          const { client: last, ...run } = await runRebuildChecks(
+            client,
+            {
+              connections,
+              shellLog: () => ownLines(adb(serial, ['logcat', '-d', '-v', 'time', 'LabloShell:I', '*:S']).out, 'LabloShell', pid),
+              playerLog: ownPlayerLog,
+              pid: () => pidOf(adb(serial, ['shell', 'pidof', TEST_APP_ID]).out),
+              reconnect: async () => {
+                const fresh = await connect(port);
+                for (const domain of ['Page', 'Runtime', 'Console', 'Log']) await fresh.send(`${domain}.enable`);
+                return fresh;
+              },
+              back,
+              onTop: () => appOnTop(adb(serial, ['shell', 'dumpsys', 'window']).out, TEST_APP_ID),
+              capture,
+              save,
+            },
+            { timeoutMs: 30_000, sampleMs: 100 },
+          );
+          client = last;
+          rebuild = run;
+        }
       }
     } finally {
       client.close();
     }
     failures.push(
-      ...evaluateAndroidRun(run, source),
+      ...evaluateAndroidRun(run, source, sdk, tv),
       ...routeFailures(route),
+      ...(screens === null ? [] : checkFailures("the app's screens", screens)),
       ...(player === null ? [] : playerFailures(player)),
       ...(shellPlayer === null ? [] : shellPlayerFailures(shellPlayer)),
+      ...(rebuild === null ? [] : rebuildFailures(rebuild)),
     );
   } catch (error) {
     // Node's fetch says only "fetch failed": the socket's own error is its cause.
@@ -242,17 +293,20 @@ async function main(): Promise<number> {
     adb(serial, ['shell', 'am', 'force-stop', TEST_APP_ID]);
   }
 
-  writeFileSync(path.join(out, 'report.json'), `${JSON.stringify({ serial, apk, source, failures, run, route, player, shellPlayer, durationMs: Date.now() - started }, null, 2)}\n`);
+  writeFileSync(path.join(out, 'report.json'), `${JSON.stringify({ serial, apk, sdk, tv, source, failures, run, route, screens, player, shellPlayer, rebuild, durationMs: Date.now() - started }, null, 2)}\n`);
   for (const step of run?.steps ?? []) console.log(`${step.met ? 'ok  ' : 'FAIL'} ${step.label} (${(step.ms / 1000).toFixed(1)} s)`);
   for (const check of route) console.log(`route: ${check.name}: ${check.routed.error ? 'no answer' : check.routed.status} (a TV's fetch: ${check.direct.error ? 'no answer' : check.direct.status})`);
+  for (const check of screens?.checks ?? []) console.log(`${check.met ? 'ok  ' : 'FAIL'} screens: ${check.label} (${(check.ms / 1000).toFixed(1)} s)`);
   for (const step of player?.steps ?? []) console.log(`${step.met ? 'ok  ' : 'FAIL'} player: ${step.label} (${(step.ms / 1000).toFixed(1)} s)`);
   if (player !== null) console.log(`player: at most ${player.mostOpen} stream(s) open at the provider in ${player.samples} samples; after the error card ${player.openAfterFailure ?? 'not read'}`);
   for (const check of shellPlayer?.checks ?? []) console.log(`${check.met ? 'ok  ' : 'FAIL'} shell player: ${check.label} (${(check.ms / 1000).toFixed(1)} s)`);
+  for (const check of rebuild?.checks ?? []) console.log(`${check.met ? 'ok  ' : 'FAIL'} rebuild: ${check.label} (${(check.ms / 1000).toFixed(1)} s)`);
+  if (rebuild !== null) console.log(`rebuild: at most ${rebuild.mostOpen} stream(s) open at the provider`);
   if (failures.length > 0) {
     console.error(`android walk: ${failures.length} failure(s):\n${failures.map((failure) => `  - ${failure}`).join('\n')}`);
     return 1;
   }
-  console.log(`android walk: setup to the live screen on WebView 66, ${route.length} route checks and the player in ${((Date.now() - started) / 1000).toFixed(0)} s; report in ${path.relative(process.cwd(), out)}`);
+  console.log(`android walk: setup to the live screen, ${route.length} route checks, the app's screens, the player and the rebuild in ${((Date.now() - started) / 1000).toFixed(0)} s; report in ${path.relative(process.cwd(), out)}`);
   return 0;
 }
 
