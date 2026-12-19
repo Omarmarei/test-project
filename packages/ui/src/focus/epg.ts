@@ -41,6 +41,16 @@ export function epgClamp(zone: EpgZone, pos: ZonePosition): ZonePosition {
 }
 
 /**
+ * The cursor and the view each kept inside the guide's hours, neither moved to the other: a
+ * touch grid scrolled in time leaves the cursor where it was (step 102d).
+ */
+export function epgClampView(zone: EpgZone, pos: ZonePosition): ZonePosition {
+  const time = clamp(pos.time, zone.from, Math.max(zone.from, zone.to - 1));
+  const span = Math.max(slotLength(zone), zone.span);
+  return { ...pos, time, view: clamp(pos.view, zone.from, Math.max(zone.from, zone.to - span)) };
+}
+
+/**
  * The cursor after a move to the previous (`start`) or next (`end`) cell of `row`: the start
  * of that cell. `null` at the edge of the guide.
  */

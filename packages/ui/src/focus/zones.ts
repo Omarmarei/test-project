@@ -1,5 +1,5 @@
 import { shownRows } from '../design/tokens';
-import { clamp, epgClamp, epgTimeStep } from './epg';
+import { clamp, epgClamp, epgClampView, epgTimeStep } from './epg';
 import { freeStep } from './free';
 import type { Direction, ZonePosition, ZoneSpec } from './types';
 
@@ -76,6 +76,21 @@ export function clampPosition(zone: ZoneSpec, pos: ZonePosition): ZonePosition {
   if (count === 0) return { ...pos, index: -1, top: 0 };
   const placed = at(zone, pos, clamp(pos.index >= 0 ? Math.floor(pos.index) : 0, 0, count - 1));
   return zone.kind === 'epg' ? epgClamp(zone, placed) : placed;
+}
+
+/**
+ * `pos` made valid for the zone as it is now with its view left where a touch list scrolled
+ * it (step 102d): the index inside the items, the view inside the rows (an EPG's also inside
+ * its hours), and neither moved to the other, so the focus may be out of view.
+ */
+export function clampView(zone: ZoneSpec, pos: ZonePosition): ZonePosition {
+  const count = zoneCount(zone);
+  if (count === 0) return { ...pos, index: -1, top: 0 };
+  const index = clamp(pos.index >= 0 ? Math.floor(pos.index) : 0, 0, count - 1);
+  const rows = rowCount(zone);
+  const visible = visibleRows(zone);
+  const placed = { ...pos, index, top: visible < rows ? clamp(whole(pos.top), 0, rows - visible) : 0 };
+  return zone.kind === 'epg' ? epgClampView(zone, placed) : placed;
 }
 
 /** One step in `direction`, or `null` when the zone has nothing there (the focus leaves the zone). */

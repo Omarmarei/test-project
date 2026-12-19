@@ -322,6 +322,20 @@ describe('the movies screen (RELAY step 26a)', () => {
     expect(CHUNK_CACHE).toBe(8);
   });
 
+  it("reads the chunks a touch grid's scroll shows, leaving the focus where it was (step 102d)", async () => {
+    const t = await setup();
+    // Drama: 700 in chunks of 500 and 200.
+    await t.press('LEFT', 'DOWN', 'DOWN', 'OK');
+    expect(t.engine.chunkCalls).toEqual(['s1|0|0', 's1|2|0']);
+    // Scrolled to row 81: rows 81–83 in view, 80 and 84 read too, which reach chunk 1.
+    t.movies.screen.value!.scrollTo(MOVIES_GRID, 81);
+    await flush();
+    expect(t.at()).toBe('movies · grid 0');
+    expect(t.movies.screen.value!.position(MOVIES_GRID).top).toBe(81);
+    expect(t.engine.chunkCalls).toEqual(['s1|0|0', 's1|2|0', 's1|2|1']);
+    expect(t.tiles(498, 502)).toEqual(['s1 2-498', 's1 2-499', 's1 2-500', 's1 2-501']);
+  });
+
   it('reads the row below the view and the row above it, when they are in other chunks', async () => {
     const engine = new FakeEngine();
     // Chunks of 18: three rows each.

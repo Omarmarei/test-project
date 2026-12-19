@@ -571,6 +571,118 @@ describe('Magic Remote', () => {
   });
 });
 
+describe('a touch list scrolling (step 102d)', () => {
+  it('moves the view and leaves the focus where it is, out of view', () => {
+    const r = rig();
+    r.press('DOWN');
+    const told = r.seen.length;
+    r.nav.top.scrollTo('list', 5);
+    expect(r.nav.top.position('list')).toMatchObject({ index: 1, top: 5 });
+    expect(r.at()).toBe('list 1');
+    expect(r.seen).toHaveLength(told + 1);
+    // The same view again changes nothing, so nobody is told.
+    r.nav.top.scrollTo('list', 5);
+    expect(r.seen).toHaveLength(told + 1);
+  });
+
+  it('keeps the view inside the rows, in whole rows', () => {
+    const r = rig();
+    const top = (): number => r.nav.top.position('list').top;
+    r.nav.top.scrollTo('list', 99);
+    // 10 items, 4 in view.
+    expect(top()).toBe(6);
+    r.nav.top.scrollTo('list', 2.7);
+    expect(top()).toBe(2);
+    r.nav.top.scrollTo('list', -3);
+    expect(top()).toBe(0);
+    r.nav.top.scrollTo('list', 3);
+    r.nav.top.scrollTo('list', Number.NaN);
+    expect(top()).toBe(0);
+    // The rail shows all its items: nothing to scroll.
+    r.nav.top.scrollTo('rail', 3);
+    expect(r.nav.top.position('rail').top).toBe(0);
+  });
+
+  it('scrolls a zone without focusing it', () => {
+    const r = rig();
+    r.nav.top.focus('rail', 2);
+    r.nav.top.scrollTo('list', 3);
+    expect(r.at()).toBe('rail 2');
+    expect(r.nav.top.position('list')).toMatchObject({ index: 0, top: 3 });
+  });
+
+  it('keeps a scrolled view through new data, until the focus moves', () => {
+    const r = rig();
+    r.press('DOWN');
+    r.nav.top.scrollTo('list', 5);
+    r.nav.top.update({ ...list, count: 20 });
+    expect(r.nav.top.position('list')).toMatchObject({ index: 1, top: 5 });
+    r.nav.top.remember('list', 2);
+    expect(r.nav.top.position('list')).toMatchObject({ index: 2, top: 5 });
+    // Fewer items: the view stays inside them, the focus where it was.
+    r.nav.top.update({ ...list, count: 8 });
+    expect(r.nav.top.position('list')).toMatchObject({ index: 2, top: 4 });
+    // A key brings the view back to the focus, and new data no longer keeps it away.
+    expect(r.press('DOWN')).toEqual(['moved']);
+    expect(r.nav.top.position('list')).toMatchObject({ index: 3, top: 3 });
+    r.nav.top.update({ ...list, count: 20 });
+    expect(r.nav.top.position('list')).toMatchObject({ index: 3, top: 3 });
+  });
+
+  it('follows the focus again after a focus from code or a reset', () => {
+    const r = rig();
+    r.press('DOWN');
+    r.nav.top.scrollTo('list', 5);
+    r.nav.top.focus('list', 1);
+    expect(r.nav.top.position('list')).toMatchObject({ index: 1, top: 1 });
+    r.nav.top.scrollTo('list', 5);
+    r.nav.top.reset('list');
+    expect(r.nav.top.position('list')).toMatchObject({ index: 0, top: 0 });
+    // A new count after the reset brings the focus into view, as before.
+    r.nav.top.remember('list', 7);
+    expect(r.nav.top.position('list')).toMatchObject({ index: 7, top: 4 });
+  });
+
+  it('scrolls a guide in time, leaving the cursor where it was', () => {
+    const guide: EpgZone = {
+      kind: 'epg',
+      id: 'guide',
+      rows: 30,
+      visibleRows: 5,
+      from: 0,
+      to: 600,
+      span: 120,
+      now: 10,
+      cell: () => null,
+    };
+    const r = rig({ root: { id: 'guide', zones: [guide] } });
+    r.nav.top.scrollTo('guide', 12, 300);
+    expect(r.nav.top.position('guide')).toMatchObject({ index: 0, top: 12, time: 10, view: 300 });
+    // The view stays inside the guide's hours.
+    r.nav.top.scrollTo('guide', 12, 590);
+    expect(r.nav.top.position('guide').view).toBe(480);
+    // No minute given, or none that is a number: the view keeps its minute.
+    r.nav.top.scrollTo('guide', 3);
+    r.nav.top.scrollTo('guide', 4, Number.NaN);
+    expect(r.nav.top.position('guide')).toMatchObject({ top: 4, time: 10, view: 480 });
+    r.nav.top.update({ ...guide, rows: 31 });
+    expect(r.nav.top.position('guide')).toMatchObject({ top: 4, time: 10, view: 480 });
+    // A key moves the cursor and brings the view back around it.
+    r.press('DOWN');
+    expect(r.nav.top.position('guide')).toMatchObject({ index: 1, top: 1 });
+  });
+
+  it('does nothing on a screen that has left the stack', () => {
+    const r = rig();
+    const gone = r.nav.push({ id: 'sheet', zones: [{ ...list, neighbours: {} }] });
+    r.nav.pop();
+    const told = r.seen.length;
+    gone.scrollTo('list', 3);
+    expect(gone.position('list').top).toBe(0);
+    expect(r.seen).toHaveLength(told);
+  });
+});
+
 describe('pointer clicks and the webOS OK key', () => {
   /** A rig with a clock the test moves, and a log of what was selected. */
   function clicks(window?: number) {
