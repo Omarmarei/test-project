@@ -177,8 +177,9 @@ export interface ControllerOptions {
 
 /**
  * Where the subtitles the app draws come from: a file beside the stream, the text an engine
- * delivers for the stream's own subtitles (`caps.deliversSubtitleText`: AVPlay), or nowhere
- * (`null`: subtitles off, or drawn by the TV itself as webOS does).
+ * delivers for the stream's own subtitles (`caps.deliversSubtitleText`: AVPlay, Media3), or
+ * nowhere (`null`: subtitles off, or drawn by the TV itself, as webOS does and Android does a
+ * track of pictures, step 101f2).
  */
 export type SubtitleFeed = 'file' | 'engine' | null;
 
@@ -269,8 +270,9 @@ function byId(tracks: readonly PlayerTrack[], id: string): PlayerTrack | null {
 }
 
 /** One of the stream's own subtitle tracks is on (not a file). */
-function ownTextOn(s: Session): boolean {
-  return s.tracks.text.some((t) => t.selected && fileIndex(t.id) === -1);
+/** One of the stream's own subtitle tracks is on; `drawn`: one the app draws, not pictures the TV draws (step 101f2). */
+function ownTextOn(s: Session, drawn?: boolean): boolean {
+  return s.tracks.text.some((t) => t.selected && fileIndex(t.id) === -1 && !(drawn && t.picture));
 }
 
 function sameTexts(a: readonly string[], b: readonly string[]): boolean {
@@ -1049,7 +1051,7 @@ export class PlayerController {
       if (this.hidden === null && SHOWS_CUES.indexOf(this.current.state) !== -1) {
         cues = s.file.cuesAt(this.engine.positionMs() - this.delayMs).map((c) => c.text);
       }
-    } else if (s !== null && this.engine.caps.deliversSubtitleText && ownTextOn(s)) {
+    } else if (s !== null && this.engine.caps.deliversSubtitleText && ownTextOn(s, true)) {
       feed = 'engine';
       cues = this.engineCues.map((c) => c.text);
     }

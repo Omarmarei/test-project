@@ -70,8 +70,21 @@ internal object PlayerRules {
         return out.append("]}").toString()
     }
 
-    /** One audio or text track as the page lists it (`Track` in `@lablo/player`). */
-    data class TrackInfo(val id: String, val lang: String, val label: String, val selected: Boolean)
+    /**
+     * One audio or text track as the page lists it (`Track` in `@lablo/player`). [picture]: a text
+     * track of pictures, which the shell draws and the page can't style (RELAY step 101f2).
+     */
+    data class TrackInfo(val id: String, val lang: String, val label: String, val selected: Boolean, val picture: Boolean = false)
+
+    /** Picture subtitles' sample types (Media3's `MimeTypes.APPLICATION_PGS`, `APPLICATION_DVBSUBS`, `APPLICATION_VOBSUB`). */
+    private val PICTURE_TEXT = setOf("application/pgs", "application/dvbsubs", "application/vobsub")
+
+    /**
+     * Whether a text track is pictures (PGS, DVB, VobSub): by its sample type, or by its codecs once
+     * Media3 parsed it while reading the file (the sample type is then `application/x-media3-cues`
+     * and the codecs field holds the file's own).
+     */
+    fun isPictureText(sampleMimeType: String?, codecs: String?): Boolean = sampleMimeType in PICTURE_TEXT || codecs in PICTURE_TEXT
 
     /** A track's id: its group's place in Media3's current tracks and its own place in the group. */
     fun trackId(group: Int, track: Int): String = "$group:$track"
@@ -102,7 +115,8 @@ internal object PlayerRules {
                 .append(",\"lang\":").append(ShellRules.jsonString(t.lang))
                 .append(",\"label\":").append(ShellRules.jsonString(t.label))
                 .append(",\"selected\":").append(t.selected)
-                .append('}')
+            if (t.picture) out.append(",\"picture\":true")
+            out.append('}')
         }
         out.append(']')
     }

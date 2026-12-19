@@ -382,7 +382,15 @@ internal class ShellPlayer(
             for (t in 0 until group.length) {
                 if (!group.isTrackSupported(t)) continue
                 val format = group.getTrackFormat(t)
-                into.add(PlayerRules.TrackInfo(PlayerRules.trackId(g, t), format.language ?: "", format.label ?: "", group.isTrackSelected(t)))
+                into.add(
+                    PlayerRules.TrackInfo(
+                        PlayerRules.trackId(g, t),
+                        format.language ?: "",
+                        format.label ?: "",
+                        group.isTrackSelected(t),
+                        PlayerRules.isPictureText(format.sampleMimeType, format.codecs),
+                    ),
+                )
             }
         }
         audioIds = audio.mapTo(HashSet()) { it.id }

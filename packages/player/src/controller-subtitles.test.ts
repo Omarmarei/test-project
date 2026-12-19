@@ -728,4 +728,22 @@ describe("PlayerController: an engine's cues on screen (Media3, step 101f)", () 
     expect(webos.player.subtitles).toEqual({ feed: null, cues: [] });
     expect(webos.views).toEqual([]);
   });
+
+  it('draws nothing for a track of pictures, which the TV draws, and draws a text track again after it (step 101f2)', async () => {
+    const r = rig();
+    r.engine.deliversText = true;
+    r.engine.text = [track('3', 'eng'), { ...track('5', 'eng'), label: 'PGS', picture: true }];
+    await playing(r);
+    await r.player.selectText('5');
+    expect(r.player.status.tracks.text.find((t) => t.id === '5')).toMatchObject({ selected: true, picture: true });
+    // Nowhere: the menu then has no style rows for it.
+    expect(r.player.subtitles).toEqual({ feed: null, cues: [] });
+    r.engine.emit(r.token(), { type: 'cues', texts: [] });
+    expect(r.player.subtitles).toEqual({ feed: null, cues: [] });
+    await r.player.selectText('3');
+    expect(r.player.status.tracks.text.find((t) => t.id === '3')?.picture).toBeUndefined();
+    expect(r.player.subtitles).toEqual({ feed: 'engine', cues: [] });
+    await r.player.selectText('5');
+    expect(r.player.subtitles.feed).toBeNull();
+  });
 });
