@@ -18,6 +18,7 @@ import { EN_REMOTE } from './en-remote';
 import { EN_SEARCH } from './en-search';
 import { EN_SETTINGS } from './en-settings';
 import { EN_TIPS } from './en-tips';
+import { EN_TOUCH } from './en-touch';
 import { EN_VIEWERS } from './en-viewers';
 import { ENGLISH } from './english';
 import { appI18n } from './index';
@@ -74,6 +75,9 @@ const holder = (file: string): string =>
         ? 'search.js'
         : PRAYER_FILES.indexOf(file) !== -1
         ? 'prayer.js'
+        : file.indexOf('touch/') === 0
+        ? // The touch app's part (step 103b1; Android's `ANDROID_LAZY`).
+          'touch.js'
         : file.indexOf('settings/') === 0 || file.indexOf('your-data/') === 0
           ? // yourdata.js (legal run, Task 11) opens only from Settings, once en-settings.js is in: its words are Settings'.
             'settings.js'
@@ -154,7 +158,7 @@ describe("remote.js's English words (step 78a1)", () => {
   it("share no key with main's English or licence.js's, and Arabic has every one", () => {
     expect(Object.keys(EN_REMOTE).filter((key) => key in EN || key in EN_LICENCE)).toEqual([]);
     expect(Object.keys(ENGLISH).sort()).toEqual(
-      [...Object.keys(EN), ...Object.keys(EN_GALLERY), ...Object.keys(EN_LICENCE), ...Object.keys(EN_REMOTE), ...Object.keys(EN_VIEWERS), ...Object.keys(EN_SETTINGS), ...Object.keys(EN_ONBOARDING), ...Object.keys(EN_TIPS), ...Object.keys(EN_SEARCH), ...Object.keys(EN_PRAYER), ...Object.keys(EN_FORMS)].sort(),
+      [...Object.keys(EN), ...Object.keys(EN_GALLERY), ...Object.keys(EN_LICENCE), ...Object.keys(EN_REMOTE), ...Object.keys(EN_VIEWERS), ...Object.keys(EN_SETTINGS), ...Object.keys(EN_ONBOARDING), ...Object.keys(EN_TIPS), ...Object.keys(EN_SEARCH), ...Object.keys(EN_PRAYER), ...Object.keys(EN_FORMS), ...Object.keys(EN_TOUCH)].sort(),
     );
     expect(Object.keys(EN_REMOTE).filter((key) => !(key in AR))).toEqual([]);
   });
@@ -253,6 +257,36 @@ describe("prayer.js's words (step 102d3)", () => {
   it('share no key with the other parts, and Arabic has every one', () => {
     expect(Object.keys(EN_PRAYER).filter((key) => key in EN || key in EN_LICENCE || key in EN_REMOTE || key in EN_VIEWERS || key in EN_SETTINGS || key in EN_ONBOARDING || key in EN_TIPS || key in EN_SEARCH)).toEqual([]);
     expect(Object.keys(EN_PRAYER).filter((key) => !(key in AR))).toEqual([]);
+  });
+});
+
+describe("touch.js's words (step 103b1)", () => {
+  const read = readers(Object.keys(ENGLISH));
+
+  it("finds the tab bar in touch.js, and its other tabs' words in main", () => {
+    expect(read.get('touch.library')).toEqual(['touch/touch-live.tsx']);
+    expect(holder('touch/touch-live.tsx')).toBe('touch.js');
+    expect(read.get('guide.title')!.every((file) => holder(file) === 'touch.js')).toBe(false);
+  });
+
+  it('are read by touch.js alone, every one of them', () => {
+    const elsewhere = Object.keys(EN_TOUCH).filter((key) => read.get(key)!.some((file) => holder(file) !== 'touch.js'));
+    expect(elsewhere).toEqual([]);
+    const unread = Object.keys(EN_TOUCH).filter((key) => read.get(key)!.length === 0);
+    expect(unread).toEqual([]);
+  });
+
+  it('take every word touch.js alone reads: main.js keeps none of them', () => {
+    const onlyTouch = Object.keys(EN).filter((key) => {
+      const files = read.get(key)!;
+      return files.length > 0 && files.every((file) => holder(file) === 'touch.js');
+    });
+    expect(onlyTouch).toEqual([]);
+  });
+
+  it('share no key with the other parts, and every language has every one', () => {
+    expect(Object.keys(EN_TOUCH).filter((key) => key in EN || key in EN_LICENCE || key in EN_REMOTE || key in EN_VIEWERS || key in EN_SETTINGS || key in EN_ONBOARDING || key in EN_TIPS || key in EN_SEARCH || key in EN_PRAYER || key in EN_FORMS || key in EN_GALLERY)).toEqual([]);
+    expect(Object.keys(EN_TOUCH).filter((key) => !(key in AR))).toEqual([]);
   });
 });
 
@@ -456,6 +490,10 @@ describe('addEnglish', () => {
     expect(appI18n('en-US').t('gallery.title')).toBe('gallery.title');
     addEnglish(EN_GALLERY);
     expect(before.t('gallery.title')).toBe('Components');
+    // And touch.js's (step 103b1).
+    expect(appI18n('en-US').t('touch.library')).toBe('touch.library');
+    addEnglish(EN_TOUCH);
+    expect(before.t('touch.library')).toBe('Library');
     expect(LOADED.en).toEqual(ENGLISH);
   });
 

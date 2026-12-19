@@ -7,6 +7,7 @@ import type { RemoteKey } from './en-remote';
 import type { SearchKey } from './en-search';
 import type { SettingsKey } from './en-settings';
 import type { TipsKey } from './en-tips';
+import type { TouchKey } from './en-touch';
 import type { ViewersKey } from './en-viewers';
 
 /**
@@ -541,5 +542,5 @@ export const EN = {
   'parental.changed': 'PIN changed.',
 } as const;
 
-/** Every key of the app's catalogs: main's English, licence.js's (./en-licence.ts), remote.js's (./en-remote.ts), startup.js's (./en-viewers.ts), search.js's (./en-search.ts), tips.js's (./en-tips.ts) and Settings' (./en-settings.ts); type-only imports, so no words come with them. */
-export type MessageKey = keyof typeof EN | FormsKey | GalleryKey | LicenceKey | OnboardingKey | PrayerKey | RemoteKey | SearchKey | SettingsKey | TipsKey | ViewersKey;
+/** Every key of the app's catalogs: main's English, licence.js's (./en-licence.ts), remote.js's (./en-remote.ts), startup.js's (./en-viewers.ts), search.js's (./en-search.ts), tips.js's (./en-tips.ts), touch.js's (./en-touch.ts) and Settings' (./en-settings.ts); type-only imports, so no words come with them. */
+export type MessageKey = keyof typeof EN | FormsKey | GalleryKey | LicenceKey | OnboardingKey | PrayerKey | RemoteKey | SearchKey | SettingsKey | TipsKey | TouchKey | ViewersKey;

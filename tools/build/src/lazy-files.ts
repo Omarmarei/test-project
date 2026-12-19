@@ -161,7 +161,7 @@ export const APP_LAZY: LazyRule = {
  * `import()` (main.tsx, behind `touchApp()`, which a TV's build folds to false).
  */
 export const ANDROID_LAZY: LazyRule = {
-  files: [...APP_LAZY.files, { file: 'touch.js', only: ['apps/tv/src/touch/', 'packages/ui/src/touch.ts', 'packages/ui/src/touch/'] }],
+  files: [...APP_LAZY.files, { file: 'touch.js', only: ['apps/tv/src/touch/', 'apps/tv/src/i18n/en-touch.ts', 'packages/ui/src/touch.ts', 'packages/ui/src/touch/'] }],
 };
 
 /** The rule the app's split build of `platform` keeps. */

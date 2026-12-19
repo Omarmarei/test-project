@@ -235,12 +235,16 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 
   it("wants touch.js in Android's build only, with the touch app's part and the touch kit (step 103a1)", () => {
     expect(appLazy('tizen')).toBe(APP_LAZY);
     expect(appLazy('webos')).toBe(APP_LAZY);
-    expect(appLazy('android').files).toEqual([...APP_LAZY.files, { file: 'touch.js', only: ['apps/tv/src/touch/', 'packages/ui/src/touch.ts', 'packages/ui/src/touch/'] }]);
-    const android = [...files(), lazy('touch.js', ['apps/tv/src/touch/touch.tsx', 'packages/ui/src/touch.ts', 'packages/ui/src/touch/metrics.ts'])];
+    expect(appLazy('android').files).toEqual([...APP_LAZY.files, { file: 'touch.js', only: ['apps/tv/src/touch/', 'apps/tv/src/i18n/en-touch.ts', 'packages/ui/src/touch.ts', 'packages/ui/src/touch/'] }]);
+    const android = [...files(), lazy('touch.js', ['apps/tv/src/touch/touch.tsx', 'apps/tv/src/i18n/en-touch.ts', 'packages/ui/src/touch.ts', 'packages/ui/src/touch/metrics.ts'])];
     expect(lazyProblems({ modules: MAIN, lazy: android }, appLazy('android'), ROOT)).toEqual([]);
     // The kit in main.js (a static import from main's code): refused.
     expect(lazyProblems({ modules: [...MAIN, at('packages/ui/src/touch/metrics.ts')], lazy: android }, appLazy('android'), ROOT)).toEqual([
       'packages/ui/src/touch/metrics.ts is in main.js: something main.js holds imports it statically (only the import() that loads touch.js may)',
+    ]);
+    // touch.js's words in main.js (step 103b1): refused, as search.js's are.
+    expect(lazyProblems({ modules: [...MAIN, at('apps/tv/src/i18n/en-touch.ts')], lazy: android }, appLazy('android'), ROOT)).toEqual([
+      'apps/tv/src/i18n/en-touch.ts is in main.js: something main.js holds imports it statically (only the import() that loads touch.js may)',
     ]);
     // A TV's build with touch.js: refused.
     expect(lazyProblems({ modules: MAIN, lazy: android }, appLazy('tizen'), ROOT)[0]).toMatch(/^the lazy files are .*touch\.js, not /);
