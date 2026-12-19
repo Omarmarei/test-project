@@ -250,6 +250,12 @@ export interface Home {
   posterLoaded(url: string): void;
   /** Poster `url`'s image failed: its tiles show their titles. */
   posterFailed(url: string): void;
+  /**
+   * A touch list's own scroll (step 102d2): the shelves in view start at shelf `first` (kept
+   * within them), the focus stays where it is, and their posters come once the view rests. New
+   * shelves keep that view until the focus moves. The TVs never call it.
+   */
+  scrollTo(first: number): void;
   /** Opens Home (nothing when it is open). */
   open(): void;
   /** A catalog swapped in: an open Home reads its shelves again. */
@@ -352,6 +358,9 @@ export function createHome(options: HomeOptions): Home {
   let requests = 0;
   let restTimer: unknown = null;
   let posters = new PosterLoader(POSTER_TIERS[tier()].parallel);
+  /** The focus (`focusAt`) when a touch list last scrolled the shelves (`null`: the focus moved since). */
+  let scrolledAt: string | null = null;
+  const focusAt = (shown: Screen): string => shown.active + ' ' + shown.position(shown.active).index;
 
   const syncPending = (): void => {
     pending.value = requests + (restTimer === null ? 0 : 1) + posters.inFlight();
@@ -397,10 +406,14 @@ export function createHome(options: HomeOptions): Home {
    */
   const syncTop = (shown: Screen): void => {
     const order = shelves.value;
-    const at = order.indexOf(shown.active as ShelfId);
     let first = top.value;
-    if (at !== -1 && at < first) first = at;
-    else if (at >= first + HOME_SHELVES) first = at - HOME_SHELVES + 1;
+    // (A touch list's scroll holds until the focus moves: step 102d2.)
+    if (scrolledAt !== focusAt(shown)) {
+      scrolledAt = null;
+      const at = order.indexOf(shown.active as ShelfId);
+      if (at !== -1 && at < first) first = at;
+      else if (at >= first + HOME_SHELVES) first = at - HOME_SHELVES + 1;
+    }
     top.value = Math.max(0, Math.min(first, order.length - HOME_SHELVES));
   };
 
@@ -849,8 +862,17 @@ export function createHome(options: HomeOptions): Home {
       syncPending();
       bump();
     },
+    scrollTo(first: number): void {
+      const shown = screen.value;
+      if (shown === null) return;
+      scrolledAt = focusAt(shown);
+      top.value = first;
+      syncTop(shown);
+      scheduleRest();
+    },
     open(): void {
       if (disposed || screen.value !== null) return;
+      scrolledAt = null;
       // (The tier can change from one opening to the next.)
       posters = new PosterLoader(POSTER_TIERS[tier()].parallel);
       const zones: ZoneSpec[] = [];

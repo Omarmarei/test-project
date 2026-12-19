@@ -732,6 +732,38 @@ describe('Home (RELAY step 28b1): keys', () => {
     expect(t.home.top.value).toBe(0);
   });
 
+  it('follows a touch list scroll (step 102d): the shelves move, the focus stays, new shelves keep the view until the focus moves', async () => {
+    const t = await setup();
+    expect(t.home.shelves.value).toEqual([HOME_CONTINUE, HOME_MOVIES, HOME_SERIES]);
+    t.home.scrollTo(1);
+    expect([t.at(), t.home.top.value]).toEqual(['home · continue 0', 1]);
+    // Within the shelves: no gap under the last, none above the first.
+    t.home.scrollTo(5);
+    expect(t.home.top.value).toBe(1);
+    t.home.scrollTo(-3);
+    expect(t.home.top.value).toBe(0);
+    t.home.scrollTo(1);
+    // A shelf's own scroll along it leaves the shelves where they are.
+    t.home.screen.value!.scrollTo(HOME_MOVIES, 2);
+    await flush();
+    expect([t.at(), t.home.top.value]).toEqual(['home · continue 0', 1]);
+    // New shelves: the view kept.
+    t.home.catalogChanged();
+    await flush();
+    expect([t.at(), t.home.top.value]).toEqual(['home · continue 0', 1]);
+    // The focus moves: the shelves come back to it.
+    await t.press('RIGHT');
+    expect([t.at(), t.home.top.value]).toEqual(['home · continue 1', 0]);
+    // A scroll from the last shelf, then a key that leaves the focus where it was (the wall): the view stays.
+    await t.press('DOWN', 'DOWN');
+    expect([t.at(), t.home.top.value]).toEqual(['home · series 0', 1]);
+    t.home.scrollTo(0);
+    await t.press('LEFT');
+    expect([t.at(), t.home.top.value]).toEqual(['home · series 0', 0]);
+    await t.press('UP');
+    expect([t.at(), t.home.top.value]).toEqual(['home · movies 0', 0]);
+  });
+
   it('opens a tile on OK: `select` with its item, whatever its kind; Back from it returns to the tile', async () => {
     const t = await setup();
     await t.press('RIGHT', 'OK');
@@ -1420,6 +1452,31 @@ describe('Home (RELAY step 28b1): the posters', () => {
       if (url !== undefined) t.home.posterLoaded(url);
     }
     expect(t.withPosters(HOME_SERIES, 0, 12)).toEqual([2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+
+  it('asks the posters of the shelves a touch list scrolled into view (step 102d), the focus left where it is', async () => {
+    const engine = new FakeEngine();
+    engine.newest = { movie: dated('movie', 12), series: dated('series', 12) };
+    for (const item of LEFT) engine.known[item.key] = item;
+    const t = await setup({ engine });
+    await t.rest();
+    const loadAll = (): void => {
+      for (let round = 0; round < 5; round += 1)
+        for (const id of SHELF_ORDER)
+          for (let i = 0; i < 12; i += 1) {
+            const url = t.home.poster(id, i);
+            if (url !== undefined) t.home.posterLoaded(url);
+          }
+    };
+    loadAll();
+    expect(t.withPosters(HOME_SERIES, 0, 12)).toEqual([]);
+    t.home.scrollTo(1);
+    expect(t.home.pending.value).toBe(1);
+    await t.rest();
+    loadAll();
+    expect(t.at()).toBe('home · continue 0');
+    expect(t.withPosters(HOME_SERIES, 0, 12)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(t.home.pending.value).toBe(0);
   });
 
   it('draws the title of a poster that failed; the low tier rests longer and asks two at a time', async () => {
