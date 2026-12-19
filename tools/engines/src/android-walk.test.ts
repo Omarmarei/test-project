@@ -4,6 +4,7 @@ import { ANDROID_NET_ROUTE } from '../../../tv-defines.config';
 import type { AndroidRun, PlayerIo, PlayerOptions, PlayerRun, PlayerSeen, PlayerStep, RouteCase, RouteSeen } from './android-walk';
 import {
   ANDROID_ENGINE_MAJOR,
+  TOUCH_PAGE_MAX,
   FIRST_CHAR_TRIES,
   PACED_CHAR_MS,
   TYPE_TRIES,
@@ -246,14 +247,25 @@ describe('the Android walk', () => {
   });
 
   it("holds a TV to the TV's canvas, and not a phone, whose screens come in step 103 (PR #107's API 36 phone ran portrait)", () => {
-    const portrait = (run: AndroidRun): AndroidRun => ({ ...run, steps: run.steps.map((step) => ({ ...step, state: step.state === null ? null : { ...step.state, viewport: [1648, 3660] } })) });
+    const sized = (width: number, height: number) => (run: AndroidRun): AndroidRun => ({ ...run, steps: run.steps.map((step) => ({ ...step, state: step.state === null ? null : { ...step.state, viewport: [width, height] } })) });
+    // A Pixel 6 in portrait: 1080x2400 px at 2.625 px a CSS px.
+    const portrait = sized(411, 914);
     const onTv = evaluateAndroidRun(portrait(passingRun()), SOURCE, 36);
     expect(onTv.length).toBeGreaterThan(0);
-    expect(onTv.every((failure) => failure.endsWith(': the viewport is 1648x3660, expected 1920x1080'))).toBe(true);
+    expect(onTv.every((failure) => failure.endsWith(': the viewport is 411x914, expected 1920x1080'))).toBe(true);
     expect(evaluateAndroidRun(portrait(passingRun()), SOURCE, 36, true)).toEqual(onTv);
     expect(evaluateAndroidRun(portrait(passingRun()), SOURCE, 36, false)).toEqual([]);
     // A phone is still held to the counts.
     expect(evaluateAndroidRun(portrait(passingRun([39, 100, 6])), SOURCE, 36, false)).toEqual(['the done screen counts 39 live channels, the mock lists 40']);
+  });
+
+  it("holds a phone or tablet to a page as wide as its screen, not Android's TV page (step 103b0, PR #125's phone ran 1648 px wide)", () => {
+    const wide = (width: number): AndroidRun => ({ ...passingRun(), steps: passingRun().steps.map((step) => ({ ...step, state: step.state === null ? null : { ...step.state, viewport: [width, 3660] } })) });
+    expect(evaluateAndroidRun(wide(1648), SOURCE, 36, false)).toEqual(["the touch app's page is 1648 CSS px wide, a TV's layout: its viewport was not made the screen's (step 103b0)"]);
+    expect(evaluateAndroidRun(wide(TOUCH_PAGE_MAX + 1), SOURCE, 36, false)).toHaveLength(1);
+    // A large tablet's width passes; a TV is held to 1920 by its canvas checks instead.
+    expect(evaluateAndroidRun(wide(TOUCH_PAGE_MAX), SOURCE, 36, false)).toEqual([]);
+    expect(evaluateAndroidRun(wide(1648), SOURCE, 36, true).some((failure) => failure.includes('touch app'))).toBe(false);
   });
 
   it("checks the done screen's counts against the mock's playlist", () => {

@@ -4,8 +4,8 @@ import type { VNode } from 'preact';
 import { describe, expect, it } from 'vitest';
 import { devMetrics, devTouchAsked, devTouchScreen } from '../dev/dev-touch';
 import type { OnboardingFile } from '../onboarding/onboarding';
-import type { TouchRoot } from './touch';
-import { followScreen, touchOnboarding } from './touch';
+import type { Tag, TouchRoot, ViewportPage } from './touch';
+import { TOUCH_VIEWPORT, fitViewport, followScreen, touchOnboarding } from './touch';
 
 /** A page root that records its attributes and style. */
 function fakeRoot(): TouchRoot & { readonly attributes: Map<string, string>; readonly styles: Map<string, string> } {
@@ -87,6 +87,43 @@ describe("the touch app's page (step 103a1)", () => {
     expect(drawn.type).toBe(TvApp);
     expect(drawn.props.touch).toBe(true);
     expect(drawn.props.onFinish).toBe(props.onFinish);
+  });
+
+  /** A tag whose attributes the test reads. */
+  interface FakeTag extends Tag {
+    readonly attributes: Map<string, string>;
+  }
+  const tagOf = (attributes: Map<string, string>): FakeTag => ({ attributes, setAttribute: (name, value) => void attributes.set(name, value) });
+
+  /** A page with a viewport tag saying `content` (Android's), or none (null: the desktop loop's). */
+  function fakePage(content: string | null) {
+    const made: Array<Map<string, string>> = [];
+    const appended: Array<Map<string, string>> = [];
+    const android = content === null ? null : tagOf(new Map([['name', 'viewport'], ['content', content]]));
+    const page: ViewportPage<FakeTag> = {
+      querySelector: (selector) => (selector === 'meta[name="viewport"]' ? android : null),
+      createElement: (name) => {
+        const tag = tagOf(new Map([['tag', name]]));
+        made.push(tag.attributes);
+        return tag;
+      },
+      head: { appendChild: (tag) => appended.push(tag.attributes) },
+    };
+    return { page, android, made, appended };
+  }
+
+  it("makes the page as wide as the phone: Android's TV width replaced, a tag added where none is (step 103b0)", () => {
+    expect(TOUCH_VIEWPORT).toBe('width=device-width, initial-scale=1');
+    const android = fakePage('width=1920');
+    fitViewport(android.page);
+    expect(Object.fromEntries(android.android!.attributes)).toEqual({ name: 'viewport', content: TOUCH_VIEWPORT });
+    expect(android.made).toEqual([]);
+    expect(android.appended).toEqual([]);
+    const loop = fakePage(null);
+    fitViewport(loop.page);
+    expect(loop.made.map((attributes) => Object.fromEntries(attributes))).toEqual([{ tag: 'meta', name: 'viewport', content: TOUCH_VIEWPORT }]);
+    expect(loop.appended).toEqual(loop.made);
+    expect(loop.appended[0]).toBe(loop.made[0]);
   });
 });
 
