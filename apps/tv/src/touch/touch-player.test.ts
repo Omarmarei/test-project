@@ -1,5 +1,59 @@
 import { describe, expect, it } from 'vitest';
-import { boxRect, leavePlayer, touchPlayerShown } from './touch-player';
+import type { PlayerAction } from '../player/player-state';
+import { boxRect, leavePlayer, onAirShare, pressButton, touchPlayerButtons, touchPlayerShown } from './touch-player';
+
+describe("the portrait player's lines and buttons (RELAY step 103c2a)", () => {
+  const MIN = 60_000;
+
+  it("measures how much of the programme on air has gone by, held to 0–1", () => {
+    // 18:30 to 19:30 (minutes since the epoch), at 18:45: a quarter.
+    const programme = { start: 1110, end: 1170 };
+    expect(onAirShare(programme, 1125 * MIN)).toBe(0.25);
+    expect(onAirShare(programme, 1170 * MIN)).toBe(1);
+    // A clock before its start or after its end (the guide a minute out): held at the bar's ends.
+    expect(onAirShare(programme, 1100 * MIN)).toBe(0);
+    expect(onAirShare(programme, 1200 * MIN)).toBe(1);
+    // A programme with no length: an empty bar, not NaN or Infinity.
+    expect(onAirShare({ start: 1110, end: 1110 }, 1125 * MIN)).toBe(0);
+  });
+
+  const CHANNEL: readonly PlayerAction[] = ['previous', 'tracks', 'picture', 'favourite', 'edit'];
+
+  it("draws Audio and Subtitles always, then the bar's own Start over or Go live and the star where it has them", () => {
+    expect(touchPlayerButtons(CHANNEL)).toEqual([
+      { id: 'audio', action: null },
+      { id: 'subtitles', action: null },
+      { id: 'favourite', action: 3 },
+    ]);
+    expect(touchPlayerButtons([...CHANNEL, 'startOver'])).toEqual([
+      { id: 'audio', action: null },
+      { id: 'subtitles', action: null },
+      { id: 'startOver', action: 5 },
+      { id: 'favourite', action: 3 },
+    ]);
+    expect(touchPlayerButtons([...CHANNEL, 'goLive']).map((button) => button.id)).toEqual(['audio', 'subtitles', 'goLive', 'favourite']);
+    // A movie's bar (no star, no start over): the track menu's two only.
+    expect(touchPlayerButtons(['tracks', 'stats', 'picture', 'sleep']).map((button) => button.id)).toEqual(['audio', 'subtitles']);
+  });
+
+  it("opens the track menu at the button's section, and presses the bar's action as a tap on it", () => {
+    const opened: string[] = [];
+    const clicks: Array<[string, number]> = [];
+    const screen = { click: (zone: string, index: number) => (clicks.push([zone, index]), true) };
+    const player = { openMenu: (section: string) => void opened.push(section), screen: { value: screen } };
+    pressButton(player as never, { id: 'audio', action: null });
+    pressButton(player as never, { id: 'subtitles', action: null });
+    expect(opened).toEqual(['audio', 'text']);
+    pressButton(player as never, { id: 'startOver', action: 5 });
+    pressButton(player as never, { id: 'favourite', action: 3 });
+    expect(clicks).toEqual([
+      ['actions', 5],
+      ['actions', 3],
+    ]);
+    // The player closed under the tap: nothing to press.
+    expect(() => pressButton({ openMenu: () => undefined, screen: { value: null } } as never, { id: 'favourite', action: 3 })).not.toThrow();
+  });
+});
 
 describe('the portrait player (RELAY step 103c1)', () => {
   it('draws for touch over the player\'s own screen in a window taller than wide only', () => {

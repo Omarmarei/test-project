@@ -3,7 +3,12 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
-import { addM3uAndWatch, trackErrors } from './onboard';
+import { AR } from '../apps/tv/src/i18n/ar';
+import { EN } from '../apps/tv/src/i18n/en';
+import { ES } from '../apps/tv/src/i18n/es';
+import { FR } from '../apps/tv/src/i18n/fr';
+import { stripIsolates } from '../packages/core/src/bidi';
+import { addM3uAndWatch, addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { appIdle, restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
 import { misfits } from './text-fit';
@@ -318,6 +323,143 @@ for (const words of LOCALES) {
     await expect(page.locator('html')).not.toHaveAttribute('data-touch-player', 'on');
     await expect(tab).toBeVisible();
     await expect(page.getByTestId('touch-tabs')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
+
+const CATALOGS = { 'en-US': EN, 'ar-SA': AR, 'fr-CA': FR, 'es-US': ES } as const;
+
+/**
+ * The player's buttons whose words run past their own button (into the next one's room): they draw
+ * no box of their own, so `misfits` only sees the row. The words' own extent, a Range's.
+ */
+const wordsOutOfButtons = (page: Page): Promise<string[]> =>
+  page
+    .getByTestId('touch-player-buttons')
+    .locator('button')
+    .evaluateAll((els) =>
+      els
+        .filter((el) => {
+          const button = el.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(el.querySelector('span')!);
+          return [...range.getClientRects()].some((line) => line.left < button.left - 1 || line.right > button.right + 1);
+        })
+        .map((el) => el.textContent ?? ''),
+    );
+
+/** The view's text without the bidi isolates the app puts around numbers and names. */
+const textOf = async (page: Page, testId: string): Promise<string> => stripIsolates((await page.getByTestId(testId).textContent()) ?? '');
+
+// Step 103c2a: under the picture, the programme's times, its bar and what's next; then a row of buttons.
+for (const locale of ['en-US', 'ar-SA', 'fr-CA', 'es-US'] as const) {
+  test(`the player held upright, its lines and buttons, ${locale} (RELAY step 103c2a)`, async ({ page }) => {
+    test.setTimeout(150_000);
+    const errors = trackErrors(page);
+    const words = CATALOGS[locale];
+    const remote = new RemoteDriver(page);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    // Xtream: channel 101, the list's first, keeps a week of catch-up, so the programme on air can start over.
+    await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`));
+    await appIdle(page);
+    await page.setViewportSize({ width: 360, height: 800 });
+    await restartWith(page, { prayerOff: true }, `/?ui=touch&locale=${locale}`);
+    await expect.poll(() => focusId(page), { timeout: 20_000 }).toMatch(/^(live|player)\//);
+    if ((await focusId(page)).startsWith('player/')) {
+      await page.getByTestId('touch-player-back').tap();
+      await expect.poll(() => focusId(page)).toMatch(/^live\//);
+    }
+    await page.getByTestId('touch-live').locator('.tk-list__row').first().tap();
+    await expect.poll(() => focusId(page)).toMatch(/^player\//);
+    const view = page.getByTestId('touch-player');
+    await expect(view).toBeVisible();
+
+    // The channel's line ends in the live badge; the programme's times, its bar part filled, then what's next.
+    await expect(page.getByTestId('touch-player-badge')).toHaveText(words['badge.live']);
+    await expect(page.getByTestId('touch-player-times')).toBeVisible();
+    expect(await textOf(page, 'touch-player-times')).toMatch(/^\S.* – \S.*$/);
+    const share = await page.getByTestId('touch-player-bar').evaluate((bar) => (bar.firstElementChild as HTMLElement).getBoundingClientRect().width / bar.getBoundingClientRect().width);
+    expect(share).toBeGreaterThan(0);
+    expect(share).toBeLessThan(1);
+    expect(await textOf(page, 'touch-player-next')).toContain(`${words['guide.next']} · `);
+    // The bar's fill starts on the page's side: the left, the right in Arabic.
+    const bar = (await page.getByTestId('touch-player-bar').boundingBox())!;
+    const fill = (await page.getByTestId('touch-player-bar').locator('.z-progress__fill').boundingBox())!;
+    if (locale === 'ar-SA') expect(Math.round(fill.x + fill.width)).toBe(Math.round(bar.x + bar.width));
+    else expect(Math.round(fill.x)).toBe(Math.round(bar.x));
+
+    // The buttons: Audio, Subtitles, Start over, Favourite, side by side under the lines, each a 48 px target.
+    const buttons = page.getByTestId('touch-player-buttons').locator('button');
+    expect(await buttons.evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')))).toEqual([
+      'touch-player-audio',
+      'touch-player-subtitles',
+      'touch-player-startOver',
+      'touch-player-favourite',
+    ]);
+    expect(await buttons.allTextContents()).toEqual([words['tracks.audio'], words['tracks.subtitles'], words['player.startOver'], words['player.favourites']]);
+    const boxes = await buttons.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON() as DOMRect));
+    const next = (await page.getByTestId('touch-player-next').boundingBox())!;
+    for (const box of boxes) {
+      expect(box.height).toBeGreaterThanOrEqual(48);
+      expect(box.width).toBeGreaterThanOrEqual(48);
+      expect(Math.round(box.y)).toBe(Math.round(boxes[0]!.y));
+      // Right under the lines (the channels' list comes below them, step 103c2b).
+      expect(box.y).toBeGreaterThanOrEqual(next.y + next.height);
+      expect(box.y).toBeLessThan(next.y + next.height + 32);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(360);
+    }
+    // In reading order: from the left, from the right in Arabic.
+    const xs = boxes.map((box) => box.x);
+    expect(xs).toEqual([...xs].sort((a, b) => (locale === 'ar-SA' ? b - a : a - b)));
+
+    // Every word fits, on a phone and a tablet held upright.
+    expect(await misfits(page, '[data-testid=touch-player]'), 'the player at 360x800').toEqual([]);
+    expect(await wordsOutOfButtons(page), 'the buttons at 360x800').toEqual([]);
+    await page.screenshot({ path: path.join(SHOTS, `touch-player-lines-${locale}-360x800.png`), animations: 'disabled' });
+    await page.setViewportSize({ width: 800, height: 1280 });
+    await expect(view).toBeVisible();
+    expect(await misfits(page, '[data-testid=touch-player]'), 'the player at 800x1280').toEqual([]);
+    await page.screenshot({ path: path.join(SHOTS, `touch-player-lines-${locale}-800x1280.png`), animations: 'disabled' });
+    await page.setViewportSize({ width: 360, height: 800 });
+
+    if (locale === 'en-US' || locale === 'ar-SA') {
+      // Audio and Subtitles: the track menu at each section (the TV's, over the picture), Back to the view.
+      // (Desktop Chromium can't switch audio, so Audio's section has no rows and the menu opens on the subtitles, as the AUDIO key's does.)
+      for (const [id, section] of [
+        ['audio', '(audio|text)'],
+        ['subtitles', 'text'],
+      ] as const) {
+        await page.getByTestId(`touch-player-${id}`).tap();
+        await expect.poll(() => focusId(page)).toMatch(new RegExp(`^tracks/${section}/`));
+        await expect(view).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await expect.poll(() => focusId(page)).toMatch(/^player\//);
+        await expect(view).toBeVisible();
+      }
+      // Favourite: the favourites panel, as the bar's star opens it.
+      await page.getByTestId('touch-player-favourite').tap();
+      await expect.poll(() => focusId(page)).toBe('favourites/lists/0');
+      await page.keyboard.press('Escape');
+      await expect.poll(() => focusId(page)).toMatch(/^player\//);
+      await expect(page.getByTestId('touch-player-favourite')).toHaveAttribute('aria-pressed', 'false');
+      // Start over: the programme from its start, a catch-up ("Replay", no bar, no next), and "Go live" in its place.
+      const title = await textOf(page, 'touch-player-now');
+      await page.getByTestId('touch-player-startOver').tap();
+      await expect(page.getByTestId('touch-player-badge')).toHaveText(words['badge.catchUp']);
+      expect(await textOf(page, 'touch-player-now')).toBe(title);
+      await expect(page.getByTestId('touch-player-bar')).toHaveCount(0);
+      await expect(page.getByTestId('touch-player-next')).toHaveCount(0);
+      await expect(page.getByTestId('touch-player-startOver')).toHaveCount(0);
+      await expect(page.getByTestId('touch-player-goLive')).toHaveText(words['player.goLive']);
+      expect(await misfits(page, '[data-testid=touch-player]'), 'the player in a catch-up').toEqual([]);
+      expect(await wordsOutOfButtons(page), 'the buttons in a catch-up').toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `touch-player-catchup-${locale}.png`), animations: 'disabled' });
+      // Go live: the channel live again.
+      await page.getByTestId('touch-player-goLive').tap();
+      await expect(page.getByTestId('touch-player-badge')).toHaveText(words['badge.live']);
+      await expect(page.getByTestId('touch-player-startOver')).toBeVisible();
+    }
     expect(errors).toEqual([]);
   });
 }

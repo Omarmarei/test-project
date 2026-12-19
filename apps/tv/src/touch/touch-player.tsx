@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import type { EpgProgramme } from '@lablo/core';
 import type { Rect } from '@lablo/player';
 import type { AppI18n } from '../i18n';
 import type { Live } from '../live/live-state';
-import type { Player } from '../player/player-state';
+import type { Player, PlayerAction } from '../player/player-state';
 import { TOUCH_ICONS } from './touch-icons';
 
 /**
@@ -70,13 +71,68 @@ function usePictureBox(ref: { readonly current: HTMLElement | null }, player: Pi
   }, [player]);
 }
 
+/** A guide's times are whole minutes since the epoch. */
+const MINUTE_MS = 60_000;
+
+/** How much of `programme` has gone by at `clock` (ms), 0 to 1: the bar under the times. */
+export function onAirShare(programme: Pick<EpgProgramme, 'start' | 'end'>, clock: number): number {
+  if (programme.end <= programme.start) return 0;
+  const share = (clock - programme.start * MINUTE_MS) / ((programme.end - programme.start) * MINUTE_MS);
+  return share < 0 ? 0 : share > 1 ? 1 : share;
+}
+
+/** A programme's start and end in the locale's time, as the TV's info bar writes them. */
+function times(i18n: AppI18n, programme: Pick<EpgProgramme, 'start' | 'end'>): string {
+  return `${i18n.time(new Date(programme.start * MINUTE_MS))} – ${i18n.time(new Date(programme.end * MINUTE_MS))}`;
+}
+
+/** A button in the portrait player's row. */
+export interface TouchPlayerButton {
+  readonly id: 'audio' | 'subtitles' | 'startOver' | 'goLive' | 'favourite';
+  /** The TV bar's action it presses (its index in `player.actions`); none for the track menu's two. */
+  readonly action: number | null;
+}
+
+/**
+ * The row of buttons (look A: Audio, Subtitles, Start over, Favourite): the track menu at either
+ * section (the TV's one "Audio and subtitles" split in two, as the remote's AUDIO and SUBTITLES
+ * keys open it), then the info bar's own actions while it has them: "Start over" (the programme on
+ * air can start over) or "Go live" (a catch-up from live; never both), and the star (a channel).
+ */
+export function touchPlayerButtons(actions: readonly PlayerAction[]): readonly TouchPlayerButton[] {
+  const buttons: TouchPlayerButton[] = [
+    { id: 'audio', action: null },
+    { id: 'subtitles', action: null },
+  ];
+  for (const id of ['startOver', 'goLive', 'favourite'] as const) {
+    const action = actions.indexOf(id);
+    if (action !== -1) buttons.push({ id, action });
+  }
+  return buttons;
+}
+
+/** Each button's word: the TV's. */
+const BUTTON_WORDS = {
+  audio: 'tracks.audio',
+  subtitles: 'tracks.subtitles',
+  startOver: 'player.startOver',
+  goLive: 'player.goLive',
+  favourite: 'player.favourites',
+} as const;
+
+/** Presses `button`: the track menu at its section, or the info bar's action as a tap on it (the remote's OK). */
+export function pressButton(player: Pick<Player, 'openMenu' | 'screen'>, button: TouchPlayerButton): void {
+  if (button.action === null) player.openMenu(button.id === 'audio' ? 'audio' : 'text');
+  else player.screen.value?.click('actions', button.action);
+}
+
 export interface TouchPlayerProps {
-  readonly live: Pick<Live, 'guide' | 'version' | 'nav'>;
-  readonly player: Pick<Player, 'frame' | 'row' | 'target'>;
+  readonly live: Pick<Live, 'guide' | 'version' | 'nav' | 'clock' | 'lists'>;
+  readonly player: Pick<Player, 'frame' | 'row' | 'target' | 'archive' | 'actions' | 'screen' | 'openMenu'>;
   readonly i18n: AppI18n;
 }
 
-/** The portrait player's view: the picture's box with Back over it, then the channel and what's on. */
+/** The portrait player's view: the picture's box with Back over it, the channel and what's on, the buttons. */
 export function TouchPlayer({ live, player, i18n }: TouchPlayerProps) {
   useShownMark();
   const picture = useRef<HTMLDivElement>(null);
@@ -84,8 +140,14 @@ export function TouchPlayer({ live, player, i18n }: TouchPlayerProps) {
   const { t } = i18n;
   // Read so the view draws again when now/next arrive.
   const version = live.version.value;
+  const clock = live.clock.value;
   const row = player.row(player.target.value);
-  const now = row === null ? null : (live.guide(row.item.key)?.now ?? null);
+  const guide = row === null ? undefined : live.guide(row.item.key);
+  // A catch-up (Start over, or one from the guide) shows its own programme, with no bar and no next.
+  const archive = player.archive.value;
+  const now = archive ?? guide?.now ?? null;
+  const next = archive === null ? (guide?.next ?? null) : null;
+  const starred = row !== null && live.lists.value.some((list) => list.keys.indexOf(row.item.key) !== -1);
   return (
     <section class="tk-player" data-testid="touch-player" data-version={version}>
       <div class="tk-player__picture" ref={picture} data-testid="touch-picture">
@@ -100,16 +162,54 @@ export function TouchPlayer({ live, player, i18n }: TouchPlayerProps) {
             <span class="tk-player__name" dir="auto" translate={false}>
               {row.item.name}
             </span>
+            {/* The UI kit's badge (no main.js export for touch.js): live, or a catch-up's "Replay". */}
+            <span class={`z-badge z-badge--${archive === null ? 'live' : 'neutral'} tk-player__badge`} data-testid="touch-player-badge">
+              {t(archive === null ? 'badge.live' : 'badge.catchUp')}
+            </span>
           </p>
         )}
         {now !== null && (
           <h2 class="tk-player__now" data-testid="touch-player-now">
             {/* Its own direction inside a line on the page's side: a Latin title stays on the right in Arabic. */}
             <span dir="auto" translate={false}>
-              {now.title}
+              {now.title === '' ? t('guide.noInfo') : now.title}
             </span>
           </h2>
         )}
+        {now !== null && (
+          <p class="tk-player__times" data-testid="touch-player-times">
+            {times(i18n, now)}
+          </p>
+        )}
+        {archive === null && now !== null && (
+          // The UI kit's small bar: the fill is a block from the inline start, so it needs no direction.
+          <div class="z-progress z-progress--s tk-player__bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(onAirShare(now, clock) * 100)} data-testid="touch-player-bar">
+            <div class="z-progress__fill" style={{ width: `${onAirShare(now, clock) * 100}%` }} />
+          </div>
+        )}
+        {next !== null && (
+          <p class="tk-player__next" data-testid="touch-player-next">
+            {t('guide.next')} · {i18n.time(new Date(next.start * MINUTE_MS))}{' '}
+            <span dir="auto" translate={false}>
+              {next.title}
+            </span>
+          </p>
+        )}
+      </div>
+      <div class="tk-player__buttons" data-testid="touch-player-buttons">
+        {touchPlayerButtons(player.actions.value).map((button) => (
+          <button
+            key={button.id}
+            type="button"
+            class={`tk-player__button${button.id === 'favourite' && starred ? ' is-on' : ''}`}
+            aria-pressed={button.id === 'favourite' ? starred : undefined}
+            data-testid={`touch-player-${button.id}`}
+            onClick={() => pressButton(player, button)}
+          >
+            {TOUCH_ICONS[button.id]}
+            <span>{t(BUTTON_WORDS[button.id])}</span>
+          </button>
+        ))}
       </div>
     </section>
   );
