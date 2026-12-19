@@ -36,3 +36,8 @@ addEnglish(EN_ONBOARDING);
 addEnglish(EN_TIPS);
 addEnglish(EN_GALLERY);
 HELP.en = englishHelp;
+
+// The build's `__PLATFORM__` (a literal in every build, apps/tv/src/env.d.ts): the desktop loop's,
+// as `pnpm dev` runs the app. A test that needs a TV's stubs it (`vi.stubGlobal`, licence-file.test.ts),
+// and `vi.unstubAllGlobals()` brings this back. Setup's file row folds on it (step 103a2b).
+(globalThis as Record<string, unknown>)['__PLATFORM__'] = 'browser';

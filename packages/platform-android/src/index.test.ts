@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AndroidDocument, AndroidEnv, ShellBridge } from './index';
-import { BACK_KEY, PLAIN_SCREEN, SHELL_EVENT_HANDLER, androidDeviceInfo, androidTouch, parseScreenMetrics, androidKeyToIntent, androidTextKey, createAndroidPlatform, parseAndroidFacts, readShell } from './index';
+import { BACK_KEY, PLAIN_SCREEN, SHELL_EVENT_HANDLER, androidDeviceInfo, androidTouch, parseScreenMetrics, androidKeyToIntent, androidTextKey, createAndroidPlatform, parseAndroidFacts, parsePickedFile, readShell } from './index';
 
 /** A key as WebView 66 gives it on the API 28 TV emulator (spike S10): keyCode 0 for most media keys. */
 const key = (k: string, keyCode = 0): { key: string; keyCode: number } => ({ key: k, keyCode });
@@ -248,6 +248,46 @@ describe('createAndroidPlatform', () => {
     expect(createAndroidPlatform(envWith(null).env).touch).toBeUndefined();
     // An older shell without the method: the plain screen.
     expect(createAndroidPlatform(envWith({ television: () => false }).env).touch?.metrics()).toEqual(PLAIN_SCREEN);
+  });
+
+  it("opens the shell's file picker and answers with its `file` event, one picker at a time (step 103a2b)", async () => {
+    let opens = 0;
+    let refuse = false;
+    const { env, host } = envWith({ television: () => false, pickFile: () => (opens++, !refuse) });
+    const touch = createAndroidPlatform(env).touch!;
+    const first = touch.pickFile!();
+    // A second tap while the picker is open: nothing, and no second picker.
+    expect(await touch.pickFile!()).toBeNull();
+    expect(opens).toBe(1);
+    emit(host, 'file', '{"name":"My list.m3u","size":2048,"url":"https://appassets.androidplatform.net/file/?id=a1"}');
+    expect(await first).toEqual({ name: 'My list.m3u', size: 2048, url: 'https://appassets.androidplatform.net/file/?id=a1' });
+    // Backed out.
+    const second = touch.pickFile!();
+    emit(host, 'file', '{}');
+    expect(await second).toBeNull();
+    // A shell that couldn't open one: none at once, and the next tap opens again.
+    refuse = true;
+    expect(await touch.pickFile!()).toBeNull();
+    refuse = false;
+    const fourth = touch.pickFile!();
+    expect(opens).toBe(4);
+    emit(host, 'file', '{"name":"b.m3u","url":"blob:b"}');
+    expect(await fourth).toEqual({ name: 'b.m3u', size: 0, url: 'blob:b' });
+    // A `file` event nobody asked for changes nothing.
+    emit(host, 'file', '{"name":"c.m3u","url":"blob:c"}');
+    // An older shell without the method, a TV: no picker.
+    expect(createAndroidPlatform(envWith({ television: () => false }).env).touch?.pickFile).toBeUndefined();
+    expect(createAndroidPlatform(envWith({ television: () => true, pickFile: () => true }).env).touch).toBeUndefined();
+  });
+
+  it('reads a picked file only with a name and an address, its size 0 unless a whole positive number', () => {
+    expect(parsePickedFile('{"name":"a.m3u","size":10,"url":"blob:a"}')).toEqual({ name: 'a.m3u', size: 10, url: 'blob:a' });
+    expect(parsePickedFile('{"name":"a.m3u","size":1.5,"url":"blob:a"}')?.size).toBe(0);
+    expect(parsePickedFile('{"name":"a.m3u","size":-4,"url":"blob:a"}')?.size).toBe(0);
+    expect(parsePickedFile('{"name":"a.m3u","size":"10","url":"blob:a"}')?.size).toBe(0);
+    for (const bad of ['{"name":"","url":"blob:a"}', '{"name":"a.m3u","url":""}', '{"url":"blob:a"}', '{"name":"a.m3u"}', '[]', 'null', 'not json', '', null, undefined]) {
+      expect(parsePickedFile(bad), String(bad)).toBeNull();
+    }
   });
 
   it('tells a phone from a tablet by the short side of the whole screen, either way up (step 103a2a)', () => {

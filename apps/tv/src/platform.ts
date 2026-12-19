@@ -3,7 +3,7 @@ import type { Platform, PlatformOptions } from '@lablo/platform-api';
 import { BROWSER_KEY_HELP, createBrowserPlatform } from '@lablo/platform-browser';
 import { createTizenPlatform } from '@lablo/platform-tizen';
 import { createPaymentwallStore, createWebosPlatform, paymentwallPage } from '@lablo/platform-webos';
-import { devTouchAsked, devTouchScreen } from './dev/dev-touch';
+import { devPickFile, devTouchAsked, devTouchScreen } from './dev/dev-touch';
 
 /**
  * The platform for this build. `__PLATFORM__` is a literal after replacement, so the
@@ -18,8 +18,9 @@ export function createPlatform(options: PlatformOptions = {}): Platform {
   if (__PLATFORM__ === 'webos') return createWebosPlatform({ paymentwallKey: __PAYMENTWALL_KEY__ });
   if (__PLATFORM__ === 'android') return createAndroidPlatform();
   const plain = createBrowserPlatform();
-  // The desktop loop's touch app fakes a phone's screen (`?ui=touch&fontScale=…&insets=…`, step 103a1).
-  const browser: Platform = devTouchAsked(location.search) ? { ...plain, touch: devTouchScreen(location.search, window as unknown as Record<string, unknown>, window.screen) } : plain;
+  // The desktop loop's touch app fakes a phone's screen (`?ui=touch&fontScale=…&insets=…`, step 103a1)
+  // and its file picker (the browser's, step 103a2b).
+  const browser: Platform = devTouchAsked(location.search) ? { ...plain, touch: devTouchScreen(location.search, window as unknown as Record<string, unknown>, window.screen, devPickFile(window)) } : plain;
   const key = __PAYMENTWALL_KEY__;
   // (A regex, not URLSearchParams: its constructor would bring polyfills into every TV build's main.js.)
   if (key === null || !/[?&]store=paymentwall(?:&|$)/.test(location.search)) return browser;

@@ -10,9 +10,10 @@
  * - A load is cancelled before its pair worker ends (the pairing screen's `close`): a read waiting
  *   on a worker that is gone gets no answer until then.
  */
-import type { ByteResponse } from './bytes';
-import { NetworkError } from './bytes';
+import type { ByteResponse, ByteTransport } from './bytes';
+import { NetworkError, fetchTransport } from './bytes';
 import type { FileFrameHandlers } from './file-frames';
+import { serveFileFrames } from './file-frames';
 import { IngestError } from './ingest-errors';
 import type { RpcPort } from './rpc';
 import { CancelError, RpcClient } from './rpc';
@@ -25,6 +26,25 @@ export interface FileFeed {
 }
 
 const ignore = (): void => undefined;
+
+/**
+ * A file the device itself holds as a feed (step 103a2b: the phone's file picker): `url` fetched on
+ * the page's own origin (the shell serves the picked file there; the desktop loop a `blob:`), its
+ * body served on a new channel as the pair worker serves a phone's frames. `size` 0 (the system
+ * didn't say) takes the answer's `content-length`. Rejects with `IngestError('file')` when the
+ * answer isn't 200 (the file is gone), `NetworkError` when the fetch fails.
+ */
+export async function fetchedFileFeed(url: string, size: number, transport: ByteTransport = fetchTransport()): Promise<FileFeed> {
+  const response = await transport.get(url);
+  if (response.status !== 200) {
+    response.cancel();
+    throw new IngestError('file');
+  }
+  const length = Number(response.header('content-length'));
+  const channel = new MessageChannel();
+  serveFileFrames(channel.port1, response, () => channel.port1.close());
+  return { port: channel.port2, size: size > 0 ? size : isFinite(length) && length > 0 ? length : 0 };
+}
 
 /** The file as a download: status 200, `content-length` its plain length, the frames as chunks. */
 export function feedResponse(feed: FileFeed): ByteResponse {

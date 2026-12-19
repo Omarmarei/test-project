@@ -77,6 +77,21 @@ class ShellRulesTest {
     }
 
     @Test
+    fun servesThePickedFileOnThePagesOwnOrigin() {
+        // bridge-wire.test.ts reads these two answers with the adapter's `parsePickedFile`.
+        assertEquals(
+            "{\"name\":\"My \\\"list\\\".m3u\",\"size\":2048,\"url\":\"https://appassets.androidplatform.net/file/?id=a1b2\"}",
+            ShellRules.pickedJson("a1b2", "My \"list\".m3u", 2048),
+        )
+        assertEquals("{\"name\":\"playlist.m3u\",\"size\":0,\"url\":\"https://appassets.androidplatform.net/file/?id=c3\"}", ShellRules.pickedJson("c3", " ", -1))
+        assertEquals("{}", ShellRules.pickedJson(null, "x.m3u", 10))
+        assertTrue(ShellRules.isPickedFile("/file/", "a1b2", "a1b2"))
+        assertFalse(ShellRules.isPickedFile("/file/", "old", "a1b2"))
+        assertFalse(ShellRules.isPickedFile("/file/", null, null))
+        assertFalse(ShellRules.isPickedFile("/files/", "a1b2", "a1b2"))
+    }
+
+    @Test
     fun writesTheFactsThePageReads() {
         assertEquals(
             "{\"model\":\"Android TV\",\"manufacturer\":\"Google\",\"release\":\"9\",\"sdk\":28,\"build\":\"PSR1.180720.075\",\"tv\":true,\"webView\":\"com.google.android.webview 66.0.3359.158\"}",

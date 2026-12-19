@@ -1,4 +1,4 @@
-import type { ScreenMetrics, TouchScreen } from '@lablo/platform-api';
+import type { PickedFile, ScreenMetrics, TouchScreen } from '@lablo/platform-api';
 import { phoneScreen } from '@lablo/platform-api';
 
 /**
@@ -30,7 +30,12 @@ export function devTouchAsked(search: string): boolean {
  * The fake shell's screen, its changes from `window.labloMetrics`. A phone or a tablet as Android's
  * shell tells them (step 103a2a): by the short side of `screen` (the window's at its start).
  */
-export function devTouchScreen(search: string, host: Record<string, unknown>, screen: { readonly width: number; readonly height: number }): TouchScreen {
+export function devTouchScreen(
+  search: string,
+  host: Record<string, unknown>,
+  screen: { readonly width: number; readonly height: number },
+  pick?: () => Promise<PickedFile | null>,
+): TouchScreen {
   let now = devMetrics(search);
   const listeners = new Set<(metrics: ScreenMetrics) => void>();
   host.labloMetrics = (query: string): void => {
@@ -44,5 +49,30 @@ export function devTouchScreen(search: string, host: Record<string, unknown>, sc
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    ...(pick === undefined ? {} : { pickFile: pick }),
   };
+}
+
+/**
+ * The fake shell's file picker (step 103a2b): the browser's own, a file `<input>`; the picked file
+ * at a `blob:` address, as the shell serves one on the page's origin. Playwright answers it with its
+ * `filechooser` event. Backing out gives null where the browser says so (`cancel`).
+ *
+ * `host` is the window: `host.URL`, never the global `URL`, which would make Babel add core-js's
+ * URL and URLSearchParams polyfills to this module, and so to every TV build's main.js (platform.ts
+ * imports it there; 1.5 KB, Samsung's over its budget).
+ */
+export function devPickFile(host: { readonly document: Document; readonly URL: { createObjectURL(file: Blob): string } }): () => Promise<PickedFile | null> {
+  return () =>
+    new Promise((resolve) => {
+      const input = host.document.createElement('input');
+      input.type = 'file';
+      input.accept = '.m3u,.m3u8,.txt';
+      input.addEventListener('change', () => {
+        const file = input.files?.[0];
+        resolve(file === undefined ? null : { name: file.name, size: file.size, url: host.URL.createObjectURL(file) });
+      });
+      input.addEventListener('cancel', () => resolve(null));
+      input.click();
+    });
 }

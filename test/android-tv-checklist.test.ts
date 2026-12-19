@@ -67,7 +67,15 @@ describe("Google's TV checklist in the Android shell's files (step 101i)", () =>
     const opens = /\bstartActivit(?:y|ies)\w*\(|ACTION_VIEW|CustomTabs|\bonCreateWindow\b|setSupportMultipleWindows\(\s*true/;
     const sources = kotlinSources();
     expect(sources.length).toBeGreaterThan(0);
-    expect(sources.filter((file) => opens.test(readFileSync(file, 'utf8')))).toEqual([]);
+    // The one exception (step 103a2b): a phone's or tablet's file picker, the system's own document
+    // screen, which a TV never opens (`pickFile` refuses on a television).
+    const picker = 'startActivityForResult(open, PICK_FILE)';
+    const read = (file: string): string => readFileSync(file, 'utf8').replace(picker, '');
+    expect(sources.filter((file) => opens.test(read(file)))).toEqual([]);
+    const activity = readFileSync(sources.find((file) => file.endsWith('MainActivity.kt'))!, 'utf8');
+    expect(activity.split(picker).length - 1).toBe(1);
+    expect(activity).toContain('val open = Intent(Intent.ACTION_OPEN_DOCUMENT)');
+    expect(activity).toContain('if (television || picking) return false');
   });
 
   it('Android lint runs with no baseline: every warning, the TV ones included, fails the build', () => {

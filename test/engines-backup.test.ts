@@ -84,7 +84,8 @@ describe("the code walk's copies of the app (step 32d3d)", () => {
     // The rows: "Use your phone" (first since step 96f1), the two forms, then "Use a backup code".
     const state = read('apps/tv/src/onboarding/onboarding-state.ts');
     expect(state).toContain("export const SOURCE_TYPES: readonly SourceType[] = ['xtream', 'm3u'];");
-    expect(state).toContain(["  const rows: SourceRow[] = pairing ? ['phone'] : [];", '  rows.push(...SOURCE_TYPES);', "  if (restore) rows.push('restore');"].join('\n'));
+    // (A file on the phone's row, step 103a2b, only where a touch screen has a picker: never on a TV.)
+    expect(state).toContain(["  const rows: SourceRow[] = pairing ? ['phone'] : [];", '  rows.push(...SOURCE_TYPES);', "  if (file) rows.push('file');", "  if (restore) rows.push('restore');"].join('\n'));
     expect(CODE_ROW).toBe(3);
   });
 

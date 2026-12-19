@@ -10,9 +10,11 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
@@ -35,6 +37,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.webkit.WebViewAssetLoader
 import java.io.ByteArrayInputStream
+import java.util.UUID
 
 /**
  * The shell (RELAY step 100c, PLAN-3 §3, ADR-020): a full-screen WebView over the player's surface.
@@ -101,6 +104,12 @@ class MainActivity : Activity() {
      * `fontScale` changes), so the page asks again.
      */
     @Volatile private var metrics = ""
+
+    /** The file picker is open (step 103a2b): a second `pickFile()` gets false. */
+    @Volatile private var picking = false
+
+    /** The last file picked (step 103a2b): its random id and its document; the page's fetch reads it once or more. */
+    @Volatile private var picked: Pair<String, Uri>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -185,6 +194,7 @@ class MainActivity : Activity() {
                 // A debug build's only: a provider's address carries its login (step 101d).
                 if (debuggable) Log.i(NET_TAG, "intercept ${request.method} $url main=${request.isForMainFrame}")
                 if (url.host == HOST && url.path == "/net/") return netRoute(request)
+                if (url.host == HOST && url.path == ShellRules.FILE_PATH) return pickedFile(url.getQueryParameter("id"))
                 return assets.shouldInterceptRequest(url)
             }
 
@@ -305,6 +315,49 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    /**
+     * The file picker's answer (step 103a2b): the document's name and size, kept under a new random
+     * id for the page's fetch ([pickedFile]); only the last pick is served, for this run of the app.
+     */
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK_FILE) return
+        picking = false
+        val uri = if (resultCode == RESULT_OK) data?.data else null
+        if (uri == null) {
+            sendEvent("file", ShellRules.pickedJson(null, null, 0))
+            return
+        }
+        var name: String? = null
+        var size = 0L
+        try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { row ->
+                if (row.moveToFirst()) {
+                    if (!row.isNull(0)) name = row.getString(0)
+                    if (!row.isNull(1)) size = row.getLong(1)
+                }
+            }
+        } catch (e: RuntimeException) {
+            // A provider that won't say: the page shows "playlist.m3u" and no total.
+        }
+        val id = UUID.randomUUID().toString()
+        picked = id to uri
+        sendEvent("file", ShellRules.pickedJson(id, name, size))
+    }
+
+    /** The picked file for the page's fetch, streamed from its provider; 404 for an old or unknown id. */
+    private fun pickedFile(id: String?): WebResourceResponse {
+        val (current, uri) = picked ?: (null to null)
+        if (!ShellRules.isPickedFile(ShellRules.FILE_PATH, id, current) || uri == null) return text(404, "Not Found", "no-file")
+        return try {
+            val body = contentResolver.openInputStream(uri) ?: return text(404, "Not Found", "no-file")
+            WebResourceResponse("application/octet-stream", null, 200, "OK", mapOf("Cache-Control" to "no-store"), body)
+        } catch (e: Exception) {
+            // Moved, deleted, or its permission gone (a restarted app).
+            text(404, "Not Found", "no-file")
+        }
+    }
+
     // One activity (launchMode singleTask): the launcher opening the app again comes here.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -390,6 +443,27 @@ class MainActivity : Activity() {
         /** Leaves the app, as Back on the page's first screen does (Google's TV checklist: Back to the home screen). */
         @JavascriptInterface
         fun exit() = runOnUiThread { finish() }
+
+        /**
+         * Opens the system's file picker (step 103a2b); false while one is open or when the device has
+         * none. The pick comes up as a `file` event ([onActivityResult]).
+         */
+        @JavascriptInterface
+        fun pickFile(): Boolean {
+            if (television || picking) return false
+            val open = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            picking = true
+            runOnUiThread {
+                try {
+                    startActivityForResult(open, PICK_FILE)
+                } catch (e: RuntimeException) {
+                    // No picker on this device (ActivityNotFoundException): the page gets none.
+                    picking = false
+                    sendEvent("file", ShellRules.pickedJson(null, null, 0))
+                }
+            }
+            return true
+        }
 
         // The player (step 101e; `ExoEngine` in platform-android): each command runs on the main thread,
         // where Media3 lives, under the player's guard. Its events and a stop's answer come up as `player` events.
@@ -497,6 +571,8 @@ class MainActivity : Activity() {
         const val NET_TAG = "LabloNet"
         const val CONSOLE_TAG = "LabloConsole"
         const val KEY_TAG = "LabloKeys"
+        /** The file picker's request code (step 103a2b). */
+        const val PICK_FILE = 103
 
         /** The views under `root` that keep the screen on themselves (`View.keepScreenOn`), by class. */
         fun screenKeepers(root: View): List<String> {

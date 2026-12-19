@@ -311,6 +311,8 @@ function ChoicesScreen({ ob, i18n }: ScreenProps) {
 function rowLabel(t: Translate, row: SourceRow): string {
   if (row === 'xtream') return t('onboarding.xtream', { name: NAMES.name });
   if (row === 'm3u') return t('onboarding.m3u', { format: NAMES.format });
+  // "A file on this phone" (step 103a2b): the system's file picker.
+  if (row === 'file') return t('onboarding.file', { format: NAMES.format });
   // "Use your phone" (step 31c2a): the pairing screen. "Use a backup code" (step 32d3c): its restore.
   return row === 'phone' ? t('onboarding.phone') : t('onboarding.restore');
 }
@@ -318,6 +320,7 @@ function rowLabel(t: Translate, row: SourceRow): string {
 function rowHint(t: Translate, row: SourceRow): string {
   if (row === 'xtream') return t('onboarding.xtreamHint');
   if (row === 'm3u') return t('onboarding.m3uHint');
+  if (row === 'file') return t('onboarding.fileHint');
   return row === 'phone' ? t('onboarding.phoneHint') : t('onboarding.restoreHint');
 }
 
@@ -345,7 +348,7 @@ function TypeRow({ label, hint, badge, state, onHover, onPress, testId }: Focusa
 
 function SourceScreen({ ob, i18n }: ScreenProps) {
   const zone = useZone(ob.binding, ob.binding.nav.top, 'types');
-  return <SourceView i18n={i18n} rows={sourceRows(ob.pairing !== null, ob.restoreCode !== null)} item={zone.item} />;
+  return <SourceView i18n={i18n} rows={sourceRows(ob.pairing !== null, ob.restoreCode !== null, ob.pickFile)} item={zone.item} />;
 }
 
 /** The source screen as drawn (step 96f1): its rows in `rows`' order, each with its hint. */

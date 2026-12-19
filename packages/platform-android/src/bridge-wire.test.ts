@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { ExoEventName, ShellBridge, ShellEventName } from './index';
-import { BACK_KEY, SHELL_EVENT_HANDLER, exoError, parseExoEvent, parseExoStats, parseExoTracks } from './index';
+import { BACK_KEY, SHELL_EVENT_HANDLER, exoError, parseExoEvent, parseExoStats, parseExoTracks, parsePickedFile } from './index';
 
 /**
  * The wire between this adapter and the shell (step 101c): the adapter's side and the Kotlin's are
@@ -31,6 +31,7 @@ const METHODS: Record<keyof Required<ShellBridge>, readonly string[]> = {
   volume: ['change'],
   muted: [],
   exit: [],
+  pickFile: [],
   playerLoad: ['token', 'url', 'container', 'live', 'startMs', 'audioOnly', 'playMs', 'resumeMs'],
   playerStop: ['seq'],
   playerPlay: [],
@@ -48,7 +49,7 @@ const METHODS: Record<keyof Required<ShellBridge>, readonly string[]> = {
 };
 
 /** Every event the adapter handles. */
-const EVENTS: Record<ShellEventName, true> = { keydown: true, keyup: true, relaunch: true, keyboard: true, player: true, metrics: true };
+const EVENTS: Record<ShellEventName, true> = { keydown: true, keyup: true, relaunch: true, keyboard: true, player: true, metrics: true, file: true };
 
 /** The player's event names, by their Kotlin constant (`PlayerRules.kt`), as `ExoEngine` reads them. */
 const PLAYER_EVENTS: Record<string, ExoEventName> = {
@@ -110,6 +111,19 @@ describe("the shell's bridge, as the Kotlin has it", () => {
       if (raw.texts !== undefined) expect(event!.texts, value).toEqual(raw.texts);
     }
     for (const value of lists) expect(parseExoTracks(value), value).toEqual(JSON.parse(value));
+  });
+
+  it("writes a picked file as the adapter reads it, and a back-out as none (step 103a2b)", () => {
+    const shellTest = readFileSync(fileURLToPath(new URL('../../../platforms/android/app/src/test/kotlin/net/lablo/player/ShellRulesTest.kt', import.meta.url)), 'utf8');
+    const pinned = [...shellTest.matchAll(/"(\{\\"name(?:[^"\\]|\\.)*)"/g)].map((match) => JSON.parse(`"${match[1]!}"`) as string);
+    expect(pinned.length).toBe(2);
+    expect(parsePickedFile(pinned[0])).toEqual({ name: 'My "list".m3u', size: 2048, url: 'https://appassets.androidplatform.net/file/?id=a1b2' });
+    expect(parsePickedFile(pinned[1])).toEqual({ name: 'playlist.m3u', size: 0, url: 'https://appassets.androidplatform.net/file/?id=c3' });
+    expect(shellTest).toContain('assertEquals("{}", ShellRules.pickedJson(null');
+    expect(parsePickedFile('{}')).toBeNull();
+    // The address is served on the page's own host, where the page's fetch reaches it.
+    expect(constant('FILE_PATH')).toBe('/file/');
+    expect(constant('HOST')).toBe('appassets.androidplatform.net');
   });
 
   it("sends its events to the adapter's handler, with the adapter's name for Back", () => {

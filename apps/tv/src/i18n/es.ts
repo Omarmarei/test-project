@@ -180,6 +180,8 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'onboarding.xtreamHint': 'Una dirección de servidor, un nombre de usuario y una contraseña',
   'onboarding.m3u': 'Enlace de lista {format}',
   'onboarding.m3uHint': 'Un enlace a un archivo de lista',
+  'onboarding.file': 'Archivo {format} en este dispositivo',
+  'onboarding.fileHint': 'Un archivo de lista que le envió su proveedor, guardado en este dispositivo',
   'onboarding.typeHint': 'Presione OK en un campo para escribir, y OK otra vez cuando termine.',
   'onboarding.add': 'Agregar fuente',
   'onboarding.phone': 'Usar su teléfono',

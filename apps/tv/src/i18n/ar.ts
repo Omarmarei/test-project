@@ -213,6 +213,8 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'onboarding.xtreamHint': 'عنوان خادم واسم مستخدم وكلمة مرور',
   'onboarding.m3u': 'رابط قائمة تشغيل {format}',
   'onboarding.m3uHint': 'رابط إلى ملف قائمة تشغيل',
+  'onboarding.file': 'ملف {format} على هذا الجهاز',
+  'onboarding.fileHint': 'ملف قائمة تشغيل أرسله مزوّدك، محفوظ على هذا الجهاز',
   'onboarding.typeHint': 'اضغط «موافق» على أي حقل للكتابة، ثم «موافق» مرة أخرى عند الانتهاء.',
   'onboarding.add': 'إضافة المصدر',
   'onboarding.phone': 'استخدم هاتفك',
