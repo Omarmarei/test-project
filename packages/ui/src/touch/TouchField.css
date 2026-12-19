@@ -1,0 +1,49 @@
+/*
+ * The touch form field (RELAY step 102e2): the label above a box of 48 px or more. Physical
+ * properties; postcss-rtlcss mirrors them.
+ */
+.tk-field {
+  margin: 0 0 var(--space-4);
+}
+
+.tk-field__label {
+  display: block;
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.tk-field__input {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-m);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  -webkit-user-select: text;
+}
+
+.tk-field__input:focus {
+  border-color: var(--color-accent);
+  outline: 0;
+}
+
+.tk-field.is-invalid .tk-field__input {
+  border-color: var(--color-danger);
+}
+
+.tk-field__line {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.tk-field.is-invalid .tk-field__line {
+  color: var(--color-danger);
+}

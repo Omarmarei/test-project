@@ -1,0 +1,72 @@
+/*
+ * The sheet (RELAY step 102e2): a panel up from the bottom over a scrim. Physical properties;
+ * postcss-rtlcss mirrors them. No flex gap (the Chromium 68 CSS gate).
+ */
+.tk-sheet {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+}
+
+.tk-sheet__scrim {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--color-scrim);
+}
+
+.tk-sheet__panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 85%;
+  border-radius: var(--radius-l) var(--radius-l) 0 0;
+  background: var(--color-surface);
+}
+
+/*
+ * The safe areas (step 102e3): the panel's ground runs to the screen's bottom edge and its content
+ * stays above the gesture bar and clear of a cut-out at the sides. The insets are physical sides,
+ * so they are not mirrored.
+ */
+/* rtl:ignore */
+.tk-sheet__panel {
+  padding-bottom: var(--tk-safe-bottom, 0px);
+  padding-left: var(--tk-safe-left, 0px);
+  padding-right: var(--tk-safe-right, 0px);
+}
+
+.tk-sheet__head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-height: 56px;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+}
+
+.tk-sheet__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 1.125rem;
+  line-height: 1.5rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tk-sheet__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 var(--space-4) var(--space-4);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}

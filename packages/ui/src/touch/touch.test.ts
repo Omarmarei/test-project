@@ -4,6 +4,100 @@ import { all, byClass, expand, one } from '../components/vnode.test-helpers';
 import { TOUCH_TARGET, TouchButton } from './TouchButton';
 import { TOUCH_OVERSCAN, rowAt, touchWindow } from './TouchList';
 import { SIDE_RAIL_FROM, TouchTabs, tabsPlacement } from './TouchTabs';
+import { TouchField, fieldId } from './TouchField';
+import { LONG_PRESS_MS, LONG_PRESS_SLOP, createLongPress } from './long-press';
+import { FONT_SCALE_MAX, FONT_SCALE_MIN, NO_INSETS, TOUCH_ROOT_PX, applyTouchMetrics, fitRows, remPx, touchRoot, touchRootPx, touchRootStyle } from './metrics';
+
+describe('long presses on a touch list (step 102e2)', () => {
+  it('fire after the finger stays down, and swallow the click its lift sends', () => {
+    vi.useFakeTimers();
+    try {
+      expect(LONG_PRESS_MS).toBe(500);
+      const fire = vi.fn();
+      const press = createLongPress(fire);
+      press.down(3, 100, 200);
+      vi.advanceTimersByTime(LONG_PRESS_MS - 1);
+      expect(fire).not.toHaveBeenCalled();
+      // A wobble within the slop is still a press.
+      press.move(100 + LONG_PRESS_SLOP, 200 - LONG_PRESS_SLOP);
+      vi.advanceTimersByTime(1);
+      expect(fire).toHaveBeenCalledWith(3);
+      // Android's own long press then sends a context menu: not a second press.
+      press.contextMenu(3);
+      expect(fire).toHaveBeenCalledTimes(1);
+      expect(press.swallowClick()).toBe(true);
+      // Only that one click.
+      expect(press.swallowClick()).toBe(false);
+      // A plain tap: no press, its click selects.
+      press.down(4, 0, 0);
+      press.cancel();
+      vi.advanceTimersByTime(LONG_PRESS_MS * 2);
+      expect(fire).toHaveBeenCalledTimes(1);
+      expect(press.swallowClick()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('are no press once the finger moves past the slop (a scroll), and a context menu alone is one', () => {
+    vi.useFakeTimers();
+    try {
+      const fire = vi.fn();
+      const press = createLongPress(fire);
+      press.down(1, 50, 50);
+      press.move(50, 50 + LONG_PRESS_SLOP + 1);
+      vi.advanceTimersByTime(LONG_PRESS_MS);
+      expect(fire).not.toHaveBeenCalled();
+      press.down(2, 50, 50);
+      press.move(50 - LONG_PRESS_SLOP - 1, 50);
+      vi.advanceTimersByTime(LONG_PRESS_MS);
+      expect(fire).not.toHaveBeenCalled();
+      // A mouse's other button (or a WebView that sends only the context menu).
+      press.contextMenu(7);
+      expect(fire).toHaveBeenCalledWith(7);
+      // Its timer, had one run, is stopped: one press.
+      press.down(8, 0, 0);
+      press.contextMenu(8);
+      vi.advanceTimersByTime(LONG_PRESS_MS);
+      expect(fire).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('the touch form field (step 102e2)', () => {
+  it('is an input named by its label, with its hint read with it', () => {
+    const id = fieldId();
+    expect(fieldId()).not.toBe(id);
+    const input = vi.fn();
+    const el = expand(TouchField({ id, label: 'Name', value: 'A', onInput: input, hint: 'Optional', enterKey: 'done' }));
+    expect(one(el, 'tk-field__label').props.for).toBe(id);
+    const box = all(el).find((e) => e.tag === 'input')!;
+    expect(box.props.id).toBe(id);
+    expect(box.props.type).toBe('text');
+    expect(box.props.dir).toBe('auto');
+    expect(box.props.enterKeyHint).toBe('done');
+    expect(box.props['aria-describedby']).toBe(`${id}-line`);
+    expect(box.props['aria-invalid']).toBeUndefined();
+    expect(one(el, 'tk-field__line').props.id).toBe(`${id}-line`);
+    (box.props.onInput as (e: unknown) => void)({ currentTarget: { value: 'AB' } });
+    expect(input).toHaveBeenCalledWith('AB');
+  });
+
+  it('runs addresses and passwords left to right, uncorrected, and marks an error', () => {
+    const url = all(expand(TouchField({ id: 'u', label: 'Server', value: '', onInput: () => undefined, kind: 'url' }))).find((e) => e.tag === 'input')!;
+    expect([url.props.type, url.props.dir, url.props.inputMode, url.props.autoCapitalize, url.props.spellcheck]).toEqual(['url', 'ltr', 'url', 'off', false]);
+    const field = expand(TouchField({ id: 'p', label: 'Password', value: '', onInput: () => undefined, kind: 'password', hint: 'h', error: 'Wrong' }));
+    const pass = all(field).find((e) => e.tag === 'input')!;
+    expect([pass.props.type, pass.props.dir, pass.props['aria-invalid']]).toEqual(['password', 'ltr', 'true']);
+    expect(field.props.class).toBe('tk-field is-invalid');
+    expect(one(field, 'tk-field__line').children).toEqual(['Wrong']);
+    expect(one(field, 'tk-field__line').props.role).toBe('alert');
+    const number = all(expand(TouchField({ id: 'n', label: 'Port', value: '', onInput: () => undefined, kind: 'number' }))).find((e) => e.tag === 'input')!;
+    expect([number.props.type, number.props.inputMode]).toEqual(['text', 'numeric']);
+  });
+});
 
 describe('the touch list window (step 102e1)', () => {
   it('draws the zone window and the overscan on each side, inside the list', () => {
@@ -86,5 +180,59 @@ describe('the touch tabs (step 102e1, look A)', () => {
     expect(pick).toHaveBeenCalledWith('home');
     const bottom = expand(TouchTabs({ tabs, current: 'home', onPick: pick, placement: 'bottom' }));
     expect(one(bottom, 'tk-tabs__list').props['aria-orientation']).toBe('horizontal');
+  });
+});
+
+describe('touch text sizes and safe areas (step 102e3)', () => {
+  it('scale the root text by the system font size, kept in Android range, and by Larger text', () => {
+    expect(TOUCH_ROOT_PX).toBe(16);
+    expect(touchRootPx(1, false)).toBe(16);
+    expect(touchRootPx(1.3, false)).toBe(20.8);
+    expect(touchRootPx(1, true)).toBe(20);
+    expect(touchRootPx(1.3, true)).toBe(26);
+    // Android's range: 0.85 to 2.
+    expect(touchRootPx(0.5, false)).toBe(16 * FONT_SCALE_MIN);
+    expect(touchRootPx(3, false)).toBe(16 * FONT_SCALE_MAX);
+    expect(touchRootPx(3, true)).toBe(40);
+    // A scale the shell couldn't read is the default.
+    for (const bad of [Number.NaN, 0, -1, Number.POSITIVE_INFINITY]) expect(touchRootPx(bad, false)).toBe(16);
+  });
+
+  it('set the root text size and the four safe-area variables, whole px and never negative', () => {
+    const set = vi.fn();
+    const before = touchRoot.value;
+    try {
+      applyTouchMetrics({ style: { setProperty: set } }, { fontScale: 1.15, largeText: true, insets: { top: 24.4, right: 0, bottom: 47.6, left: -3 } });
+      expect(set.mock.calls).toEqual([
+        ['font-size', '23px'],
+        ['--tk-safe-top', '24px'],
+        ['--tk-safe-right', '0px'],
+        ['--tk-safe-bottom', '48px'],
+        ['--tk-safe-left', '0px'],
+      ]);
+      expect(touchRoot.value).toBe(23);
+      expect(touchRootStyle({ fontScale: 1, largeText: false, insets: NO_INSETS })).toEqual([
+        ['font-size', '16px'],
+        ['--tk-safe-top', '0px'],
+        ['--tk-safe-right', '0px'],
+        ['--tk-safe-bottom', '0px'],
+        ['--tk-safe-left', '0px'],
+      ]);
+      expect(touchRootStyle({ fontScale: 1, largeText: false, insets: { ...NO_INSETS, top: Number.NaN } })[1]).toEqual(['--tk-safe-top', '0px']);
+    } finally {
+      touchRoot.value = before;
+    }
+  });
+
+  it('size rows from rem, never under the touch target, and fit whole rows to a box', () => {
+    expect(remPx(3.5, 16, TOUCH_TARGET)).toBe(56);
+    expect(remPx(3.5, 26, TOUCH_TARGET)).toBe(91);
+    expect(remPx(2.5, 16, TOUCH_TARGET)).toBe(TOUCH_TARGET);
+    expect(remPx(1.5, 17)).toBe(26);
+    expect(fitRows(560, 56)).toBe(10);
+    expect(fitRows(559, 56)).toBe(9);
+    expect(fitRows(30, 56)).toBe(1);
+    expect(fitRows(0, 56)).toBe(1);
+    expect(fitRows(560, 0)).toBe(1);
   });
 });

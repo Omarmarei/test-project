@@ -2,19 +2,16 @@ import { signal } from '@preact/signals';
 import { render } from 'preact';
 import type { Screen } from '@lablo/ui';
 import { bindFocus, createNavigator, localeDir, resolveLocale, useFocus } from '@lablo/ui';
-import type { TabsPlacement, TouchTab } from '@lablo/ui/touch';
-import { TouchButton, TouchList, TouchTabs, tabsPlacement } from '@lablo/ui/touch';
+import type { TabsPlacement, TouchMetrics, TouchTab } from '@lablo/ui/touch';
+import { Sheet, TouchButton, TouchField, TouchList, TouchMenu, TouchTabs, applyTouchMetrics, fieldId, tabsPlacement } from '@lablo/ui/touch';
 import type { AppI18n } from '../i18n';
 import { appI18n, loadLanguage } from '../i18n';
 import './touch-kit.css';
 
 /** The made-up channels on the kit's page: enough that only a window is ever drawn. */
 export const KIT_CHANNELS = 5000;
-/** A channel row's height in px. */
-export const KIT_ROW = 56;
-/** The header's height (its buttons) and the bottom tabs' (56 px and their 1 px border). */
-const HEADER = 64;
-const TABS = 57;
+/** A channel row's height in rem: 56 px at the default text size. */
+export const KIT_ROW_REM = 3.5;
 
 const ZONE = 'channels';
 
@@ -23,9 +20,18 @@ function channelName(index: number): string {
   return `Lablo Channel ${index + 1}`;
 }
 
-/** The rows the list shows on a window `height` px tall with the tabs `placement`. */
-export function kitRows(height: number, placement: TabsPlacement): number {
-  return Math.max(1, Math.floor((height - HEADER - (placement === 'bottom' ? TABS : 0)) / KIT_ROW));
+/**
+ * What a phone's shell would hand over, from the page's address (step 102e3): `fontScale=1.3`
+ * (the system's font size), `large=on` ("Larger text") and `insets=top,right,bottom,left` in px.
+ */
+export function kitMetrics(params: URLSearchParams): TouchMetrics {
+  const sides = (params.get('insets') ?? '').split(',').map(Number);
+  const side = (i: number): number => sides[i] ?? 0;
+  return {
+    fontScale: Number(params.get('fontScale') ?? '1'),
+    largeText: params.get('large') === 'on',
+    insets: { top: side(0), right: side(1), bottom: side(2), left: side(3) },
+  };
 }
 
 function icon(path: string) {
@@ -62,7 +68,14 @@ function KitPage({ kit, placement, tab, picked }: { kit: Kit; placement: TabsPla
     { id: 'search', label: t('search.open'), icon: ICONS.search },
   ];
   return (
-    <div class={`tk-kit tk-kit--${placement}`} data-testid="touch-kit" data-focus={focus.index} data-picked={picked}>
+    <div
+      class={`tk-kit tk-kit--${placement}`}
+      data-testid="touch-kit"
+      data-focus={focus.index}
+      data-picked={picked}
+      data-favourite={favouriteRow.value}
+      data-made={madeList.value}
+    >
       <TouchTabs
         tabs={tabs}
         current={tab}
@@ -78,14 +91,20 @@ function KitPage({ kit, placement, tab, picked }: { kit: Kit; placement: TabsPla
             {picked < 0 ? '' : channelName(picked)}
           </p>
           <TouchButton label={t('search.open')} icon={ICONS.search} iconOnly testId="touch-search" />
-          <TouchButton label={t('action.close')} testId="touch-close" />
+          <TouchButton
+            label={t('favourites.new')}
+            testId="touch-new"
+            onPress={() => {
+              sheetOpen.value = true;
+            }}
+          />
           <TouchButton label={t('action.play')} variant="primary" disabled={picked < 0} testId="touch-play" />
         </header>
         <TouchList
           binding={binding}
           screen={screen}
           zone={ZONE}
-          rowHeight={KIT_ROW}
+          rowRem={KIT_ROW_REM}
           label={t('player.channels')}
           testId="touch-list"
           class="tk-kit__list"
@@ -95,8 +114,49 @@ function KitPage({ kit, placement, tab, picked }: { kit: Kit; placement: TabsPla
               <span class="tk-kit__name">{channelName(index)}</span>
             </span>
           )}
+          onLongPress={(index) => {
+            menuRow.value = index;
+          }}
         />
       </div>
+      <TouchMenu
+        open={menuRow.value >= 0}
+        title={menuRow.value < 0 ? '' : channelName(menuRow.value)}
+        closeLabel={t('action.close')}
+        items={[
+          { id: 'play', label: t('action.play') },
+          { id: 'favourite', label: t('action.favourite') },
+        ]}
+        testId="touch-menu"
+        onClose={closeMenu}
+        onPick={(id) => {
+          const row = shownMenu;
+          if (id === 'play') screen.click(ZONE, row);
+          else favouriteRow.value = row;
+        }}
+      />
+      <Sheet open={sheetOpen.value} title={t('favourites.new')} closeLabel={t('action.close')} testId="touch-sheet" onClose={closeSheet}>
+        <TouchField
+          id={NAME_FIELD}
+          label={t('field.name')}
+          value={listName.value}
+          hint={t('favourites.nameHint', { name: t('category.favourites') })}
+          enterKey="done"
+          testId="touch-name"
+          onInput={(value) => {
+            listName.value = value;
+          }}
+        />
+        <TouchButton
+          label={t('favourites.create')}
+          variant="primary"
+          testId="touch-create"
+          onPress={() => {
+            madeList.value = listName.value;
+            closeSheet();
+          }}
+        />
+      </Sheet>
     </div>
   );
 }
@@ -104,6 +164,24 @@ function KitPage({ kit, placement, tab, picked }: { kit: Kit; placement: TabsPla
 const shownTab = signal('live');
 const pickedRow = signal(-1);
 const placed = signal<TabsPlacement>('bottom');
+/** The row whose long-press menu is open, or -1. */
+const menuRow = signal(-1);
+/** The row the menu was about, kept while it closes. */
+let shownMenu = -1;
+const favouriteRow = signal(-1);
+const sheetOpen = signal(false);
+const listName = signal('');
+const madeList = signal('');
+const NAME_FIELD = fieldId();
+
+function closeMenu(): void {
+  if (menuRow.value >= 0) shownMenu = menuRow.value;
+  menuRow.value = -1;
+}
+
+function closeSheet(): void {
+  sheetOpen.value = false;
+}
 
 /**
  * The touch kit's page (RELAY step 102e1): `pnpm dev` with `?ui=touch` (main.tsx, behind
@@ -116,17 +194,19 @@ const placed = signal<TabsPlacement>('bottom');
 export async function showTouchKit(search: string): Promise<void> {
   const root = document.getElementById('app');
   if (root === null) throw new Error('#app element missing from index.html');
-  const locale = resolveLocale(new URLSearchParams(search).get('locale') ?? 'en-US');
+  const params = new URLSearchParams(search);
+  const locale = resolveLocale(params.get('locale') ?? 'en-US');
   if (locale.language !== 'en') await loadLanguage(locale.language);
   const i18n = appI18n(locale);
   const dir = localeDir(locale.language);
   document.documentElement.dir = dir;
   document.documentElement.lang = locale.language;
-  const rows = (): number => kitRows(window.innerHeight, tabsPlacement(window.innerWidth));
+  applyTouchMetrics(document.documentElement, kitMetrics(params));
   const nav = createNavigator({
     root: {
       id: 'touch-kit',
-      zones: [{ id: ZONE, kind: 'list', axis: 'vertical', count: KIT_CHANNELS, visible: rows() }],
+      // The list sets `visible` from its box and its rows' height (step 102e3).
+      zones: [{ id: ZONE, kind: 'list', axis: 'vertical', count: KIT_CHANNELS, visible: 1 }],
       onSelect: (focus) => {
         pickedRow.value = focus.index;
       },
@@ -140,14 +220,16 @@ export async function showTouchKit(search: string): Promise<void> {
   const kit: Kit = { i18n, screen, binding: bindFocus(nav) };
   const layout = (): void => {
     placed.value = tabsPlacement(window.innerWidth);
-    const zone = screen.zone(ZONE);
-    if (zone.kind === 'list') screen.update({ ...zone, visible: rows() });
   };
   layout();
   window.addEventListener('resize', layout);
-  (window as { labloTouchKit?: { focus: (index: number) => void } }).labloTouchKit = {
+  (window as { labloTouchKit?: { focus: (index: number) => void; metrics: (query: string) => void } }).labloTouchKit = {
     focus: (index) => {
       screen.focus(ZONE, index);
+    },
+    // As the shell would on a change (the font size, Larger text, the phone turned): `fontScale=…&large=…&insets=…`.
+    metrics: (query) => {
+      applyTouchMetrics(document.documentElement, kitMetrics(new URLSearchParams(query)));
     },
   };
   const Page = () => <KitPage kit={kit} placement={placed.value} tab={shownTab.value} picked={pickedRow.value} />;
