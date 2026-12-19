@@ -46,7 +46,7 @@ const TEXT_FIT_FIRST = '\\((en-US|fr-CA), ';
 export const PARTS = {
   'e2e 1/4': {
     config: 'tv',
-    touch: ['e2e/touch-home.touch.ts'],
+    touch: ['e2e/touch-home.touch.ts', 'e2e/touch-movie.touch.ts'],
     build: true,
     files: [
       'e2e/auto-next.spec.ts',

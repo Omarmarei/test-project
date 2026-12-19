@@ -438,7 +438,15 @@ export function TouchPlayer({ live, player, i18n, wide = false }: TouchPlayerPro
         </button>
       </div>
       <div class="tk-player__info">
-        {row !== null && (
+        {/* A movie (step 103f3): its name in the programme's place (a show's name for an episode); no channel, times or next. */}
+        {movie !== null && (
+          <h2 class="tk-player__now" data-testid="touch-player-movie">
+            <span dir="auto" translate={false}>
+              {movie.episode === null ? movie.item.name : movie.episode.show.name}
+            </span>
+          </h2>
+        )}
+        {movie === null && row !== null && (
           <p class="tk-player__channel" data-testid="touch-player-channel">
             <span class="tk-player__number">{i18n.number(row.number)}</span>
             <span class="tk-player__name" dir="auto" translate={false}>
@@ -450,7 +458,7 @@ export function TouchPlayer({ live, player, i18n, wide = false }: TouchPlayerPro
             </span>
           </p>
         )}
-        {now !== null && (
+        {movie === null && now !== null && (
           <h2 class="tk-player__now" data-testid="touch-player-now">
             {/* Its own direction inside a line on the page's side: a Latin title stays on the right in Arabic. */}
             <span dir="auto" translate={false}>
@@ -458,19 +466,19 @@ export function TouchPlayer({ live, player, i18n, wide = false }: TouchPlayerPro
             </span>
           </h2>
         )}
-        {now !== null && (
+        {movie === null && now !== null && (
           <p class="tk-player__times" data-testid="touch-player-times">
             {times(i18n, now)}
           </p>
         )}
-        {archive === null && now !== null && (
+        {movie === null && archive === null && now !== null && (
           // The UI kit's small bar: the fill is a block from the inline start, so it needs no direction.
           <div class="z-progress z-progress--s tk-player__bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(onAirShare(now, clock) * 100)} data-testid="touch-player-bar">
             <div class="z-progress__fill" style={{ width: `${onAirShare(now, clock) * 100}%` }} />
           </div>
         )}
         {span !== null && <TouchSeek player={player} i18n={i18n} span={span} movie={movie !== null} />}
-        {next !== null && !wide && (
+        {movie === null && next !== null && !wide && (
           <p class="tk-player__next" data-testid="touch-player-next">
             {t('guide.next')} · {i18n.time(new Date(next.start * MINUTE_MS))}{' '}
             <span dir="auto" translate={false}>
@@ -496,6 +504,8 @@ export function TouchPlayer({ live, player, i18n, wide = false }: TouchPlayerPro
       </div>
       {/* A movie has no channels to zap through; held sideways the picture has the window. */}
       {movie === null && !wide && <PlayerChannels live={live} player={player} i18n={i18n} />}
+      {/* Under a movie's buttons the page's colour fills the rest of the window, as the channels' do. */}
+      {movie !== null && !wide && <div class="tk-player__rest" data-testid="touch-player-rest" />}
     </section>
   );
 }

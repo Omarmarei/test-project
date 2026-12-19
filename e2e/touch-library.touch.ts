@@ -162,7 +162,7 @@ for (const { locale, dir, words } of [
     expect(await grid.evaluate((el) => el.scrollTop)).toBe(0);
     await expect(grid).toHaveAttribute('data-count', String(Number(await page.locator('#app > .movies [data-testid=movies-meta] [data-n]').getAttribute('data-n'))));
 
-    // A poster's tap: its details (the TV's, until 103f3); Back to the Library.
+    // A poster's tap: its details (the touch page since 103f3, touch-movie.touch.ts); Back to the Library.
     await view.getByTestId('touch-library-tile-1').tap();
     await expect.poll(() => focusId(page)).toBe('movie/actions/0');
     await expect(view).toHaveCount(0);
