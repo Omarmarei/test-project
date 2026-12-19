@@ -1,3 +1,5 @@
+import { EN_SEARCH } from '../i18n/en-search';
+import { addEnglish } from '../i18n/loaded';
 import type { Search, SearchOptions } from './search-state';
 import { SEARCH_SCREEN, createSearch } from './search-state';
 import { SearchScreen } from './SearchScreen';
@@ -16,5 +18,7 @@ export interface SearchFile {
 }
 
 export function openSearch(options: SearchOptions): SearchFile {
+  // search.js's English words (step 102c), in before its screen paints: main paints it only once this answers.
+  addEnglish(EN_SEARCH);
   return { search: createSearch(options), screens: [SEARCH_SCREEN], Screen: SearchScreen };
 }

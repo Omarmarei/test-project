@@ -94,8 +94,9 @@ export interface LazyRule {
  *   main.js keeps the start's budget (apps/tv/src/tips/tip-budget.ts), apps/tv/src/lazy/tips-file.ts's
  *   host and `import()`, and the strip's host and root (apps/tv/src/lazy/tip-strip.tsx).
  * - search.js holds the search screen (step 96r0: apps/tv/src/search/search.ts, its state and its
- *   view): main.js keeps apps/tv/src/lazy/search-file.ts's host and `import()`, the screen's id
- *   (search-id.ts), the header button's icon (icon.tsx) and the English words.
+ *   view), and since step 102c its English words (apps/tv/src/i18n/en-search.ts): main.js keeps
+ *   apps/tv/src/lazy/search-file.ts's host and `import()`, the screen's id (search-id.ts), the
+ *   header button's icon (icon.tsx) and its two words (`search.open`, `search.title`).
  */
 export const APP_LAZY: LazyRule = {
   files: [
@@ -144,7 +145,7 @@ export const APP_LAZY: LazyRule = {
       only: ['apps/tv/src/prayer/prayer.ts', 'apps/tv/src/prayer/prayer-clock.ts', 'apps/tv/src/prayer/prayer-acts.ts', 'apps/tv/src/prayer/ramadan.ts', 'apps/tv/src/prayer/day-times.ts', 'packages/core/src/prayer-times.ts'],
     },
     { file: 'tips.js', only: ['apps/tv/src/tips/tips.ts', 'apps/tv/src/tips/TipStrip.tsx', 'apps/tv/src/i18n/en-tips.ts'] },
-    { file: 'search.js', only: ['apps/tv/src/search/search.ts', 'apps/tv/src/search/search-state.ts', 'apps/tv/src/search/SearchScreen.tsx'] },
+    { file: 'search.js', only: ['apps/tv/src/search/search.ts', 'apps/tv/src/search/search-state.ts', 'apps/tv/src/search/SearchScreen.tsx', 'apps/tv/src/i18n/en-search.ts'] },
     { file: 'yourdata.js', only: ['apps/tv/src/your-data/', 'packages/core/src/qr.yourdata.ts'] },
   ],
 };

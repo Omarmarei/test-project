@@ -7526,3 +7526,236 @@ describe("the player: a prayer alert's pause (RELAY step 69e2b)", () => {
     expect(t.controller.pauses).toEqual(['pause', 'resume']);
   });
 });
+
+describe("the player's commands for a touch screen (RELAY step 102c)", () => {
+  const MIN = 60_000;
+  const HOUR = 3_600_000;
+  /** Now, in minutes: 40 minutes into a programme with 20 to go; the wall clock starts 40 s into that minute. */
+  const NOW_MIN = 29_500_000;
+  const ON_AIR: ArchiveProgramme = { start: NOW_MIN - 40, end: NOW_MIN + 20, title: 'On Air' };
+  const WALL = NOW_MIN * MIN + 40_000;
+  /** A programme two days back: every seek in it stays in the archive. */
+  const EVENING: ArchiveProgramme = { start: NOW_MIN - 3000, end: NOW_MIN - 2940, title: 'Evening News' };
+  const START = EVENING.start * MIN;
+  const archiveOf = (r: LiveRow, p: ArchiveProgramme, from?: number): PlayRequest => ({
+    key: r.item.key,
+    src: r.item.src,
+    mode: 'catchup',
+    candidates: [{ url: `http://panel.test/timeshift/${from ?? p.start * MIN}/${r.number}.ts`, container: 'ts' }],
+  });
+  /** Each play's start: a catch-up's (epoch ms), or `live`. */
+  const starts = (t: ReturnType<typeof setup>): (number | string)[] => t.controller.plays.map((p) => (p.mode === 'catchup' ? Number(p.candidates[0]!.url.split('/')[4]) : 'live'));
+  /** The player with catch-up on row 4 (its programme on air: `ON_AIR`, a fresh copy at each question). */
+  const open = () => {
+    const onAir = (r: LiveRow): ArchiveProgramme | null => (r.number - 1 === 4 ? { ...ON_AIR } : null);
+    return setup('ltr', { catchupRequest: archiveOf, wallAt: WALL, heldProgramme: onAir, liveProgramme: onAir });
+  };
+  /** Row `index` playing live with a picture. */
+  const live = (t: ReturnType<typeof open>, index = 4) => {
+    t.player.show(index);
+    t.controller.set('playing');
+    t.controller.media = 3_600_000;
+    return t;
+  };
+  const film: CatalogItem = { ...row(0).item, key: 'x:s1:movie:201', kind: 'movie', name: 'Sintel', url: 'http://panel.test/movie/u/p/201.mkv' };
+  const filmRequest: PlayRequest = { key: film.key, src: 's1', mode: 'vod', candidates: [{ url: film.url, container: 'mkv' }] };
+  /** A 90-minute movie showing its picture at 10:00. */
+  const watching = () => {
+    const t = setup();
+    t.player.playMovie({ item: film, request: filmRequest, lengthMs: 90 * MIN, closed: () => undefined });
+    t.controller.media = 10 * MIN;
+    t.controller.set('playing');
+    return t;
+  };
+
+  it('zaps as CH+ and CH− do: the bar at once, the stream once the zaps rest; nothing while closed', async () => {
+    const t = setup();
+    const before = t.player.target.value;
+    t.player.zap(1);
+    t.clock.advance(ZAP_DELAY_MS);
+    await flush();
+    expect(t.controller.plays).toEqual([]);
+    expect(t.player.target.value).toBe(before);
+    t.player.show(2);
+    t.player.zap(1);
+    t.clock.advance(200);
+    t.player.zap(1);
+    expect(t.player.target.value).toBe(4);
+    expect(t.player.playing.value).toBe(2);
+    expect(t.player.info.value).toBe(true);
+    t.clock.advance(ZAP_DELAY_MS - 1);
+    await flush();
+    expect(t.controller.played()).toEqual([2]);
+    t.clock.advance(1);
+    await flush();
+    expect(t.controller.played()).toEqual([2, 4]);
+    t.player.zap(-3);
+    t.clock.advance(ZAP_DELAY_MS);
+    await flush();
+    expect(t.controller.played()).toEqual([2, 4, 1]);
+    expect(t.player.previous.value).toBe(4);
+    // Closed, a zap moves nothing and plays nothing.
+    t.player.close();
+    t.player.zap(1);
+    t.clock.advance(ZAP_DELAY_MS);
+    await flush();
+    expect(t.player.target.value).toBe(1);
+    expect(t.controller.played()).toEqual([2, 4, 1]);
+  });
+
+  it('zaps never in a movie, as its keys do not', async () => {
+    const t = watching();
+    t.player.zap(1);
+    t.clock.advance(ZAP_DELAY_MS);
+    await flush();
+    expect(t.controller.plays).toEqual([filmRequest]);
+    expect(t.list.asked).toEqual([]);
+    expect(t.player.movie.value).not.toBeNull();
+  });
+
+  it('pauses and plays on as PLAY/PAUSE does: a channel live is held and played on from the archive; a catch-up and a movie pause', async () => {
+    const t = live(open());
+    expect(t.player.playPause()).toBe(true);
+    expect(t.player.holding.value).toBe(true);
+    expect(t.controller.pauses).toEqual(['pause']);
+    expect(t.player.archive.value).toEqual(ON_AIR);
+    // Played on: the programme from the archive, from the pause minute.
+    expect(t.player.playPause()).toBe(true);
+    expect(starts(t)).toEqual(['live', NOW_MIN * MIN]);
+    expect(t.player.holding.value).toBe(false);
+    // A catch-up pauses and plays on.
+    t.controller.set('playing');
+    expect(t.player.playPause()).toBe(true);
+    expect(t.controller.pauses).toEqual(['pause', 'pause']);
+    expect(t.player.playPause()).toBe(true);
+    expect(t.controller.pauses).toEqual(['pause', 'pause', 'resume']);
+    // A movie too.
+    const m = watching();
+    expect(m.player.playPause()).toBe(true);
+    expect(m.controller.pauses).toEqual(['pause']);
+    // Nothing to pause before the picture, nor with the player closed.
+    const early = open();
+    early.player.show(4);
+    expect(early.player.playPause()).toBe(false);
+    expect(early.controller.pauses).toEqual([]);
+    early.player.close();
+    expect(early.player.playPause()).toBe(false);
+  });
+
+  it("seeks a movie to a point: the target shows at once, the engine seeks once the seeks rest, within the movie's length", async () => {
+    const t = watching();
+    expect(t.player.seek(30 * MIN)).toBe(true);
+    expect(t.player.position.value).toEqual({ time: 30 * MIN, seeking: true, live: false });
+    expect(t.player.info.value).toBe(true);
+    t.clock.advance(SEEK_DELAY_MS - 1);
+    expect(t.controller.seeks).toEqual([]);
+    // A later point wins.
+    expect(t.player.seek(40 * MIN)).toBe(true);
+    t.clock.advance(SEEK_DELAY_MS);
+    await flush();
+    expect(t.controller.seeks).toEqual([40 * MIN]);
+    // Past the end: the last step before it; before the start: the start.
+    t.player.seek(200 * MIN);
+    expect(t.player.position.value!.time).toBe(90 * MIN - MOVIE_STEP_MS);
+    t.player.seek(-MIN);
+    t.clock.advance(SEEK_DELAY_MS);
+    await flush();
+    expect(t.controller.seeks).toEqual([40 * MIN, 0]);
+  });
+
+  it("seeks a catch-up to a point within its programme, by a new URL from that minute", async () => {
+    const t = setup('ltr', { catchupRequest: archiveOf, wallAt: WALL });
+    t.player.catchup(4, EVENING);
+    t.controller.media = 90_000;
+    t.controller.set('playing');
+    expect(t.player.seek(START + 30 * MIN + 20_000)).toBe(true);
+    expect(t.player.position.value).toEqual({ time: START + 30 * MIN + 20_000, seeking: true, live: false });
+    t.clock.advance(SEEK_DELAY_MS);
+    expect(starts(t)).toEqual([START, START + 30 * MIN]);
+    // Before the programme's start: its start.
+    t.player.seek(START - 10 * MIN);
+    t.clock.advance(SEEK_DELAY_MS);
+    expect(starts(t)).toEqual([START, START + 30 * MIN, START]);
+    // A card shows: nothing to seek.
+    t.controller.set('failed', NOT_FOUND);
+    expect(t.player.seek(START + 5 * MIN)).toBe(false);
+    t.clock.advance(SEEK_DELAY_MS);
+    expect(t.controller.plays).toHaveLength(3);
+  });
+
+  it('seeks a channel live back to a point in its programme on air (a rewind), and nothing at the live edge or without catch-up', async () => {
+    const t = live(open());
+    // Within the live edge: it is live already.
+    expect(t.player.seek(WALL - LIVE_EDGE_MS + 1000)).toBe(false);
+    expect(t.player.archive.value).toBeNull();
+    // Ten minutes back: the programme shows as a catch-up over the live stream, which plays on until the seek rests.
+    expect(t.player.seek(WALL - 10 * MIN)).toBe(true);
+    expect(t.player.archive.value).toEqual(ON_AIR);
+    expect(t.player.position.value).toEqual({ time: WALL - 10 * MIN, seeking: true, live: false });
+    expect(starts(t)).toEqual(['live']);
+    t.clock.advance(SEEK_DELAY_MS);
+    // From the target's minute, cut down (the newest minutes may not be in the archive yet).
+    expect(starts(t)).toEqual(['live', (NOW_MIN - 10) * MIN]);
+    // A channel without catch-up has nothing to rewind.
+    const plain = live(open(), 2);
+    expect(plain.player.seek(WALL - 10 * MIN)).toBe(false);
+    expect(plain.player.archive.value).toBeNull();
+    plain.clock.advance(SEEK_DELAY_MS);
+    expect(starts(plain)).toEqual(['live']);
+  });
+
+  it('goes back to live when a rewind that waits is moved forward to within the live edge', () => {
+    const t = live(open());
+    t.player.seek(WALL - 10 * MIN);
+    // Forward, within the edge: live again, and the live stream never stopped.
+    expect(t.player.seek(WALL - 30_000)).toBe(true);
+    t.clock.advance(SEEK_DELAY_MS);
+    expect(starts(t)).toEqual(['live']);
+    expect(t.player.archive.value).toBeNull();
+    expect(t.controller.stops).toBe(0);
+  });
+
+  it('opens the track menu as AUDIO and SUBTITLES do, never over a card or with the player closed', async () => {
+    const t = await playing(choose(1, null));
+    t.player.openMenu('audio');
+    expect(t.at()).toBe('tracks · audio 1');
+    await t.press('BACK');
+    expect(t.at()).toBe('player · actions 1');
+    t.player.openMenu('text');
+    expect(t.at()).toBe('tracks · text 0');
+    await t.press('BACK');
+    t.controller.set('failed', NOT_FOUND);
+    t.player.openMenu('audio');
+    expect(t.at()).toBe('player · card 0');
+    t.player.close();
+    t.player.openMenu('audio');
+    expect(t.nav.top.id).toBe('live');
+  });
+
+  it('does nothing while "Still watching?" asks: its own buttons answer it', async () => {
+    const t = live(open());
+    t.clock.advance(4 * HOUR);
+    expect(t.player.still.value).not.toBeNull();
+    const plays = t.controller.plays.length;
+    t.player.zap(1);
+    expect(t.player.playPause()).toBe(false);
+    expect(t.player.seek(WALL + 4 * HOUR - 10 * MIN)).toBe(false);
+    t.player.openMenu('audio');
+    t.clock.advance(ZAP_DELAY_MS + SEEK_DELAY_MS);
+    await flush();
+    expect(t.player.target.value).toBe(4);
+    expect(t.controller.pauses).toEqual([]);
+    expect(t.player.archive.value).toBeNull();
+    expect(t.controller.plays).toHaveLength(plays);
+    expect(t.at()).toBe('player · card 0');
+  });
+
+  it('holds a channel live on a click on its live seek bar, as OK on it does (W1)', () => {
+    const t = live(open());
+    expect(t.player.liveSeek.value).toEqual(ON_AIR);
+    expect(t.player.screen.value!.click('seek', 0)).toBe(true);
+    expect(t.player.holding.value).toBe(true);
+    expect(t.controller.pauses).toEqual(['pause']);
+    expect(t.player.archive.value).toEqual(ON_AIR);
+  });
+});

@@ -11,8 +11,8 @@ import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { restartUrl } from '../apps/tv/src/data/params';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
 import { EN_ONBOARDING } from '../apps/tv/src/i18n/en-onboarding';
+import { EN_VIEWERS } from '../apps/tv/src/i18n/en-viewers';
 import { BACKUP_CODE_KEY } from '../packages/data/src/backup-service';
 import { STORE } from '../packages/data/src/schema';
 import { DEVICE_ID_URI, readLgudid } from '../packages/platform-webos/src/luna';
@@ -58,7 +58,8 @@ describe("the wipe walk's simulated webOS", () => {
 
 describe("the wipe walk's probe of the start's screens", () => {
   it('shows "Welcome back" as the catalogs say it', () => {
-    expect(WELCOME_TITLES).toEqual({ en: EN['backup.welcomeTitle'], ar: AR['backup.welcomeTitle'] });
+    // (startup.js's words since step 102c: the screen is that file's.)
+    expect(WELCOME_TITLES).toEqual({ en: EN_VIEWERS['backup.welcomeTitle'], ar: AR['backup.welcomeTitle'] });
   });
 
   it('reads the attributes the start screen draws', () => {

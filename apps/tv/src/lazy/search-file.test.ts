@@ -2,6 +2,10 @@
 import type { Navigator } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
+import { EN } from '../i18n/en';
+import { EN_SEARCH } from '../i18n/en-search';
+import type { ENGLISH } from '../i18n/english';
+import { LOADED } from '../i18n/loaded';
 import type { SearchFile } from '../search/search';
 import type { SearchFrom, SearchOptions } from '../search/search-state';
 import { SEARCH_FIELD, SEARCH_SCREEN } from '../search/search-state';
@@ -58,6 +62,20 @@ describe("main's host of search.js (RELAY step 96r0)", () => {
     // Back leaves the live list, not the loading screen.
     t.nav.handle('BACK');
     expect(t.nav.top.id).toBe('live');
+  });
+
+  it("adds search.js's English words as the file opens, before its screen paints (step 102c)", async () => {
+    const kept = LOADED.en;
+    LOADED.en = EN as Partial<typeof ENGLISH> as typeof ENGLISH;
+    try {
+      expect(LOADED.en['search.field']).toBeUndefined();
+      const t = setup();
+      t.host.open(NEWS);
+      await vi.waitFor(() => expect(t.nav.top.id).toBe(SEARCH_SCREEN));
+      expect(LOADED.en).toEqual({ ...EN, ...EN_SEARCH });
+    } finally {
+      LOADED.en = kept;
+    }
   });
 
   it('gives search.js what main gave, makes the search once, and opens at once after that', async () => {

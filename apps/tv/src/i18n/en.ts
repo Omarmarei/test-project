@@ -2,6 +2,7 @@ import type { GalleryKey } from './en-gallery';
 import type { LicenceKey } from './en-licence';
 import type { OnboardingKey } from './en-onboarding';
 import type { RemoteKey } from './en-remote';
+import type { SearchKey } from './en-search';
 import type { SettingsKey } from './en-settings';
 import type { TipsKey } from './en-tips';
 import type { ViewersKey } from './en-viewers';
@@ -13,8 +14,9 @@ import type { ViewersKey } from './en-viewers';
  * arguments, and its plurals must give all six Arabic forms (`catalogs.test.ts`).
  *
  * main.js holds this part. The words only a lazy file reads live in that file: licence.js's in
- * ./en-licence.ts (RELAY step 74a1), remote.js's in ./en-remote.ts (step 78a1) and startup.js's in
- * ./en-viewers.ts (step 81c2), each added when its file loads (./loaded.ts). Settings' words are a
+ * ./en-licence.ts (RELAY step 74a1), remote.js's in ./en-remote.ts (step 78a1), startup.js's in
+ * ./en-viewers.ts (step 81c2) and search.js's in ./en-search.ts (step 102c), each added when its
+ * file loads (./loaded.ts). Settings' words are a
  * lazy file of their own, en-settings.js (./en-settings.ts, step 82c1), which main asks for beside
  * settings.js. `MessageKey` has every part.
  */
@@ -132,18 +134,7 @@ export const EN = {
   // "Restore with a backup code" (RELAY step 32d3c): the field's hint, which licence.js's code fields read too.
   'restore.fieldHint': 'Upper or lower case, with or without spaces',
 
-  // The backup's look-up at a start with no profile (RELAY step 32c2), and the restore's welcome.
-  'backup.welcomeTitle': 'Welcome back',
-  'backup.welcomeBody': 'Your sources, favourites and settings are back. Your channels are loading now.',
-  // No source loads by itself: each is a file to send again or needs its login (RELAY step 32d4b).
-  'backup.welcomeBack': 'Your sources, favourites and settings are back.',
-  'backup.welcomeFiles': 'Files sent from your phone need to be sent again: in {settings}, open {sources}, then {add}.',
-  // A backup made without logins and links (RELAY step 32d4b): the sources screen opens next.
-  // The user's TV guides without their link (RELAY step 32d4c): where they are when Sources opens next, or that Guide sources does.
-  'backup.welcomeGuides': '{n, plural, one {One TV guide needs its link again} other {# TV guides need their links again}}: in {settings}, open {guides}.',
-  'backup.welcomeGuidesNext': '{n, plural, one {One TV guide needs its link again} other {# TV guides need their links again}}: {guides} in {settings} opens next.',
-  'backup.welcomeLogins':
-    '{n, plural, one {One source needs its login or link again} other {# sources need their logins or links again}}: {sources} in {settings} opens next.',
+  // The restore's welcome ("Welcome back", RELAY step 32c2) is startup.js's (./en-viewers.ts, step 102c); its button, onboarding.js's too.
   'backup.continue': 'Continue',
 
   // Settings' backup page (RELAY step 32d2b).
@@ -316,27 +307,7 @@ export const EN = {
   // The search screen (RELAY step 28a): the channels, movies and series whose names hold every word typed.
   'search.open': 'Search',
   'search.title': 'Search',
-  'search.field': 'Channels, movies and series',
-  'search.hint': 'Part of a name, in any language',
-  'search.none': 'Nothing has these words.',
-  'search.recent': 'Recent searches',
-  'search.recentClear': 'Clear recent searches',
-  'search.failed': "Couldn't search your sources.",
-  'search.count': '{n, plural, one {# result} other {# results}}',
-  // More matched than are listed: the best {n} are listed, of {total} that matched.
-  'search.more': 'The best {n} of {total}',
-  // The filter buttons at the field's end (step 92d): every kind, or one.
-  'search.filterAll': 'All',
-  'search.filterLive': 'Channels',
-  'search.filterMovies': 'Movies',
-  'search.filterSeries': 'Series',
-  // With "All", a row of results per kind, each titled.
-  'search.rowLive': 'Channels',
-  'search.rowMovies': 'Movies',
-  'search.rowSeries': 'Series',
-  // Opened from a screen showing a category (step 92e): the line naming it, and its one button.
-  'search.inCategory': 'In {name}',
-  'search.everything': 'Search everything',
+  // The screen's other words are search.js's (./en-search.ts, step 102c).
 
   // A show's details (RELAY step 27b): its seasons and episodes, read from the panel.
   'show.reading': "Reading the show's episodes",
@@ -595,5 +566,5 @@ export const EN = {
   'parental.changed': 'PIN changed.',
 } as const;
 
-/** Every key of the app's catalogs: main's English, licence.js's (./en-licence.ts), remote.js's (./en-remote.ts), startup.js's (./en-viewers.ts), tips.js's (./en-tips.ts) and Settings' (./en-settings.ts); type-only imports, so no words come with them. */
-export type MessageKey = keyof typeof EN | GalleryKey | LicenceKey | OnboardingKey | RemoteKey | SettingsKey | TipsKey | ViewersKey;
+/** Every key of the app's catalogs: main's English, licence.js's (./en-licence.ts), remote.js's (./en-remote.ts), startup.js's (./en-viewers.ts), search.js's (./en-search.ts), tips.js's (./en-tips.ts) and Settings' (./en-settings.ts); type-only imports, so no words come with them. */
+export type MessageKey = keyof typeof EN | GalleryKey | LicenceKey | OnboardingKey | RemoteKey | SearchKey | SettingsKey | TipsKey | ViewersKey;
