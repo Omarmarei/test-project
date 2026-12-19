@@ -868,9 +868,11 @@ export async function runShellPlayerChecks(client: CdpClient, io: ShellPlayerIo,
     const picked = await pollUntil(() => readProbe<MenuRow[] | null>(client, TEXT_MENU_PROBE), (now) => now?.[target]?.selected === true, wait);
     const styled = style === undefined ? null : await pollUntil(() => readProbe<boolean>(client, STYLE_PROBE), (shows) => shows === style, wait);
     await pressKey(client, keys.subtitles);
-    await pollUntil(() => readProbe<MenuRow[] | null>(client, TEXT_MENU_PROBE), (now) => now === null, wait);
+    // A menu left open takes the next keys (PR #105's CI: the Picture button's walk then pressed OK on "Off").
+    const closed = await pollUntil(() => readProbe<MenuRow[] | null>(client, TEXT_MENU_PROBE), (now) => now === null, wait);
     if (!picked.met) return `row ${target} never showed as picked`;
-    return styled === null || styled.met ? null : `the menu ${style === true ? 'showed no' : 'still showed its'} style rows under row ${target}`;
+    if (styled !== null && !styled.met) return `the menu ${style === true ? 'showed no' : 'still showed its'} style rows under row ${target}`;
+    return closed.met ? null : `the subtitle key did not close the menu after row ${target} (focus ${await focus()})`;
   };
   try {
     // Channel 2 plays, and the shell's figures move.
@@ -940,11 +942,18 @@ export async function runShellPlayerChecks(client: CdpClient, io: ShellPlayerIo,
     if (!check(SHELL_PLAYER_CHECKS[4], at, drawn?.met === true && off === null, pgs ?? off ?? 'the shell logged no picture cue')) return { checks, planned: SHELL_PLAYER_CHECKS.length, error: null };
     // The Picture button: each of its four presses gives the shell a fit, the last Fit again.
     at = Date.now();
+    const trail: string[] = [];
     for (let i = 0; i < 10 && (await readProbe<boolean | null>(client, PICTURE_BUTTON_PROBE)) !== true; i++) {
       const f = await focus();
+      trail.push(f);
       const button = /^player\/actions\/(\d+)$/.exec(f);
       if (button !== null) await press(Number(button[1]) < 2 ? keys.right : keys.left);
       else await press(f.startsWith('player/') ? keys.down : keys.ok);
+    }
+    // No OK presses away from the button: say where the focus went instead.
+    if ((await readProbe<boolean | null>(client, PICTURE_BUTTON_PROBE)) !== true) {
+      check(SHELL_PLAYER_CHECKS[5], at, false, `the Picture button never had the focus (focus ${trail.join(' → ')} → ${await focus()})`);
+      return { checks, planned: SHELL_PLAYER_CHECKS.length, error: null };
     }
     const fitsBefore = fitsLogged(io.playerLog()).length;
     for (let i = 0; i < FIT_CYCLE.length; i++) {

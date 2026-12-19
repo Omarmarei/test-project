@@ -812,7 +812,8 @@ describe("the shell player's walk (step 101f)", () => {
    * row on OK and shows its style rows under the English one only (`style`: under every row, or
    * none), the PGS row's pictures are logged, and the Picture button logs each fit.
    */
-  function fakeShellApp(options: { frozen?: boolean; holds?: boolean; tiles?: string[]; film?: boolean; style?: 'always' | 'never' } = {}) {
+  /** `stuck`: the subtitle key no longer closes the menu once "Off" is picked; `wall`: Right never moves past the subtitles button. */
+  function fakeShellApp(options: { frozen?: boolean; holds?: boolean; tiles?: string[]; film?: boolean; style?: 'always' | 'never'; stuck?: boolean; wall?: boolean } = {}) {
     let seen: PlayerSeen = { open: true, state: 'failed', failure: 'PRV-HTTP-404', playing: '4', plays: 5 };
     let focus = 'player/actions/1';
     let escapes = 0;
@@ -862,9 +863,9 @@ describe("the shell player's walk (step 101f)", () => {
             }, 30);
           if (key === 'Escape' && ++escapes >= 2) focus = 'live/list/0';
           if (key === 'ArrowUp' && focus.startsWith('live/')) focus = 'live/header/1';
-          if (key === 'ArrowRight' && (focus.startsWith('movies/grid/') || focus === 'player/actions/1')) focus = focus.replace(/\d+$/, String(at() + 1));
+          if (key === 'ArrowRight' && (focus.startsWith('movies/grid/') || (focus === 'player/actions/1' && options.wall !== true))) focus = focus.replace(/\d+$/, String(at() + 1));
           if (menu && (key === 'ArrowDown' || key === 'ArrowUp')) focus = `tracks/text/${at() + (key === 'ArrowDown' ? 1 : -1)}`;
-          if (key === 'ClosedCaptionToggle') {
+          if (key === 'ClosedCaptionToggle' && !(menu && options.stuck === true && picked === 0)) {
             menu = !menu;
             focus = menu ? `tracks/text/${picked}` : 'player/actions/1';
           }
@@ -944,5 +945,23 @@ describe("the shell player's walk (step 101f)", () => {
       [true, ''],
       [false, 'the menu still showed its style rows under row 2'],
     ]);
+  }, 20_000);
+
+  it('fails the PGS check when the subtitle key leaves the menu open, and the fit check, with no OK pressed, when the Picture button never has the focus (PR #105)', async () => {
+    const open = fakeShellApp({ film: true, stuck: true });
+    const stuck = await runShellPlayerChecks(open.client, open.io, { timeoutMs: 300 });
+    expect(stuck.checks.slice(3).map((check) => [check.met, check.detail])).toEqual([
+      [true, ''],
+      [false, 'the subtitle key did not close the menu after row 0 (focus tracks/text/0)'],
+    ]);
+    const walled = fakeShellApp({ film: true, wall: true });
+    const wall = await runShellPlayerChecks(walled.client, walled.io, { timeoutMs: 300 });
+    const trail = Array<string>(10).fill('player/actions/1').join(' → ');
+    expect(wall.checks.slice(4).map((check) => [check.met, check.detail])).toEqual([
+      [true, ''],
+      [false, `the Picture button never had the focus (focus ${trail} → player/actions/1)`],
+    ]);
+    // Ten presses toward the button, then none of the four OKs.
+    expect(walled.keys.slice(-10)).toEqual(Array<string>(10).fill('ArrowRight'));
   }, 20_000);
 });
