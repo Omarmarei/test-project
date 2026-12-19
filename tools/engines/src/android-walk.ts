@@ -708,9 +708,11 @@ export function playerFailures(run: PlayerRun): string[] {
  * the provider and the launcher's intent opens it again with a new first frame; then film 206
  * (`multi-audio`, the third tile of Movies): its English SRT track's cues reach the page's overlay,
  * its PGS track's the shell draws (`picture cues n=1`; the menu's style rows show under the SRT
- * only, step 101f2), and the info bar's Picture button gives the
- * shell each fit (`fit cover`, `fill`, `fill`, `contain`: Zoom, Stretch, 4:3, Fit again, as it
- * was). The shell's log is a debug build's.
+ * only, step 101f2); its AC3, E-AC3 and MP2 tracks, picked in the audio menu, play through
+ * FFmpeg's decoders (`audio decoder ffmpeg…-ac3`, step 101g: the API 28 image has no Dolby or MP2
+ * decoder of its own) with the stats naming the sound and the clock moving; and the info bar's
+ * Picture button gives the shell each fit (`fit cover`, `fill`, `fill`, `contain`: Zoom, Stretch,
+ * 4:3, Fit again, as it was). The shell's log is a debug build's.
  */
 export const SHELL_PLAYER_KEYS = {
   ...PLAYER_KEYS,
@@ -720,6 +722,7 @@ export const SHELL_PLAYER_KEYS = {
   right: { key: 'ArrowRight', keyCode: 39 },
   back: { key: 'Escape', keyCode: 27 },
   subtitles: { key: 'ClosedCaptionToggle', keyCode: 0 },
+  audio: { key: 'MediaAudioTrack', keyCode: 0 },
 } as const;
 
 /** Where the focus is: the screen, its zone and the index (`live/header/1`, `player/actions/2`). */
@@ -732,6 +735,10 @@ export const TILES_PROBE = `JSON.stringify((function(){var t=document.querySelec
 export const TEXT_MENU_PROBE = `JSON.stringify((function(){var l=document.querySelector('[data-testid=tracks-text-list]');if(l===null)return null;var out=[];var items=l.querySelectorAll('[data-testid^=tracks-text-]');for(var i=0;i<items.length;i++){var e=items[i];out.push({text:(e.textContent||'').replace(/[\\u2066-\\u2069]/g,''),selected:e.getAttribute('data-selected')==='true'})}return out})())`;
 /** The overlay's cues on screen now. */
 export const CUES_PROBE = `JSON.stringify((function(){var c=document.querySelectorAll('[data-testid=subtitle-cue]');var out=[];for(var i=0;i<c.length;i++)out.push((c[i].textContent||'').replace(/[\\u2066-\\u2069]/g,''));return out})())`;
+/** The audio menu's rows on screen (null: closed), each with its place in the whole list (the list shows five from `data-top`). */
+export const AUDIO_MENU_PROBE = `JSON.stringify((function(){var l=document.querySelector('[data-testid=tracks-audio-list]');if(l===null)return null;var top=Number(l.getAttribute('data-top'))||0;var out=[];var items=l.querySelectorAll('[data-testid^=tracks-audio-]');for(var i=0;i<items.length;i++){var e=items[i];out.push({index:top+i,text:(e.textContent||'').replace(/[\\u2066-\\u2069]/g,''),selected:e.getAttribute('data-selected')==='true'})}return out})())`;
+/** The shell's clock (`playerPosition`), in ms. */
+export const POSITION_PROBE = `JSON.stringify((function(){try{return LabloShell.playerPosition()}catch(e){return null}})())`;
 /** Whether the track menu shows its style rows (Size, Timing). */
 export const STYLE_PROBE = `JSON.stringify(document.querySelector('[data-testid=tracks-style]')!==null)`;
 /** Whether the info bar's Picture button has the focus (null: not on screen). */
@@ -787,6 +794,65 @@ export function fitsLogged(lines: readonly string[]): string[] {
   return out;
 }
 
+/**
+ * Film 206's sounds FFmpeg plays (step 101g): the audio menu's row by its label's end, FFmpeg's
+ * decoder name's end (Media3 asks its MPEG audio decoder, `mp3`, for layer 2 too) and the stats' name.
+ */
+export const FFMPEG_SOUNDS = [
+  { row: '(AC3)', decoder: 'ac3', codec: 'AC3' },
+  { row: '(E-AC3)', decoder: 'eac3', codec: 'EAC3' },
+  { row: '(MP2)', decoder: 'mp3', codec: 'MP2' },
+] as const;
+export type FfmpegSound = (typeof FFMPEG_SOUNDS)[number];
+/** How long each sound plays, and the least its clock must move in that time. */
+export const SOUND_PLAY_MS = 2_000;
+
+/** The sound decoders the shell logged (`audio decoder <name>`), in order. */
+export function decodersLogged(lines: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const line of lines) {
+    const named = / audio decoder (\S+)$/.exec(line.trim());
+    if (named !== null) out.push(named[1]!);
+  }
+  return out;
+}
+
+/** Whether `name` is FFmpeg's decoder for `sound` (`ffmpegLavc61.19.101-eac3`: Media3 names it by libavcodec's version). */
+export const ffmpegFor = (name: string, sound: FfmpegSound): boolean => name.indexOf('ffmpeg') === 0 && name.slice(-(sound.decoder.length + 1)) === `-${sound.decoder}`;
+
+/** What the walk saw after picking a sound: the decoders logged since, the stats' sound, the clock before and after its play, the page. */
+export interface SoundSeen {
+  readonly decoders: readonly string[];
+  readonly audioCodec: string;
+  readonly fromMs: number | null;
+  readonly toMs: number | null;
+  readonly player: PlayerSeen | null;
+}
+
+/** Why a sound did not play through FFmpeg (null: it did). */
+export function soundWrong(sound: FfmpegSound, seen: SoundSeen, playMs = SOUND_PLAY_MS): string | null {
+  const head = `${sound.codec}:`;
+  if (!seen.decoders.some((name) => ffmpegFor(name, sound))) return `${head} no FFmpeg decoder logged (${seen.decoders.join(', ') || 'none'})`;
+  if (seen.audioCodec !== sound.codec) return `${head} the stats name the sound "${seen.audioCodec}"`;
+  if (seen.player === null || seen.player.state !== 'playing') return `${head} the page shows ${JSON.stringify(seen.player)}`;
+  if (seen.fromMs === null || seen.toMs === null || seen.toMs - seen.fromMs < playMs / 2) return `${head} the clock went from ${String(seen.fromMs)} to ${String(seen.toMs)} ms in ${playMs} ms`;
+  return null;
+}
+
+/** The stats' sound name (`AC3`), '' when the stats aren't there. */
+export function statsAudio(value: string | null): string {
+  try {
+    return value === null ? '' : String((JSON.parse(value) as { audioCodec?: unknown }).audioCodec ?? '');
+  } catch {
+    return '';
+  }
+}
+
+export interface AudioRow extends MenuRow {
+  /** Its place in the whole list. */
+  readonly index: number;
+}
+
 /** How many of the shell's log lines hold `part` (`picture cues n=1`, `stopped seq=`). */
 export const linesWith = (lines: readonly string[], part: string): number => lines.filter((line) => line.trim().indexOf(part) !== -1).length;
 
@@ -820,6 +886,7 @@ export const SHELL_PLAYER_CHECKS = [
   'back in the app, the stream opens again with a new first frame',
   "film 206's English SRT cues reach the page, and the menu styles them",
   "film 206's PGS cues are drawn by the shell, and the menu has no style for them",
+  "film 206's AC3, E-AC3 and MP2 play through FFmpeg",
   'the Picture button gives the shell each fit',
 ] as const;
 
@@ -835,7 +902,7 @@ async function pollUntil<T>(read: () => Promise<T> | T, ok: (value: T) => boolea
 }
 
 /** Runs `runShellPlayerChecks`' checks in the page the client drives, from the player's error card. */
-export async function runShellPlayerChecks(client: CdpClient, io: ShellPlayerIo, options: { readonly timeoutMs: number }): Promise<ShellPlayerRun> {
+export async function runShellPlayerChecks(client: CdpClient, io: ShellPlayerIo, options: { readonly timeoutMs: number; readonly soundMs?: number }): Promise<ShellPlayerRun> {
   const checks: ShellCheck[] = [];
   const keys = SHELL_PLAYER_KEYS;
   const wait = options.timeoutMs;
@@ -873,6 +940,41 @@ export async function runShellPlayerChecks(client: CdpClient, io: ShellPlayerIo,
     if (!picked.met) return `row ${target} never showed as picked`;
     if (styled !== null && !styled.met) return `the menu ${style === true ? 'showed no' : 'still showed its'} style rows under row ${target}`;
     return closed.met ? null : `the subtitle key did not close the menu after row ${target} (focus ${await focus()})`;
+  };
+  const audioRows = async (): Promise<AudioRow[] | null> => readProbe<AudioRow[] | null>(client, AUDIO_MENU_PROBE);
+  /** Opens the audio menu, picks the row `want` names (Down shows the rows below the five), and closes it; null when all of it went so. */
+  const pickAudio = async (want: (text: string) => boolean): Promise<string | null> => {
+    await pressKey(client, keys.audio);
+    let rows = (await pollUntil(audioRows, (now) => now !== null && now.length >= 2, wait)).last ?? [];
+    let target = rows.find((row) => want(row.text))?.index ?? -1;
+    for (let i = 0; i < 8 && target < 0 && rows.length > 0; i++) {
+      await press(keys.down);
+      rows = (await audioRows()) ?? [];
+      target = rows.find((row) => want(row.text))?.index ?? -1;
+    }
+    if (target < 0) return `no such row in the audio menu (${rows.map((row) => row.text).join(', ') || 'closed'})`;
+    const from = Number((await focus()).split('/')[2] ?? '0');
+    await press(target > from ? keys.down : keys.up, Math.abs(target - from));
+    await pressKey(client, keys.ok);
+    const picked = await pollUntil(audioRows, (now) => (now ?? []).some((row) => row.index === target && row.selected), wait);
+    await pressKey(client, keys.audio);
+    const closed = await pollUntil(audioRows, (now) => now === null, wait);
+    if (!picked.met) return `audio row ${target} never showed as picked`;
+    return closed.met ? null : `the audio key did not close the menu after row ${target} (focus ${await focus()})`;
+  };
+  /** Picks `sound` and lets it play: why it did not play through FFmpeg, or null. */
+  const playSound = async (sound: FfmpegSound): Promise<string | null> => {
+    const before = decodersLogged(io.playerLog()).length;
+    const picked = await pickAudio((text) => text.indexOf(sound.row) !== -1);
+    if (picked !== null) return `${sound.codec}: ${picked}`;
+    const decoders = await pollUntil(() => decodersLogged(io.playerLog()).slice(before), (names) => names.some((name) => ffmpegFor(name, sound)), wait);
+    const named = await pollUntil(() => readProbe<string | null>(client, STATS_PROBE), (value) => statsAudio(value) === sound.codec, wait);
+    await pollUntil(player, (seen) => seen !== null && seen.state === 'playing', wait);
+    const fromMs = await readProbe<number | null>(client, POSITION_PROBE);
+    const playMs = options.soundMs ?? SOUND_PLAY_MS;
+    await delay(playMs);
+    const toMs = await readProbe<number | null>(client, POSITION_PROBE);
+    return soundWrong(sound, { decoders: decoders.last, audioCodec: statsAudio(named.last), fromMs, toMs, player: await player() }, playMs);
   };
   try {
     // Channel 2 plays, and the shell's figures move.
@@ -940,6 +1042,14 @@ export async function runShellPlayerChecks(client: CdpClient, io: ShellPlayerIo,
     // Subtitles off again (the menu's first row), as a fresh install has them.
     const off = await pickSubtitles((_text, index) => index === 0);
     if (!check(SHELL_PLAYER_CHECKS[4], at, drawn?.met === true && off === null, pgs ?? off ?? 'the shell logged no picture cue')) return { checks, planned: SHELL_PLAYER_CHECKS.length, error: null };
+    // Its AC3, E-AC3 and MP2: FFmpeg decodes each, and the clock (the sound's) moves on.
+    at = Date.now();
+    let unheard: string | null = null;
+    for (const sound of FFMPEG_SOUNDS) {
+      unheard = await playSound(sound);
+      if (unheard !== null) break;
+    }
+    if (!check(SHELL_PLAYER_CHECKS[5], at, unheard === null, unheard ?? '')) return { checks, planned: SHELL_PLAYER_CHECKS.length, error: null };
     // The Picture button: each of its four presses gives the shell a fit, the last Fit again.
     at = Date.now();
     const trail: string[] = [];
@@ -952,7 +1062,7 @@ export async function runShellPlayerChecks(client: CdpClient, io: ShellPlayerIo,
     }
     // No OK presses away from the button: say where the focus went instead.
     if ((await readProbe<boolean | null>(client, PICTURE_BUTTON_PROBE)) !== true) {
-      check(SHELL_PLAYER_CHECKS[5], at, false, `the Picture button never had the focus (focus ${trail.join(' → ')} → ${await focus()})`);
+      check(SHELL_PLAYER_CHECKS[6], at, false, `the Picture button never had the focus (focus ${trail.join(' → ')} → ${await focus()})`);
       return { checks, planned: SHELL_PLAYER_CHECKS.length, error: null };
     }
     const fitsBefore = fitsLogged(io.playerLog()).length;
@@ -961,7 +1071,7 @@ export async function runShellPlayerChecks(client: CdpClient, io: ShellPlayerIo,
       await pollUntil(() => fitsLogged(io.playerLog()).length, (count) => count > fitsBefore + i, wait);
     }
     const fits = fitsLogged(io.playerLog()).slice(fitsBefore);
-    check(SHELL_PLAYER_CHECKS[5], at, fits.join(' ') === FIT_CYCLE.join(' '), `the shell logged ${fits.length === 0 ? 'no fit' : fits.join(', ')}`);
+    check(SHELL_PLAYER_CHECKS[6], at, fits.join(' ') === FIT_CYCLE.join(' '), `the shell logged ${fits.length === 0 ? 'no fit' : fits.join(', ')}`);
   } catch (failure) {
     return { checks, planned: SHELL_PLAYER_CHECKS.length, error: failure instanceof Error ? failure.message : String(failure) };
   }

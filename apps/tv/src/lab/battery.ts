@@ -13,7 +13,8 @@
  * - `audio-tracks`: the MKV's audio tracks listed, and a switch to another one in < 2 s without
  *   the stream starting over: through the engine's list, else the platform's service (webOS luna
  *   `selectTrack`, step 15c2); the record says which route worked;
- * - `ac3`: its AC3 and E-AC3 5.1 tracks play (chosen the same way);
+ * - `ac3`: its AC3 and E-AC3 5.1 tracks play (chosen the same way; an engine that drops only the
+ *   file's last track, the MP2, still has them checked: `inPlace`);
  * - `subtitles`: in-band SRT (MKV) and mov_text (MP4) tracks listed and their cues arriving;
  * - `suspend` (a person): Home and back, playing again in < 5 s;
  * - `soak` (a person starts it; 60 min by default): the live TS with a stall every ~18 s, each one
@@ -23,6 +24,7 @@
  * Against placeholder bytes (the lab server without `pnpm mock:media`) everything but `formats`
  * skips. No record holds a URL: they carry the mock's test account.
  */
+import { normalizeLang } from '@lablo/core';
 import type { LifecycleEvent, Platform } from '@lablo/platform-api';
 import type { RedirectProbe } from './http';
 import type { LabMedia, LabMediaId, LabMediaItem } from './media';
@@ -362,6 +364,20 @@ export async function lifecycleEvent(platform: Pick<Platform, 'onLifecycle'>, wa
   return seen.hit;
 }
 
+/**
+ * Whether the engine lists the file's tracks in the file's places up to `last`: all of them, or
+ * all but trailing ones it dropped, which the languages show (film 206's MP2 is last and the only
+ * French one, step 101g: an engine without MP2 still has its 5.1 tracks checked).
+ */
+export function inPlace(tracks: readonly LabTrack[], expected: ReadonlyArray<{ readonly lang: string }>, last: number): boolean {
+  if (tracks.length === expected.length) return true;
+  if (tracks.length <= last) return false;
+  return tracks.every((t, i) => {
+    const want = expected[i]?.lang;
+    return want !== undefined && normalizeLang(t.lang) === normalizeLang(want);
+  });
+}
+
 const trackText = (t: LabTrack): string => `${t.lang === '' ? '?' : t.lang}${t.label === '' ? '' : ` "${t.label}"`}`;
 const tracksValue = (tracks: readonly LabTrack[]): Array<{ lang: string; label: string; kind: string; selected: boolean }> => tracks.map((t) => ({ lang: t.lang, label: t.label, kind: t.kind, selected: t.selected }));
 
@@ -578,7 +594,7 @@ export function batteryChecks(spike: string, deps: BatteryDeps): Check[] {
         // Without a track list, the platform's service chooses by the file's order (webOS luna).
         const service = tracks === null ? player.audioService() : null;
         if (tracks === null && service === null) return { status: 'skip', note: 'this engine has no audioTracks API, so the 5.1 tracks cannot be chosen' };
-        if (tracks !== null && tracks.length !== expected.length) {
+        if (tracks !== null && !inPlace(tracks, expected, Math.max(...wanted.map((w) => w.index)))) {
           return {
             status: 'fail',
             value: { listed: tracksValue(tracks), expected: expected.map((a) => `${a.lang}:${a.codec}`), unsupported: true },

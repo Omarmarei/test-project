@@ -371,6 +371,9 @@ export const FIVE_AUDIO = [
   { lang: 'eng', codec: 'eac3', channels: 6 },
 ];
 
+/** Film 206's audio as the mock lists it since step 101g: the five, then a French MP2. */
+export const FILM_AUDIO = [...FIVE_AUDIO, { lang: 'fra', codec: 'mp2', channels: 2 }];
+
 /** The lab server's media list as the mock gives it with generated media (`/__lab/media`). */
 export const LAB_MEDIA_FIXTURE: LabMedia = {
   media: 'files',
@@ -383,7 +386,7 @@ export const LAB_MEDIA_FIXTURE: LabMedia = {
     'outage-ts': labMediaItem('http://lab/live/104.ts?mock_fault=stall:after_ms=30000:outage_ms=30000', { fault: 'stall:after_ms=30000:outage_ms=30000' }),
     'stall-vod': labMediaItem('http://lab/series/3011.mp4?mock_fault=stall:after_bytes=1000000', { kind: 'vod', container: 'mp4', fault: 'stall:after_bytes=1000000' }),
     'hevc-4k': labMediaItem('http://lab/movie/205.mp4', { kind: 'vod', container: 'mp4', video: { codec: 'hevc', width: 3840, height: 2160 } }),
-    'multi-audio': labMediaItem('http://lab/movie/206.mkv', { kind: 'vod', container: 'mkv', audio: FIVE_AUDIO }),
+    'multi-audio': labMediaItem('http://lab/movie/206.mkv', { kind: 'vod', container: 'mkv', audio: FILM_AUDIO }),
     'subs-mkv': labMediaItem('http://lab/series/3001.mkv', { kind: 'vod', container: 'mkv' }),
     'subs-mp4': labMediaItem('http://lab/series/3011.mp4', { kind: 'vod', container: 'mp4' }),
   },

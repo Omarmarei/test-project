@@ -163,7 +163,7 @@ test.describe('Playback on the desktop: Html5Engine and the PlayerController on 
     await play(page, { url: `${base}/movie/${U}/${P}/206.mkv`, mode: 'vod' });
     const s = await state(page, 'playing');
     expect(s.trackSwitch).toBe('reliable');
-    // AC3 and E-AC3 aren't listed: desktop Chromium can't decode them.
+    // AC3, E-AC3 and MP2 aren't listed: desktop Chromium can't decode them.
     expect(s.tracks.audio.map((t) => `${t.id} ${t.lang} ${String(t.selected)}`)).toEqual(['0 ara true', '1 eng false', '2 spa false']);
     const switched = await page.evaluate(() => (window as PlaybackTarget).__LABLO_PLAYBACK__?.selectAudio('1'));
     expect(switched).toBe(true);

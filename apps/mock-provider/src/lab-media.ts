@@ -10,7 +10,7 @@
 // TS and HLS, the same through a chain of 302s and with a stall after a set amount of its media
 // (each new request plays that much again, so a reopening player meets a stall at a steady
 // rhythm) and with an outage that holds the socket (S4's `held-socket`), the 4K HEVC movie 205, the multi-audio MKV 206 (AAC ara/eng/spa, AC3 and E-AC3 5.1,
-// SRT), and the episodes with SRT in MKV (3001) and mov_text in MP4 (3011). A catalog without
+// MP2 fra, SRT), and the episodes with SRT in MKV (3001) and mov_text in MP4 (3011). A catalog without
 // one of them (`--catalog` with the scale fixtures) leaves it out.
 
 import type { FastifyInstance } from 'fastify';

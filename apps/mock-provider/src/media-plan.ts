@@ -36,8 +36,11 @@ export interface AudioSpec {
   /** ISO 639-2 code written to the stream metadata. */
   lang: string;
   title: string;
-  /** mp3 only for audio-only loops: 1152-sample frames make 6 s exactly 250 frames at 48 kHz. */
-  codec: 'aac' | 'ac3' | 'eac3' | 'mp3';
+  /**
+   * mp3 only for audio-only loops: 1152-sample frames make 6 s exactly 250 frames at 48 kHz. mp2
+   * (MPEG layer II, as DVB broadcasts carry) only in film 206, for the Android shell's FFmpeg.
+   */
+  codec: 'aac' | 'ac3' | 'eac3' | 'mp3' | 'mp2';
   channels: 2 | 6;
   /** Tone frequency (Hz); stereo tracks beep at 4x once a second for lip-sync checks. */
   freq: number;
@@ -158,6 +161,9 @@ function fileProfile(media: FileMediaProfile, ext: 'mp4' | 'mkv', durationSecs: 
           stereo('spa', 'Español', 880),
           { lang: 'eng', title: 'English 5.1 (AC3)', codec: 'ac3', channels: 6, freq: 300 },
           { lang: 'eng', title: 'English 5.1 (E-AC3)', codec: 'eac3', channels: 6, freq: 350 },
+          // Last, and in its own language: an engine that drops only it still lists the 5.1 tracks
+          // in their places, and the languages show which it dropped (the Lab's `ac3` check).
+          { lang: 'fra', title: 'Français (MP2)', codec: 'mp2', channels: 2, freq: 990 },
         ],
         subtitles: [...SUBTITLES, { lang: 'eng', title: 'English (PGS)', picture: 'pgs' }, { lang: 'eng', title: 'English (DVB)', picture: 'dvb' }],
       };
@@ -291,7 +297,7 @@ function audioInput(a: AudioSpec): string {
 }
 
 function audioCodecArgs(a: AudioSpec, index: number): string[] {
-  const bitrate = { aac: '96k', ac3: '384k', eac3: '256k', mp3: '128k' }[a.codec];
+  const bitrate = { aac: '96k', ac3: '384k', eac3: '256k', mp3: '128k', mp2: '192k' }[a.codec];
   return [`-c:a:${index}`, a.codec === 'mp3' ? 'libmp3lame' : a.codec, `-b:a:${index}`, bitrate, `-ac:a:${index}`, String(a.channels)];
 }
 

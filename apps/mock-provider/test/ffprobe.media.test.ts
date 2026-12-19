@@ -166,13 +166,14 @@ describe('VOD and episodes', () => {
     });
   }
 
-  it('covers the formats the plan promises: 4K HEVC, 5.1 AC3 and E-AC3, SRT in MKV, mov_text in MP4, PGS and DVB pictures in MKV', () => {
+  it('covers the formats the plan promises: 4K HEVC, 5.1 AC3 and E-AC3, MP2, SRT in MKV, mov_text in MP4, PGS and DVB pictures in MKV', () => {
     const entries = Object.values(media.manifest.files);
     expect(entries.some((e) => e.video.codec === 'hevc' && e.video.width === 3840)).toBe(true);
     const audio = entries.flatMap((e) => e.audio);
     expect(audio.some((a) => a.codec === 'ac3' && a.channels === 6)).toBe(true);
     expect(audio.some((a) => a.codec === 'eac3' && a.channels === 6)).toBe(true);
-    expect(new Set(audio.map((a) => a.lang))).toEqual(new Set(['ara', 'eng', 'spa']));
+    expect(entries.some((e) => e.ext === 'mkv' && e.audio.some((a) => a.codec === 'mp2' && a.lang === 'fra'))).toBe(true);
+    expect(new Set(audio.map((a) => a.lang))).toEqual(new Set(['ara', 'eng', 'spa', 'fra']));
     expect(entries.some((e) => e.ext === 'mkv' && e.subtitles.some((s) => s.codec === 'subrip' && s.lang === 'ara'))).toBe(true);
     expect(entries.some((e) => e.ext === 'mp4' && e.subtitles.some((s) => s.codec === 'mov_text' && s.lang === 'eng'))).toBe(true);
     expect(entries.some((e) => e.ext === 'mkv' && e.subtitles.some((s) => s.codec === 'hdmv_pgs_subtitle'))).toBe(true);

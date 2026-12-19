@@ -39,7 +39,7 @@ describe('media plan for the shipped catalog', () => {
     expect(live('106').video).toMatchObject({ width: 1280, height: 720, fps: 50 });
     expect(file('movie:205').video).toMatchObject({ codec: 'hevc', width: 3840, height: 2160 });
     const multi = file('movie:206');
-    expect(multi.audio.map((a) => `${a.lang}:${a.codec}:${a.channels}`)).toEqual(['ara:aac:2', 'eng:aac:2', 'spa:aac:2', 'eng:ac3:6', 'eng:eac3:6']);
+    expect(multi.audio.map((a) => `${a.lang}:${a.codec}:${a.channels}`)).toEqual(['ara:aac:2', 'eng:aac:2', 'spa:aac:2', 'eng:ac3:6', 'eng:eac3:6', 'fra:mp2:2']);
     expect(multi.subtitles.map((s) => `${s.lang}:${subtitleCodec(s, multi.ext)}`)).toEqual(['ara:subrip', 'eng:subrip', 'eng:hdmv_pgs_subtitle', 'eng:dvb_subtitle']);
     expect(file('movie:201').openMovie).toBe('big-buck-bunny');
     expect(file('movie:201').clipSecs).toBeLessThan(file('movie:201').durationSecs);
