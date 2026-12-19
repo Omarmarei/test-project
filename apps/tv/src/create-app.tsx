@@ -970,7 +970,7 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
       if (player === null) void live.playFound(found);
       else watchFound(player, (picked) => void live.playFound(picked), found);
     };
-    const search = createSearchHost({ nav: live.nav, engine: dataEngine(), platform, select: openFound, tier: () => tier, place: (hit) => live.placeOf(hit), load: files.search });
+    const search = createSearchHost({ nav: live.nav, engine: dataEngine(), platform, select: openFound, tier: () => tier, place: (hit) => live.placeOf(hit), screen: shape.screen, load: files.search });
     // "Remind me" on a programme to come (step 68b1): in the guide's details, over "My teams" (step 68d2) and over Home (step 68e2).
     const followsReminders: DetailsReminders = {
       has: (target) => reminders.has(target.key, target.start),
@@ -1060,6 +1060,7 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
         kids,
       },
       more: kids ? undefined : more,
+      screen: drawnOn,
     });
     // The header's "Guide" (step 23c): the grid over the list's category; OK on air plays, Back returns to the list.
     const guide = createGuide({
@@ -1080,11 +1081,12 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
       density: () => memory.guideDensity(),
       screen: drawnOn,
     });
-    // A new screen (step 102d3): the live, movies, series and guide screens take its sizes. (`subscribe` runs at once too, with the screen it started on.)
+    // A new screen (step 102d3): the live, movies, series, guide and home screens take its sizes; search.js follows `shape.screen` itself.
+    // (`subscribe` runs at once too, with the screen it started on.)
     shape.screen?.subscribe((screen) => {
       if (screen === drawnOn) return;
       drawnOn = screen;
-      for (const view of [live, movies, series, guide]) view.setScreen(screen);
+      for (const view of [live, movies, series, guide, home]) view.setScreen(screen);
     });
     // The header's "Settings" (step 22b2): the guides screen changes the guide list, then reads it.
     // A guide's time offset (step 24b) needs no refresh: the screens ask their programmes again.

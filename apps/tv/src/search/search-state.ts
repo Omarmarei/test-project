@@ -4,10 +4,9 @@ import type { CatalogItem, ContentKey, ContentKind, DeviceTier, SearchHit, Searc
 import type { CancelToken, EpgNowNext, ItemRef, LoadedProfile, ProfileEdit, SearchRequest } from '@lablo/data';
 import { CancelSource, searchesOf, withSearch } from '@lablo/data/client';
 import type { Platform } from '@lablo/platform-api';
-import type { EditorBinding, Focus, Navigator, Screen, TextEditorOptions, ZoneSpec } from '@lablo/ui';
+import type { EditorBinding, Focus, Navigator, Screen, TextEditorOptions, Viewport, ZoneSpec } from '@lablo/ui';
 import { LAYOUT, SCREEN, bindEditor, createTextEditor, fits } from '@lablo/ui';
 import type { Timers } from '../live/live-state';
-import { LIVE } from '../live/live-state';
 import { POSTER_TIERS, PosterLoader } from '../movies/posters';
 import { storedSources } from '../onboarding/engine-loader';
 import { SEARCH_SCREEN } from './search-id';
@@ -112,26 +111,39 @@ export interface SearchFrom {
   readonly category?: SearchCategoryOnShow;
 }
 
-/** Under the header and the field, the results. */
-export const SEARCH_BODY = SCREEN.height - 2 * SCREEN.safeY - SEARCH.headerHeight - SEARCH.headerGap - SEARCH.fieldHeight - SEARCH.fieldGap;
+/** Under the header and the field on `screen`, the results. */
+export function searchBody(screen: Viewport): number {
+  return screen.height - 2 * screen.safeY - SEARCH.headerHeight - SEARCH.headerGap - SEARCH.fieldHeight - SEARCH.fieldGap;
+}
+/** The results' height on the TV. */
+export const SEARCH_BODY = searchBody(SCREEN);
 /** A row of "All": its title over a line of tiles (a poster's, the tallest). */
 export const SEARCH_ROW_HEIGHT = SEARCH.titleHeight + SEARCH.titleGap + LAYOUT.posterHeight;
-/** "All"'s rows in view at once. */
-export const SEARCH_ROWS_SHOWN = fits(SEARCH_BODY, SEARCH_ROW_HEIGHT, SEARCH.rowGap);
+
+/**
+ * "All"'s rows in view at once on `screen` (step 102d3; the sizes below too: at least one of
+ * each, a small screen scrolls them).
+ */
+export function rowsShown(screen: Viewport = SCREEN): number {
+  return Math.max(1, fits(searchBody(screen), SEARCH_ROW_HEIGHT, SEARCH.rowGap));
+}
+/** "All"'s rows in view at once on the TV. */
+export const SEARCH_ROWS_SHOWN = rowsShown();
 
 /** A kind's tile: landscape for a channel (its logo), a poster for a movie or a show. */
 export function tileSize(kind: ContentKind): { readonly width: number; readonly height: number } {
   return kind === 'live' ? { width: LAYOUT.tileWidth, height: LAYOUT.tileHeight } : { width: LAYOUT.posterWidth, height: LAYOUT.posterHeight };
 }
 
-/** A kind's tiles across the content box: in view on a row of "All", and a row of its grid. */
-export function tilesAcross(kind: ContentKind): number {
-  return fits(LIVE.width, tileSize(kind).width, SEARCH.tileGap);
+/** A kind's tiles across the safe width of `screen`: in view on a row of "All", and a row of its grid. */
+export function tilesAcross(kind: ContentKind, screen: Viewport = SCREEN): number {
+  return Math.max(1, fits(screen.width - 2 * screen.safeX, tileSize(kind).width, SEARCH.tileGap));
 }
 
-/** A kind's grid rows in view (`scoped`: under the category's line). */
-export function gridRowsShown(kind: ContentKind, scoped = false): number {
-  return fits(scoped ? SEARCH_BODY - SEARCH.scopeHeight - SEARCH.scopeGap : SEARCH_BODY, tileSize(kind).height, SEARCH.tileGap);
+/** A kind's grid rows in view on `screen` (`scoped`: under the category's line). */
+export function gridRowsShown(kind: ContentKind, scoped = false, screen: Viewport = SCREEN): number {
+  const body = searchBody(screen);
+  return Math.max(1, fits(scoped ? body - SEARCH.scopeHeight - SEARCH.scopeGap : body, tileSize(kind).height, SEARCH.tileGap));
 }
 
 /**
@@ -170,6 +182,11 @@ export interface SearchOptions {
    * screen's `placeOf`; -1: unknown, no number shown). Default: unknown.
    */
   readonly place?: (hit: SearchHit) => number;
+  /**
+   * The screen drawn on (step 102d3; createApp's `shape.screen`; absent: the TV's `SCREEN`): the
+   * rows, tiles and grid rows in view. A new one lays an open search out again around the focus.
+   */
+  readonly screen?: ReadonlySignal<Viewport>;
 }
 
 export interface Search {
@@ -189,6 +206,8 @@ export interface Search {
   readonly rows: ReadonlySignal<readonly ContentKind[]>;
   /** "All": the first of `rows` in view. */
   readonly top: ReadonlySignal<number>;
+  /** The screen drawn on (step 102d3): "All"'s rows in view are `rowsShown(drawnOn)`. */
+  readonly drawnOn: ReadonlySignal<Viewport>;
   /** The tiles on show, every kind's (at most `SEARCH.limit` each). */
   readonly count: ReadonlySignal<number>;
   /** How many items matched in all (more than `count` when a kind's list is cut). */
@@ -273,20 +292,20 @@ function recentZone(count: number): ZoneSpec {
 }
 
 /** "All"'s row of `kind`: UP to the row above (the field from the first), DOWN to the next (the grid after the last: empty then). */
-function rowZone(kind: ContentKind, count: number): ZoneSpec {
+function rowZone(kind: ContentKind, count: number, screen: Viewport): ZoneSpec {
   const at = SEARCH_KINDS.indexOf(kind);
   return {
     kind: 'list',
     id: kind,
     axis: 'horizontal',
     count,
-    visible: tilesAcross(kind),
+    visible: tilesAcross(kind, screen),
     neighbours: { up: SEARCH_KINDS[at - 1] ?? SEARCH_RECENT, down: SEARCH_KINDS[at + 1] ?? SEARCH_RESULTS },
   };
 }
 
-function gridZone(kind: ContentKind, count: number, scoped: boolean): ZoneSpec {
-  return { kind: 'grid', id: SEARCH_RESULTS, columns: tilesAcross(kind), count, visibleRows: gridRowsShown(kind, scoped), neighbours: { up: SEARCH_RECENT } };
+function gridZone(kind: ContentKind, count: number, scoped: boolean, screen: Viewport): ZoneSpec {
+  return { kind: 'grid', id: SEARCH_RESULTS, columns: tilesAcross(kind, screen), count, visibleRows: gridRowsShown(kind, scoped, screen), neighbours: { up: SEARCH_RECENT } };
 }
 
 /** Where a hit's item is stored. */
@@ -304,6 +323,8 @@ export function createSearch(options: SearchOptions): Search {
   const tier = options.tier ?? ((): DeviceTier => 'full');
   const timers = options.timers ?? defaultTimers;
   const screen = signal<Screen | null>(null);
+  /** The screen drawn on (step 102d3): `options.screen`'s, which its subscription below sets at once. */
+  const drawnOn = signal<Viewport>(SCREEN);
   const status = signal<SearchStatus>('idle');
   const query = signal('');
   const filter = signal<SearchFilter>('all');
@@ -373,12 +394,12 @@ export function createSearch(options: SearchOptions): Search {
   /** Kind `kind`'s tiles in view: the first and how many. */
   const inView = (shown: Screen, kind: ContentKind): { readonly first: number; readonly size: number } => {
     const at = shown.position(zoneOf(kind)).top;
-    const across = tilesAcross(kind);
-    return layout.value === 'all' ? { first: at, size: across } : { first: at * across, size: gridRowsShown(kind, scope.value !== null) * across };
+    const across = tilesAcross(kind, drawnOn.peek());
+    return layout.value === 'all' ? { first: at, size: across } : { first: at * across, size: gridRowsShown(kind, scope.value !== null, drawnOn.peek()) * across };
   };
 
   /** The kinds whose tiles are in view: "All"'s rows from `top`, or the grid's kind. */
-  const kindsInView = (): readonly ContentKind[] => (layout.value === 'all' ? rows.value.slice(top.value, top.value + SEARCH_ROWS_SHOWN) : rows.value);
+  const kindsInView = (): readonly ContentKind[] => (layout.value === 'all' ? rows.value.slice(top.value, top.value + rowsShown(drawnOn.peek())) : rows.value);
 
   /** Asks the pages each kind's window needs (it and one window either side) that aren't asked for. */
   const fill = (): void => {
@@ -487,14 +508,15 @@ export function createSearch(options: SearchOptions): Search {
   const syncTop = (shown: Screen): void => {
     const order = rows.value;
     let first = top.value;
+    const shownRows = rowsShown(drawnOn.peek());
     // (A touch list's scroll holds until the focus moves: step 102d2.)
     if (scrolledAt !== focusAt(shown)) {
       scrolledAt = null;
       const at = layout.value === 'all' ? order.indexOf(shown.active as ContentKind) : -1;
       if (at !== -1 && at < first) first = at;
-      else if (at >= first + SEARCH_ROWS_SHOWN) first = at - SEARCH_ROWS_SHOWN + 1;
+      else if (at >= first + shownRows) first = at - shownRows + 1;
     }
-    top.value = Math.max(0, Math.min(first, order.length - SEARCH_ROWS_SHOWN));
+    top.value = Math.max(0, Math.min(first, order.length - shownRows));
   };
 
   /**
@@ -506,12 +528,12 @@ export function createSearch(options: SearchOptions): Search {
     placing = true;
     const all = layout.value === 'all';
     for (const kind of SEARCH_KINDS) {
-      shown.update(rowZone(kind, all ? found[kind].hits.length : 0));
+      shown.update(rowZone(kind, all ? found[kind].hits.length : 0, drawnOn.peek()));
       if (!keep) shown.reset(kind);
     }
     shown.update(scopeZone(scope.value !== null));
     const kind = all ? 'live' : (layout.value as ContentKind);
-    shown.update(gridZone(kind, all ? 0 : found[kind].hits.length, scope.value !== null));
+    shown.update(gridZone(kind, all ? 0 : found[kind].hits.length, scope.value !== null, drawnOn.peek()));
     if (!keep) shown.reset(SEARCH_RESULTS);
     if (!keep) {
       top.value = 0;
@@ -708,9 +730,20 @@ export function createSearch(options: SearchOptions): Search {
     posters.hold();
     scheduleRest();
   });
+  // A new screen (step 102d3): an open search laid out again with its sizes, each zone at its place, the new window read.
+  const stopScreen = options.screen?.subscribe((next) => {
+    if (next === drawnOn.peek()) return;
+    drawnOn.value = next;
+    const shown = screen.value;
+    if (disposed || shown === null) return;
+    place(shown, true);
+    fill();
+    scheduleRest();
+  });
 
   return {
     screen,
+    drawnOn,
     editor,
     status,
     query,
@@ -800,8 +833,8 @@ export function createSearch(options: SearchOptions): Search {
         },
       );
       const zones: ZoneSpec[] = [FIELD_ZONE, FILTERS_ZONE, scopeZone(scope.value !== null), recentZone(0)];
-      for (const kind of SEARCH_KINDS) zones.push(rowZone(kind, 0));
-      zones.push(gridZone(chosen === 'all' ? 'live' : chosen, 0, scope.value !== null));
+      for (const kind of SEARCH_KINDS) zones.push(rowZone(kind, 0, drawnOn.peek()));
+      zones.push(gridZone(chosen === 'all' ? 'live' : chosen, 0, scope.value !== null, drawnOn.peek()));
       screen.value = nav.push({
         id: SEARCH_SCREEN,
         zones,
@@ -849,6 +882,7 @@ export function createSearch(options: SearchOptions): Search {
       posters.clear();
       stopRest();
       stopFollowing();
+      stopScreen?.();
       editor.dispose();
       textEditor.dispose();
     },
