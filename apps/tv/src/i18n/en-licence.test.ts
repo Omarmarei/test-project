@@ -12,6 +12,7 @@ import { EN_GALLERY } from './en-gallery';
 import { EN_LICENCE } from './en-licence';
 import { EN_ONBOARDING } from './en-onboarding';
 import { EN_REMOTE } from './en-remote';
+import { EN_SEARCH } from './en-search';
 import { EN_SETTINGS } from './en-settings';
 import { EN_TIPS } from './en-tips';
 import { EN_VIEWERS } from './en-viewers';
@@ -45,6 +46,12 @@ const ONBOARDING_FILES = ['onboarding/onboarding.ts', 'onboarding/onboarding-sta
  */
 const TIPS_FILES = ['tips/tips.ts', 'tips/whats-new.ts'];
 
+/** startup.js's sources outside apps/tv/src/startup/ (step 81c1; `APP_LAZY`): "Looking for your backup" and "Welcome back" (step 102c: their words too). */
+const STARTUP_FILES = ['backup/backup-start.ts', 'backup/BackupStartApp.tsx'];
+
+/** search.js's sources (step 96r0; `APP_LAZY`): the rest of apps/tv/src/search/ (the screen's id, the header's icon) is main's. */
+const SEARCH_FILES = ['search/search.ts', 'search/search-state.ts', 'search/SearchScreen.tsx'];
+
 /** The file that holds a source in the TV build: licence.js holds apps/tv/src/licence/screens/, remote.js apps/tv/src/remote/, startup.js apps/tv/src/startup/. */
 const holder = (file: string): string =>
   ONBOARDING_FILES.indexOf(file) !== -1
@@ -55,8 +62,10 @@ const holder = (file: string): string =>
     ? 'licence.js'
     : file.indexOf('remote/') === 0
       ? 'remote.js'
-      : file.indexOf('startup/') === 0
+      : file.indexOf('startup/') === 0 || STARTUP_FILES.indexOf(file) !== -1
         ? 'startup.js'
+        : SEARCH_FILES.indexOf(file) !== -1
+        ? 'search.js'
         : file.indexOf('settings/') === 0 || file.indexOf('your-data/') === 0
           ? // yourdata.js (legal run, Task 11) opens only from Settings, once en-settings.js is in: its words are Settings'.
             'settings.js'
@@ -137,7 +146,7 @@ describe("remote.js's English words (step 78a1)", () => {
   it("share no key with main's English or licence.js's, and Arabic has every one", () => {
     expect(Object.keys(EN_REMOTE).filter((key) => key in EN || key in EN_LICENCE)).toEqual([]);
     expect(Object.keys(ENGLISH).sort()).toEqual(
-      [...Object.keys(EN), ...Object.keys(EN_GALLERY), ...Object.keys(EN_LICENCE), ...Object.keys(EN_REMOTE), ...Object.keys(EN_VIEWERS), ...Object.keys(EN_SETTINGS), ...Object.keys(EN_ONBOARDING), ...Object.keys(EN_TIPS)].sort(),
+      [...Object.keys(EN), ...Object.keys(EN_GALLERY), ...Object.keys(EN_LICENCE), ...Object.keys(EN_REMOTE), ...Object.keys(EN_VIEWERS), ...Object.keys(EN_SETTINGS), ...Object.keys(EN_ONBOARDING), ...Object.keys(EN_TIPS), ...Object.keys(EN_SEARCH)].sort(),
     );
     expect(Object.keys(EN_REMOTE).filter((key) => !(key in AR))).toEqual([]);
   });
@@ -168,6 +177,43 @@ describe("startup.js's viewer words (step 81c2)", () => {
   it("share no key with the other parts, and Arabic has every one", () => {
     expect(Object.keys(EN_VIEWERS).filter((key) => key in EN || key in EN_LICENCE || key in EN_REMOTE)).toEqual([]);
     expect(Object.keys(EN_VIEWERS).filter((key) => !(key in AR))).toEqual([]);
+  });
+
+  it('hold "Welcome back"\'s words, which startup.js alone reads (step 102c)', () => {
+    expect(holder('backup/BackupStartApp.tsx')).toBe('startup.js');
+    expect(holder('backup/backup-schedule.ts')).toBe('elsewhere');
+    expect(read.get('backup.welcomeTitle')).toEqual(['backup/BackupStartApp.tsx']);
+    expect('backup.welcomeTitle' in EN_VIEWERS && !('backup.welcomeTitle' in EN)).toBe(true);
+  });
+});
+
+describe("search.js's words (step 102c)", () => {
+  const read = readers(Object.keys(ENGLISH));
+
+  it("finds the search screen in search.js, and the header's button and Help's title elsewhere", () => {
+    expect(read.get('search.field')).toEqual(['search/SearchScreen.tsx']);
+    expect(holder('search/search-id.ts')).toBe('elsewhere');
+    expect(read.get('search.title')).toEqual(['search/SearchScreen.tsx', 'settings/help-text.ts']);
+  });
+
+  it('are read by search.js alone, every one of them', () => {
+    const elsewhere = Object.keys(EN_SEARCH).filter((key) => read.get(key)!.some((file) => holder(file) !== 'search.js'));
+    expect(elsewhere).toEqual([]);
+    const unread = Object.keys(EN_SEARCH).filter((key) => read.get(key)!.length === 0);
+    expect(unread).toEqual([]);
+  });
+
+  it('take every word search.js alone reads: main.js keeps none of them', () => {
+    const onlySearch = Object.keys(EN).filter((key) => {
+      const files = read.get(key)!;
+      return files.length > 0 && files.every((file) => holder(file) === 'search.js');
+    });
+    expect(onlySearch).toEqual([]);
+  });
+
+  it('share no key with the other parts, and Arabic has every one', () => {
+    expect(Object.keys(EN_SEARCH).filter((key) => key in EN || key in EN_LICENCE || key in EN_REMOTE || key in EN_VIEWERS || key in EN_SETTINGS || key in EN_ONBOARDING || key in EN_TIPS)).toEqual([]);
+    expect(Object.keys(EN_SEARCH).filter((key) => !(key in AR))).toEqual([]);
   });
 });
 
@@ -321,6 +367,10 @@ describe('addEnglish', () => {
     expect(appI18n('en-US').t('tips.showMe')).toBe('tips.showMe');
     addEnglish(EN_TIPS);
     expect(before.t('tips.showMe')).toBe('Show me');
+    // And search.js's (step 102c).
+    expect(appI18n('en-US').t('search.field')).toBe('search.field');
+    addEnglish(EN_SEARCH);
+    expect(before.t('search.field')).toBe('Channels, movies and series');
     // And the developer gallery's (legal Task 13: out of main.js).
     expect(appI18n('en-US').t('gallery.title')).toBe('gallery.title');
     addEnglish(EN_GALLERY);

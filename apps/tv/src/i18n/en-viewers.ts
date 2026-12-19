@@ -68,7 +68,21 @@ export const EN_VIEWERS = {
   'viewers.notAllowed': 'Not allowed',
   'viewers.ownList': 'Their own list',
   'viewers.allowReadFailed': "The groups couldn't be read.",
+
+  // startup.js's "Welcome back" (apps/tv/src/backup/BackupStartApp.tsx; moved here in RELAY step 102c, for room in main.js):
+  // the backup's look-up at a start with no profile (RELAY step 32c2), and the restore's welcome.
+  'backup.welcomeTitle': 'Welcome back',
+  'backup.welcomeBody': 'Your sources, favourites and settings are back. Your channels are loading now.',
+  // No source loads by itself: each is a file to send again or needs its login (RELAY step 32d4b).
+  'backup.welcomeBack': 'Your sources, favourites and settings are back.',
+  'backup.welcomeFiles': 'Files sent from your phone need to be sent again: in {settings}, open {sources}, then {add}.',
+  // A backup made without logins and links (RELAY step 32d4b): the sources screen opens next.
+  // The user's TV guides without their link (RELAY step 32d4c): where they are when Sources opens next, or that Guide sources does.
+  'backup.welcomeGuides': '{n, plural, one {One TV guide needs its link again} other {# TV guides need their links again}}: in {settings}, open {guides}.',
+  'backup.welcomeGuidesNext': '{n, plural, one {One TV guide needs its link again} other {# TV guides need their links again}}: {guides} in {settings} opens next.',
+  'backup.welcomeLogins':
+    '{n, plural, one {One source needs its login or link again} other {# sources need their logins or links again}}: {sources} in {settings} opens next.',
 } as const;
 
-/** The keys of startup.js's viewer words: part of the app's `MessageKey` (./en.ts). */
+/** The keys of startup.js's words (the viewers' and "Welcome back"'s): part of the app's `MessageKey` (./en.ts). */
 export type ViewersKey = keyof typeof EN_VIEWERS;

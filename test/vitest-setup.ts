@@ -1,6 +1,6 @@
 // Before each unit test file (vitest.config.ts's setupFiles): the TV app's Arabic catalog is in,
 // as it is on a TV once ar.js has loaded (RELAY step 61d), and so are licence.js's, remote.js's,
-// startup.js's, Settings', onboarding.js's and tips.js's English words, as once those files have (steps 74a1, 78a1, 81c2, 82c1, 96a and 96i2). Tests then call `appI18n('ar-SA')` synchronously, as screens
+// startup.js's, search.js's, Settings', onboarding.js's and tips.js's English words, as once those files have (steps 74a1, 78a1, 81c2, 102c, 82c1, 96a and 96i2). Tests then call `appI18n('ar-SA')` synchronously, as screens
 // do once their catalog is in. The loading itself is tested in apps/tv/src/i18n/languages.test.ts
 // and apps/tv/src/lazy/licence-file.test.ts. loaded.ts imports only the catalogs, so this costs
 // every test file almost nothing.
@@ -11,6 +11,7 @@ import { EN_GALLERY } from '../apps/tv/src/i18n/en-gallery';
 import { EN_LICENCE } from '../apps/tv/src/i18n/en-licence';
 import { EN_ONBOARDING } from '../apps/tv/src/i18n/en-onboarding';
 import { EN_REMOTE } from '../apps/tv/src/i18n/en-remote';
+import { EN_SEARCH } from '../apps/tv/src/i18n/en-search';
 import { EN_SETTINGS, englishHelp } from '../apps/tv/src/i18n/en-settings';
 import { EN_TIPS } from '../apps/tv/src/i18n/en-tips';
 import { EN_VIEWERS } from '../apps/tv/src/i18n/en-viewers';
@@ -25,6 +26,7 @@ LEGAL.en = ENGLISH_LEGAL;
 addEnglish(EN_LICENCE);
 addEnglish(EN_REMOTE);
 addEnglish(EN_VIEWERS);
+addEnglish(EN_SEARCH);
 addEnglish(EN_SETTINGS);
 addEnglish(EN_ONBOARDING);
 addEnglish(EN_TIPS);

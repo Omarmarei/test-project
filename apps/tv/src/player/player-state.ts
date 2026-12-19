@@ -678,6 +678,25 @@ export interface Player {
    * read): the channel playing stays as it is, and moves to its row once the new list finds it.
    */
   listChanging(): void;
+  /*
+   * The keys' commands for a touch screen (step 102c), each as its key does it, while the player
+   * shows and "Still watching?" isn't asking (nothing otherwise). STOP's is `close`; the info bar's
+   * buttons and the cards' are its screen's `click`.
+   */
+  /** CH+ and CH−: the info bar `delta` rows on, its stream once `ZAP_DELAY_MS` passes with no other; never in a movie. */
+  zap(delta: number): void;
+  /** PLAY_PAUSE: a catch-up or a movie pauses or plays on; a channel live is held or played on (step 66d). `false`: nothing to pause. */
+  playPause(): boolean;
+  /**
+   * A seek bar's point, `time` in the position's terms (a movie's media time, else the wall
+   * clock): the keys' waiting seek set there (within the movie or the programme, live past the live
+   * edge), played once `SEEK_DELAY_MS` passes with no other. A channel live is rewound first (step
+   * 66e) when the programme on air has catch-up and `time` is behind the live edge. `false`: nothing
+   * to seek (no programme with catch-up, a card).
+   */
+  seek(time: number): boolean;
+  /** AUDIO and SUBTITLES: the track menu open at `section` (never over a card). */
+  openMenu(section: TrackSection): void;
   close(): void;
   dispose(): void;
 }
@@ -1629,28 +1648,55 @@ export function createPlayer(options: PlayerOptions): Player {
   };
 
   /**
+   * PLAY_PAUSE, and OK or a click on the seek bar: a catch-up or a movie pauses or plays on; a
+   * channel live is held or played on (step 66d). `false`: nothing to pause.
+   */
+  const playPause = (): boolean => {
+    if ((archive.value === null && movie.value === null) || carded) return pauseLive();
+    togglePause();
+    return true;
+  };
+
+  /**
    * Moves a catch-up's waiting seek one step (`dir` 1: forward): `step` for LEFT/RIGHT, `jump` for
    * FF/RW, further while the key is held. It stays within the programme (from its start to its
    * last minute); forward past now, it goes live. It happens `SEEK_DELAY_MS` after the last key.
    */
   const seekBy = (dir: number, kind: 'step' | 'jump'): void => {
-    const shown = archive.value;
     const playingFilm = movie.value;
-    if (shown === null && playingFilm === null) return;
+    if (archive.value === null && playingFilm === null) return;
     const pressed = keyClock();
     run = pressed - run.last <= HOLD_MS && run.dir === dir && run.kind === kind ? { dir, kind, count: run.count + 1, last: pressed } : { dir, kind, count: 0, last: pressed };
+    // (A movie's seek never goes live: `seekLive` is a catch-up's.)
+    seekAt((seekLive ? wall() : seekTo === null ? streamAt() : seekTo) + dir * seekStep(kind, run.count, playingFilm !== null), dir > 0);
+  };
+
+  /**
+   * Seeks to `time` (step 102c: a touch screen's seek bar), as the keys' seek does: a movie's media
+   * time or a catch-up's wall clock (the position's), within the stream, once `SEEK_DELAY_MS` has
+   * passed with no other. A channel live is rewound to it first (step 66e), when its programme on
+   * air has catch-up and `time` is behind the live edge. `false`: nothing to seek (a card shows).
+   */
+  const seekPoint = (time: number): boolean => {
+    if (carded || (archive.value === null && movie.value === null && (time >= wall() - edge() || !rewindLive('step')))) return false;
+    seekAt(time, time > (seekTo === null ? streamAt() : seekTo));
+    return true;
+  };
+
+  /** The seek waits at `target` (`ahead`: forward of where it was), within the movie or the catch-up's programme. */
+  const seekAt = (target: number, ahead: boolean): void => {
+    const shown = archive.value;
+    const playingFilm = movie.value;
     if (playingFilm !== null) {
       // A movie (step 26c): within its media time, forward to the last step before its end when its length is known.
-      const target = (seekTo === null ? streamAt() : seekTo) + dir * seekStep(kind, run.count, true);
       const length = playingFilm.lengthMs;
       seekTo = Math.max(0, length === null ? target : Math.min(target, length - MOVIE_STEP_MS));
     } else if (shown !== null) {
       const now = wall();
-      const target = (seekLive ? now : seekTo === null ? streamAt() : seekTo) + dir * seekStep(kind, run.count);
       const first = shown.start * MINUTE_MS;
       // Forward to within the live edge of now, in a catch-up that came from live (step 66e: a hold, a rewind,
       // a play asked for on air), goes live: the archive has nothing newer, and the keys' time has moved on.
-      seekLive = target >= now - (dir > 0 && (overLive || liveChain) ? edge() : 0);
+      seekLive = target >= now - (ahead && (overLive || liveChain) ? edge() : 0);
       seekTo = seekLive ? null : Math.min(Math.max(target, first), Math.max(first, shown.end * MINUTE_MS - SEEK_STEP_MS));
     }
     seekTimer = clear(seekTimer);
@@ -1791,10 +1837,10 @@ export function createPlayer(options: PlayerOptions): Player {
     return !(shown && (down ? focus.zone === 'seek' : focus.zone === 'actions'));
   };
 
-  /** Moves the info bar `delta` rows on; the stream follows once the keys rest. */
+  /** Moves the info bar `delta` rows on; the stream follows once the keys rest. Never in a movie. */
   const zap = (delta: number): void => {
     const count = list.count();
-    if (count <= 0) return;
+    if (count <= 0 || movie.value !== null) return;
     cancelEntry();
     cancelSeek();
     // A zap's bar zaps on (step 96o2, W1; open question 4 (a)).
@@ -2183,20 +2229,18 @@ export function createPlayer(options: PlayerOptions): Player {
     switch (intent) {
       case 'CH_UP':
       case 'CH_DOWN':
-        if (!inFilm) zap(intent === 'CH_UP' ? 1 : -1);
+        zap(intent === 'CH_UP' ? 1 : -1);
         return true;
       case 'UP':
       case 'DOWN':
         if (archived) return upDown(intent === 'DOWN', focus);
         // A bar opened onto the live seek bar (W1, open question 4 (a)): between it and the buttons; a zap's bar zaps on.
         if (liveKeys && info.value && liveSeek.value !== null) return upDown(intent === 'DOWN', focus);
-        if (!inFilm) zap(intent === 'UP' ? 1 : -1);
+        zap(intent === 'UP' ? 1 : -1);
         return true;
       case 'PLAY_PAUSE':
         // On live (step 66d): a hold, or a held channel played on.
-        if (!archived) return pauseLive();
-        togglePause();
-        return true;
+        return playPause();
       case 'FF':
       case 'RW':
         // On live (step 66e): RW rewinds; FF has nothing ahead.
@@ -2304,8 +2348,9 @@ export function createPlayer(options: PlayerOptions): Player {
     else if (action === 'edit') openEdit();
     else if (action === 'startOver') startOver();
     else if (action === 'goLive') goLive();
-    // OK on a catch-up's or a movie's seek bar (steps 25d, 26c; hidden, the focus is on it) pauses it or plays it on.
-    else if (focus.zone === 'seek') togglePause();
+    // OK on a catch-up's or a movie's seek bar (steps 25d, 26c; hidden, the focus is on it) pauses it or plays it on;
+    // a click on the live seek bar (W1) holds the channel, as OK on it does (step 102c).
+    else if (focus.zone === 'seek') playPause();
     // "Still watching?" (step 39c): "Keep watching", or the way out.
     else if (focus.zone === 'card' && guard.prompt.value !== null) {
       if (focus.index === 0) guard.keep();
@@ -2425,6 +2470,9 @@ export function createPlayer(options: PlayerOptions): Player {
     options.colourKeyFocused?.();
   };
   const stopMarkFocus = nav.subscribe(markFocused);
+
+  /** A touch screen's command acts (step 102c): the player shows, and "Still watching?" isn't asking. */
+  const may = (): boolean => open.value && guard.prompt.value === null;
   const stopMarkBar = effect(() => {
     if (info.value) untracked(() => markFocused(nav.snapshot()));
   });
@@ -2554,6 +2602,14 @@ export function createPlayer(options: PlayerOptions): Player {
         },
         () => undefined,
       );
+    },
+    zap(delta: number): void {
+      if (may()) zap(delta);
+    },
+    playPause: () => may() && playPause(),
+    seek: (time) => may() && seekPoint(time),
+    openMenu(section: TrackSection): void {
+      if (may()) openMenu(section);
     },
     close: () => close(),
     dispose(): void {

@@ -10,6 +10,7 @@ import { AR } from '../apps/tv/src/i18n/ar';
 import { EN } from '../apps/tv/src/i18n/en';
 import { EN_TIPS } from '../apps/tv/src/i18n/en-tips';
 import { stripIsolates } from '../packages/core/src/bidi';
+import { OK_CLICK_WINDOW_MS } from '../packages/ui/src/focus/navigator';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { lockingLicence } from '../tools/engines/src/licence-stand-in';
 import { colours } from './colours';
@@ -1199,6 +1200,28 @@ for (const [locale, tag] of [
     await remote.expectFocus('player/seek/0');
     // The strip was the start's one tip: the bar opening onto the timeline again shows none.
     await expect(strip).toHaveCount(0);
+
+    // A pointer's click on the timeline (the LG's Magic Remote) holds the picture as OK does (step 102c; it used to
+    // pause the live stream bare, behind nothing): played on from the pause minute, "Go live", then a click.
+    await remote.press('OK');
+    await expect(player).not.toHaveAttribute('data-archive', '');
+    await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    await expect.poll(async () => {
+      await remote.press('DOWN');
+      return remote.focusPath();
+    }).toBe('player/actions/1');
+    for (let i = 2; i <= 5; i += 1) await remote.go(next, `player/actions/${i}`);
+    await remote.press('OK');
+    await expect(player).toHaveAttribute('data-archive', '');
+    await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    await expect(seek).toHaveAttribute('data-live', 'true');
+    const live = Number(await player.getAttribute('data-plays'));
+    // (A click within the window of the last OK is that key's twin, as the Magic Remote sends both: it would only move the focus.)
+    await page.waitForTimeout(OK_CLICK_WINDOW_MS);
+    await seek.click();
+    await expect(player).toHaveAttribute('data-state', 'paused');
+    await expect(seek).toHaveAttribute('data-behind', '1');
+    await expect(player).toHaveAttribute('data-plays', String(live));
     expect(errors).toEqual([]);
   });
 
