@@ -15,7 +15,7 @@
 import type { CdpClient } from './cdp';
 import { chromeMajor } from './engines';
 import type { StepRecord, WalkShot, WalkState, WalkStep } from './onboarding';
-import { WALK_EXPRESSION, describeExpectation, describeState, screenFailures, stepLanded, stepStuck, typeText, untilConfigIdle, walkSteps, STALE_MARK } from './onboarding';
+import { KEY, WALK_EXPRESSION, describeExpectation, describeState, screenFailures, stepLanded, stepStuck, typeText, untilConfigIdle, walkSteps, STALE_MARK } from './onboarding';
 import { delay, pressKey, readProbe, waitForProbe, watchErrors } from './scenario';
 
 /** The test copy's package (the debug build's `.dev` suffix) and its one activity. */
@@ -74,12 +74,23 @@ export function forwardedPort(output: string): number | null {
 /** The link as a user types it: without `http://`, which the form adds. */
 export const typedLink = (m3u: string): string => m3u.replace(/^http:\/\//, '');
 
-/** Onboarding's steps in English, from the first start to the live screen. */
-export function androidWalkSteps(link: string): WalkStep[] {
+/**
+ * Onboarding's steps in English, from the first start to the live screen. Off a TV (`tv`: `isTv`)
+ * the source list has no "Use your phone" row (step 103a2a: a phone offers no pairing), so the M3U
+ * link is the second row, not the third. The walk runs on a TV or a phone (CI's two images); a
+ * tablet keeps the row, and is not walked.
+ */
+export function androidWalkSteps(link: string, tv = true): WalkStep[] {
   const steps = walkSteps('en', link, 'webos');
   const last = steps.findIndex((step) => step.id === LAST_STEP);
   if (last === -1) throw new Error(`onboarding's walk has no "${LAST_STEP}" step any more`);
-  return steps.slice(0, last + 1);
+  const walked = steps.slice(0, last + 1);
+  if (tv) return walked;
+  const toLink = walked.findIndex((step) => step.id === 'source-m3u');
+  if (toLink === -1) throw new Error('onboarding\'s walk has no "source-m3u" step any more');
+  const onTv = walked[toLink]!;
+  walked[toLink] = { ...onTv, label: 'ArrowDown to the M3U link', keys: [KEY.down], expect: { ...onTv.expect, index: 1 } };
+  return walked;
 }
 
 /** What the mock provider's playlist holds (`/__lab/source`): the done screen must show its live channels. */
@@ -156,6 +167,8 @@ export interface AndroidWalkOptions {
   readonly keyTimeoutMs: number;
   readonly loadTimeoutMs: number;
   readonly liveTimeoutMs: number;
+  /** The device is a TV (`isTv`): its source list has the phone row (`androidWalkSteps`). */
+  readonly tv: boolean;
   /** Where a step's screenshot goes (null: none). */
   readonly screenshot: ((screen: WalkShot) => string) | null;
   /**
@@ -283,7 +296,7 @@ export const isPng = (bytes: Uint8Array): boolean => bytes.length > PNG_SIGNATUR
 export async function runAndroidWalk(client: CdpClient, url: string, link: string, options: AndroidWalkOptions): Promise<AndroidRun> {
   const started = Date.now();
   const watch = watchErrors(client);
-  const steps = androidWalkSteps(link);
+  const steps = androidWalkSteps(link, options.tv);
   const records: StepRecord[] = [];
   const screenshots: string[] = [];
   let screenshotError: string | null = null;

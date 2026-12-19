@@ -66,6 +66,7 @@ import {
 import type { ShellPlayerIo } from './android-walk';
 import type { CdpClient } from './cdp';
 import type { StepRecord, WalkState } from './onboarding';
+import { KEY } from './onboarding';
 
 const URL = appUrl(WALK_PAGE);
 const LINK = '127.0.0.1:8080/get.php?username=u&password=p&type=m3u_plus';
@@ -186,6 +187,18 @@ describe('the Android walk', () => {
     expect(steps.map((step) => step.id)).toEqual(expect.arrayContaining(['language', 'agree', 'new-here', 'trial', 'choices', 'source', 'type', 'add', 'who-intro']));
     expect(steps.find((step) => step.id === 'type')?.type).toBe(`${LINK}x`);
     expect(steps.some((step) => step.id === 'pick-arabic' || step.id === 'relaunch')).toBe(false);
+  });
+
+  it('takes one Down to the M3U link on a phone, whose source list has no "Use your phone" row (step 103a2a)', () => {
+    const toLink = (tv?: boolean) => (tv === undefined ? androidWalkSteps(LINK) : androidWalkSteps(LINK, tv)).find((step) => step.id === 'source-m3u');
+    expect(toLink()).toMatchObject({ keys: [KEY.down, KEY.down], expect: { screen: 'source', index: 2 } });
+    expect(toLink(true)).toEqual(toLink());
+    expect(toLink(false)).toMatchObject({ label: 'ArrowDown to the M3U link', keys: [KEY.down], expect: { screen: 'source', index: 1 } });
+    // Only that step differs: the rest of the walk is the TV's.
+    const phone = androidWalkSteps(LINK, false);
+    const tv = androidWalkSteps(LINK);
+    expect(phone.map((step) => step.id)).toEqual(tv.map((step) => step.id));
+    expect(phone.filter((step) => step.id !== 'source-m3u')).toEqual(tv.filter((step) => step.id !== 'source-m3u'));
   });
 
   it('passes a run where every step landed on WebView 66 with the mock\'s live channels', () => {

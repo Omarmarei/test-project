@@ -148,6 +148,7 @@ function envWith(shell: ShellBridge | null, extra: Partial<AndroidEnv> = {}): { 
     language: 'en-US',
     search: '',
     keyEvent: (type, k) => ({ type, key: k }) as unknown as Event,
+    screen: { width: 412, height: 915 },
     ...extra,
   };
   return { env, host, page };
@@ -247,6 +248,16 @@ describe('createAndroidPlatform', () => {
     expect(createAndroidPlatform(envWith(null).env).touch).toBeUndefined();
     // An older shell without the method: the plain screen.
     expect(createAndroidPlatform(envWith({ television: () => false }).env).touch?.metrics()).toEqual(PLAIN_SCREEN);
+  });
+
+  it('tells a phone from a tablet by the short side of the whole screen, either way up (step 103a2a)', () => {
+    const phone = (width: number, height: number): boolean | undefined => createAndroidPlatform(envWith({ television: () => false }, { screen: { width, height } }).env).touch?.phone;
+    expect(phone(412, 915)).toBe(true);
+    expect(phone(915, 412)).toBe(true);
+    expect(phone(599, 1000)).toBe(true);
+    // Android's tablet line (sw600dp): 600 on the short side is a tablet.
+    expect(phone(600, 960)).toBe(false);
+    expect(phone(1280, 800)).toBe(false);
   });
 
   it('reads the screen facts, any field wrong taking its default', () => {

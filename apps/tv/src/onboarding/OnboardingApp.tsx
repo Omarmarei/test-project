@@ -383,7 +383,9 @@ function FormScreen({ ob, i18n }: ScreenProps) {
   const title = type === 'xtream' ? t('onboarding.xtream', { name: NAMES.name }) : t('onboarding.m3u', { format: NAMES.format });
   return (
     <Panel title={title}>
-      <p class="onboarding__note">{t('onboarding.typeHint')}</p>
+      <p class="onboarding__note onboarding__note--keys" data-testid="form-hint">
+        {t('onboarding.typeHint')}
+      </p>
       <div class="onboarding__fields">
         {FIRST_START_FIELDS[type].map((field, i) => (
           <TextField

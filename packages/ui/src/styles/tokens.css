@@ -242,10 +242,12 @@ html[data-theme='black']:not([data-player='on']) {
  * that uses those tokens follows without a rule of its own. The ring is --color-focus-ring, never
  * --color-text, so it keeps the page's text colour. Fills that carry their own text (a badge, a
  * key dot) have their focused rules in their component's CSS. A text field's label and note sit
- * on the page, so only its box turns.
+ * on the page, so only its box turns, and only while it is not being typed in: then the box is the
+ * page's (`.is-editing`: the page's background, an accent border), so its text keeps the page's
+ * colour (step 103a2a; the typed text was drawn in the on-focus colour on the page's background).
  */
 .is-focused:not(.z-field),
-.z-field.is-focused .z-field__box {
+.z-field.is-focused:not(.is-editing) .z-field__box {
   --color-text: var(--color-on-focus);
   --color-text-muted: var(--color-on-focus-muted);
   --color-text-disabled: var(--color-on-focus-muted);

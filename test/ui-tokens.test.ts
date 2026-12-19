@@ -161,7 +161,8 @@ describe('design tokens', () => {
     expect(blocks.map((block) => (block.split('{')[0] ?? '').replace(/\s+/g, ' ').trim())).toEqual([
       ':root',
       ...THEMES.filter((t) => t !== 'dark').map(themeSelector),
-      '.is-focused:not(.z-field), .z-field.is-focused .z-field__box',
+      // A field being typed in keeps the page's colours (step 103a2a): its box is the page's then.
+      '.is-focused:not(.z-field), .z-field.is-focused:not(.is-editing) .z-field__box',
     ]);
     // That block only points text colours at the on-focus tokens; it declares no colour itself.
     const focused = declarations(bare.slice(bare.indexOf('.is-focused:not(.z-field)')).split('}')[0] ?? '');

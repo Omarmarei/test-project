@@ -1,4 +1,5 @@
 import type { ScreenMetrics, TouchScreen } from '@lablo/platform-api';
+import { phoneScreen } from '@lablo/platform-api';
 
 /**
  * The desktop loop's touch app (`?ui=touch`, RELAY step 103a1): the phone's screen facts a shell
@@ -25,8 +26,11 @@ export function devTouchAsked(search: string): boolean {
   return /[?&]ui=touch(&|$)/.test(search);
 }
 
-/** The fake shell's screen, its changes from `window.labloMetrics`. */
-export function devTouchScreen(search: string, host: Record<string, unknown>): TouchScreen {
+/**
+ * The fake shell's screen, its changes from `window.labloMetrics`. A phone or a tablet as Android's
+ * shell tells them (step 103a2a): by the short side of `screen` (the window's at its start).
+ */
+export function devTouchScreen(search: string, host: Record<string, unknown>, screen: { readonly width: number; readonly height: number }): TouchScreen {
   let now = devMetrics(search);
   const listeners = new Set<(metrics: ScreenMetrics) => void>();
   host.labloMetrics = (query: string): void => {
@@ -34,6 +38,7 @@ export function devTouchScreen(search: string, host: Record<string, unknown>): T
     for (const listener of [...listeners]) listener(now);
   };
   return {
+    phone: phoneScreen(screen.width, screen.height),
     metrics: () => now,
     onMetrics(listener) {
       listeners.add(listener);

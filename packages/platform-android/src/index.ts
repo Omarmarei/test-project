@@ -21,7 +21,7 @@
  */
 import { chromiumMajorFromUserAgent } from '@lablo/core';
 import type { DeviceInfo, Intent, KeyLike, KeyRegistration, LifecycleEvent, Platform, PlatformCall, ScreenMetrics, ScreenReaderState, TextKey, TvVolume } from '@lablo/platform-api';
-import { DIGIT_INTENTS, nativeKeyboardAsked } from '@lablo/platform-api';
+import { DIGIT_INTENTS, nativeKeyboardAsked, phoneScreen } from '@lablo/platform-api';
 import { Html5Engine, createStageVideo } from '@lablo/player';
 import type { ExoEvents } from './exo-engine';
 import { ExoEngine } from './exo-engine';
@@ -219,6 +219,8 @@ export interface AndroidEnv {
   readonly search: string;
   /** Makes the key event the adapter dispatches for the shell's Back. */
   readonly keyEvent: (type: 'keydown' | 'keyup', key: string) => Event;
+  /** The whole screen in CSS px (`window.screen`; dp in a WebView): a phone's or a tablet's (step 103a2a). */
+  readonly screen: { readonly width: number; readonly height: number };
 }
 
 function defaultEnv(): AndroidEnv {
@@ -230,6 +232,7 @@ function defaultEnv(): AndroidEnv {
     language: navigator.language,
     search: location.search,
     keyEvent: (type, key) => new KeyboardEvent(type, { key, bubbles: true, cancelable: true }),
+    screen: window.screen,
   };
 }
 
@@ -336,6 +339,7 @@ export function createAndroidPlatform(env: AndroidEnv = defaultEnv()): Platform 
       ? {}
       : {
           touch: {
+            phone: phoneScreen(env.screen.width, env.screen.height),
             metrics: () => parseScreenMetrics(ask(() => shell?.metrics?.() ?? null, null)),
             onMetrics(listener: (metrics: ScreenMetrics) => void): () => void {
               screens.add(listener);

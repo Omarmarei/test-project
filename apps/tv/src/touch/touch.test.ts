@@ -24,6 +24,7 @@ function fakeRoot(): TouchRoot & { readonly attributes: Map<string, string>; rea
 function fakeScreen(first: ScreenMetrics): TouchScreen & { send(metrics: ScreenMetrics): void; readonly listeners: number } {
   const listeners = new Set<(metrics: ScreenMetrics) => void>();
   return {
+    phone: true,
     metrics: () => first,
     onMetrics(listener) {
       listeners.add(listener);
@@ -102,8 +103,11 @@ describe("the desktop loop's fake phone screen (?ui=touch)", () => {
 
   it("sends a change from window.labloMetrics, as a shell's rotation does", () => {
     const host: Record<string, unknown> = {};
-    const screen = devTouchScreen('?ui=touch&fontScale=0.85', host);
+    const screen = devTouchScreen('?ui=touch&fontScale=0.85', host, { width: 360, height: 800 });
     expect(screen.metrics().fontScale).toBe(0.85);
+    // A phone by its short side, a tablet from 600 (step 103a2a).
+    expect(screen.phone).toBe(true);
+    expect(devTouchScreen('?ui=touch', {}, { width: 1280, height: 800 }).phone).toBe(false);
     const seen: ScreenMetrics[] = [];
     const stop = screen.onMetrics((metrics) => seen.push(metrics));
     (host.labloMetrics as (query: string) => void)('fontScale=2&insets=0,10,0,0');
