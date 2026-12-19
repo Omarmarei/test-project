@@ -548,6 +548,94 @@ html[data-touch-player] #app > .player {
 }
 
 /*
+ * Through the view (step 103d3b): the TV's spinner and subtitles in the picture's box (the view
+ * leaves it clear; `--tk-picture-*`, touch-player.tsx), under the view so the lines and buttons
+ * held sideways stay over them; its cards (a failure, a refusal, the end, "Still watching?") over
+ * the view, across the window's middle, their buttons tapped as the TV's pointer presses them.
+ */
+html[data-touch-player] #app > .player .player__wait,
+html[data-touch-player] #app > .player .subtitles,
+html[data-touch-player] #app > .player .player__card {
+  visibility: visible;
+}
+
+html[data-touch-player] #app > .player .player__wait {
+  position: fixed;
+  /* rtl:ignore */
+  top: var(--tk-picture-y, 0px);
+  /* rtl:ignore */
+  left: var(--tk-picture-x, 0px);
+  /* rtl:ignore */
+  right: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: var(--tk-picture-w, 100%);
+  height: var(--tk-picture-h, 100%);
+}
+
+html[data-touch-player] #app > .player .player__wait .z-spinner {
+  width: 40px;
+  height: 40px;
+  border-width: 4px;
+}
+
+html[data-touch-player] #app > .player .player__wait-text {
+  margin-top: var(--space-3);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+}
+
+/* The cues sit on the picture's bottom edge, inside it. */
+html[data-touch-player] #app > .player .subtitles {
+  position: fixed;
+  /* rtl:ignore */
+  top: calc(var(--tk-picture-y, 0px) + var(--tk-picture-h, 100%));
+  /* rtl:ignore */
+  left: var(--tk-picture-x, 0px);
+  width: var(--tk-picture-w, 100%);
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-3);
+  transform: translateY(-100%);
+}
+
+html[data-touch-player] #app > .player .subtitles--s {
+  --subtitle-size: 0.875rem;
+}
+
+html[data-touch-player] #app > .player .subtitles--m {
+  --subtitle-size: 1rem;
+}
+
+html[data-touch-player] #app > .player .subtitles--l {
+  --subtitle-size: 1.25rem;
+}
+
+html[data-touch-player] #app > .player .player__card {
+  position: fixed;
+  z-index: 2;
+  top: 50%;
+  left: 16px;
+  right: 16px;
+  max-width: 560px;
+  max-height: 90%;
+  margin: 0 auto;
+  overflow-y: auto;
+  padding: var(--space-6);
+  transform: translateY(-50%);
+}
+
+html[data-touch-player] #app > .player .player__card-buttons {
+  flex-wrap: wrap;
+}
+
+/* (The kit's buttons are a finger's height already in the touch tokens.) */
+html[data-touch-player] #app > .player .player__card-buttons .z-button {
+  margin-bottom: var(--space-3);
+}
+
+/*
  * The stage is the window, not a TV's 1920 x 1080: the player's rects are the page's CSS pixels
  * from its corner, and in Arabic the stage sits on the right (postcss-rtlcss), so a wider stage
  * would move the picture.

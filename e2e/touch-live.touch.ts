@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
+import { parseScenario } from '../apps/mock-provider/src/faults';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
@@ -731,5 +732,101 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
     });
     expect(covered, 'the TV preview box under the touch Live tab').toBe(true);
     expect(errors).toEqual([]);
+  });
+}
+
+// Step 103d3b: the TV's spinner, subtitles and cards show through the touch player.
+for (const words of LOCALES) {
+  test(`the player held upright, ${words.locale}: the TV's spinner, subtitles and failure card through the view (RELAY step 103d3b)`, async ({ page }) => {
+    test.setTimeout(150_000);
+    const errors = trackErrors(page);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await addM3uAndWatch(new RemoteDriver(page), `${host}/get.php?username=${U}&password=${P}&type=m3u_plus`, `locale=${words.locale}`);
+    await appIdle(page);
+    await page.setViewportSize({ width: 360, height: 800 });
+    await restartWith(page, { prayerOff: true }, `/?ui=touch&locale=${words.locale}`);
+    await expect.poll(() => focusId(page), { timeout: 20_000 }).toMatch(/^(live|player)\//);
+    if ((await focusId(page)).startsWith('player/')) {
+      await page.getByTestId('touch-player-back').tap();
+      await expect.poll(() => focusId(page)).toMatch(/^live\//);
+    }
+    await page.getByTestId('touch-live').locator('.tk-list__row').first().tap();
+    await expect.poll(() => focusId(page)).toMatch(/^player\//);
+    await expect(page.getByTestId('touch-player')).toBeVisible();
+    const picture = (await page.getByTestId('touch-picture').boundingBox())!;
+    const near = (a: number, b: number): boolean => Math.abs(a - b) <= 1;
+
+    // The spinner (the plain e2e's stream never starts): in the picture's middle, the TV's player still hidden round it.
+    const wait = page.getByTestId('player-wait');
+    await expect(wait).toBeVisible();
+    const waitBox = (await wait.boundingBox())!;
+    expect([near(waitBox.x, picture.x), near(waitBox.y, picture.y), near(waitBox.width, picture.width), near(waitBox.height, picture.height)]).toEqual([true, true, true, true]);
+    const spinner = (await wait.locator('.z-spinner').boundingBox())!;
+    // (It turns, so its layout width, not its box's.)
+    expect(await wait.locator('.z-spinner').evaluate((el) => (el as HTMLElement).offsetWidth)).toBe(40);
+    expect(spinner.y).toBeGreaterThan(picture.y);
+    expect(spinner.y + spinner.height).toBeLessThan(picture.y + picture.height);
+    await expect(page.getByTestId('player')).toBeHidden();
+    // The lines under the picture stay over the TV's info bar (still hidden).
+    await expect(page.getByTestId('touch-player-channel')).toBeVisible();
+
+    // Subtitles: the TV's cue box (cues need real media, so one is set in its place) on the picture's bottom edge, a phone's size.
+    const cue = await page.evaluate(() => {
+      const bottom = document.querySelector('#app > .player .player__bottom')!;
+      const box = document.createElement('div');
+      box.className = 'subtitles subtitles--m';
+      box.innerHTML = '<div class="subtitles__cue"><span class="subtitles__text">Cue</span></div>';
+      bottom.appendChild(box);
+      const r = box.getBoundingClientRect();
+      const style = getComputedStyle(box);
+      const out = { x: r.left, bottom: r.bottom, width: r.width, size: style.fontSize, visibility: style.visibility };
+      box.remove();
+      return out;
+    });
+    expect(cue.visibility).toBe('visible');
+    expect([near(cue.x, picture.x), near(cue.bottom, picture.y + picture.height), near(cue.width, picture.width)]).toEqual([true, true, true]);
+    expect(cue.size).toBe('16px');
+
+    // A stream that fails: the TV's failure card over the view, across the window's middle, its buttons tapped.
+    app.mockState.scenario = parseScenario({ rules: [{ match: { path: '/live/**' }, faults: [{ type: 'status', status: 404 }] }] }, 'touch-card');
+    try {
+      await page.getByTestId('touch-player-list').locator('.tk-list__row').nth(1).tap();
+      const card = page.getByTestId('player-card');
+      await expect(card).toBeVisible({ timeout: 30_000 });
+      await expect(card).toHaveAttribute('data-category', 'provider');
+      for (const [width, height] of [
+        [360, 800],
+        [800, 360],
+      ] as const) {
+        await page.setViewportSize({ width, height });
+        await expect(card).toBeVisible();
+        const box = (await card.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(16 - 1);
+        expect(box.x + box.width).toBeLessThanOrEqual(width - 16 + 1);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.y + box.height).toBeLessThanOrEqual(height);
+        expect(near(box.y + box.height / 2, height / 2)).toBe(true);
+        // Over the view: the retry button is what a finger there hits, a finger's height.
+        const retry = page.getByTestId('player-retry');
+        const r = (await retry.boundingBox())!;
+        expect(r.height).toBeGreaterThanOrEqual(48);
+        expect(await retry.evaluate((el) => {
+          const b = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
+        })).toBe(true);
+        expect(await misfits(page, '[data-testid=player-card]'), `the card at ${width}x${height}`).toEqual([]);
+        await page.screenshot({ path: path.join(SHOTS, `touch-player-card-${words.locale}-${width}x${height}.png`), animations: 'disabled' });
+      }
+      await page.setViewportSize({ width: 360, height: 800 });
+      // Retry once the stream is back: the card goes and the spinner waits for the stream again.
+      app.mockState.scenario = null;
+      await page.getByTestId('player-retry').tap();
+      await expect(page.getByTestId('player-card')).toHaveCount(0);
+      await expect(wait).toBeVisible();
+    } finally {
+      app.mockState.scenario = null;
+    }
+    // Only the streams the test failed on purpose.
+    expect(errors.filter((e) => e !== 'console: Failed to load resource: the server responded with a status of 404 (Not Found)')).toEqual([]);
   });
 }

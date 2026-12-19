@@ -1,6 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayerAction } from '../player/player-state';
-import { boxRect, leavePlayer, onAirShare, pickChannel, playerWide, pressButton, seekElapsed, seekSpan, seekTimeAt, touchPlayerButtons, touchPlayerShown } from './touch-player';
+import { PICTURE_VARS, boxRect, leavePlayer, onAirShare, pickChannel, playerWide, pressButton, seekElapsed, seekSpan, seekTimeAt, setPictureVars, touchPlayerButtons, touchPlayerShown } from './touch-player';
+
+describe("the picture's box for the TV's spinner and subtitles (RELAY step 103d3b)", () => {
+  it("sets the box's four custom properties in px, and removes them all", () => {
+    const props = new Map<string, string>();
+    const style = {
+      setProperty: (name: string, value: string | null) => void props.set(name, value ?? ''),
+      removeProperty: (name: string) => {
+        props.delete(name);
+        return '';
+      },
+    };
+    setPictureVars(style, { x: 0, y: 24, width: 360, height: 202.5 });
+    expect(Object.fromEntries(props)).toEqual({ '--tk-picture-x': '0px', '--tk-picture-y': '24px', '--tk-picture-w': '360px', '--tk-picture-h': '202.5px' });
+    setPictureVars(style, null);
+    expect(props.size).toBe(0);
+    expect(PICTURE_VARS).toHaveLength(4);
+  });
+});
 
 describe("the portrait player's seek bar (RELAY step 103d3a)", () => {
   const MIN = 60_000;
