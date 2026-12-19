@@ -48,6 +48,30 @@ export function liveLayout(placement: TabsPlacement): LiveLayout {
   return placement === 'side' ? 'panes' : 'chips';
 }
 
+/**
+ * A channel's row, as the Live tab and the portrait player's list (step 103c2b) draw it: its
+ * number, its name and what's on (`null`: a row the list hasn't read yet, drawn empty).
+ */
+export function channelRow(row: LiveRow | null, live: Pick<Live, 'guide'>, i18n: AppI18n) {
+  if (row === null) return <span class="tk-live__row" />;
+  const now = live.guide(row.item.key)?.now ?? null;
+  return (
+    <span class="tk-live__row">
+      <span class="tk-live__number">{i18n.number(row.number)}</span>
+      <span class="tk-live__text">
+        <span class="tk-live__name" dir="auto" translate={false}>
+          {row.item.name}
+        </span>
+        {now !== null && (
+          <span class="tk-live__now" dir="auto" translate={false}>
+            {now.title}
+          </span>
+        )}
+      </span>
+    </span>
+  );
+}
+
 /** The long-press menu's items: their ids. */
 export const MENU_PLAY = 'play';
 export const MENU_FAVOURITE = 'favourite';
@@ -133,26 +157,7 @@ export function TouchLiveTab({ live, i18n, favourites, layout }: TouchLiveTabPro
         label={t('player.channels')}
         testId="touch-channels"
         class="tk-live__channels"
-        renderRow={(i) => {
-          const row = live.row(i);
-          if (row === null) return <span class="tk-live__row" />;
-          const now = live.guide(row.item.key)?.now ?? null;
-          return (
-            <span class="tk-live__row">
-              <span class="tk-live__number">{i18n.number(row.number)}</span>
-              <span class="tk-live__text">
-                <span class="tk-live__name" dir="auto" translate={false}>
-                  {row.item.name}
-                </span>
-                {now !== null && (
-                  <span class="tk-live__now" dir="auto" translate={false}>
-                    {now.title}
-                  </span>
-                )}
-              </span>
-            </span>
-          );
-        }}
+        renderRow={(i) => channelRow(live.row(i), live, i18n)}
         onLongPress={(i) => {
           menuRow.value = i;
         }}

@@ -1,10 +1,12 @@
-import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { TOUCH_TARGET, fitRows, remPx, rowAt, touchRoot, touchWindow } from '@lablo/ui/touch';
 import type { EpgProgramme } from '@lablo/core';
 import type { Rect } from '@lablo/player';
 import type { AppI18n } from '../i18n';
 import type { Live } from '../live/live-state';
 import type { Player, PlayerAction } from '../player/player-state';
 import { TOUCH_ICONS } from './touch-icons';
+import { LIVE_ROW_REM, channelRow } from './touch-live-tab';
 
 /**
  * The player on a phone held upright (RELAY step 103c1, look A's "3 · Player"): the picture across
@@ -126,9 +128,99 @@ export function pressButton(player: Pick<Player, 'openMenu' | 'screen'>, button:
   else player.screen.value?.click('actions', button.action);
 }
 
+/**
+ * A tap on row `index` of the channels under the buttons (step 103c2b): the player zaps there, as
+ * CH+ and CH− do (the line under the picture moves at once, the stream once `ZAP_DELAY_MS` passes),
+ * so it plays through the player's own path. The channel on show already: nothing.
+ */
+export function pickChannel(player: Pick<Player, 'target' | 'zap'>, index: number): void {
+  const delta = index - player.target.value;
+  if (delta !== 0) player.zap(delta);
+}
+
+interface PlayerChannelsProps {
+  readonly live: Pick<Live, 'guide' | 'list' | 'version'>;
+  readonly player: Pick<Player, 'row' | 'target' | 'zap'>;
+  readonly i18n: AppI18n;
+}
+
+/**
+ * "Channels" and the list the player zaps through (the live screen's group on show), under the
+ * buttons. The player's screen has no zone for it (a `TouchList` needs one, and main.js has no
+ * room), so it windows its rows itself: the box scrolls, the rows in view (and `TOUCH_OVERSCAN`
+ * on each side) are drawn. It opens on the channel playing; the one on show is marked.
+ */
+function PlayerChannels({ live, player, i18n }: PlayerChannelsProps) {
+  const { t } = i18n;
+  // Read so new rows draw as the list's chunks arrive.
+  const version = live.version.value;
+  const count = live.list.count();
+  const target = player.target.value;
+  const rowHeight = remPx(LIVE_ROW_REM, touchRoot.value, TOUCH_TARGET);
+  const box = useRef<HTMLDivElement>(null);
+  const [top, setTop] = useState(target);
+  const [visible, setVisible] = useState(1);
+  const frame = useRef(0);
+  const read = (): void => {
+    const el = box.current;
+    if (el === null) return;
+    setTop(rowAt(el.scrollTop, rowHeight));
+    setVisible(fitRows(el.clientHeight, rowHeight));
+  };
+  const readNow = useRef(read);
+  readNow.current = read;
+  // Opens on the channel playing (the browser keeps the scroll inside the list).
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el !== null) el.scrollTop = target * rowHeight;
+    readNow.current();
+    // Only on opening: a zap from the list leaves the list where the finger left it.
+  }, []);
+  useEffect(() => {
+    const el = box.current;
+    if (el === null || typeof ResizeObserver === 'undefined') return undefined;
+    const watch = new ResizeObserver(() => readNow.current());
+    watch.observe(el);
+    return () => {
+      watch.disconnect();
+      if (frame.current !== 0) cancelAnimationFrame(frame.current);
+    };
+  }, []);
+  // One read a frame, however many scroll events the frame had.
+  const onScroll = (): void => {
+    if (frame.current !== 0) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
+      readNow.current();
+    });
+  };
+  const { from, to } = touchWindow(top, count, visible);
+  const rows = [];
+  for (let i = from; i < to; i += 1) {
+    const current = i === target;
+    rows.push(
+      <div key={i} class="tk-list__item" role="listitem" aria-setsize={count} aria-posinset={i + 1} style={{ top: `${i * rowHeight}px`, height: `${rowHeight}px` }}>
+        <button type="button" class={`tk-list__row${current ? ' is-current' : ''}`} data-index={i} aria-current={current ? 'true' : undefined} onClick={() => pickChannel(player, i)}>
+          {channelRow(player.row(i), live, i18n)}
+        </button>
+      </div>,
+    );
+  }
+  return (
+    <div class="tk-player__channels" data-testid="touch-player-channels" data-version={version}>
+      <h3 class="tk-player__heading">{t('player.channels')}</h3>
+      <div ref={box} class="tk-list tk-player__list" data-testid="touch-player-list" data-top={top} data-count={count} data-row={rowHeight} onScroll={onScroll}>
+        <div class="tk-list__rows" role="list" aria-label={t('player.channels')} style={{ height: `${count * rowHeight}px` }}>
+          {rows}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export interface TouchPlayerProps {
-  readonly live: Pick<Live, 'guide' | 'version' | 'nav' | 'clock' | 'lists'>;
-  readonly player: Pick<Player, 'frame' | 'row' | 'target' | 'archive' | 'actions' | 'screen' | 'openMenu'>;
+  readonly live: Pick<Live, 'guide' | 'version' | 'nav' | 'clock' | 'lists' | 'list'>;
+  readonly player: Pick<Player, 'frame' | 'row' | 'target' | 'archive' | 'actions' | 'screen' | 'openMenu' | 'zap' | 'movie'>;
   readonly i18n: AppI18n;
 }
 
@@ -211,6 +303,8 @@ export function TouchPlayer({ live, player, i18n }: TouchPlayerProps) {
           </button>
         ))}
       </div>
+      {/* A movie has no channels to zap through. */}
+      {player.movie.value === null && <PlayerChannels live={live} player={player} i18n={i18n} />}
     </section>
   );
 }
