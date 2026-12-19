@@ -12,7 +12,9 @@
  * adds the guide, Settings and the device's own Back before the player, and last the renderer killed
  * and crashed (the shell rebuilds the page) and Back out of the app. Step 101i (src/android-tv.ts) puts
  * Google's TV checklist before the rebuild: the TV launcher, the screen kept on only while playing,
- * the device's own remote keys, play/pause, and the app's memory.
+ * the device's own remote keys, play/pause, and the app's memory. On a phone setup goes by taps
+ * (step 103a3c, src/android-touch.ts), and last a second setup from a cleared app picks the mock's
+ * playlist, pushed to the phone's Downloads, in the system's file picker.
  *
  * It writes `report.json`, the steps' screenshots and the app's logcat to the out folder (default
  * `artifacts/android`) and fails unless every check passed. Needs adb on PATH, `pnpm mock` running
@@ -21,7 +23,8 @@
  * serve` (CI's `android-emulator` job does all of it; docs/runbooks/android-build.md by hand).
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ANDROID_NET_ROUTE } from '../../tv-defines.config';
 import type { AndroidRun, MockSource, PlayerRun, RouteCheck, ShellPlayerRun } from './src/android-walk';
@@ -30,6 +33,7 @@ import {
   OLDEST_SDK,
   TEST_APP_ID,
   WALK_PAGE,
+  androidWalkSteps,
   appUrl,
   devtoolsRefused,
   devtoolsSocket,
@@ -42,6 +46,7 @@ import {
   playerFailures,
   routeCases,
   routeFailures,
+  runAndroidSteps,
   runAndroidWalk,
   runPlayerChecks,
   runRouteChecks,
@@ -54,9 +59,11 @@ import type { CheckRun, RebuildRun } from './src/android-rest';
 import { appOnTop, checkFailures, rebuildFailures, runRebuildChecks, runScreenChecks } from './src/android-rest';
 import type { TvRun } from './src/android-tv';
 import { rendererPids, runTvChecks } from './src/android-tv';
+import type { PhoneDevice, TouchIo } from './src/android-touch';
+import { DOWNLOADS, FILE_NAME, NAMED_PROBE, fileSteps, phoneTouch } from './src/android-touch';
 import type { CdpClient } from './src/cdp';
 import { connectToPage, waitForDevtools } from './src/cdp';
-import { delay } from './src/scenario';
+import { delay, readProbe } from './src/scenario';
 
 /** The app's own logcat tags (MainActivity.kt), its crashes, and the WebView's. */
 const LOG_TAGS = ['LabloConsole:*', 'LabloNet:*', 'LabloKeys:*', 'LabloPlayer:*', 'LabloShell:*', 'AndroidRuntime:*', 'chromium:*', '*:S'];
@@ -92,6 +99,15 @@ function screencap(serial: string): Buffer {
   const run = spawnSync('adb', ['-s', serial, 'exec-out', 'screencap', '-p'], { timeout: 30_000, maxBuffer: 64 * 1024 * 1024 });
   if (run.status !== 0) throw new Error(`screencap failed: ${run.stderr.toString().trim()}`);
   return run.stdout;
+}
+
+/** The phone's screen and input through adb (src/android-touch.ts). */
+function phoneDevice(serial: string): PhoneDevice {
+  const file = '/sdcard/lablo-ui.xml';
+  return {
+    dump: () => (adb(serial, ['shell', 'uiautomator', 'dump', file], 30_000).ok ? adb(serial, ['exec-out', 'cat', file]).out : ''),
+    tapAt: (x, y) => void must(serial, 'a tap', ['shell', 'input', 'tap', String(x), String(y)]),
+  };
 }
 
 /**
@@ -142,6 +158,10 @@ async function main(): Promise<number> {
   let screens: CheckRun | null = null;
   let rebuild: Omit<RebuildRun, 'client'> | null = null;
   let tvRun: Omit<TvRun, 'client'> | null = null;
+  let touch: TouchIo | null = null;
+  let fileTouch: TouchIo | null = null;
+  let fileRun: AndroidRun | null = null;
+  let named: boolean | null = null;
   let sdk = OLDEST_SDK;
   let tv = false;
   const failures: string[] = [];
@@ -161,33 +181,37 @@ async function main(): Promise<number> {
     source = (await answer.json()) as MockSource;
     console.log(`mock: ${source.live} live channels, ${source.items} entries`);
 
-    let opened: { readonly pid: number; readonly browser: string; readonly client: CdpClient } | null = null;
-    for (let attempt = 1; opened === null; attempt += 1) {
-      must(serial, 'opening the app', ['shell', 'am', 'start', '-n', `${TEST_APP_ID}/${ACTIVITY}`, '--es', 'page', `'${WALK_PAGE}'`]);
-      const pid = await until('the app process', () => pidOf(adb(serial, ['shell', 'pidof', TEST_APP_ID]).out), 30_000);
-      const socket = await until("the WebView's DevTools socket", () => devtoolsSocket(adb(serial, ['shell', 'cat', '/proc/net/unix']).out, pid), 30_000);
-      devPort = forwardedPort(must(serial, 'forwarding DevTools', ['forward', 'tcp:0', `localabstract:${socket}`]));
-      if (devPort === null) throw new Error('adb forward named no port');
-      let client: CdpClient | null = null;
-      try {
-        const browser = (await waitForDevtools(devPort, 30_000)).Browser;
-        // The page's socket and its domains too: in leg 677 `/json/version` answered and the page's
-        // socket then refused every connection, or closed at the first command.
-        client = await connect(devPort);
-        for (const domain of ['Page', 'Runtime', 'Console', 'Log']) await client.send(`${domain}.enable`);
-        opened = { pid, browser, client };
-      } catch (error) {
-        client?.close();
-        // Only after WebView's own "Cannot start http server for devtools", and only once: a new process brings it back.
-        if (attempt > 1 || !devtoolsRefused(adb(serial, ['logcat', '-d', '-v', 'time', 'chromium:E', '*:S']).out, pid)) throw error;
-        console.log(`DevTools never answered in process ${pid} (WebView: "Cannot start http server for devtools"); the app's data cleared and the app opened again`);
-        adb(serial, ['forward', '--remove', `tcp:${devPort}`]);
-        devPort = null;
-        must(serial, "clearing the app's data", ['shell', 'pm', 'clear', TEST_APP_ID]);
+    /** Opens the app (its data cleared), forwards its WebView's DevTools and connects to the page. */
+    const openApp = async (): Promise<{ readonly pid: number; readonly browser: string; readonly client: CdpClient }> => {
+      for (let attempt = 1; ; attempt += 1) {
+        must(serial, 'opening the app', ['shell', 'am', 'start', '-n', `${TEST_APP_ID}/${ACTIVITY}`, '--es', 'page', `'${WALK_PAGE}'`]);
+        const pid = await until('the app process', () => pidOf(adb(serial, ['shell', 'pidof', TEST_APP_ID]).out), 30_000);
+        const socket = await until("the WebView's DevTools socket", () => devtoolsSocket(adb(serial, ['shell', 'cat', '/proc/net/unix']).out, pid), 30_000);
+        const port = forwardedPort(must(serial, 'forwarding DevTools', ['forward', 'tcp:0', `localabstract:${socket}`]));
+        if (port === null) throw new Error('adb forward named no port');
+        devPort = port;
+        let client: CdpClient | null = null;
+        try {
+          const browser = (await waitForDevtools(port, 30_000)).Browser;
+          // The page's socket and its domains too: in leg 677 `/json/version` answered and the page's
+          // socket then refused every connection, or closed at the first command.
+          client = await connect(port);
+          for (const domain of ['Page', 'Runtime', 'Console', 'Log']) await client.send(`${domain}.enable`);
+          console.log(`DevTools: ${browser} on port ${port} (process ${pid})`);
+          return { pid, browser, client };
+        } catch (error) {
+          client?.close();
+          // Only after WebView's own "Cannot start http server for devtools", and only once: a new process brings it back.
+          if (attempt > 1 || !devtoolsRefused(adb(serial, ['logcat', '-d', '-v', 'time', 'chromium:E', '*:S']).out, pid)) throw error;
+          console.log(`DevTools never answered in process ${pid} (WebView: "Cannot start http server for devtools"); the app's data cleared and the app opened again`);
+          adb(serial, ['forward', '--remove', `tcp:${port}`]);
+          devPort = null;
+          must(serial, "clearing the app's data", ['shell', 'pm', 'clear', TEST_APP_ID]);
+        }
       }
-    }
+    };
+    const opened = await openApp();
     if (devPort === null) throw new Error('DevTools has no forwarded port');
-    console.log(`DevTools: ${opened.browser} on port ${devPort} (process ${opened.pid})`);
 
     let client = opened.client;
     try {
@@ -197,6 +221,7 @@ async function main(): Promise<number> {
         loadTimeoutMs: 180_000,
         liveTimeoutMs: 45_000,
         tv,
+        touch: tv ? null : (touch = phoneTouch(client, phoneDevice(serial))),
         screenshot: (screen) => path.join(out, `android-${screen}.png`),
         capture: () => screencap(serial),
         save: (file, png) => writeFileSync(file, png),
@@ -311,6 +336,42 @@ async function main(): Promise<number> {
     } finally {
       client.close();
     }
+    // A phone's file (step 103a3c, 103a2b's check): the mock's playlist pushed to Downloads, then setup again from a cleared app.
+    if (!tv) {
+      const folder = mkdtempSync(path.join(tmpdir(), 'lablo-walk-'));
+      try {
+        const list = await fetch(source.m3u);
+        if (!list.ok) throw new Error(`the mock's playlist answered ${list.status}`);
+        writeFileSync(path.join(folder, FILE_NAME), Buffer.from(await list.arrayBuffer()));
+        must(serial, 'pushing the playlist to Downloads', ['push', path.join(folder, FILE_NAME), `${DOWNLOADS}/${FILE_NAME}`]);
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
+      // The media store lists it (the picker's Recent and Downloads read it from there).
+      adb(serial, ['shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', `file://${DOWNLOADS}/${FILE_NAME}`]);
+      adb(serial, ['shell', 'am', 'force-stop', TEST_APP_ID]);
+      if (devPort !== null) adb(serial, ['forward', '--remove', `tcp:${devPort}`]);
+      devPort = null;
+      must(serial, "clearing the app's data", ['shell', 'pm', 'clear', TEST_APP_ID]);
+      const again = await openApp();
+      try {
+        fileTouch = phoneTouch(again.client, phoneDevice(serial));
+        fileRun = await runAndroidSteps(again.client, appUrl(WALK_PAGE), fileSteps(androidWalkSteps(typedLink(source.m3u))), {
+          bootTimeoutMs: 90_000,
+          keyTimeoutMs: 15_000,
+          loadTimeoutMs: 180_000,
+          liveTimeoutMs: 45_000,
+          tv,
+          touch: fileTouch,
+          screenshot: (screen) => path.join(out, `android-${screen}.png`),
+          capture: () => screencap(serial),
+          save: (file, png) => writeFileSync(file, png),
+        });
+        if (fileRun.steps.length === fileRun.planned && fileRun.steps.every((step) => step.met)) named = await readProbe<boolean>(again.client, NAMED_PROBE);
+      } finally {
+        again.client.close();
+      }
+    }
     failures.push(
       ...evaluateAndroidRun(run, source, sdk, tv),
       ...routeFailures(route),
@@ -319,6 +380,8 @@ async function main(): Promise<number> {
       ...(shellPlayer === null ? [] : shellPlayerFailures(shellPlayer)),
       ...(tvRun === null ? [] : checkFailures("Google's TV checklist", tvRun)),
       ...(rebuild === null ? [] : rebuildFailures(rebuild)),
+      ...(fileRun === null ? [] : evaluateAndroidRun(fileRun, source, sdk, tv).map((failure) => `the file walk: ${failure}`)),
+      ...(fileRun !== null && named === false ? [`the file walk: the done screen never named the source "${FILE_NAME.replace(/\.m3u$/, '')}"`] : []),
     );
   } catch (error) {
     // Node's fetch says only "fetch failed": the socket's own error is its cause.
@@ -331,7 +394,7 @@ async function main(): Promise<number> {
     adb(serial, ['shell', 'am', 'force-stop', TEST_APP_ID]);
   }
 
-  writeFileSync(path.join(out, 'report.json'), `${JSON.stringify({ serial, apk, sdk, tv, source, failures, run, route, screens, player, shellPlayer, tvChecklist: tvRun, rebuild, durationMs: Date.now() - started }, null, 2)}\n`);
+  writeFileSync(path.join(out, 'report.json'), `${JSON.stringify({ serial, apk, sdk, tv, source, failures, run, route, screens, player, shellPlayer, tvChecklist: tvRun, rebuild, taps: touch?.log ?? null, fileRun, fileTaps: fileTouch?.log ?? null, named, durationMs: Date.now() - started }, null, 2)}\n`);
   for (const step of run?.steps ?? []) console.log(`${step.met ? 'ok  ' : 'FAIL'} ${step.label} (${(step.ms / 1000).toFixed(1)} s)`);
   for (const check of route) console.log(`route: ${check.name}: ${check.routed.error ? 'no answer' : check.routed.status} (a TV's fetch: ${check.direct.error ? 'no answer' : check.direct.status})`);
   for (const check of screens?.checks ?? []) console.log(`${check.met ? 'ok  ' : 'FAIL'} screens: ${check.label} (${(check.ms / 1000).toFixed(1)} s)`);
@@ -342,6 +405,7 @@ async function main(): Promise<number> {
   if (tvRun !== null && tvRun.systemKeys.length > 0) console.log(`keys the system keeps (its global keys, never the app's): ${tvRun.systemKeys.join(', ')}`);
   const memory = tvRun?.memory ?? null;
   if (memory !== null) console.log(`memory: ${memory.totalMb} MB (Anon+Swap ${memory.anonSwapMb}, File ${memory.fileMb}, Graphics ${memory.graphicsMb}${memory.split ? '' : '; RSS not split by this kernel'}) over ${memory.processes.join(', ')}`);
+  for (const step of fileRun?.steps ?? []) console.log(`${step.met ? 'ok  ' : 'FAIL'} file walk: ${step.label} (${(step.ms / 1000).toFixed(1)} s)`);
   for (const check of rebuild?.checks ?? []) console.log(`${check.met ? 'ok  ' : 'FAIL'} rebuild: ${check.label} (${(check.ms / 1000).toFixed(1)} s)`);
   if (rebuild !== null) console.log(`rebuild: at most ${rebuild.mostOpen} stream(s) open at the provider`);
   if (failures.length > 0) {

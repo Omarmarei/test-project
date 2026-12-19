@@ -463,7 +463,7 @@ export interface Expectation {
 
 export type Key = { readonly key: string; readonly keyCode: number };
 /** The screens a walk saves: the typed form, the done screen, the one viewer's intro, the live screen, a category, the exit dialog (Tizen), the guide as it opens, later on and earlier, the movies screen and a category of it, the settings, the city picker with the city typed, and the prayer page with it set. */
-export type WalkShot = 'form' | 'done' | 'who-intro' | 'live' | 'category' | 'exit' | 'guide' | 'guide-later' | 'guide-earlier' | 'movies' | 'movies-category' | 'settings' | 'cities' | 'prayer' | LookId | 'guide-compact';
+export type WalkShot = 'form' | 'done' | 'who-intro' | 'live' | 'category' | 'exit' | 'guide' | 'guide-later' | 'guide-earlier' | 'movies' | 'movies-category' | 'settings' | 'cities' | 'prayer' | LookId | 'guide-compact' | 'file-done';
 export const KEY = {
   enter: { key: 'Enter', keyCode: 13 },
   up: { key: 'ArrowUp', keyCode: 38 },
@@ -493,6 +493,7 @@ export type StepId =
   | 'end-edit'
   | 'to-add'
   | 'add'
+  | 'pick-file'
   | 'who-intro'
   | 'start-watching'
   | 'relaunch'
