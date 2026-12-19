@@ -342,7 +342,7 @@ function LiveScreen({
   // "List density" (step 82c2): Compact's one-line rows, more of them.
   const compact = live.density.value === 'compact';
   const logos = live.logos.value;
-  const rows = channelRows(live.density.value);
+  const rows = channelRows(live.density.value, live.sizes.value);
   // "Channel view" (step 82d): the grid's tiles instead of the list's rows.
   const grid = live.view.value === 'grid';
   const retry = useZone(binding, home, 'retry');

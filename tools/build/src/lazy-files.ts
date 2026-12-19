@@ -85,7 +85,8 @@ export interface LazyRule {
  *   encoder (the agreement: `DocPage.onboarding.tsx` and the others);
  *   settings.js's Backup page has its own copy of the grouping (`code-groups.settings.ts`).
  * - prayer.js holds the prayer alerts' clock with its Pause and Mute, the Ramadan countdowns, the
- *   day's times and core's prayer maths (step 96a: apps/tv/src/prayer/prayer.ts): main.js keeps the
+ *   day's times and core's prayer maths (step 96a: apps/tv/src/prayer/prayer.ts), and since step
+ *   102d3 the cards' English words (apps/tv/src/i18n/en-prayer.ts): main.js keeps the
  *   prayer settings, the Hijri date, the countdown's words and apps/tv/src/lazy/prayer-file.ts's
  *   `import()`. settings.js's "Prayer times" page has its own copies of the day's times and the maths
  *   (bundle.ts's `LAZY_COPIES`: `day-times.settings.ts`, `prayer-times.settings.ts`).
@@ -142,7 +143,7 @@ export const APP_LAZY: LazyRule = {
     },
     {
       file: 'prayer.js',
-      only: ['apps/tv/src/prayer/prayer.ts', 'apps/tv/src/prayer/prayer-clock.ts', 'apps/tv/src/prayer/prayer-acts.ts', 'apps/tv/src/prayer/ramadan.ts', 'apps/tv/src/prayer/day-times.ts', 'packages/core/src/prayer-times.ts'],
+      only: ['apps/tv/src/prayer/prayer.ts', 'apps/tv/src/prayer/prayer-clock.ts', 'apps/tv/src/prayer/prayer-acts.ts', 'apps/tv/src/prayer/ramadan.ts', 'apps/tv/src/prayer/day-times.ts', 'packages/core/src/prayer-times.ts', 'apps/tv/src/i18n/en-prayer.ts'],
     },
     { file: 'tips.js', only: ['apps/tv/src/tips/tips.ts', 'apps/tv/src/tips/TipStrip.tsx', 'apps/tv/src/i18n/en-tips.ts'] },
     { file: 'search.js', only: ['apps/tv/src/search/search.ts', 'apps/tv/src/search/search-state.ts', 'apps/tv/src/search/SearchScreen.tsx', 'apps/tv/src/i18n/en-search.ts'] },

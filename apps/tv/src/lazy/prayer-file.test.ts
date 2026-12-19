@@ -1,6 +1,10 @@
 import { signal } from '@preact/signals';
 import type { PrayerDoc } from '@lablo/data/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { EN } from '../i18n/en';
+import { EN_PRAYER } from '../i18n/en-prayer';
+import type { ENGLISH } from '../i18n/english';
+import { LOADED } from '../i18n/loaded';
 import { openPrayer } from '../prayer/prayer';
 import type { PrayerFile } from '../prayer/prayer';
 import { createPrayerClock } from '../prayer/prayer-clock';
@@ -93,5 +97,19 @@ describe("main's loader of prayer.js (RELAY step 96a)", () => {
     stop();
     active.value = MAKKAH;
     expect(loads.pending).toHaveLength(0);
+  });
+});
+
+describe("prayer.js's English words (step 102d3)", () => {
+  it("join the app's English as the file opens, before a card is made", () => {
+    const kept = LOADED.en;
+    LOADED.en = EN as Partial<typeof ENGLISH> as typeof ENGLISH;
+    try {
+      expect(LOADED.en['prayerAlert.notice']).toBeUndefined();
+      openPrayer();
+      expect(LOADED.en).toEqual({ ...EN, ...EN_PRAYER });
+    } finally {
+      LOADED.en = kept;
+    }
   });
 });

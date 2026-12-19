@@ -6,7 +6,7 @@ import { FileMedia } from '../apps/mock-provider/src/file-media';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { prayerTimes } from '../packages/core/src/prayer-times';
 import { expectShown, shownAlert } from './alerts';
@@ -165,7 +165,7 @@ async function playMovie(page: Page, remote: RemoteDriver, forward: 'LEFT' | 'RI
 
 /** The card's words: the prayer, its minute, the city, and what the alert did until its end. */
 async function expectCard(page: Page, alerted: Alerted, tag: 'en' | 'ar', key: 'prayerAlert.paused' | 'prayerAlert.muted', button: 'prayerAlert.resume' | 'prayerAlert.soundOn'): Promise<void> {
-  const words = tag === 'ar' ? AR : EN;
+  const words = tag === 'ar' ? AR : ENGLISH;
   const card = await shownAlert(page);
   expect(card.id).toBe(alerted.id);
   expect(card.title).toBe(words[`prayer.${alerted.name}`]);

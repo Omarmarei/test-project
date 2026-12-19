@@ -1,6 +1,7 @@
 import type { GalleryKey } from './en-gallery';
 import type { LicenceKey } from './en-licence';
 import type { OnboardingKey } from './en-onboarding';
+import type { PrayerKey } from './en-prayer';
 import type { RemoteKey } from './en-remote';
 import type { SearchKey } from './en-search';
 import type { SettingsKey } from './en-settings';
@@ -15,7 +16,8 @@ import type { ViewersKey } from './en-viewers';
  *
  * main.js holds this part. The words only a lazy file reads live in that file: licence.js's in
  * ./en-licence.ts (RELAY step 74a1), remote.js's in ./en-remote.ts (step 78a1), startup.js's in
- * ./en-viewers.ts (step 81c2) and search.js's in ./en-search.ts (step 102c), each added when its
+ * ./en-viewers.ts (step 81c2), search.js's in ./en-search.ts (step 102c) and prayer.js's in
+ * ./en-prayer.ts (step 102d3), each added when its
  * file loads (./loaded.ts). Settings' words are a
  * lazy file of their own, en-settings.js (./en-settings.ts, step 82c1), which main asks for beside
  * settings.js. `MessageKey` has every part.
@@ -349,14 +351,7 @@ export const EN = {
   'prayer.asr': 'Asr',
   'prayer.maghrib': 'Maghrib',
   'prayer.isha': 'Isha',
-  'prayerAlert.notice': 'Prayer time: {time} in {city}',
-  'prayerAlert.ok': 'OK',
-  'prayerAlert.paused': 'Prayer time: {time} in {city}. Paused until {until}',
-  'prayerAlert.muted': 'Prayer time: {time} in {city}. Sound off until {until}',
-  'prayerAlert.pausedVoice': 'Prayer time: {time} in {city}. Paused until {until}: muting would silence Voice Guide too',
-  'prayerAlert.pausedNoMute': "Prayer time: {time} in {city}. Paused until {until}: this TV can't mute Lablo alone",
-  'prayerAlert.resume': 'Resume now',
-  'prayerAlert.soundOn': 'Sound on',
+  // The prayer alerts' cards: prayer.js's words, in ./en-prayer.ts (step 102d3).
   // Ramadan's countdowns (RELAY step 69f1), beside the clock in the live header and the info bar: {time} is the movie details' length ("2 h 14 min").
   'ramadan.iftar': 'Iftar in {time}',
   'ramadan.suhoor': 'Suhoor ends in {time}',
@@ -567,4 +562,4 @@ export const EN = {
 } as const;
 
 /** Every key of the app's catalogs: main's English, licence.js's (./en-licence.ts), remote.js's (./en-remote.ts), startup.js's (./en-viewers.ts), search.js's (./en-search.ts), tips.js's (./en-tips.ts) and Settings' (./en-settings.ts); type-only imports, so no words come with them. */
-export type MessageKey = keyof typeof EN | GalleryKey | LicenceKey | OnboardingKey | RemoteKey | SearchKey | SettingsKey | TipsKey | ViewersKey;
+export type MessageKey = keyof typeof EN | GalleryKey | LicenceKey | OnboardingKey | PrayerKey | RemoteKey | SearchKey | SettingsKey | TipsKey | ViewersKey;

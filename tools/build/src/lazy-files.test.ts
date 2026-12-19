@@ -11,7 +11,7 @@ const files = () => [lazy('settings.js', ['apps/tv/src/settings/settings.ts']), 
 const MAIN = [at('apps/tv/src/main.tsx'), at('apps/tv/src/create-app.tsx'), at('apps/tv/src/tv-views.tsx'),at('apps/tv/src/i18n/index.ts'), at('apps/tv/src/i18n/en.ts')];
 
 describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 74a1, 78a1, 81c1, 82c1, 84c, 84d and 96a)', () => {
-  it("wants settings.js with all of apps/tv/src/settings/ and the legal documents' page, en-settings.js with Settings' English words, ar.js, fr.js and es.js with the Arabic, French and Spanish catalogs, legal-en.js and the others with the legal text and its key points in one language, cities.js with all of apps/tv/src/cities/, yourdata.js with all of apps/tv/src/your-data/ and its copy of the QR encoder, licence.js with all of apps/tv/src/licence/screens/ and its English words, remote.js with all of apps/tv/src/remote/, its English words and the QR encoder, startup.js with all of apps/tv/src/startup/, the start screens of the backup and the English words of the picker, onboarding.js with the first start's screens, their words and its copies of the backup code's helpers, the legal documents' page and the QR encoder, prayer.js with the prayer alerts' clock, the Ramadan countdowns and the prayer maths, of which settings.js has its own copies, tips.js with the tips' cards and their English words, and search.js with the search screen and its English words", () => {
+  it("wants settings.js with all of apps/tv/src/settings/ and the legal documents' page, en-settings.js with Settings' English words, ar.js, fr.js and es.js with the Arabic, French and Spanish catalogs, legal-en.js and the others with the legal text and its key points in one language, cities.js with all of apps/tv/src/cities/, yourdata.js with all of apps/tv/src/your-data/ and its copy of the QR encoder, licence.js with all of apps/tv/src/licence/screens/ and its English words, remote.js with all of apps/tv/src/remote/, its English words and the QR encoder, startup.js with all of apps/tv/src/startup/, the start screens of the backup and the English words of the picker, onboarding.js with the first start's screens, their words and its copies of the backup code's helpers, the legal documents' page and the QR encoder, prayer.js with the prayer alerts' clock, their English words, the Ramadan countdowns and the prayer maths, of which settings.js has its own copies, tips.js with the tips' cards and their English words, and search.js with the search screen and its English words", () => {
     expect(APP_LAZY).toEqual({
       files: [
         { file: 'settings.js', only: ['apps/tv/src/settings/', 'packages/protocol/src/legal-common.ts', 'packages/protocol/src/refunds.ts', 'apps/tv/src/legal/legal-text.ts', 'apps/tv/src/legal/doc-page.ts', 'apps/tv/src/legal/DocPage.tsx', 'apps/tv/src/backup/code-groups.settings.ts', 'apps/tv/src/prayer/day-times.settings.ts', 'packages/core/src/prayer-times.settings.ts'] },
@@ -56,7 +56,7 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 
         },
         {
           file: 'prayer.js',
-          only: ['apps/tv/src/prayer/prayer.ts', 'apps/tv/src/prayer/prayer-clock.ts', 'apps/tv/src/prayer/prayer-acts.ts', 'apps/tv/src/prayer/ramadan.ts', 'apps/tv/src/prayer/day-times.ts', 'packages/core/src/prayer-times.ts'],
+          only: ['apps/tv/src/prayer/prayer.ts', 'apps/tv/src/prayer/prayer-clock.ts', 'apps/tv/src/prayer/prayer-acts.ts', 'apps/tv/src/prayer/ramadan.ts', 'apps/tv/src/prayer/day-times.ts', 'packages/core/src/prayer-times.ts', 'apps/tv/src/i18n/en-prayer.ts'],
         },
         { file: 'tips.js', only: ['apps/tv/src/tips/tips.ts', 'apps/tv/src/tips/TipStrip.tsx', 'apps/tv/src/i18n/en-tips.ts'] },
         { file: 'search.js', only: ['apps/tv/src/search/search.ts', 'apps/tv/src/search/search-state.ts', 'apps/tv/src/search/SearchScreen.tsx', 'apps/tv/src/i18n/en-search.ts'] },
@@ -103,10 +103,11 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 
   it("names prayer.js's modules in main.js (step 96a), not the prayer modules main keeps, and settings.js's copies anywhere else", () => {
     const kept = ['prayer-store.ts', 'hijri-date.ts', 'ramadan-text.ts'].map((name) => at(`apps/tv/src/prayer/${name}`));
     expect(lazyProblems({ modules: [...MAIN, ...kept, at('apps/tv/src/lazy/prayer-file.ts'), at('packages/core/src/hijri.ts')], lazy: files() }, APP_LAZY, ROOT)).toEqual([]);
-    expect(lazyProblems({ modules: [...MAIN, at('apps/tv/src/prayer/prayer-clock.ts'), at('apps/tv/src/prayer/day-times.ts'), at('packages/core/src/prayer-times.ts')], lazy: files() }, APP_LAZY, ROOT)).toEqual([
+    expect(lazyProblems({ modules: [...MAIN, at('apps/tv/src/prayer/prayer-clock.ts'), at('apps/tv/src/prayer/day-times.ts'), at('packages/core/src/prayer-times.ts'), at('apps/tv/src/i18n/en-prayer.ts')], lazy: files() }, APP_LAZY, ROOT)).toEqual([
       'apps/tv/src/prayer/prayer-clock.ts is in main.js: something main.js holds imports it statically (only the import() that loads prayer.js may)',
       'apps/tv/src/prayer/day-times.ts is in main.js: something main.js holds imports it statically (only the import() that loads prayer.js may)',
       'packages/core/src/prayer-times.ts is in main.js: something main.js holds imports it statically (only the import() that loads prayer.js may)',
+      'apps/tv/src/i18n/en-prayer.ts is in main.js: something main.js holds imports it statically (only the import() that loads prayer.js may)',
     ]);
     // The maths in settings.js itself (not its copy) is prayer.js's; the copy in prayer.js is settings.js's.
     const swapped = files().map((file) =>

@@ -9,7 +9,7 @@ import type { BackupCallRequest, DiagSendResult, LastChannel, LoadedProfile } fr
 import type { TvAnswers } from '@lablo/data/client';
 import { answeredYes, saidYes } from '@lablo/data/client';
 import { followsOf, prayerOf, prayerOffOf, sameFollow, tipsShownOf, titleFollow, trialWarnedOf } from '@lablo/data/client';
-import type { Language, Navigator } from '@lablo/ui';
+import type { Language, Navigator, Viewport } from '@lablo/ui';
 import { setScreenKeyboardLabels, setScreenKeyboardPhone, sharedScreenKeyboard } from '@lablo/ui';
 import { answersOf, backupRequest } from './backup/backup-request';
 import { createBackupSchedule } from './backup/backup-schedule';
@@ -181,6 +181,11 @@ export interface AppFiles {
 export interface AppShape {
   /** The live screen's preview picture (the player's rect while it is not full screen): mirrored in right-to-left, lower under the storage line. */
   readonly previewBox: (rtl: boolean, storageLine: boolean) => Rect;
+  /**
+   * The screen the views are drawn on (step 102d3): the screens' rows, columns and tiles in view
+   * follow it, and follow its changes (a touch screen turning). Absent: the TV's `SCREEN`, fixed.
+   */
+  readonly screen?: ReadonlySignal<Viewport>;
 }
 
 export interface AppOptions {
@@ -844,6 +849,8 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
     // That button is the viewer watching's circle (step 96u2), read again when a profile changes here or by the sync.
     const whoWatches = several ? createViewerBadge(dataEngine()) : undefined;
     if (whoWatches !== undefined) afterPaint(whoWatches.read);
+    /** The screen the views are sized for now (step 102d3; `undefined`: the TV's). */
+    let drawnOn = shape.screen?.peek();
     const live = createLive({
       platform,
       engine: dataEngine(),
@@ -883,6 +890,13 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
       tier: () => tier,
       // "Recently watched" (step 92b): the channels played last, read again when the list is on top after the player.
       channels: memory,
+      screen: drawnOn,
+    });
+    // A new screen (step 102d3): the live screen's zones made again with its sizes. (`subscribe` runs at once too, with the screen it started on.)
+    shape.screen?.subscribe((screen) => {
+      if (screen === drawnOn) return;
+      drawnOn = screen;
+      live.setScreen(screen);
     });
     // The red key's favourites panel over the list (step 39b): the info bar's panel, on the live screen.
     const listFavourites = createFavouriteMenu({
