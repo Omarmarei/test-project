@@ -38,6 +38,8 @@ const TEXT_FIT_FIRST = '\\((en-US|fr-CA), ';
  * @property {boolean} [build] `pnpm build:tv` first: a spec opens dist/
  * @property {string} [grep] only the titles this matches
  * @property {string} [grepInvert] only the titles this doesn't match
+ * @property {readonly string[]} [touch] playwright.config.ts's `touch` specs (`*.touch.ts`, step
+ *   102e1), run after `files` in the same job: a few short tests, not worth a runner of their own
  */
 
 /** @type {Readonly<Record<string, Part>>} */
@@ -82,6 +84,7 @@ export const PARTS = {
   },
   'e2e 2/4': {
     config: 'tv',
+    touch: ['e2e/touch-kit.touch.ts'],
     files: [
       'e2e/about.spec.ts',
       'e2e/agreement.spec.ts',
@@ -259,7 +262,8 @@ export function commandsFor(name) {
   const playwright = [process.execPath, cli, 'test', ...(part.config === 'web' ? ['-c', 'playwright.web.config.ts'] : ['--project=chromium']), ...part.files];
   if (part.grep !== undefined) playwright.push('--grep', part.grep);
   if (part.grepInvert !== undefined) playwright.push('--grep-invert', part.grepInvert);
-  return part.build === true ? [['pnpm', 'build:tv'], playwright] : [playwright];
+  const runs = part.touch === undefined ? [playwright] : [playwright, [process.execPath, cli, 'test', '--project=touch', ...part.touch]];
+  return part.build === true ? [['pnpm', 'build:tv'], ...runs] : runs;
 }
 
 // Run as a script (the test imports it instead).

@@ -62,6 +62,26 @@ describe('the e2e parts (step 95a)', () => {
     expect(parts['text-fit 1/2']?.grep).toBe(parts['text-fit 2/2']?.grepInvert);
   });
 
+  it('run every touch spec in exactly one part, after its chromium files (step 102e1)', async () => {
+    const { default: config } = await import('../playwright.config');
+    const match = config.projects?.find((p) => p.name === 'touch')?.testMatch;
+    if (!(match instanceof RegExp)) throw new Error('expected one testMatch pattern on the touch project');
+    const touchSpecs = readdirSync(join(root, 'e2e'))
+      .map((name) => `e2e/${name}`)
+      .filter((file) => match.test(file));
+    expect(touchSpecs).toContain('e2e/touch-kit.touch.ts');
+    // No chromium spec is a touch spec, and the reverse.
+    expect((await chromiumSpecs()).filter((file) => match.test(file))).toEqual([]);
+    const listed = Object.values(parts).flatMap((part) => part.touch ?? []);
+    expect([...listed].sort()).toEqual(touchSpecs);
+    for (const [name, part] of Object.entries(parts)) {
+      if (part.touch === undefined) continue;
+      expect(part.config, name).toBe('tv');
+      const runs = commandsFor(name) as string[][];
+      expect(runs[runs.length - 1]?.slice(2), name).toEqual(['test', '--project=touch', ...part.touch]);
+    }
+  });
+
   it("run every e2e:web spec in exactly one part", () => {
     const specs = webSpecs();
     for (const spec of ['e2e/sync-tvs-api.spec.ts', 'e2e/remote-page-api.spec.ts', 'e2e/no-plaintext.spec.ts', 'apps/web/e2e/phone.spec.ts']) expect(specs).toContain(spec);

@@ -51,6 +51,11 @@ export default defineConfig({
       workers: 1,
       use: { trace: { mode: 'retain-on-failure', snapshots: false, screenshots: false } },
     },
+    // The touch kit and, from step 103, the touch screens (RELAY step 102e1): the dev app's
+    // `?ui=touch` with touch events, a phone's size by default; each spec also runs its checks
+    // at the other sizes (360, 412, 800 and 1280 wide). Their files end in `.touch.ts`, which
+    // the chromium project's default `*.spec.ts` never matches.
+    { name: 'touch', testMatch: /\.touch\.ts$/, use: { hasTouch: true, viewport: { width: 412, height: 915 } } },
     // S6 on the scale fixtures (needs `pnpm fixtures`; minutes, so never part of `pnpm e2e`).
     ...(LAB_SCALE ? [{ name: 'lab-scale', testMatch: /lab-scale\.spec\.ts$/, fullyParallel: false }] : []),
     // S5 on the generated media (needs `pnpm mock:media`, which pnpm test:media runs first; about 2 min).
