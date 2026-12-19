@@ -17,3 +17,4 @@
 *.gz binary
 *.pptx binary
 *.p12 binary
+*.so binary

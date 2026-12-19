@@ -86,9 +86,16 @@ const NOT_TV =
 const ANDROID = /^platforms\/android\/|^apps\/(tv|mock-provider)\/|^packages\/[^/]+\/src\/|^tools\/(engines|build|fonts)\/|^tv-(defines|css)\.config\.ts$/;
 
 /**
+ * The `ffmpeg` job (step 101g): builds the Android app's FFmpeg libraries again in Docker and
+ * compares them with the committed ones, when the build, the libraries, their hashes or the check
+ * change.
+ */
+const FFMPEG = /^platforms\/android\/ffmpeg\/(native\/|libs\.sha256$|src\/main\/jniLibs\/)|^tools\/build\/(src\/)?android-ffmpeg\.ts$/;
+
+/**
  * The jobs `files` (paths from the repository's root) need.
  * @param {readonly string[]} files
- * @returns {{ code: boolean, engines: boolean, media: boolean, web: boolean, relay: boolean, admin: boolean, tv: boolean, android: boolean }}
+ * @returns {{ code: boolean, engines: boolean, media: boolean, web: boolean, relay: boolean, admin: boolean, tv: boolean, android: boolean, ffmpeg: boolean }}
  */
 export function jobsFor(files) {
   // Not docs; then not tests either (what ends up in a build or a tool).
@@ -105,6 +112,7 @@ export function jobsFor(files) {
     admin: any(code, ADMIN),
     tv: code.some((f) => !NOT_TV.test(f)),
     android: any(source, ANDROID),
+    ffmpeg: any(code, FFMPEG),
   };
 }
 

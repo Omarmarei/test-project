@@ -1,11 +1,11 @@
 import type { LifecycleEvent } from '@lablo/platform-api';
 import { describe, expect, it } from 'vitest';
 import type { FrameResult, SoakResult } from './battery';
-import { BATTERY, PLACEHOLDER_NOTE, STALLS_RECORDED, batteryChecks, frameVerdict, lifecycleEvent, noPicture, openAndWait, soak, soakVerdict, switchAudio, switchByService, switchOutcome } from './battery';
+import { BATTERY, PLACEHOLDER_NOTE, STALLS_RECORDED, batteryChecks, frameVerdict, inPlace, lifecycleEvent, noPicture, openAndWait, soak, soakVerdict, switchAudio, switchByService, switchOutcome } from './battery';
 import type { LabMedia } from './media';
 import type { LabPlayer, LabPlayerEvent, LabTrack, OpenOptions, PlayerError, TrackService } from './player';
 import type { RedirectProbe } from './http';
-import { FIVE_AUDIO, FakeClock, LAB_MEDIA_FIXTURE as MEDIA, labMediaItem as item } from './fakes';
+import { FILM_AUDIO, FIVE_AUDIO, FakeClock, LAB_MEDIA_FIXTURE as MEDIA, labMediaItem as item } from './fakes';
 import { runSpikes } from './runner';
 import type { CheckResult, LabContext } from './types';
 
@@ -25,7 +25,7 @@ interface Plan {
 }
 
 const UNSUPPORTED: PlayerError = { code: 4, message: 'MEDIA_ERR_SRC_NOT_SUPPORTED', unsupported: true };
-const AUDIO = (n: number): LabTrack[] => Array.from({ length: n }, (_, i) => ({ index: i, id: String(i + 2), lang: ['ara', 'eng', 'spa', 'eng', 'eng'][i] ?? '', label: `Track ${i + 1}`, kind: 'main', selected: i === 0 }));
+const AUDIO = (n: number): LabTrack[] => Array.from({ length: n }, (_, i) => ({ index: i, id: String(i + 2), lang: ['ara', 'eng', 'spa', 'eng', 'eng', 'fra'][i] ?? '', label: `Track ${i + 1}`, kind: 'main', selected: i === 0 }));
 
 /** A scripted engine on the fake clock. */
 class FakePlayer implements LabPlayer {
@@ -491,8 +491,8 @@ describe('the battery checks', () => {
     // TS never played, so the redirect row took HLS.
     expect(results['redirect']).toMatchObject({ note: 'HLS through redirect:hops=3: first frame in 900 ms', value: { container: 'hls' } });
     expect(results['hevc-4k']?.note).toBe('3840×2160, first frame in 700 ms');
-    expect(results['audio-tracks']?.note).toBe('3 of 5 tracks listed (ara "Track 1", eng "Track 2", spa "Track 3"); switched to eng "Track 2" in 200 ms');
-    expect(results['ac3']).toMatchObject({ note: "the engine lists 3 of the file's 5 audio tracks: it drops the ones it can't decode (AC3, E-AC3)", value: { unsupported: true } });
+    expect(results['audio-tracks']?.note).toBe('3 of 6 tracks listed (ara "Track 1", eng "Track 2", spa "Track 3"); switched to eng "Track 2" in 200 ms');
+    expect(results['ac3']).toMatchObject({ note: "the engine lists 3 of the file's 6 audio tracks: it drops the ones it can't decode (AC3, E-AC3)", value: { unsupported: true } });
     expect(results['subtitles']?.note).toBe('subs-mkv: no text track; subs-mp4: no text track');
     expect(results['suspend']?.note).toBe('run S5 alone (OK on its row) and press Home while it plays');
     expect(results['soak']?.note).toBe('run S5 alone (OK on its row): 1 min of live TS with stalls');
@@ -532,10 +532,10 @@ describe('the battery checks', () => {
 
   it('fails the audio row without the API, with one track, a refused, slow or restarting switch', async () => {
     const noApi = await battery().runAll();
-    expect(noApi['audio-tracks']).toMatchObject({ status: 'fail', note: 'this engine has no audioTracks API', value: { api: false, expected: ['ara:aac', 'eng:aac', 'spa:aac', 'eng:ac3', 'eng:eac3'] } });
+    expect(noApi['audio-tracks']).toMatchObject({ status: 'fail', note: 'this engine has no audioTracks API', value: { api: false, expected: ['ara:aac', 'eng:aac', 'spa:aac', 'eng:ac3', 'eng:eac3', 'fra:mp2'] } });
     expect(noApi['ac3']).toEqual({ status: 'skip', note: 'this engine has no audioTracks API, so the 5.1 tracks cannot be chosen' });
     const one = await battery({ setup: (p) => (p.audio = AUDIO(1)) }).runAll();
-    expect(one['audio-tracks']?.note).toBe("the engine lists 1 of the file's 5 audio tracks: nothing to switch to");
+    expect(one['audio-tracks']?.note).toBe("the engine lists 1 of the file's 6 audio tracks: nothing to switch to");
     const refused = await battery({ setup: (p) => ((p.audio = AUDIO(5)), (p.acceptSwitch = false)) }).runAll();
     expect(refused['audio-tracks']?.note).toMatch(/; the switch was refused$/);
     const restart = await battery({ setup: (p) => ((p.audio = AUDIO(5)), (p.restartOnSwitch = true)) }).runAll();
@@ -556,8 +556,8 @@ describe('the battery checks', () => {
     expect(slowResults['audio-tracks']?.note).toMatch(/switched to eng "Track 2" in 2000 ms$/);
   });
 
-  it('plays the AC3 and E-AC3 tracks when the engine lists all five', async () => {
-    const b = battery({ setup: (p) => (p.audio = AUDIO(5)) });
+  it('plays the AC3 and E-AC3 tracks when the engine lists all six', async () => {
+    const b = battery({ setup: (p) => (p.audio = AUDIO(6)) });
     const results = await b.runAll();
     expect(results['ac3']).toMatchObject({ status: 'pass', note: 'ac3 in 200 ms, eac3 in 200 ms (audioTracks); both played on (whether they sound right is for the ear)' });
     expect(b.players[6]?.calls).toEqual(['audio 3', 'audio 4']);
@@ -598,6 +598,27 @@ describe('the battery checks', () => {
       },
     });
     expect((await ignored.runAll())['ac3']).toMatchObject({ status: 'fail', note: 'ac3 and eac3 did not play (audioTracks)' });
+  });
+
+  it('still plays the 5.1 tracks of an engine that drops only the last, French MP2, and not of one that drops an earlier track (step 101g)', async () => {
+    const noMp2 = battery({ setup: (p) => (p.audio = AUDIO(5)) });
+    expect((await noMp2.runAll())['ac3']).toMatchObject({ status: 'pass', note: 'ac3 in 200 ms, eac3 in 200 ms (audioTracks); both played on (whether they sound right is for the ear)' });
+    expect(noMp2.players[6]?.calls).toEqual(['audio 3', 'audio 4']);
+    // Without its AC3: the E-AC3 and the MP2 moved up a place, and the French one shows it.
+    const noAc3 = AUDIO(6).filter((t) => t.index !== 3).map((t, index) => ({ ...t, index }));
+    const shifted = battery({ setup: (p) => (p.audio = noAc3) });
+    expect((await shifted.runAll())['ac3']).toMatchObject({ status: 'fail', note: "the engine lists 5 of the file's 6 audio tracks: it drops the ones it can't decode (AC3, E-AC3)", value: { unsupported: true } });
+    expect(shifted.players[6]?.calls).toEqual([]);
+  });
+
+  it('lists the tracks in place only when all are there, or all but trailing ones the languages show (step 101g)', () => {
+    const film = [{ lang: 'ara' }, { lang: 'eng' }, { lang: 'fra' }];
+    const listed = (...langs: string[]): LabTrack[] => langs.map((lang, index) => ({ index, id: String(index), lang, label: '', kind: 'main', selected: false }));
+    expect(inPlace(listed('', '', ''), film, 1)).toBe(true);
+    expect(inPlace(listed('ar', 'en'), film, 1)).toBe(true);
+    expect(inPlace(listed('ara'), film, 1)).toBe(false);
+    expect(inPlace(listed('ara', 'fra'), film, 1)).toBe(false);
+    expect(inPlace(listed('ara', ''), film, 1)).toBe(false);
   });
 
   it('skips AC3 when the media lists none', async () => {
@@ -884,7 +905,7 @@ describe("the platform's track service", () => {
     });
     const results = await b.runAll();
     expect(results['audio-tracks']).toMatchObject({ status: 'pass', value: { api: true, route: 'luna', switch: { accepted: false }, service: { accepted: true } } });
-    expect(results['audio-tracks']?.note).toBe('5 of 5 tracks listed (ara "Track 1", eng "Track 2", spa "Track 3", eng "Track 4", eng "Track 5"); the switch was refused; luna: switched to the second track in 200 ms (by ear: the second language?)');
+    expect(results['audio-tracks']?.note).toBe('5 of 6 tracks listed (ara "Track 1", eng "Track 2", spa "Track 3", eng "Track 4", eng "Track 5"); the switch was refused; luna: switched to the second track in 200 ms (by ear: the second language?)');
     expect(b.players[5]?.opens).toHaveLength(2);
     expect(b.players[5]?.captions).toEqual(['S5: audio tracks', 'S5: audio tracks (luna)']);
     // The engine lists every track: AC3 keeps to the list, and the service isn't asked.
@@ -901,7 +922,7 @@ describe("the platform's track service", () => {
     const refused = await battery({ setup: (p) => (p.service = no.service) }).runAll();
     expect(refused['audio-tracks']).toMatchObject({ status: 'fail', note: 'this engine has no audioTracks API; luna: the switch was refused (invalid mediaId)', value: { route: null } });
     const none = await battery().runAll();
-    expect(none['audio-tracks']).toEqual({ status: 'fail', value: { api: false, expected: FIVE_AUDIO.map((a) => `${a.lang}:${a.codec}`), route: null }, note: 'this engine has no audioTracks API' });
+    expect(none['audio-tracks']).toEqual({ status: 'fail', value: { api: false, expected: FILM_AUDIO.map((a) => `${a.lang}:${a.codec}`), route: null }, note: 'this engine has no audioTracks API' });
   });
 
   it('judges the service switch against 2 s', async () => {
@@ -944,7 +965,7 @@ describe("the platform's track service", () => {
     const s = fakeService(() => Promise.resolve('ok'));
     const multi = (url: string, _o: OpenOptions, n: number): Plan => (url.indexOf('206') !== -1 && n === 2 ? { frameAfterMs: null, error: { afterMs: 300, error: UNSUPPORTED } } : DESKTOP_PLAN(url));
     const results = await battery({ plan: multi, setup: (p) => ((p.audio = AUDIO(2)), (p.acceptSwitch = false), (p.service = s.service)) }).runAll();
-    expect(results['audio-tracks']).toMatchObject({ status: 'fail', note: '2 of 5 tracks listed (ara "Track 1", eng "Track 2"); the switch was refused; the MKV never played: MEDIA_ERR_SRC_NOT_SUPPORTED' });
+    expect(results['audio-tracks']).toMatchObject({ status: 'fail', note: '2 of 6 tracks listed (ara "Track 1", eng "Track 2"); the switch was refused; the MKV never played: MEDIA_ERR_SRC_NOT_SUPPORTED' });
     expect(s.calls).toEqual([]);
   });
 });

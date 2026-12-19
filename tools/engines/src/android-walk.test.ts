@@ -36,12 +36,19 @@ import {
   valueDiff,
   withFault,
   WALK_PAGE,
+  AUDIO_MENU_PROBE,
   CUES_PROBE,
+  FFMPEG_SOUNDS,
   FILM_WORD,
   FIT_CYCLE,
   FOCUS_PROBE,
   PICTURE_BUTTON_PROBE,
+  POSITION_PROBE,
   SHELL_PLAYER_CHECKS,
+  decodersLogged,
+  ffmpegFor,
+  soundWrong,
+  statsAudio,
   STATS_PROBE,
   STYLE_PROBE,
   TEXT_MENU_PROBE,
@@ -812,8 +819,14 @@ describe("the shell player's walk (step 101f)", () => {
    * row on OK and shows its style rows under the English one only (`style`: under every row, or
    * none), the PGS row's pictures are logged, and the Picture button logs each fit.
    */
-  /** `stuck`: the subtitle key no longer closes the menu once "Off" is picked; `wall`: Right never moves past the subtitles button. */
-  function fakeShellApp(options: { frozen?: boolean; holds?: boolean; tiles?: string[]; film?: boolean; style?: 'always' | 'never'; stuck?: boolean; wall?: boolean } = {}) {
+  /**
+   * `stuck`: the subtitle key no longer closes the menu once "Off" is picked; `wall`: Right never moves past the subtitles button.
+   * The audio menu (step 101g) shows five of its six rows from its top and logs FFmpeg's decoder for the last three;
+   * `device`: the device's own decoder instead; `still`: the clock stands; `noMp2`: no MP2 row.
+   */
+  function fakeShellApp(
+    options: { frozen?: boolean; holds?: boolean; tiles?: string[]; film?: boolean; style?: 'always' | 'never'; stuck?: boolean; wall?: boolean; device?: boolean; still?: boolean; noMp2?: boolean } = {},
+  ) {
     let seen: PlayerSeen = { open: true, state: 'failed', failure: 'PRV-HTTP-404', playing: '4', plays: 5 };
     let focus = 'player/actions/1';
     let escapes = 0;
@@ -822,7 +835,14 @@ describe("the shell player's walk (step 101f)", () => {
     let menu = false;
     let picked = 0;
     let fits = 0;
+    let audioMenu = false;
+    let sound = 0;
+    let top = 0;
+    const started = Date.now();
     const rows = ['Off', 'English', 'English (PGS)'];
+    const sounds = ['Arabic', 'English', 'Spanish', 'EnglishEnglish 5.1 (AC3)', 'EnglishEnglish 5.1 (E-AC3)', 'FrenchFrançais (MP2)'].slice(0, options.noMp2 === true ? 5 : 6);
+    const codecs = ['AAC', 'AAC', 'AAC', 'AC3', 'EAC3', 'MP2'];
+    const decoders = ['c2.android.aac.decoder', 'c2.android.aac.decoder', 'c2.android.aac.decoder', 'ffmpegLavc61.19.101-ac3', 'ffmpegLavc61.19.101-eac3', 'ffmpegLavc61.19.101-mp3'];
     const tiles = options.film === true ? ['Film A', 'Film B', `Film ${FILM_WORD}`] : (options.tiles ?? ['Film A', 'Film B', 'Film C']);
     const log: string[] = [];
     const keys: string[] = [];
@@ -830,7 +850,9 @@ describe("the shell player's walk (step 101f)", () => {
     const answers: Record<string, () => unknown> = {
       [PLAYER_PROBE]: () => seen,
       [FOCUS_PROBE]: () => focus,
-      [STATS_PROBE]: () => stats((frames += options.frozen === true ? 0 : 25)),
+      [STATS_PROBE]: () => stats((frames += options.frozen === true ? 0 : 25), { audioCodec: codecs[sound] }),
+      [AUDIO_MENU_PROBE]: () => (audioMenu ? sounds.slice(top, top + 5).map((text, i) => ({ index: top + i, text, selected: top + i === sound })) : null),
+      [POSITION_PROBE]: () => (options.still === true ? 4_000 : Date.now() - started),
       [TILES_PROBE]: () => tiles,
       [TEXT_MENU_PROBE]: () => (menu ? rows.map((text, i) => ({ text, selected: i === picked })) : null),
       [STYLE_PROBE]: () => menu && (options.style === 'always' || (options.style !== 'never' && srtRow(rows[picked]!))),
@@ -842,6 +864,9 @@ describe("the shell player's walk (step 101f)", () => {
       if (menu) {
         picked = at();
         if (pgsRow(rows[picked]!)) log.push('I/LabloPlayer( 7): picture cues n=1');
+      } else if (audioMenu) {
+        sound = at();
+        log.push(`I/LabloPlayer( 7): audio decoder ${options.device === true && sound > 2 ? 'c2.android.ac3.decoder' : decoders[sound]!}`);
       } else if (focus === 'player/actions/2') log.push(`I/LabloPlayer( 7): fit ${FIT_CYCLE[fits++ % FIT_CYCLE.length]!}`);
       else if (focus === 'movie/actions/0') {
         seen = { open: true, state: 'playing', failure: '', playing: '', plays: seen.plays + 1 };
@@ -865,6 +890,16 @@ describe("the shell player's walk (step 101f)", () => {
           if (key === 'ArrowUp' && focus.startsWith('live/')) focus = 'live/header/1';
           if (key === 'ArrowRight' && (focus.startsWith('movies/grid/') || (focus === 'player/actions/1' && options.wall !== true))) focus = focus.replace(/\d+$/, String(at() + 1));
           if (menu && (key === 'ArrowDown' || key === 'ArrowUp')) focus = `tracks/text/${at() + (key === 'ArrowDown' ? 1 : -1)}`;
+          if (audioMenu && (key === 'ArrowDown' || key === 'ArrowUp')) {
+            const to = Math.max(0, Math.min(sounds.length - 1, at() + (key === 'ArrowDown' ? 1 : -1)));
+            top = Math.max(0, Math.min(top, to), to - 4);
+            focus = `tracks/audio/${to}`;
+          }
+          if (key === 'MediaAudioTrack') {
+            audioMenu = !audioMenu;
+            top = Math.max(0, sound - 4);
+            focus = audioMenu ? `tracks/audio/${sound}` : 'player/actions/1';
+          }
           if (key === 'ClosedCaptionToggle' && !(menu && options.stuck === true && picked === 0)) {
             menu = !menu;
             focus = menu ? `tracks/text/${picked}` : 'player/actions/1';
@@ -924,16 +959,57 @@ describe("the shell player's walk (step 101f)", () => {
     ]);
   });
 
-  it("plays film 206: its SRT's cues with the menu's style rows, its PGS drawn by the shell with none, then each fit (step 101f2)", async () => {
+  it("plays film 206: its SRT's cues with the menu's style rows, its PGS drawn by the shell with none, its AC3, E-AC3 and MP2 through FFmpeg, then each fit (steps 101f2, 101g)", async () => {
     const app = fakeShellApp({ film: true });
-    const run = await runShellPlayerChecks(app.client, app.io, { timeoutMs: 300 });
+    const run = await runShellPlayerChecks(app.client, app.io, { timeoutMs: 300, soundMs: 200 });
     expect(run.error).toBeNull();
     expect(run.checks.map((check) => [check.label, check.met, check.detail])).toEqual(SHELL_PLAYER_CHECKS.map((label) => [label, true, '']));
     expect(shellPlayerFailures(run)).toEqual([]);
     // Subtitles off again at the end (the menu's first row), and Fit again after the four presses.
     expect(app.keys.filter((key) => key === 'ClosedCaptionToggle')).toHaveLength(6);
+    // The audio menu opened and closed for each sound; MP2, below the five rows shown, by Down.
+    expect(app.keys.filter((key) => key === 'MediaAudioTrack')).toHaveLength(6);
     expect(app.keys.slice(-4)).toEqual(['Enter', 'Enter', 'Enter', 'Enter']);
-  }, 15_000);
+  }, 20_000);
+
+  it("fails the sound check on the device's own decoder, a clock that stands, and a film with no MP2 row (step 101g)", async () => {
+    const device = fakeShellApp({ film: true, device: true });
+    const own = await runShellPlayerChecks(device.client, device.io, { timeoutMs: 300, soundMs: 200 });
+    expect(own.checks.slice(5).map((check) => [check.met, check.detail])).toEqual([[false, 'AC3: no FFmpeg decoder logged (c2.android.ac3.decoder)']]);
+    const standing = fakeShellApp({ film: true, still: true });
+    const still = await runShellPlayerChecks(standing.client, standing.io, { timeoutMs: 300, soundMs: 200 });
+    expect(still.checks.slice(5).map((check) => [check.met, check.detail])).toEqual([[false, 'AC3: the clock went from 4000 to 4000 ms in 200 ms']]);
+    const short = fakeShellApp({ film: true, noMp2: true });
+    const noMp2 = await runShellPlayerChecks(short.client, short.io, { timeoutMs: 300, soundMs: 200 });
+    expect(noMp2.checks.slice(5).map((check) => [check.met, check.detail])).toEqual([
+      [false, 'MP2: no such row in the audio menu (Arabic, English, Spanish, EnglishEnglish 5.1 (AC3), EnglishEnglish 5.1 (E-AC3))'],
+    ]);
+  }, 40_000);
+
+  it('reads the decoders logged, names FFmpeg by its codec, and says why a sound did not play', () => {
+    const [ac3, eac3, mp2] = FFMPEG_SOUNDS;
+    expect(decodersLogged(['I/LabloPlayer( 7): audio decoder ffmpegLavc61.19.101-eac3', 'I/LabloPlayer( 7): fit cover', ' I/LabloPlayer( 7): audio decoder c2.android.aac.decoder '])).toEqual(['ffmpegLavc61.19.101-eac3', 'c2.android.aac.decoder']);
+    expect(ffmpegFor('ffmpegLavc61.19.101-ac3', ac3)).toBe(true);
+    expect(ffmpegFor('ffmpegLavc61.19.101-eac3', ac3)).toBe(false);
+    expect(ffmpegFor('ffmpegLavc61.19.101-eac3', eac3)).toBe(true);
+    expect(ffmpegFor('ffmpegLavc61.19.101-mp3', mp2)).toBe(true);
+    expect(ffmpegFor('c2.android.mp3.decoder', mp2)).toBe(false);
+    expect(ffmpegFor('OMX.vendor.audio-ac3', ac3)).toBe(false);
+    expect(statsAudio(stats(1, { audioCodec: 'EAC3' }))).toBe('EAC3');
+    expect(statsAudio('not json')).toBe('');
+    expect(statsAudio(null)).toBe('');
+    const playing: PlayerSeen = { open: true, state: 'playing', failure: '', playing: '', plays: 1 };
+    const heard = { decoders: ['c2.android.aac.decoder', 'ffmpegLavc61.19.101-ac3'], audioCodec: 'AC3', fromMs: 1_000, toMs: 2_001, player: playing };
+    expect(soundWrong(ac3, heard)).toBeNull();
+    expect(soundWrong(ac3, { ...heard, toMs: 1_999 })).toBe('AC3: the clock went from 1000 to 1999 ms in 2000 ms');
+    expect(soundWrong(ac3, { ...heard, fromMs: null })).toBe('AC3: the clock went from null to 2001 ms in 2000 ms');
+    expect(soundWrong(ac3, { ...heard, audioCodec: 'AAC' })).toBe('AC3: the stats name the sound "AAC"');
+    expect(soundWrong(ac3, { ...heard, decoders: [] })).toBe('AC3: no FFmpeg decoder logged (none)');
+    expect(soundWrong(ac3, { ...heard, player: { ...playing, state: 'failed', failure: 'PLY-DECODE' } })).toBe(
+      'AC3: the page shows {"open":true,"state":"failed","failure":"PLY-DECODE","playing":"","plays":1}',
+    );
+    expect(soundWrong(eac3, heard, 400)).toBe('EAC3: no FFmpeg decoder logged (c2.android.aac.decoder, ffmpegLavc61.19.101-ac3)');
+  });
 
   it('fails the SRT check when the menu shows no style rows for it, and the PGS check when it keeps them', async () => {
     const plain = fakeShellApp({ film: true, style: 'never' });
@@ -955,9 +1031,10 @@ describe("the shell player's walk (step 101f)", () => {
       [false, 'the subtitle key did not close the menu after row 0 (focus tracks/text/0)'],
     ]);
     const walled = fakeShellApp({ film: true, wall: true });
-    const wall = await runShellPlayerChecks(walled.client, walled.io, { timeoutMs: 300 });
+    const wall = await runShellPlayerChecks(walled.client, walled.io, { timeoutMs: 300, soundMs: 200 });
     const trail = Array<string>(10).fill('player/actions/1').join(' → ');
     expect(wall.checks.slice(4).map((check) => [check.met, check.detail])).toEqual([
+      [true, ''],
       [true, ''],
       [false, `the Picture button never had the focus (focus ${trail} → player/actions/1)`],
     ]);

@@ -33,7 +33,7 @@ const MANIFEST: MediaManifest = {
       ext: 'mkv',
       durationSecs: 120,
       video: FILE_VIDEO,
-      audio: [AAC('ara'), AAC('eng'), AAC('spa'), { lang: 'eng', codec: 'ac3', channels: 6 }, { lang: 'eng', codec: 'eac3', channels: 6 }],
+      audio: [AAC('ara'), AAC('eng'), AAC('spa'), { lang: 'eng', codec: 'ac3', channels: 6 }, { lang: 'eng', codec: 'eac3', channels: 6 }, { lang: 'fra', codec: 'mp2', channels: 2 }],
       subtitles: [
         { lang: 'ara', codec: 'subrip' },
         { lang: 'eng', codec: 'subrip' },
@@ -126,7 +126,7 @@ describe('/__lab/media', () => {
     // 18 s of channel 104's media: more than the one-segment burst AVPlay needs (RELAY step 39s3).
     expect(body.items['stall-ts']?.fault).toBe('stall:after_bytes=2125152');
     expect(body.items['hevc-4k']?.video).toEqual({ codec: 'hevc', width: 3840, height: 2160, fps: 25 });
-    expect(body.items['multi-audio']?.audio?.map((a) => `${a.lang}:${a.codec}:${a.channels}`)).toEqual(['ara:aac:2', 'eng:aac:2', 'spa:aac:2', 'eng:ac3:6', 'eng:eac3:6']);
+    expect(body.items['multi-audio']?.audio?.map((a) => `${a.lang}:${a.codec}:${a.channels}`)).toEqual(['ara:aac:2', 'eng:aac:2', 'spa:aac:2', 'eng:ac3:6', 'eng:eac3:6', 'fra:mp2:2']);
     expect(body.items['subs-mkv']?.subtitles).toEqual([{ lang: 'ara', codec: 'subrip' }]);
     expect(body.items['subs-mp4']?.subtitles).toEqual([{ lang: 'eng', codec: 'mov_text' }]);
     expect(body.items['stall-vod']?.subtitles).toEqual([{ lang: 'eng', codec: 'mov_text' }]);

@@ -17,3 +17,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "lablo-android"
 include(":app")
+// AC3, E-AC3 and MP2 sound: Media3's FFmpeg renderer with our build of FFmpeg (RELAY step 101g).
+include(":ffmpeg")

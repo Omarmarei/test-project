@@ -24,7 +24,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
@@ -45,6 +47,8 @@ import androidx.media3.common.util.Log as Media3Log
  *   them and counts them down, for at most [PlayerRules.STOP_WAIT_MS]. Providers often allow one.
  * - **Subtitles** (step 101f): text cues go up to the page, which draws them with its own settings;
  *   picture cues (DVB, PGS) the shell draws itself, in [pictures] over the picture.
+ * - **Sound** (step 101g): FFmpeg's AC3, E-AC3 and MP2 decoders (the `:ffmpeg` module) where the
+ *   device has none of its own; a debug build logs each sound decoder ([DecoderLog]).
  * - **Retries** belong to the page's controller: none of Media3's own on a live stream
  *   ([PlayerRules.mayRetry]).
  * - **Errors** go up with Media3's error code name and the HTTP status when one came; the page sorts
@@ -324,7 +328,19 @@ internal class ShellPlayer(
         )
         // One load control per player: each load has its own buffer (Fast start or Stable, live or VOD).
         val loadControl = DefaultLoadControl.Builder().setBufferDurationsMs(ms[0], ms[1], ms[2], ms[3]).setTargetBufferBytes(bufferBytes).build()
-        return ExoPlayer.Builder(context).setMediaSourceFactory(sources).setLoadControl(loadControl).build()
+        // FFmpeg's AC3, E-AC3 and MP2 (step 101g) only where nothing else can: the device's own decoder
+        // and passthrough to a soundbar come first (ON, not PREFER).
+        val renderers = DefaultRenderersFactory(context).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        val exo = ExoPlayer.Builder(context, renderers).setMediaSourceFactory(sources).setLoadControl(loadControl).build()
+        if (debuggable) exo.addAnalyticsListener(DecoderLog())
+        return exo
+    }
+
+    /** A debug build names each sound decoder Media3 opens (`ffmpeg…` or the device's), for the walk (step 101g). */
+    private inner class DecoderLog : AnalyticsListener {
+        override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+            log("audio decoder $decoderName")
+        }
     }
 
     /** Media3's retries, but none on a live stream and none after an HTTP error status ([PlayerRules.mayRetry]). */

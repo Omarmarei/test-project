@@ -44,6 +44,7 @@ jobs:
       admin: ${{ steps.diff.outputs.admin }}
       tv: ${{ steps.diff.outputs.tv }}
       android: ${{ steps.diff.outputs.android }}
+      ffmpeg: ${{ steps.diff.outputs.ffmpeg }}
     steps:
       # A pull request's run on the private repository gets runners of half the cores (run
       # 48710406393: two jobs cut at their 35 minutes) and billed minutes. Its jobs start only after
@@ -64,11 +65,11 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$EVENT" = "schedule" ]; then
-            printf 'code=false\nengines=false\nmedia=true\nweb=false\nrelay=false\nadmin=false\ntv=false\nandroid=false\n' >> "$GITHUB_OUTPUT"
+            printf 'code=false\nengines=false\nmedia=true\nweb=false\nrelay=false\nadmin=false\ntv=false\nandroid=false\nffmpeg=false\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$EVENT" != "pull_request" ]; then
-            printf 'code=true\nengines=true\nmedia=true\nweb=true\nrelay=true\nadmin=true\ntv=true\nandroid=true\n' >> "$GITHUB_OUTPUT"
+            printf 'code=true\nengines=true\nmedia=true\nweb=true\nrelay=true\nadmin=true\ntv=true\nandroid=true\nffmpeg=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git diff --name-only "$BASE" HEAD > changed.txt
@@ -501,6 +502,32 @@ jobs:
   # screen in its dev app against the same server (step 31c3), and the remote page `/r` against the
   # relay under `wrangler dev` (step 77d2). Lint, typecheck and the unit tests run in `verify`. The
   # service trusts the runner's connections: no password exists anywhere.
+  # The Android app's FFmpeg libraries (RELAY step 101g, docs/runbooks/android-build.md, "Sound:
+  # FFmpeg"): built again in Docker from platforms/android/ffmpeg/native (the NDK and FFmpeg pinned
+  # by hash) and compared byte for byte with the committed ones, so what the app ships is that
+  # folder's build. Only when the build, the libraries, their hashes or the check change.
+  ffmpeg:
+    needs: changes
+    if: needs.changes.outputs.ffmpeg == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Without the Docker Hub login the runner carries: a refused one fails every pull (2026-12-16).
+      - run: docker logout
+
+      - run: pnpm android:ffmpeg --check
+
   # Since step 95a e2e:web runs in two parts (.github/scripts/e2e-parts.mjs), each job with its own
   # Postgres, servers and relay; the first also runs test:web. Before, it ran whole: 16 minutes of
   # e2e:web, about 20 with the rest.
@@ -822,7 +849,7 @@ jobs:
   # A new job goes in its `needs` (test/ci-changes.test.ts checks it).
   gate:
     if: always() && github.event_name != 'schedule'
-    needs: [changes, verify, engines, android, android-emulator, web, relay, admin, media, media-image, secrets]
+    needs: [changes, verify, engines, android, android-emulator, ffmpeg, web, relay, admin, media, media-image, secrets]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

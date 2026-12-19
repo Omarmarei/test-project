@@ -110,17 +110,17 @@ function expectBattery(records: readonly Record[]): { readonly [check: string]: 
   expect(row['redirect']).toMatchObject({ status: 'pass', value: { container: 'hls', fault: 'redirect:hops=3', played: true } });
   // HEVC: no picture headless (canPlayType ''); the 4K row says the engine can't.
   expect(row['hevc-4k']).toMatchObject({ status: 'fail', value: { played: false, unsupported: true, canPlay: '', expected: { codec: 'hevc', width: 3840, height: 2160 } } });
-  // Three AAC tracks of the five (AC3 and E-AC3 dropped); the switch to the second, in time.
+  // Three AAC tracks of the six (AC3, E-AC3 and MP2 dropped); the switch to the second, in time.
   const audio = row['audio-tracks']?.value as { listed: Array<{ lang: string }>; expected: string[]; switch: { accepted: boolean; ms: number; restarted: boolean }; route: string | null };
   expect(row['audio-tracks']?.status).toBe('pass');
   // The element's own list did it; the desktop has no mediaId, so no luna route.
   expect(audio.route).toBe('audioTracks');
   expect(audio).not.toHaveProperty('service');
   expect(audio.listed.map((t) => t.lang)).toEqual(['ara', 'eng', 'spa']);
-  expect(audio.expected).toEqual(['ara:aac', 'eng:aac', 'spa:aac', 'eng:ac3', 'eng:eac3']);
+  expect(audio.expected).toEqual(['ara:aac', 'eng:aac', 'spa:aac', 'eng:ac3', 'eng:eac3', 'fra:mp2']);
   expect(audio.switch).toMatchObject({ accepted: true, restarted: false });
   expect(audio.switch.ms).toBeLessThan(BATTERY.switchMs);
-  expect(row['ac3']).toMatchObject({ status: 'fail', value: { unsupported: true }, note: "the engine lists 3 of the file's 5 audio tracks: it drops the ones it can't decode (AC3, E-AC3)" });
+  expect(row['ac3']).toMatchObject({ status: 'fail', value: { unsupported: true }, note: "the engine lists 3 of the file's 6 audio tracks: it drops the ones it can't decode (AC3, E-AC3)" });
   // Both files play; neither lists its in-band subtitles.
   expect(row['subtitles']).toMatchObject({
     status: 'fail',

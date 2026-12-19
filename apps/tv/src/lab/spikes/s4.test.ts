@@ -4,7 +4,7 @@ import { createAvplayPlayer } from '../avplay-player';
 import { NO_AVPLAY } from '../avplay-deps';
 import { PLACEHOLDER_NOTE } from '../battery';
 import type { AvplayPlan } from '../fakes';
-import { FIVE_AUDIO, FakeAvplay, FakeClock, LAB_MEDIA_FIXTURE, fakeAvplayStage } from '../fakes';
+import { FILM_AUDIO, FakeAvplay, FakeClock, LAB_MEDIA_FIXTURE, fakeAvplayStage } from '../fakes';
 import { runSpikes } from '../runner';
 import type { CheckResult, LabContext } from '../types';
 import type { S4Deps } from './s4';
@@ -15,7 +15,7 @@ const TV_PLAN = (url: string): AvplayPlan => {
   // AVPlay's freeze on a chain of 302s: the prepare never answers.
   if (url.indexOf('mock_fault=redirect') !== -1) return { prepareAfterMs: null };
   if (url.indexOf('/205.') !== -1) return { prepareAfterMs: 900, video: { width: 3840, height: 2160 } };
-  if (url.indexOf('/206.') !== -1) return { prepareAfterMs: 800, audio: FIVE_AUDIO };
+  if (url.indexOf('/206.') !== -1) return { prepareAfterMs: 800, audio: FILM_AUDIO };
   if (url.indexOf('/3001.') !== -1 || url.indexOf('/3011.mp4') !== -1) return { prepareAfterMs: 700, text: [{ lang: 'eng', codec: 'srt' }], stallAfterMs: url.indexOf('stall') !== -1 ? 20_000 : undefined };
   if (url.indexOf('.m3u8') !== -1) return { prepareAfterMs: 1500 };
   // The held socket (30 s, then 30 s down): the bandwidth reads 0 and the buffer runs dry once.
@@ -114,7 +114,7 @@ describe('S4, the AVPlay battery on a fake AVPlay (RELAY step 15c2)', () => {
     expect(b.probed).toEqual(['http://lab/live/104.ts?mock_fault=redirect:hops=3']);
     expect(results['redirect-probe']?.note).toBe('probe 30 ms (HTTP 200), then the first frame in 750 ms; without the probe it froze');
     expect(results['hevc-4k']?.note).toBe('3840×2160, first frame in 1050 ms');
-    expect(results['audio-tracks']).toMatchObject({ note: '5 of 5 tracks listed (ara "AAC 2ch", eng "AAC 2ch", spa "AAC 2ch", eng "AC3 6ch", eng "EAC3 6ch"); switched to eng "AAC 2ch" in 200 ms', value: { route: 'setSelectTrack' } });
+    expect(results['audio-tracks']).toMatchObject({ note: '6 of 6 tracks listed (ara "AAC 2ch", eng "AAC 2ch", spa "AAC 2ch", eng "AC3 6ch", eng "EAC3 6ch", fra "MP2 2ch"); switched to eng "AAC 2ch" in 200 ms', value: { route: 'setSelectTrack' } });
     expect(results['ac3']?.note).toBe('ac3 in 200 ms, eac3 in 200 ms (setSelectTrack); both played on (whether they sound right is for the ear)');
     expect(results['subtitles']?.note).toBe('subs-mkv: 1 tracks, a cue in 5000 ms; subs-mp4: 1 tracks, a cue in 5000 ms');
     // It needs nobody, so a run at launch has it (RELAY step 49): AVPlay's own signals through a held socket.
@@ -148,7 +148,7 @@ describe('S4, the AVPlay battery on a fake AVPlay (RELAY step 15c2)', () => {
   it('records what a TV that plays less answers', async () => {
     const plan = (url: string): AvplayPlan => {
       if (url.indexOf('/205.') !== -1) return { prepareAfterMs: 300, prepareError: { name: 'PLAYER_ERROR_NOT_SUPPORTED_FORMAT', message: 'HEVC' } };
-      if (url.indexOf('/206.') !== -1) return { prepareAfterMs: 300, audio: FIVE_AUDIO, restartOnSwitch: true };
+      if (url.indexOf('/206.') !== -1) return { prepareAfterMs: 300, audio: FILM_AUDIO, restartOnSwitch: true };
       if (url.indexOf('/3001.') !== -1 || url.indexOf('/3011.') !== -1) return { prepareAfterMs: 300 };
       return TV_PLAN(url);
     };

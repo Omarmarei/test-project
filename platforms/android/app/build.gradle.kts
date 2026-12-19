@@ -78,5 +78,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.11.1")
+    // AC3, E-AC3 and MP2 sound where the device has no decoder (RELAY step 101g): Media3's FFmpeg
+    // renderer with our build of FFmpeg's audio decoders (../ffmpeg).
+    implementation(project(":ffmpeg"))
     testImplementation("junit:junit:4.13.2")
 }
