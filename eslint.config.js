@@ -173,6 +173,18 @@ const ADMIN_FETCH_ALLOWED_RULES = {
 };
 
 /**
+ * What `createApp` (apps/tv/src/create-app.tsx, RELAY step 102a) takes from its options and so
+ * never imports: the TV's live view, the build's platform and the TV layout's preview box. The
+ * touch app (step 103) gives its own. Proven by test/lint-create-app.test.ts.
+ */
+const CREATE_APP_MESSAGE = "createApp draws with what its entry gives (views, platform, shape; RELAY step 102a): take it from createApp's options, as main.tsx gives the TV's.";
+const CREATE_APP_GIVEN = [
+  { name: './live/LiveApp', allowTypeImports: true, message: CREATE_APP_MESSAGE },
+  { name: './platform', allowTypeImports: true, message: CREATE_APP_MESSAGE },
+  { name: './live/live-state', importNames: ['previewBox'], message: CREATE_APP_MESSAGE },
+];
+
+/**
  * The files that may call `fetch`, and nothing else the block refuses. This replaces only the
  * block's two globals rules (a later config block replaces the rules it names, and keeps the
  * others): the import and `import()` rules still apply there, and so do the other globals (no
@@ -523,6 +535,13 @@ export default defineConfig(
     // never import them.
     files: ['apps/tv/src/App.tsx', 'apps/tv/src/DataPanel.tsx', 'apps/tv/src/FocusPanel.tsx'],
     rules: { 'lablo/no-hard-coded-text': 'off' },
+  },
+  {
+    // The app's wiring (RELAY step 102a, PLAN-3 §102) is shared by the TV app and the touch app:
+    // `createApp` draws with the views, the platform and the shape its entry gives, never the TV's
+    // own. Their types are fine. Proven by test/lint-create-app.test.ts.
+    files: ['apps/tv/src/create-app.tsx'],
+    rules: { '@typescript-eslint/no-restricted-imports': ['error', { paths: CREATE_APP_GIVEN }] },
   },
   {
     // The Lablo Lab (RELAY step 15a) is its own TV build (dist/tv-lab, its own app id) for

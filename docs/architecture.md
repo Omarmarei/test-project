@@ -111,6 +111,8 @@ lablo/
 
 Off-the-shelf libraries such as Norigin measure the DOM on every move. That fights virtualization and is slow on 2018 TVs.
 
+**One wiring, two sets of views (RELAY step 102a, PLAN-3 §102).** `apps/tv/src/create-app.tsx`'s `createApp({ platform, views, shape })` holds the app's wiring: the data engine, the schedules, the gate, the player, every screen's state and the start. The entry gives what differs between the TV app and the touch app: `platform` makes the build's adapter, `views.Live` draws the live screen (with the guide, home, movies, series, search and the player over it), and `shape.previewBox` places the live screen's preview picture. `apps/tv/src/main.tsx` is the TV's entry: `createPlatform`, `LiveApp`, the 1920x1080 layout's `previewBox`. A lint block keeps `createApp` from importing them itself (types are fine; `test/lint-create-app.test.ts`). Step 102b passes in the other views (onboarding, the helper mark, tips, alerts, the gate, backup start, "Who's watching?") and the lazy files' screens. The move into a function made Samsung's main.js 100 bytes smaller.
+
 **Built in step 10: the focus engine** (`packages/ui/src/focus`: `types`, `zones`, `epg`, `free`, `navigator`, `pointer`; `Platform.onPointer`; the hello screen's focus panel, `apps/tv/src/focus-demo.ts` and `FocusPanel.tsx`):
 - **Framework-free, with a listener API.** The engine is plain TypeScript with no Preact and no signals: `createNavigator(options)` returns a `Navigator`, and `subscribe(listener)` reports each change once (a key that pushes a screen is one notification). The app wraps it in a signal (`focus-demo.ts`: one `signal(nav.snapshot())`).
   - Why: it is tested in Node with no rendering, and the self-test runner (§4) can drive it with Intents.

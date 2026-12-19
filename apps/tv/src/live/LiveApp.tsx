@@ -506,7 +506,7 @@ function LiveScreen({
   );
 }
 
-interface Props {
+export interface LiveAppProps {
   readonly platform: Platform;
   readonly live: Live;
   /** The language picked in onboarding (`null`: the TV's). */
@@ -566,7 +566,7 @@ interface Props {
  * first (step 61d: ar.js): the spinner, or on a switch the old language, stays meanwhile; a file
  * that fails gives English in the region.
  */
-export function LiveApp({ platform, live, language, player = null, settings = null, cities = null, guide = null, movies = null, series = null, details = null, show = null, searchPage = null, home = null, parental = null, favourites = null, storageFull, ramadan = null, hijri = null, licence = null, licencePage = null, remotePage = null, viewersPage = null, onLanguage, onKey }: Props) {
+export function LiveApp({ platform, live, language, player = null, settings = null, cities = null, guide = null, movies = null, series = null, details = null, show = null, searchPage = null, home = null, parental = null, favourites = null, storageFull, ramadan = null, hijri = null, licence = null, licencePage = null, remotePage = null, viewersPage = null, onLanguage, onKey }: LiveAppProps) {
   const i18n = useSignal<AppI18n | null>(null);
   useEffect(() => {
     let closed = false;
