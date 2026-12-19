@@ -9,9 +9,13 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <!-- Providers' lists and streams are often plain http: native code fetches them (ADR-005: never our servers).
-         Back comes as a callback from Android 13 on every version (step 101c), which the page takes. -->
+         Back comes as a callback from Android 13 on every version (step 101c), which the page takes.
+         The icon and the TV launcher's 320x180 banner with the name: Google's TV checklist (step 101i,
+         docs/runbooks/android.md). -->
     <application
         android:label="Lablo"
+        android:icon="@mipmap/ic_launcher"
+        android:banner="@drawable/banner"
         android:usesCleartextTraffic="true"
         android:enableOnBackInvokedCallback="true"
         android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"

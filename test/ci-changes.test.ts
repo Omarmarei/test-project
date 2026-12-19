@@ -330,7 +330,7 @@ describe('the changes job', () => {
       'platforms/android/app/src/main/kotlin/net/lablo/player/MainActivity.kt',
       'platforms/android/app/src/test/kotlin/net/lablo/player/NetRulesTest.kt',
       'platforms/android/app/build.gradle.kts',
-      'platforms/android/app/lint-baseline.xml',
+      'platforms/android/app/src/main/res/drawable-xhdpi/banner.png',
       'apps/tv/src/main.tsx',
       'packages/ui/src/focus/binding.ts',
       'tools/build/src/android-package.ts',

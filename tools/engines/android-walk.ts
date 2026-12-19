@@ -10,7 +10,9 @@
  * shell's player beyond a channel (step 101f, `runShellPlayerChecks`): its stats, HOME and back,
  * film 206's text and picture subtitles, and the Picture button's fits. Step 101h (src/android-rest.ts)
  * adds the guide, Settings and the device's own Back before the player, and last the renderer killed
- * and crashed (the shell rebuilds the page) and Back out of the app.
+ * and crashed (the shell rebuilds the page) and Back out of the app. Step 101i (src/android-tv.ts) puts
+ * Google's TV checklist before the rebuild: the TV launcher, the screen kept on only while playing,
+ * the device's own remote keys, play/pause, and the app's memory.
  *
  * It writes `report.json`, the steps' screenshots and the app's logcat to the out folder (default
  * `artifacts/android`) and fails unless every check passed. Needs adb on PATH, `pnpm mock` running
@@ -50,6 +52,8 @@ import {
 } from './src/android-walk';
 import type { CheckRun, RebuildRun } from './src/android-rest';
 import { appOnTop, checkFailures, rebuildFailures, runRebuildChecks, runScreenChecks } from './src/android-rest';
+import type { TvRun } from './src/android-tv';
+import { rendererPids, runTvChecks } from './src/android-tv';
 import type { CdpClient } from './src/cdp';
 import { connectToPage, waitForDevtools } from './src/cdp';
 import { delay } from './src/scenario';
@@ -137,6 +141,7 @@ async function main(): Promise<number> {
   let shellPlayer: ShellPlayerRun | null = null;
   let screens: CheckRun | null = null;
   let rebuild: Omit<RebuildRun, 'client'> | null = null;
+  let tvRun: Omit<TvRun, 'client'> | null = null;
   let sdk = OLDEST_SDK;
   let tv = false;
   const failures: string[] = [];
@@ -146,6 +151,7 @@ async function main(): Promise<number> {
     const level = Number(adb(serial, ['shell', 'getprop', 'ro.build.version.sdk']).out.trim());
     if (Number.isInteger(level) && level > 0) sdk = level;
     // A TV is held to the TV's canvas; a phone shows the TV's layout until its own screens (step 103).
+    // A TV low on memory (`ro.config.low_ram`) is held to Google's memory limit too (step 101i); elsewhere the reading is only reported.
     tv = isTv(adb(serial, ['shell', 'pm', 'list', 'features']).out);
     console.log(`device: API ${sdk}, ${tv ? 'a TV' : 'not a TV'}`);
     must(serial, "clearing the app's data", ['shell', 'pm', 'clear', TEST_APP_ID]);
@@ -245,8 +251,38 @@ async function main(): Promise<number> {
             { timeoutMs: 20_000 },
           );
         }
-        // The renderer lost and the page rebuilt, then Back out of the app (step 101h): last, since it leaves.
+        // Google's TV checklist (step 101i), on the film the shell player's walk ended on: it leaves it playing.
         if (shellPlayer !== null && shellPlayerFailures(shellPlayer).length === 0) {
+          const port = devPort;
+          const lowRam = adb(serial, ['shell', 'getprop', 'ro.config.low_ram']).out.trim() === 'true';
+          const { client: after, ...checked } = await runTvChecks(
+            client,
+            {
+              launcher: () => adb(serial, ['shell', 'cmd', 'package', 'query-activities', '--components', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LEANBACK_LAUNCHER']).out,
+              windows: () => adb(serial, ['shell', 'dumpsys', 'window', 'windows']).out,
+              policy: () => adb(serial, ['shell', 'dumpsys', 'window', 'policy']).out,
+              keys: (codes) => void must(serial, "the device's keys", ['shell', 'input', 'keyevent', ...codes]),
+              memory: () =>
+                [{ pid, name: TEST_APP_ID }, ...rendererPids(adb(serial, ['shell', 'ps', '-A', '-o', 'PID,NAME']).out)].map((process) => ({
+                  ...process,
+                  status: adb(serial, ['shell', 'cat', `/proc/${process.pid}/status`]).out,
+                  meminfo: adb(serial, ['shell', 'dumpsys', 'meminfo', String(process.pid)]).out,
+                })),
+              detach: () => client.close(),
+              reattach: async () => {
+                const fresh = await connect(port);
+                for (const domain of ['Page', 'Runtime', 'Console', 'Log']) await fresh.send(`${domain}.enable`);
+                client = fresh;
+                return fresh;
+              },
+            },
+            { appId: TEST_APP_ID, timeoutMs: 20_000, lowRamTv: tv && lowRam },
+          );
+          client = after;
+          tvRun = checked;
+        }
+        // The renderer lost and the page rebuilt, then Back out of the app (step 101h): last, since it leaves.
+        if (tvRun !== null && checkFailures('', tvRun).length === 0) {
           const port = devPort;
           const { client: last, ...run } = await runRebuildChecks(
             client,
@@ -280,6 +316,7 @@ async function main(): Promise<number> {
       ...(screens === null ? [] : checkFailures("the app's screens", screens)),
       ...(player === null ? [] : playerFailures(player)),
       ...(shellPlayer === null ? [] : shellPlayerFailures(shellPlayer)),
+      ...(tvRun === null ? [] : checkFailures("Google's TV checklist", tvRun)),
       ...(rebuild === null ? [] : rebuildFailures(rebuild)),
     );
   } catch (error) {
@@ -293,20 +330,24 @@ async function main(): Promise<number> {
     adb(serial, ['shell', 'am', 'force-stop', TEST_APP_ID]);
   }
 
-  writeFileSync(path.join(out, 'report.json'), `${JSON.stringify({ serial, apk, sdk, tv, source, failures, run, route, screens, player, shellPlayer, rebuild, durationMs: Date.now() - started }, null, 2)}\n`);
+  writeFileSync(path.join(out, 'report.json'), `${JSON.stringify({ serial, apk, sdk, tv, source, failures, run, route, screens, player, shellPlayer, tvChecklist: tvRun, rebuild, durationMs: Date.now() - started }, null, 2)}\n`);
   for (const step of run?.steps ?? []) console.log(`${step.met ? 'ok  ' : 'FAIL'} ${step.label} (${(step.ms / 1000).toFixed(1)} s)`);
   for (const check of route) console.log(`route: ${check.name}: ${check.routed.error ? 'no answer' : check.routed.status} (a TV's fetch: ${check.direct.error ? 'no answer' : check.direct.status})`);
   for (const check of screens?.checks ?? []) console.log(`${check.met ? 'ok  ' : 'FAIL'} screens: ${check.label} (${(check.ms / 1000).toFixed(1)} s)`);
   for (const step of player?.steps ?? []) console.log(`${step.met ? 'ok  ' : 'FAIL'} player: ${step.label} (${(step.ms / 1000).toFixed(1)} s)`);
   if (player !== null) console.log(`player: at most ${player.mostOpen} stream(s) open at the provider in ${player.samples} samples; after the error card ${player.openAfterFailure ?? 'not read'}`);
   for (const check of shellPlayer?.checks ?? []) console.log(`${check.met ? 'ok  ' : 'FAIL'} shell player: ${check.label} (${(check.ms / 1000).toFixed(1)} s)`);
+  for (const check of tvRun?.checks ?? []) console.log(`${check.met ? 'ok  ' : 'FAIL'} TV checklist: ${check.label} (${(check.ms / 1000).toFixed(1)} s)`);
+  if (tvRun !== null && tvRun.systemKeys.length > 0) console.log(`keys the system keeps (its global keys, never the app's): ${tvRun.systemKeys.join(', ')}`);
+  const memory = tvRun?.memory ?? null;
+  if (memory !== null) console.log(`memory: ${memory.totalMb} MB (Anon+Swap ${memory.anonSwapMb}, File ${memory.fileMb}, Graphics ${memory.graphicsMb}${memory.split ? '' : '; RSS not split by this kernel'}) over ${memory.processes.join(', ')}`);
   for (const check of rebuild?.checks ?? []) console.log(`${check.met ? 'ok  ' : 'FAIL'} rebuild: ${check.label} (${(check.ms / 1000).toFixed(1)} s)`);
   if (rebuild !== null) console.log(`rebuild: at most ${rebuild.mostOpen} stream(s) open at the provider`);
   if (failures.length > 0) {
     console.error(`android walk: ${failures.length} failure(s):\n${failures.map((failure) => `  - ${failure}`).join('\n')}`);
     return 1;
   }
-  console.log(`android walk: setup to the live screen, ${route.length} route checks, the app's screens, the player and the rebuild in ${((Date.now() - started) / 1000).toFixed(0)} s; report in ${path.relative(process.cwd(), out)}`);
+  console.log(`android walk: setup to the live screen, ${route.length} route checks, the app's screens, the player, Google's TV checklist and the rebuild in${((Date.now() - started) / 1000).toFixed(0)} s; report in ${path.relative(process.cwd(), out)}`);
   return 0;
 }
 

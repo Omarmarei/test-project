@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lablo's provisional mark (packages/protocol/src/mark.ts: a rounded TV outline, its stand and a teal dot), drawn
+     twice its 28-unit size in the middle of the adaptive icon's 108 dp square, so all of it stays inside the 66 dp
+     circle a launcher may cut. A logo swaps in here and in banner.png (step 101i, docs/runbooks/android.md). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="2"
+        android:scaleY="2"
+        android:translateX="26"
+        android:translateY="26">
+        <path
+            android:pathData="M7,5h14a4,4 0,0 1,4 4v7a4,4 0,0 1,-4 4h-14a4,4 0,0 1,-4 -4v-7a4,4 0,0 1,4 -4z"
+            android:strokeWidth="2"
+            android:strokeColor="#EEF2F7" />
+        <path
+            android:pathData="M10,24h8"
+            android:strokeWidth="2"
+            android:strokeColor="#EEF2F7"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M18,15a2,2 0,1 0,4 0a2,2 0,1 0,-4 0z"
+            android:fillColor="#3FD0C2" />
+    </group>
+</vector>

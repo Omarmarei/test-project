@@ -300,6 +300,8 @@ class MainActivity : Activity() {
         fun keepScreenOn(on: Boolean) = runOnUiThread {
             if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            // A debug build's line for the emulator walk (step 101i): each ask, and any view that keeps the screen on itself.
+            if (debuggable) Log.i(SHELL_TAG, "keep screen on $on views=${screenKeepers(window.decorView)}")
         }
 
         /** Whether a screen reader with spoken feedback (TalkBack) is on. */
@@ -452,6 +454,15 @@ class MainActivity : Activity() {
         const val NET_TAG = "LabloNet"
         const val CONSOLE_TAG = "LabloConsole"
         const val KEY_TAG = "LabloKeys"
+
+        /** The views under `root` that keep the screen on themselves (`View.keepScreenOn`), by class. */
+        fun screenKeepers(root: View): List<String> {
+            val found = mutableListOf<String>()
+            if (root.keepScreenOn) found += root.javaClass.name
+            if (root is android.view.ViewGroup) for (i in 0 until root.childCount) found += screenKeepers(root.getChildAt(i))
+            return found
+        }
+
         /** The shell's own life: its WebView's renderer gone and the rebuild (step 101h). Store builds log it too. */
         const val SHELL_TAG = "LabloShell"
     }

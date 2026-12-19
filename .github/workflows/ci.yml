@@ -298,8 +298,7 @@ jobs:
   # platforms/android with the web app inside it, on the runner's own JDK 17 and Android SDK
   # (Gradle from the wrapper). `pnpm build:android` builds the release `.aab` and `.apk` (unsigned:
   # the owner's key never reaches CI) and the debug test and lab copies; then the Kotlin tests on
-  # the JVM, and Android lint with every warning an error (its baseline holds only what 101c, 101h
-  # and 101i fix).
+  # the JVM, and Android lint with every warning an error (no baseline since 101i).
   android:
     needs: changes
     if: needs.changes.outputs.android == 'true'
