@@ -117,6 +117,112 @@ export function onAirShare(programme: Pick<EpgProgramme, 'start' | 'end'>, clock
   return share < 0 ? 0 : share > 1 ? 1 : share;
 }
 
+/** Where the seek bar counts from and how long it is (ms; a movie's length may be unknown: `null`). */
+export interface SeekSpan {
+  readonly start: number;
+  readonly length: number | null;
+}
+
+/**
+ * The seek bar's span (step 103d3a), as the TV's seek bar has it: a catch-up's programme (the wall
+ * clock), else a movie's or an episode's media time from 0 over its length; `null` on a channel
+ * live (its bar is the programme on air's).
+ */
+export function seekSpan(archive: Pick<EpgProgramme, 'start' | 'end'> | null, movie: { readonly lengthMs: number | null } | null): SeekSpan | null {
+  if (archive !== null) return { start: archive.start * MINUTE_MS, length: Math.max(0, (archive.end - archive.start) * MINUTE_MS) };
+  if (movie !== null) return { start: 0, length: movie.lengthMs };
+  return null;
+}
+
+/** The time gone by in `span` at `at` (the position's time), within the span. */
+export function seekElapsed(span: SeekSpan, at: number): number {
+  const elapsed = at - span.start;
+  if (elapsed < 0) return 0;
+  return span.length !== null && elapsed > span.length ? span.length : elapsed;
+}
+
+/**
+ * The time under a finger at `x` (CSS px) on a track from `left`, `width` wide (step 103d3a): the
+ * track runs left to right in every language, as the TV's does; past either end, that end.
+ * `null` when the span has no length to seek in (a movie's not known yet).
+ */
+export function seekTimeAt(span: SeekSpan, x: number, left: number, width: number): number | null {
+  if (span.length === null || span.length <= 0 || width <= 0) return null;
+  const share = (x - left) / width;
+  return span.start + (share < 0 ? 0 : share > 1 ? 1 : share) * span.length;
+}
+
+interface TouchSeekProps {
+  readonly player: Pick<Player, 'position' | 'seek'>;
+  readonly i18n: AppI18n;
+  readonly span: SeekSpan;
+  readonly movie: boolean;
+}
+
+/**
+ * A catch-up's or a movie's seek bar (step 103d3a): the time gone by, the bar, the length (left to
+ * right, as the TV's). It reads the position itself, so only it draws again as the position moves.
+ * A finger down on it and dragged sets the player's waiting seek (`player.seek`, played once the
+ * finger rests), which the bar shows at once.
+ */
+function TouchSeek({ player, i18n, span, movie }: TouchSeekProps) {
+  const { t } = i18n;
+  const position = player.position.value;
+  const at = position === null ? span.start : position.time;
+  const elapsed = seekElapsed(span, at);
+  const { length } = span;
+  const share = length !== null && length > 0 ? elapsed / length : 0;
+  const track = useRef<HTMLDivElement>(null);
+  const dragging = useRef(false);
+  const seekTo = (x: number): void => {
+    const el = track.current;
+    if (el === null) return;
+    const box = el.getBoundingClientRect();
+    const time = seekTimeAt(span, x, box.left, box.width);
+    if (time !== null) player.seek(time);
+  };
+  return (
+    <div class="tk-player__seek" dir="ltr" data-testid="touch-player-seek" data-start={span.start} data-length={length ?? ''} data-at={at} data-seeking={String(position !== null && position.seeking)}>
+      <span class="tk-player__elapsed" data-testid="touch-player-elapsed">
+        {i18n.duration(elapsed / 1000)}
+      </span>
+      <div
+        ref={track}
+        class="tk-player__track"
+        role="slider"
+        aria-label={t(movie ? 'player.moviePosition' : 'player.position')}
+        aria-valuemin={0}
+        aria-valuemax={length === null ? 0 : Math.round(length / 1000)}
+        aria-valuenow={Math.round(elapsed / 1000)}
+        data-testid="touch-player-track"
+        onPointerDown={(event) => {
+          dragging.current = true;
+          track.current?.setPointerCapture?.(event.pointerId);
+          seekTo(event.clientX);
+        }}
+        onPointerMove={(event) => {
+          if (dragging.current) seekTo(event.clientX);
+        }}
+        onPointerUp={() => {
+          dragging.current = false;
+        }}
+        onPointerCancel={() => {
+          dragging.current = false;
+        }}
+      >
+        {/* The UI kit's small bar, its fill from the left; the thumb at the position. */}
+        <div class="z-progress z-progress--s tk-player__seekbar">
+          <div class="z-progress__fill" style={{ width: `${share * 100}%` }} />
+        </div>
+        <span class="tk-player__thumb" data-testid="touch-player-thumb" style={{ left: `${share * 100}%` }} />
+      </div>
+      <span class="tk-player__length" data-testid="touch-player-length">
+        {length === null ? '' : i18n.duration(length / 1000)}
+      </span>
+    </div>
+  );
+}
+
 /** A programme's start and end in the locale's time, as the TV's info bar writes them. */
 function times(i18n: AppI18n, programme: Pick<EpgProgramme, 'start' | 'end'>): string {
   return `${i18n.time(new Date(programme.start * MINUTE_MS))} – ${i18n.time(new Date(programme.end * MINUTE_MS))}`;
@@ -254,7 +360,7 @@ function PlayerChannels({ live, player, i18n }: PlayerChannelsProps) {
 
 export interface TouchPlayerProps {
   readonly live: Pick<Live, 'guide' | 'version' | 'nav' | 'clock' | 'lists' | 'list'>;
-  readonly player: Pick<Player, 'frame' | 'row' | 'target' | 'archive' | 'actions' | 'screen' | 'openMenu' | 'zap' | 'movie'>;
+  readonly player: Pick<Player, 'frame' | 'row' | 'target' | 'archive' | 'actions' | 'screen' | 'openMenu' | 'zap' | 'movie' | 'position' | 'seek'>;
   readonly i18n: AppI18n;
   /** Held sideways (step 103d1, `playerWide`): the picture fills the window, the rest over it on a tap. */
   readonly wide?: boolean;
@@ -281,6 +387,9 @@ export function TouchPlayer({ live, player, i18n, wide = false }: TouchPlayerPro
   const archive = player.archive.value;
   const now = archive ?? guide?.now ?? null;
   const next = archive === null ? (guide?.next ?? null) : null;
+  // A catch-up's or a movie's seek bar (step 103d3a).
+  const movie = player.movie.value;
+  const span = seekSpan(archive, movie);
   const starred = row !== null && live.lists.value.some((list) => list.keys.indexOf(row.item.key) !== -1);
   return (
     <section
@@ -339,6 +448,7 @@ export function TouchPlayer({ live, player, i18n, wide = false }: TouchPlayerPro
             <div class="z-progress__fill" style={{ width: `${onAirShare(now, clock) * 100}%` }} />
           </div>
         )}
+        {span !== null && <TouchSeek player={player} i18n={i18n} span={span} movie={movie !== null} />}
         {next !== null && !wide && (
           <p class="tk-player__next" data-testid="touch-player-next">
             {t('guide.next')} · {i18n.time(new Date(next.start * MINUTE_MS))}{' '}
@@ -364,7 +474,7 @@ export function TouchPlayer({ live, player, i18n, wide = false }: TouchPlayerPro
         ))}
       </div>
       {/* A movie has no channels to zap through; held sideways the picture has the window. */}
-      {player.movie.value === null && !wide && <PlayerChannels live={live} player={player} i18n={i18n} />}
+      {movie === null && !wide && <PlayerChannels live={live} player={player} i18n={i18n} />}
     </section>
   );
 }

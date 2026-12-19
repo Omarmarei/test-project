@@ -461,7 +461,8 @@ const textOf = async (page: Page, testId: string): Promise<string> => stripIsola
 // Step 103c2a: under the picture, the programme's times, its bar and what's next; then a row of buttons.
 for (const locale of ['en-US', 'ar-SA', 'fr-CA', 'es-US'] as const) {
   test(`the player held upright, its lines and buttons, ${locale} (RELAY step 103c2a)`, async ({ page }) => {
-    test.setTimeout(150_000);
+    // (Up to 2 minutes more: the seek bar's checks wait for some of the programme on air to have aired.)
+    test.setTimeout(270_000);
     const errors = trackErrors(page);
     const words = CATALOGS[locale];
     const remote = new RemoteDriver(page);
@@ -562,10 +563,92 @@ for (const locale of ['en-US', 'ar-SA', 'fr-CA', 'es-US'] as const) {
       expect(await playerMisfits(page), 'the player in a catch-up').toEqual([]);
       expect(await wordsOutOfButtons(page), 'the buttons in a catch-up').toEqual([]);
       await page.screenshot({ path: path.join(SHOTS, `touch-player-catchup-${locale}.png`), animations: 'disabled' });
+
+      // Step 103d3a: the catch-up's seek bar, left to right in both languages, under the times.
+      const seek = page.getByTestId('touch-player-seek');
+      await expect(seek).toBeVisible();
+      await expect(seek).toHaveAttribute('dir', 'ltr');
+      const start = Number(await seek.getAttribute('data-start'));
+      const length = Number(await seek.getAttribute('data-length'));
+      expect(length).toBeGreaterThan(0);
+      const timesBox = await page.getByTestId('touch-player-times').boundingBox();
+      const seekBox = await seek.boundingBox();
+      expect(seekBox!.y).toBeGreaterThanOrEqual(timesBox!.y + timesBox!.height - 1);
+      const [elapsedBox, trackBox, lengthBox] = await Promise.all(['touch-player-elapsed', 'touch-player-track', 'touch-player-length'].map((id) => page.getByTestId(id).boundingBox()));
+      expect(elapsedBox!.x).toBeLessThan(trackBox!.x);
+      expect(trackBox!.x + trackBox!.width).toBeLessThanOrEqual(lengthBox!.x + 1);
+      // A finger's height to aim at.
+      expect(trackBox!.height).toBeGreaterThanOrEqual(48);
+      // At the programme's start (the plain e2e's media never plays, so the position stays there until a seek).
+      expect(Number(await seek.getAttribute('data-at'))).toBe(start);
+      // The thumb in the bar's colour (the UI kit's fill: the accent).
+      const fillColour = await page.locator('.tk-player__seekbar .z-progress__fill').evaluate((el) => getComputedStyle(el).backgroundColor);
+      expect(await page.getByTestId('touch-player-thumb').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(fillColour);
+      // A start over can seek only within what has aired (later is the live edge), so every point is a share of that.
+      // At least 2 minutes of it, so the points lie apart (the programme on air may have just begun).
+      const AIRED_MIN_MS = 120_000;
+      if (Date.now() - start < AIRED_MIN_MS) await page.waitForTimeout(start + AIRED_MIN_MS - Date.now());
+      const aired = Math.min(1, (Date.now() - start) / length);
+      const half = aired / 2;
+      const xAt = (share: number): number => trackBox!.x + trackBox!.width * share;
+      const nearTime = async (share: number): Promise<void> => {
+        expect(Math.abs(Number(await seek.getAttribute('data-at')) - (start + length * share))).toBeLessThan(length / 100);
+      };
+      // A tap halfway into what has aired: the waiting seek there at once, the thumb under the finger, then played.
+      const midY = trackBox!.y + trackBox!.height / 2;
+      await page.mouse.click(xAt(half), midY);
+      await expect(seek).toHaveAttribute('data-seeking', 'true');
+      await nearTime(half);
+      const thumbAt = async (): Promise<number> => {
+        const box = await page.getByTestId('touch-player-thumb').boundingBox();
+        return box!.x + box!.width / 2;
+      };
+      expect(Math.abs((await thumbAt()) - xAt(half))).toBeLessThan(3);
+      await expect(seek).toHaveAttribute('data-seeking', 'false', { timeout: 15_000 });
+      // Played from there: an Xtream catch-up starts on a whole minute, so at most the minute before.
+      const MINUTE_MS = 60_000;
+      await expect.poll(async () => Number(await seek.getAttribute('data-at')), { timeout: 15_000 }).toBeGreaterThanOrEqual(start + Math.floor((length * half) / MINUTE_MS) * MINUTE_MS - 5_000);
+      expect(await textOf(page, 'touch-player-elapsed')).not.toBe('0:00');
+      // A drag back to half of that: the waiting seek follows the finger, and past the left end it holds at the start.
+      const quarter = aired / 4;
+      await page.mouse.move(xAt(half), midY);
+      await page.mouse.down();
+      await page.mouse.move(xAt(quarter), midY, { steps: 4 });
+      await expect(seek).toHaveAttribute('data-seeking', 'true');
+      await nearTime(quarter);
+      await page.mouse.move(trackBox!.x - 40, midY, { steps: 2 });
+      expect(Number(await seek.getAttribute('data-at'))).toBe(start);
+      await page.mouse.move(xAt(quarter), midY, { steps: 2 });
+      await page.mouse.up();
+      // After the finger lifts, a move over the bar seeks nothing.
+      await page.mouse.move(xAt(aired * 0.75), midY, { steps: 2 });
+      await nearTime(quarter);
+      await expect(seek).toHaveAttribute('data-seeking', 'false', { timeout: 15_000 });
+      expect(await playerMisfits(page), 'the player with its seek bar').toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `touch-player-seek-${locale}.png`), animations: 'disabled' });
+      // Held sideways: the bar lies over the picture with the lines, and a tap on it seeks (not the picture's show/hide).
+      await page.setViewportSize({ width: 800, height: 360 });
+      await expect(view).toHaveAttribute('data-shape', 'wide');
+      await expect(seek).toBeVisible();
+      const wideTrack = (await page.getByTestId('touch-player-track').boundingBox())!;
+      expect(wideTrack.x + wideTrack.width).toBeLessThanOrEqual(800);
+      expect(wideTrack.height).toBeGreaterThanOrEqual(48);
+      await page.getByTestId('touch-player-track').tap({ position: { x: wideTrack.width * aired * 0.75, y: wideTrack.height / 2 } });
+      await expect(seek).toHaveAttribute('data-seeking', 'true');
+      await nearTime(aired * 0.75);
+      await expect(view).toHaveAttribute('data-quiet', 'false');
+      expect(await playerMisfits(page), 'the player sideways with its seek bar').toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `touch-player-seek-wide-${locale}.png`), animations: 'disabled' });
+      await expect(seek).toHaveAttribute('data-seeking', 'false', { timeout: 15_000 });
+      await page.setViewportSize({ width: 360, height: 800 });
+      await expect(view).toHaveAttribute('data-shape', 'upright');
       // Go live: the channel live again.
       await page.getByTestId('touch-player-goLive').tap();
       await expect(page.getByTestId('touch-player-badge')).toHaveText(words['badge.live']);
       await expect(page.getByTestId('touch-player-startOver')).toBeVisible();
+      // Live: the programme on air's bar, no seek bar.
+      await expect(page.getByTestId('touch-player-seek')).toHaveCount(0);
+      await expect(page.getByTestId('touch-player-bar')).toBeVisible();
     }
     expect(errors).toEqual([]);
   });
