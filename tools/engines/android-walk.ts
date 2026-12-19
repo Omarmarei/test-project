@@ -144,31 +144,35 @@ async function main(): Promise<number> {
         capture: () => screencap(serial),
         save: (file, png) => writeFileSync(file, png),
       });
-      // The network route (step 101d): setup's own requests, then from the app's page each fault through the route against a TV's own fetch.
-      failures.push(...setupRouteFailures(adb(serial, ['logcat', '-d', '-v', 'time', 'LabloNet:I', '*:S']).out, opened.pid, new URL(source.m3u).origin));
-      const listed = await fetch(source.m3u);
-      await listed.arrayBuffer();
-      route = await runRouteChecks(client, ANDROID_NET_ROUTE, routeCases(source.m3u, listed.headers.get('etag')));
-      // The player (step 101e), on the live screen setup ended on.
-      const pid = opened.pid;
-      player = await runPlayerChecks(
-        client,
-        {
-          connections: async () => {
-            const open = await fetch(`${mock}/__mock/connections`);
-            if (!open.ok) throw new Error(`the mock's /__mock/connections answered ${open.status}`);
-            return openStreams(await open.json());
+      // The checks below need the live screen: a setup that stopped short is its own failure, and theirs
+      // would only repeat it (PR #103's CI: a link typed wrong, then "no full-screen player").
+      if (run.steps.length === run.planned && run.steps.every((step) => step.met)) {
+        // The network route (step 101d): setup's own requests, then from the app's page each fault through the route against a TV's own fetch.
+        failures.push(...setupRouteFailures(adb(serial, ['logcat', '-d', '-v', 'time', 'LabloNet:I', '*:S']).out, opened.pid, new URL(source.m3u).origin));
+        const listed = await fetch(source.m3u);
+        await listed.arrayBuffer();
+        route = await runRouteChecks(client, ANDROID_NET_ROUTE, routeCases(source.m3u, listed.headers.get('etag')));
+        // The player (step 101e), on the live screen setup ended on.
+        const pid = opened.pid;
+        player = await runPlayerChecks(
+          client,
+          {
+            connections: async () => {
+              const open = await fetch(`${mock}/__mock/connections`);
+              if (!open.ok) throw new Error(`the mock's /__mock/connections answered ${open.status}`);
+              return openStreams(await open.json());
+            },
+            firstFrames: () => firstFrames(adb(serial, ['logcat', '-d', '-v', 'time', 'LabloPlayer:I', '*:S']).out, pid),
+            scenario: async (name) => {
+              const switched = await fetch(`${mock}/__mock/scenario`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
+              if (!switched.ok) throw new Error(`the mock's scenario ${name ?? 'off'}: ${switched.status} ${await switched.text()}`);
+            },
+            capture: () => screencap(serial),
+            save: (name, png) => writeFileSync(path.join(out, `android-${name}.png`), png),
           },
-          firstFrames: () => firstFrames(adb(serial, ['logcat', '-d', '-v', 'time', 'LabloPlayer:I', '*:S']).out, pid),
-          scenario: async (name) => {
-            const switched = await fetch(`${mock}/__mock/scenario`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
-            if (!switched.ok) throw new Error(`the mock's scenario ${name ?? 'off'}: ${switched.status} ${await switched.text()}`);
-          },
-          capture: () => screencap(serial),
-          save: (name, png) => writeFileSync(path.join(out, `android-${name}.png`), png),
-        },
-        { playTimeoutMs: 30_000, closeTimeoutMs: 5_000, sampleMs: 100, zaps: 3 },
-      );
+          { playTimeoutMs: 30_000, closeTimeoutMs: 5_000, sampleMs: 100, zaps: 3 },
+        );
+      }
     } finally {
       client.close();
     }

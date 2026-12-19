@@ -170,16 +170,14 @@ export const FIELD_VALUE = 'JSON.stringify((function(){var e=document.activeElem
 export const FIRST_CHAR_WAIT_MS = 1_000;
 export const FIRST_CHAR_TRIES = 3;
 
-/**
- * Types `text` into the focused field once the field takes a character. On CI's software-GL emulator
- * the first character typed straight after OK can be lost while the field opens for editing (PR #100's
- * run: `27.0.0.1:8080/…` for `127.0.0.1:8080/…`); no person types that fast. So the first character
- * goes alone, the walk waits until the field shows it (typing it again if it never does), then types
- * the rest. A field that never takes it is left for the step's own check to report.
- */
-export async function typeWhenReady(client: CdpClient, text: string, waitMs = FIRST_CHAR_WAIT_MS): Promise<void> {
+/** How many times the walk types a whole text when the field ended up holding something else. */
+export const TYPE_TRIES = 3;
+
+const BACKSPACE = { key: 'Backspace', keyCode: 8 };
+
+/** The first character alone until the field shows it (typed again while it shows nothing), then the rest. */
+async function typeFirstThenRest(client: CdpClient, text: string, waitMs: number): Promise<void> {
   const first = text.slice(0, 1);
-  if (first === '') return;
   for (let tries = 0; tries < FIRST_CHAR_TRIES; tries += 1) {
     await typeText(client, first);
     const shown = await waitForProbe<string | null>(client, FIELD_VALUE, (value) => value === first, waitMs);
@@ -188,6 +186,26 @@ export async function typeWhenReady(client: CdpClient, text: string, waitMs = FI
     if (shown.state !== null && shown.state !== '') break;
   }
   await typeText(client, text.slice(1));
+}
+
+/**
+ * Types `text` into the focused field and makes sure the field holds it. On CI's software-GL emulator
+ * the first character typed straight after OK can be lost while the field opens for editing (PR #100's
+ * run: `27.0.0.1:8080/…` for `127.0.0.1:8080/…`); no person types that fast. So the first character
+ * goes alone and the walk waits until the field shows it. That was not enough: on PR #103's run the
+ * field showed the `1` and lost it as the rest came. So once all is typed the walk waits for the whole
+ * text, and when the field holds something else it empties it with Backspace and types it again, up to
+ * `TYPE_TRIES` times. A field that never takes it is left for the step's own check to report.
+ */
+export async function typeWhenReady(client: CdpClient, text: string, waitMs = FIRST_CHAR_WAIT_MS): Promise<void> {
+  if (text === '') return;
+  for (let tries = 1; ; tries += 1) {
+    await typeFirstThenRest(client, text, waitMs);
+    const typed = await waitForProbe<string | null>(client, FIELD_VALUE, (value) => value === text, waitMs);
+    // Typed whole, or the focus isn't on a field, or the last try: the step's own check says what the field holds.
+    if (typed.met || typed.state === null || tries >= TYPE_TRIES) return;
+    for (let i = 0; i < typed.state.length; i += 1) await pressKey(client, BACKSPACE);
+  }
 }
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];

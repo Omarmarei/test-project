@@ -5,6 +5,7 @@ import type { AndroidRun, PlayerIo, PlayerOptions, PlayerRun, PlayerSeen, Player
 import {
   ANDROID_ENGINE_MAJOR,
   FIRST_CHAR_TRIES,
+  TYPE_TRIES,
   LAST_STEP,
   NO_ANSWER,
   PLAYER_PROBE,
@@ -210,16 +211,31 @@ describe('the Android walk', () => {
 });
 
 /** A field behind DevTools that loses the first `drop` characters typed while it is empty. */
-function fieldDropping(drop: number): { client: CdpClient; typed: string[]; value: () => string } {
+/**
+ * A field that drops the first `drop` characters typed into it while empty, and loses its first
+ * character `lose` times as the next one comes (PR #103's CI). Backspace deletes the last.
+ */
+function fieldDropping(drop: number, lose = 0): { client: CdpClient; typed: string[]; value: () => string } {
   let value = '';
   let dropped = 0;
+  let lost = 0;
   const typed: string[] = [];
-  const send = (method: string, params?: { text?: string }): Promise<unknown> => {
+  const send = (method: string, params?: { text?: string; key?: string; type?: string }): Promise<unknown> => {
     if (method === 'Input.dispatchKeyEvent') {
+      if (params?.key === 'Backspace') {
+        if (params.type === 'rawKeyDown') {
+          typed.push('⌫');
+          value = value.slice(0, -1);
+        }
+        return Promise.resolve({});
+      }
       const char = params?.text ?? '';
       typed.push(char);
       if (value === '' && dropped < drop) dropped += 1;
-      else value += char;
+      else if (value.length === 1 && lost < lose) {
+        lost += 1;
+        value = char;
+      } else value += char;
       return Promise.resolve({});
     }
     if (method === 'Runtime.evaluate') return Promise.resolve({ result: { value: JSON.stringify(value) } });
@@ -243,11 +259,40 @@ describe('typing in the walk (PR #100: the first character lost on CI)', () => {
     expect(field.value()).toBe('abc');
   });
 
-  it(`gives up on the first character after ${FIRST_CHAR_TRIES} tries and leaves the field for the step's check`, async () => {
+  it(`gives up after ${TYPE_TRIES} whole tries of ${FIRST_CHAR_TRIES} first characters each, and leaves the field for the step's check`, async () => {
     const field = fieldDropping(99);
     await typeWhenReady(field.client, 'xyz', 20);
-    expect(field.typed).toEqual([...Array<string>(FIRST_CHAR_TRIES).fill('x'), 'y', 'z']);
+    const once = [...Array<string>(FIRST_CHAR_TRIES).fill('x'), 'y', 'z'];
+    expect(field.typed).toEqual([...once, ...once, ...once]);
     expect(field.value()).toBe('');
+  });
+
+  it('empties the field and types it all again when it lost a character it had shown (PR #103)', async () => {
+    const field = fieldDropping(0, 1);
+    await typeWhenReady(field.client, '127.0.0.1', 50);
+    expect(field.value()).toBe('127.0.0.1');
+    // `1` shown, lost as `2` came: `27.0.0.1`, emptied by eight Backspaces, then typed whole.
+    expect(field.typed.join('')).toBe(`127.0.0.1${'⌫'.repeat(8)}127.0.0.1`);
+  });
+
+  it(`stops typing again after ${TYPE_TRIES} tries when the field keeps losing a character`, async () => {
+    const field = fieldDropping(0, 99);
+    await typeWhenReady(field.client, 'abc', 20);
+    expect(field.typed.filter((char) => char === 'a')).toHaveLength(TYPE_TRIES);
+    // The last try's result stays for the step's check: this field keeps one character.
+    expect(field.value()).toBe('c');
+  });
+
+  it("types nothing again when the focus isn't on a field", async () => {
+    const typed: string[] = [];
+    const client = {
+      send: async (method: string, params?: { text?: string }) => {
+        if (method === 'Input.dispatchKeyEvent') typed.push(params?.text ?? '');
+        return method === 'Runtime.evaluate' ? { result: { value: 'null' } } : {};
+      },
+    } as unknown as CdpClient;
+    await typeWhenReady(client, 'ab', 10);
+    expect(typed.join('')).toBe('a'.repeat(FIRST_CHAR_TRIES) + 'b');
   });
 
   it("knows WebView gave up its DevTools server in the app's process, and only there (PR #100's CI)", () => {
