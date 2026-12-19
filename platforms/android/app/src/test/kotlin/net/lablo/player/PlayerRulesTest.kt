@@ -64,6 +64,24 @@ class PlayerRulesTest {
     }
 
     @Test
+    fun aTextTrackOfPicturesSaysSoAndNoOtherDoes() {
+        val text = listOf(PlayerRules.TrackInfo("2:0", "eng", "PGS", true, picture = true), PlayerRules.TrackInfo("3:0", "eng", "", false))
+        assertEquals(
+            "{\"audio\":[],\"text\":[{\"id\":\"2:0\",\"lang\":\"eng\",\"label\":\"PGS\",\"selected\":true,\"picture\":true},{\"id\":\"3:0\",\"lang\":\"eng\",\"label\":\"\",\"selected\":false}]}",
+            PlayerRules.tracksJson(emptyList(), text),
+        )
+        // By the sample type, or by the codecs once Media3 parsed the track while reading the file.
+        for (mime in listOf("application/pgs", "application/dvbsubs", "application/vobsub")) {
+            assertTrue(mime, PlayerRules.isPictureText(mime, null))
+            assertTrue(mime, PlayerRules.isPictureText("application/x-media3-cues", mime))
+        }
+        for (mime in listOf("application/x-subrip", "text/vtt", "application/x-media3-cues", "application/dvbsubs2", "audio/ac3", null)) {
+            assertFalse(mime ?: "null", PlayerRules.isPictureText(mime, null))
+            assertFalse(mime ?: "null", PlayerRules.isPictureText("application/x-media3-cues", mime))
+        }
+    }
+
+    @Test
     fun anHlsSourceOpensAsHlsAndTheRestByTheirBytes() {
         assertEquals("application/x-mpegURL", PlayerRules.mimeFor("hls"))
         for (container in listOf("ts", "mp4", "mkv", "other")) assertNull(container, PlayerRules.mimeFor(container))

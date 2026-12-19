@@ -101,6 +101,8 @@ export interface Track {
   readonly lang: string;
   readonly label: string;
   readonly selected: boolean;
+  /** A subtitle track of pictures (PGS, DVB, VobSub) the TV draws itself, so the app can't style it (Android, RELAY step 101f2). */
+  readonly picture?: boolean;
 }
 
 /** A place on the screen, in its 1920×1080 space (AVPlay's `setDisplayRect` space; the app's CSS pixels). */

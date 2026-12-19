@@ -27,6 +27,8 @@ export interface PlayerTrack {
   /** The stream's or engine's label (a title, or AVPlay's codec and channels). Provider text. */
   readonly label: string;
   readonly selected: boolean;
+  /** Subtitles of pictures the TV draws (`Track.picture`): the app has nothing of them to draw or style. */
+  readonly picture?: boolean;
 }
 
 export interface PlayerTracks {
@@ -84,9 +86,9 @@ export class MemoryTrackMemory implements TrackMemory {
   }
 }
 
-/** The engine's tracks with their languages normalized. */
+/** The engine's tracks with their languages normalized (a spread: Samsung's main.js has no room for each field by name). */
 export function playerTracks(list: readonly Track[]): PlayerTrack[] {
-  return list.map((t) => ({ id: t.id, lang: normalizeLang(t.lang), streamLang: t.lang, label: t.label, selected: t.selected }));
+  return list.map((t) => ({ ...t, lang: normalizeLang(t.lang), streamLang: t.lang }));
 }
 
 /** Subtitle files (`PlayRequest.externalSubs`) follow the stream's own subtitles as `ext:0`, `ext:1`… */

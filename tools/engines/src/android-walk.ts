@@ -707,7 +707,8 @@ export function playerFailures(run: PlayerRun): string[] {
  * its error card: the digit 2 plays channel 2 and the shell's stats move; HOME closes its stream at
  * the provider and the launcher's intent opens it again with a new first frame; then film 206
  * (`multi-audio`, the third tile of Movies): its English SRT track's cues reach the page's overlay,
- * its PGS track's the shell draws (`picture cues n=1`), and the info bar's Picture button gives the
+ * its PGS track's the shell draws (`picture cues n=1`; the menu's style rows show under the SRT
+ * only, step 101f2), and the info bar's Picture button gives the
  * shell each fit (`fit cover`, `fill`, `fill`, `contain`: Zoom, Stretch, 4:3, Fit again, as it
  * was). The shell's log is a debug build's.
  */
@@ -731,6 +732,8 @@ export const TILES_PROBE = `JSON.stringify((function(){var t=document.querySelec
 export const TEXT_MENU_PROBE = `JSON.stringify((function(){var l=document.querySelector('[data-testid=tracks-text-list]');if(l===null)return null;var out=[];var items=l.querySelectorAll('[data-testid^=tracks-text-]');for(var i=0;i<items.length;i++){var e=items[i];out.push({text:(e.textContent||'').replace(/[\\u2066-\\u2069]/g,''),selected:e.getAttribute('data-selected')==='true'})}return out})())`;
 /** The overlay's cues on screen now. */
 export const CUES_PROBE = `JSON.stringify((function(){var c=document.querySelectorAll('[data-testid=subtitle-cue]');var out=[];for(var i=0;i<c.length;i++)out.push((c[i].textContent||'').replace(/[\\u2066-\\u2069]/g,''));return out})())`;
+/** Whether the track menu shows its style rows (Size, Timing). */
+export const STYLE_PROBE = `JSON.stringify(document.querySelector('[data-testid=tracks-style]')!==null)`;
 /** Whether the info bar's Picture button has the focus (null: not on screen). */
 export const PICTURE_BUTTON_PROBE = `JSON.stringify((function(){var b=document.querySelector('[data-testid=player-picture]');return b===null?null:b.className.indexOf('is-focused')!==-1})())`;
 
@@ -815,8 +818,8 @@ export const SHELL_PLAYER_CHECKS = [
   'the digit 2 plays channel 2, and the shell gives its stats',
   'HOME closes the stream at the provider',
   'back in the app, the stream opens again with a new first frame',
-  "film 206's English SRT cues reach the page",
-  "film 206's PGS cues are drawn by the shell",
+  "film 206's English SRT cues reach the page, and the menu styles them",
+  "film 206's PGS cues are drawn by the shell, and the menu has no style for them",
   'the Picture button gives the shell each fit',
 ] as const;
 
@@ -849,8 +852,11 @@ export async function runShellPlayerChecks(client: CdpClient, io: ShellPlayerIo,
       await delay(300);
     }
   };
-  /** Opens the subtitle menu, picks the row `want` names, and closes it; false when it isn't there. */
-  const pickSubtitles = async (want: (text: string, index: number) => boolean): Promise<string | null> => {
+  /**
+   * Opens the subtitle menu, picks the row `want` names, and with `style` waits for the menu to
+   * show its style rows or not (step 101f2), then closes it; null when all of it went so.
+   */
+  const pickSubtitles = async (want: (text: string, index: number) => boolean, style?: boolean): Promise<string | null> => {
     await pressKey(client, keys.subtitles);
     const menu = await pollUntil(() => readProbe<MenuRow[] | null>(client, TEXT_MENU_PROBE), (rows) => rows !== null && rows.length >= 2, wait);
     const rows = menu.last ?? [];
@@ -860,9 +866,13 @@ export async function runShellPlayerChecks(client: CdpClient, io: ShellPlayerIo,
     await press(target > from ? keys.down : keys.up, Math.abs(target - from));
     await pressKey(client, keys.ok);
     const picked = await pollUntil(() => readProbe<MenuRow[] | null>(client, TEXT_MENU_PROBE), (now) => now?.[target]?.selected === true, wait);
+    const styled = style === undefined ? null : await pollUntil(() => readProbe<boolean>(client, STYLE_PROBE), (shows) => shows === style, wait);
     await pressKey(client, keys.subtitles);
-    await pollUntil(() => readProbe<MenuRow[] | null>(client, TEXT_MENU_PROBE), (now) => now === null, wait);
-    return picked.met ? null : `row ${target} never showed as picked`;
+    // A menu left open takes the next keys (PR #105's CI: the Picture button's walk then pressed OK on "Off").
+    const closed = await pollUntil(() => readProbe<MenuRow[] | null>(client, TEXT_MENU_PROBE), (now) => now === null, wait);
+    if (!picked.met) return `row ${target} never showed as picked`;
+    if (styled !== null && !styled.met) return `the menu ${style === true ? 'showed no' : 'still showed its'} style rows under row ${target}`;
+    return closed.met ? null : `the subtitle key did not close the menu after row ${target} (focus ${await focus()})`;
   };
   try {
     // Channel 2 plays, and the shell's figures move.
@@ -917,14 +927,14 @@ export async function runShellPlayerChecks(client: CdpClient, io: ShellPlayerIo,
       return { checks, planned: SHELL_PLAYER_CHECKS.length, error: null };
     }
     // Its English SRT: the cues come up to the page's overlay.
-    const srt = await pickSubtitles(srtRow);
+    const srt = await pickSubtitles(srtRow, true);
     const cue = srt === null ? await pollUntil(() => readProbe<string[]>(client, CUES_PROBE), (cues) => (cues ?? []).some((text) => text.indexOf('English') !== -1), wait) : null;
     if (cue?.met === true) io.save('subtitle', io.capture());
     if (!check(SHELL_PLAYER_CHECKS[3], at, cue?.met === true, srt ?? `no English cue on screen (${JSON.stringify(cue?.last)})`)) return { checks, planned: SHELL_PLAYER_CHECKS.length, error: null };
     // Its PGS track: the shell draws the pictures, and says so.
     at = Date.now();
     const shownBefore = linesWith(io.playerLog(), 'picture cues n=1');
-    const pgs = await pickSubtitles(pgsRow);
+    const pgs = await pickSubtitles(pgsRow, false);
     // (No screen: the info bar covers the picture's lower part, and the picture cue with it.)
     const drawn = pgs === null ? await pollUntil(() => linesWith(io.playerLog(), 'picture cues n=1'), (count) => count > shownBefore, wait) : null;
     // Subtitles off again (the menu's first row), as a fresh install has them.
@@ -932,11 +942,18 @@ export async function runShellPlayerChecks(client: CdpClient, io: ShellPlayerIo,
     if (!check(SHELL_PLAYER_CHECKS[4], at, drawn?.met === true && off === null, pgs ?? off ?? 'the shell logged no picture cue')) return { checks, planned: SHELL_PLAYER_CHECKS.length, error: null };
     // The Picture button: each of its four presses gives the shell a fit, the last Fit again.
     at = Date.now();
+    const trail: string[] = [];
     for (let i = 0; i < 10 && (await readProbe<boolean | null>(client, PICTURE_BUTTON_PROBE)) !== true; i++) {
       const f = await focus();
+      trail.push(f);
       const button = /^player\/actions\/(\d+)$/.exec(f);
       if (button !== null) await press(Number(button[1]) < 2 ? keys.right : keys.left);
       else await press(f.startsWith('player/') ? keys.down : keys.ok);
+    }
+    // No OK presses away from the button: say where the focus went instead.
+    if ((await readProbe<boolean | null>(client, PICTURE_BUTTON_PROBE)) !== true) {
+      check(SHELL_PLAYER_CHECKS[5], at, false, `the Picture button never had the focus (focus ${trail.join(' → ')} → ${await focus()})`);
+      return { checks, planned: SHELL_PLAYER_CHECKS.length, error: null };
     }
     const fitsBefore = fitsLogged(io.playerLog()).length;
     for (let i = 0; i < FIT_CYCLE.length; i++) {

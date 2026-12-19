@@ -188,6 +188,24 @@ describe("parseExoTracks: the shell's track lists (step 101f)", () => {
     });
   });
 
+  it('marks a text track of pictures only when the shell says it is one (step 101f2)', () => {
+    const value = JSON.stringify({
+      audio: [],
+      text: [
+        { id: '2:0', lang: 'eng', label: 'PGS', selected: true, picture: true },
+        { id: '3:0', lang: 'eng', label: '', selected: false, picture: 'true' },
+        { id: '4:0', lang: 'eng', label: '', selected: false, picture: false },
+      ],
+    });
+    const { text } = parseExoTracks(value);
+    expect(text).toEqual([
+      { id: '2:0', lang: 'eng', label: 'PGS', selected: true, picture: true },
+      { id: '3:0', lang: 'eng', label: '', selected: false },
+      { id: '4:0', lang: 'eng', label: '', selected: false },
+    ]);
+    expect(text.map((t) => 'picture' in t)).toEqual([true, false, false]);
+  });
+
   it('leaves out a track with no id, and reads a missing language, label or choice as none', () => {
     const value = JSON.stringify({ audio: [{ id: '', lang: 'x' }, { lang: 'x' }, null, 'track', { id: '0:1', lang: 5, selected: 'yes' }], text: {} });
     expect(parseExoTracks(value)).toEqual({ audio: [{ id: '0:1', lang: '', label: '', selected: false }], text: [] });

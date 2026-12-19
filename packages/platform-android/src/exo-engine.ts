@@ -211,7 +211,9 @@ function tracksOf(list: unknown): Track[] {
     if (typeof item !== 'object' || item === null) continue;
     const t = item as Record<string, unknown>;
     if (typeof t.id !== 'string' || t.id === '') continue;
-    out.push({ id: t.id, lang: typeof t.lang === 'string' ? t.lang : '', label: typeof t.label === 'string' ? t.label : '', selected: t.selected === true });
+    const track: Track = { id: t.id, lang: typeof t.lang === 'string' ? t.lang : '', label: typeof t.label === 'string' ? t.label : '', selected: t.selected === true };
+    // Pictures the shell draws (step 101f2): said only when so.
+    out.push(t.picture === true ? { ...track, picture: true } : track);
   }
   return out;
 }

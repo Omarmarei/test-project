@@ -1,25 +1,21 @@
-# Lablo IPTV: relay leg 681, Android (RELAY Phase 29): 101f part 3, the rest (stats, buffers, radio, leaving)
+# Lablo IPTV: relay leg 683, Android (RELAY Phase 29): PR #104 (101f) re-armed with a walk fix; 101f2 done, uncommitted; then 101g
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. All work happens there, never in the main checkout.
 
 ## State
-- **PR #103 (101e) merged** (`528a417b`); live check green (health 200, both Vercel projects, repo private). No PR open.
-- **Local only, never pushed** (one PR at the end of 101f): `301cf638` part 1 (tracks, text subtitles; checked on the device), `d8653e20` part 2 (picture subtitles PGS/DVB; the mock's film 206 gains both tracks), `dab447cb` part 3 partial (fit and mute), plus this handover commit. Tree clean.
-- Checked at `dab447cb`: lint, typecheck, 25,633 unit tests, Kotlin tests and both lints, `verify:media` (at `d8653e20`), the walk on a fresh emulator boot. `build:tv` not run since leg 679 (do it before the PR).
+- **PR #104 open and armed** at `8b67ea58` (`--min-checks 22 --private-after --deploy-status --health-url https://lablo.net/v1/health --pr-repo Omarmarei/test-project`). Its first run failed twice, neither from 101f's code: `android` got Maven Central 429 (re-run, passed), and `android-emulator`'s link typing came out wrong after three fast tries. Fix `8b67ea58` (a typing retry waits for an empty field and types each character alone, 80 ms apart; a missed typing step says where the field differs) was pushed alone; the repo is public until the watcher merges.
+- Local only: the handover commits on top of `8b67ea58` (leg 681's re-stacked as `949ea382`, and this one).
+- **Uncommitted, all of it 101f2 (done, checked), to commit once #104 merges:** `RELAY.md` (101f2 ticked, a note on the 101f line, two progress-log rows), `docs/runbooks/android-build.md`, `packages/platform-android/src/exo-engine{,.test}.ts`, `packages/player/src/{controller,controller-subtitles.test,engine,tracks}.ts`, `platforms/android/app/src/main/kotlin/net/lablo/player/{PlayerRules,ShellPlayer}.kt`, `platforms/android/app/src/test/kotlin/net/lablo/player/PlayerRulesTest.kt`, `tools/engines/src/android-walk{,.test}.ts` (these two hold #104's fix too, already committed; the diff against HEAD is 101f2 only).
+- Checked on that tree: lint, typecheck, 25,650 unit tests, Kotlin 23 tests and both Android lints, `build:tv` (Samsung main.js 499.9 of 500 KB, webOS 487.9), the Android walk on a fresh emulator boot (33 s, the new style checks green), mutation 14/14 (`mutants-101f2.py`) and 5/5 for the fix (`mutants-104fix.py`, both in the run folder). Nothing runs locally.
 
 ## Do next
-1. **101f part 3, what is left, in order** (RELAY.md: grep `Part (3) partial, leg 680`, read that bullet and the 101f split above it):
-   - **Stats:** `playerStats()` on the bridge (JSON kept volatile at the shell's 200 ms tick, read on the bridge thread like `tracksJson`): Media3's `videoFormat`/`audioFormat` (width, height, codecs, bitrate, channels), `videoDecoderCounters` (rendered, dropped); `decodedBytes` null. `ExoEngine.stats()` parses it (`EngineStats`, `packages/player/src/engine.ts` 129–163). Add the method to `bridge-wire.test.ts`'s METHODS.
-   - **Buffers:** `LoadOptions.buffer` (`EngineBuffer`, engine.ts 186–199) into `playerLoad` and a `DefaultLoadControl` per load (`ShellPlayer.build`), plus the device's memory class for the bytes held.
-   - **Radio by hand:** stream 108 (MP3, `radio`): first frame is the clock moving (101e's `onIsPlayingChanged`).
-   - **Leaving:** a live stream when the app hides (`ExoEngine.suspend/resume`, exo-engine.ts ~308–316, pauses today): on resume go to the live edge (`seekToDefaultPosition`) or stop and reload; pick one and note why.
-   - Read first: `packages/platform-android/src/exo-engine.ts` (183–320), `platforms/android/app/src/main/kotlin/net/lablo/player/ShellPlayer.kt` (load/build/tick/layout), `PlayerRules.kt`.
-2. Then part 4: the walk's checks for parts 1–3 (text cue on film 206, picture cues via the shell's `picture cues n=` log, a fit via `fit <fit>`), mutants, runbook (`docs/runbooks/android-build.md`, "The player"), `build:tv`, the PR (one for all of 101f).
+1. **When #104's notice comes:** merged: `git -C <wt> fetch`, merge `origin/main` into the branch, live check (`https://lablo.net/v1/health` 200, both Vercel projects green on the merge commit, repo private; 101f has no web part), note the merge on the 101f line in RELAY.md (grep `Built in legs 679–681`) and in a progress-log row. Failed: read the failed job's log (`gh api repos/Omarmarei/test-project/actions/jobs/<id>/logs` works while the run is still going), fix on the PR head with plumbing as leg 682 did (`relay-fix-under-local-handover` memory; 101f2 touches the walk files too, so build the fix from `git show <head>:<file>` and merge 101f2 back with `git merge-file`), scan, flip public, push, re-arm.
+2. **101f2's PR** after the merge: scoped `git add` of the files above, commit `feat(android): no subtitle style rows for a picture track (step 101f2)`, then the PR the project's way with the body in `pr-101f2.md` (run folder); checks: count with `gh pr checks` once `changes` finished (22 for #104).
+3. **101g** (AC3, E-AC3 and MP2 sound): `docs/PLAN-3.md` line 90 (Media3's FFmpeg audio module built in Docker: audio only, dynamically linked, four ABIs, 16 KB pages; notices in About) and lines 47, 57. A big step: plan its parts first (where the built module lives, CI's build, the notice). Build it uncommitted while 101f2's PR runs.
 
 ## Gotchas from this leg (not yet elsewhere)
-- By-hand device scripts to copy: `artifacts/680-android/subs-check.ts`, `pics-check.ts`, `fit-check.ts` (gitignored; the routes to film 206 and the Picture button are in memory `iptv-android-player-101e`).
-- The track menu offers "Size" for a picture track too, where it changes nothing (noted for part 4 in RELAY.md).
-- `cd` into the worktree inside a Bash call moved the session's folder again: use subshells `( cd … && … )` or absolute paths.
+- Samsung main.js has about 0.1 KB left. Before folding Android-only code out of the TV builds, look for a shorter form of what is there (101f2's `playerTracks` spread paid for its check).
 
-## For Omar, still open (nothing blocks 101f)
+## For Omar, still open (nothing blocks 101g)
+- Not blocking: Fast start asks every engine for 5 s of media before playing (39d); on a provider that sends live TS at its own pace Android's start could wait up to 5 s. Remote config's `liveBufferSeconds` sets it. Look on a real provider (101h or the beta). In RELAY.md under 101f part 3.
 - `omar-checklist.md` §2, Android item, point 3: which look (A/B/C); unanswered at 102e, build A. D-U-N-S waits for the register number.
 - TVs: wait for him to say they are on. Also open: Vercel's firewall rule, Cloudflare Workers Paid when a store publishes, Neon Launch before the beta, the prices in the panel and `PAYMENTWALL_TEST_UNTIL` before a test sale, and the mutation-scope question (leg 637). Older items: `next-670.md` beside this file.

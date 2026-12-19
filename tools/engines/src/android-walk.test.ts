@@ -36,10 +36,15 @@ import {
   valueDiff,
   withFault,
   WALK_PAGE,
+  CUES_PROBE,
+  FILM_WORD,
   FIT_CYCLE,
   FOCUS_PROBE,
+  PICTURE_BUTTON_PROBE,
   SHELL_PLAYER_CHECKS,
   STATS_PROBE,
+  STYLE_PROBE,
+  TEXT_MENU_PROBE,
   TILES_PROBE,
   fitsLogged,
   linesWith,
@@ -803,20 +808,46 @@ describe("the shell player's walk (step 101f)", () => {
    * An app that plays channel 2 on its digit (a first frame logged, one stream at the provider),
    * counts frames at each stats reading, closes its stream at HOME and opens it again at the launch;
    * Movies shows no film 206 (`tiles`). `frozen` stats never grow; `holds` keeps the stream at HOME.
+   * With `film`, the third tile is film 206: it plays, its subtitle menu (Off, English, PGS) picks a
+   * row on OK and shows its style rows under the English one only (`style`: under every row, or
+   * none), the PGS row's pictures are logged, and the Picture button logs each fit.
    */
-  function fakeShellApp(options: { frozen?: boolean; holds?: boolean; tiles?: string[] } = {}) {
+  /** `stuck`: the subtitle key no longer closes the menu once "Off" is picked; `wall`: Right never moves past the subtitles button. */
+  function fakeShellApp(options: { frozen?: boolean; holds?: boolean; tiles?: string[]; film?: boolean; style?: 'always' | 'never'; stuck?: boolean; wall?: boolean } = {}) {
     let seen: PlayerSeen = { open: true, state: 'failed', failure: 'PRV-HTTP-404', playing: '4', plays: 5 };
     let focus = 'player/actions/1';
     let escapes = 0;
     let frames = 0;
     let open = 0;
+    let menu = false;
+    let picked = 0;
+    let fits = 0;
+    const rows = ['Off', 'English', 'English (PGS)'];
+    const tiles = options.film === true ? ['Film A', 'Film B', `Film ${FILM_WORD}`] : (options.tiles ?? ['Film A', 'Film B', 'Film C']);
     const log: string[] = [];
     const keys: string[] = [];
+    const at = (): number => Number(focus.split('/')[2]);
     const answers: Record<string, () => unknown> = {
       [PLAYER_PROBE]: () => seen,
       [FOCUS_PROBE]: () => focus,
       [STATS_PROBE]: () => stats((frames += options.frozen === true ? 0 : 25)),
-      [TILES_PROBE]: () => options.tiles ?? ['Film A', 'Film B', 'Film C'],
+      [TILES_PROBE]: () => tiles,
+      [TEXT_MENU_PROBE]: () => (menu ? rows.map((text, i) => ({ text, selected: i === picked })) : null),
+      [STYLE_PROBE]: () => menu && (options.style === 'always' || (options.style !== 'never' && srtRow(rows[picked]!))),
+      [CUES_PROBE]: () => (srtRow(rows[picked]!) ? ['English, line one'] : []),
+      [PICTURE_BUTTON_PROBE]: () => focus === 'player/actions/2',
+    };
+    /** OK: a menu row is picked, the Picture button gives a fit, the film plays, or the focus moves on. */
+    const ok = (): void => {
+      if (menu) {
+        picked = at();
+        if (pgsRow(rows[picked]!)) log.push('I/LabloPlayer( 7): picture cues n=1');
+      } else if (focus === 'player/actions/2') log.push(`I/LabloPlayer( 7): fit ${FIT_CYCLE[fits++ % FIT_CYCLE.length]!}`);
+      else if (focus === 'movie/actions/0') {
+        seen = { open: true, state: 'playing', failure: '', playing: '', plays: seen.plays + 1 };
+        focus = 'player/actions/1';
+      } else if (focus === 'live/header/1') focus = 'movies/grid/0';
+      else if (focus.startsWith('movies/grid/')) focus = 'movie/actions/0';
     };
     const client = {
       send: async (method: string, params: { type?: string; key?: string; expression?: string }) => {
@@ -832,8 +863,14 @@ describe("the shell player's walk (step 101f)", () => {
             }, 30);
           if (key === 'Escape' && ++escapes >= 2) focus = 'live/list/0';
           if (key === 'ArrowUp' && focus.startsWith('live/')) focus = 'live/header/1';
+          if (key === 'ArrowRight' && (focus.startsWith('movies/grid/') || (focus === 'player/actions/1' && options.wall !== true))) focus = focus.replace(/\d+$/, String(at() + 1));
+          if (menu && (key === 'ArrowDown' || key === 'ArrowUp')) focus = `tracks/text/${at() + (key === 'ArrowDown' ? 1 : -1)}`;
+          if (key === 'ClosedCaptionToggle' && !(menu && options.stuck === true && picked === 0)) {
+            menu = !menu;
+            focus = menu ? `tracks/text/${picked}` : 'player/actions/1';
+          }
           // Movies opens on OK, and a tile's page on OK, whatever the tile.
-          if (key === 'Enter') focus = focus === 'live/header/1' ? 'movies/grid/0' : focus.startsWith('movies/grid/') ? 'movie/actions/0' : focus;
+          if (key === 'Enter') ok();
           return {};
         }
         const answer = answers[params.expression ?? ''];
@@ -869,7 +906,7 @@ describe("the shell player's walk (step 101f)", () => {
       [SHELL_PLAYER_CHECKS[2], true],
       [SHELL_PLAYER_CHECKS[3], false],
     ]);
-    expect(run.checks[3]!.detail).toMatch(/^film 206 did not play: the header live\/header\/1, the tiles \["Film A","Film B","Film C"\], on movies\/grid\/0, then movie\/actions\/0/);
+    expect(run.checks[3]!.detail).toMatch(/^film 206 did not play: the header live\/header\/1, the tiles \["Film A","Film B","Film C"\], on movies\/grid\/2, then movie\/actions\/0/);
     expect(run.error).toBeNull();
     expect(app.keys.slice(0, 4)).toEqual(['2', 'Escape', 'Escape', 'ArrowUp']);
     expect(shellPlayerFailures(run)).toHaveLength(1);
@@ -886,4 +923,45 @@ describe("the shell player's walk (step 101f)", () => {
       [false, '1 stop(s) logged, 1 stream(s) open at the provider'],
     ]);
   });
+
+  it("plays film 206: its SRT's cues with the menu's style rows, its PGS drawn by the shell with none, then each fit (step 101f2)", async () => {
+    const app = fakeShellApp({ film: true });
+    const run = await runShellPlayerChecks(app.client, app.io, { timeoutMs: 300 });
+    expect(run.error).toBeNull();
+    expect(run.checks.map((check) => [check.label, check.met, check.detail])).toEqual(SHELL_PLAYER_CHECKS.map((label) => [label, true, '']));
+    expect(shellPlayerFailures(run)).toEqual([]);
+    // Subtitles off again at the end (the menu's first row), and Fit again after the four presses.
+    expect(app.keys.filter((key) => key === 'ClosedCaptionToggle')).toHaveLength(6);
+    expect(app.keys.slice(-4)).toEqual(['Enter', 'Enter', 'Enter', 'Enter']);
+  }, 15_000);
+
+  it('fails the SRT check when the menu shows no style rows for it, and the PGS check when it keeps them', async () => {
+    const plain = fakeShellApp({ film: true, style: 'never' });
+    const never = await runShellPlayerChecks(plain.client, plain.io, { timeoutMs: 300 });
+    expect(never.checks.slice(3).map((check) => [check.met, check.detail])).toEqual([[false, 'the menu showed no style rows under row 1']]);
+    const styled = fakeShellApp({ film: true, style: 'always' });
+    const always = await runShellPlayerChecks(styled.client, styled.io, { timeoutMs: 300 });
+    expect(always.checks.slice(3).map((check) => [check.met, check.detail])).toEqual([
+      [true, ''],
+      [false, 'the menu still showed its style rows under row 2'],
+    ]);
+  }, 20_000);
+
+  it('fails the PGS check when the subtitle key leaves the menu open, and the fit check, with no OK pressed, when the Picture button never has the focus (PR #105)', async () => {
+    const open = fakeShellApp({ film: true, stuck: true });
+    const stuck = await runShellPlayerChecks(open.client, open.io, { timeoutMs: 300 });
+    expect(stuck.checks.slice(3).map((check) => [check.met, check.detail])).toEqual([
+      [true, ''],
+      [false, 'the subtitle key did not close the menu after row 0 (focus tracks/text/0)'],
+    ]);
+    const walled = fakeShellApp({ film: true, wall: true });
+    const wall = await runShellPlayerChecks(walled.client, walled.io, { timeoutMs: 300 });
+    const trail = Array<string>(10).fill('player/actions/1').join(' → ');
+    expect(wall.checks.slice(4).map((check) => [check.met, check.detail])).toEqual([
+      [true, ''],
+      [false, `the Picture button never had the focus (focus ${trail} → player/actions/1)`],
+    ]);
+    // Ten presses toward the button, then none of the four OKs.
+    expect(walled.keys.slice(-10)).toEqual(Array<string>(10).fill('ArrowRight'));
+  }, 20_000);
 });
