@@ -14,9 +14,11 @@
  */
 import type { CdpClient } from './cdp';
 import { chromeMajor } from './engines';
-import type { StepRecord, WalkShot, WalkState, WalkStep } from './onboarding';
-import { KEY, WALK_EXPRESSION, describeExpectation, describeState, screenFailures, stepLanded, stepStuck, typeText, untilConfigIdle, walkSteps, STALE_MARK } from './onboarding';
+import type { StepRecord, WalkShot, WalkState } from './onboarding';
+import { WALK_EXPRESSION, describeExpectation, describeState, screenFailures, stepLanded, stepStuck, typeText, untilConfigIdle, walkSteps, STALE_MARK } from './onboarding';
 import { delay, pressKey, readProbe, waitForProbe, watchErrors } from './scenario';
+import type { TouchIo, TouchStep } from './android-touch';
+import { phoneSteps } from './android-touch';
 
 /** The test copy's package (the debug build's `.dev` suffix) and its one activity. */
 export const TEST_APP_ID = 'net.lablo.player.dev';
@@ -76,21 +78,15 @@ export const typedLink = (m3u: string): string => m3u.replace(/^http:\/\//, '');
 
 /**
  * Onboarding's steps in English, from the first start to the live screen. Off a TV (`tv`: `isTv`)
- * the source list has no "Use your phone" row (step 103a2a: a phone offers no pairing), so the M3U
- * link is the second row, not the third. The walk runs on a TV or a phone (CI's two images); a
- * tablet keeps the row, and is not walked.
+ * setup goes by taps (step 103a3c, android-touch.ts: `phoneSteps`), as a person sets a phone up.
+ * The walk runs on a TV or a phone (CI's two images); a tablet is not walked.
  */
-export function androidWalkSteps(link: string, tv = true): WalkStep[] {
+export function androidWalkSteps(link: string, tv = true): TouchStep[] {
   const steps = walkSteps('en', link, 'webos');
   const last = steps.findIndex((step) => step.id === LAST_STEP);
   if (last === -1) throw new Error(`onboarding's walk has no "${LAST_STEP}" step any more`);
   const walked = steps.slice(0, last + 1);
-  if (tv) return walked;
-  const toLink = walked.findIndex((step) => step.id === 'source-m3u');
-  if (toLink === -1) throw new Error('onboarding\'s walk has no "source-m3u" step any more');
-  const onTv = walked[toLink]!;
-  walked[toLink] = { ...onTv, label: 'ArrowDown to the M3U link', keys: [KEY.down], expect: { ...onTv.expect, index: 1 } };
-  return walked;
+  return tv ? walked : phoneSteps(walked);
 }
 
 /** What the mock provider's playlist holds (`/__lab/source`): the done screen must show its live channels. */
@@ -109,6 +105,8 @@ export interface AndroidRun {
   readonly exceptions: readonly string[];
   readonly screenshots: readonly string[];
   readonly screenshotError: string | null;
+  /** A phone's tap or file pick that could not be made (the step it was for did not land). */
+  readonly touchError: string | null;
   readonly durationMs: number;
 }
 
@@ -145,7 +143,8 @@ export function evaluateAndroidRun(run: AndroidRun, source: Pick<MockSource, 'li
       for (const failure of screenFailures(step.state)) failures.push(`${step.layout}: ${failure}`);
     }
   }
-  const added = run.steps.find((step) => step.id === 'add' && step.met)?.state ?? null;
+  // The done screen after the link was added, or after the file was picked (the phone's file walk).
+  const added = run.steps.find((step) => (step.id === 'add' || step.id === 'pick-file') && step.met)?.state ?? null;
   if (added !== null) {
     const counts = added.counts;
     if (counts === null) failures.push('the done screen shows no counts');
@@ -159,6 +158,7 @@ export function evaluateAndroidRun(run: AndroidRun, source: Pick<MockSource, 'li
   }
   for (const exception of run.exceptions) failures.push(`page error: ${exception}`);
   if (run.screenshotError !== null) failures.push(`a screenshot failed: ${run.screenshotError}`);
+  if (run.touchError !== null) failures.push(`a tap failed: ${run.touchError}`);
   return failures;
 }
 
@@ -167,8 +167,10 @@ export interface AndroidWalkOptions {
   readonly keyTimeoutMs: number;
   readonly loadTimeoutMs: number;
   readonly liveTimeoutMs: number;
-  /** The device is a TV (`isTv`): its source list has the phone row (`androidWalkSteps`). */
+  /** The device is a TV (`isTv`): set up by its remote's keys, a phone by taps (`androidWalkSteps`). */
   readonly tv: boolean;
+  /** The phone's taps and file pick (android-touch.ts, `phoneTouch`); null on a TV, which has no tap step. */
+  readonly touch: TouchIo | null;
   /** Where a step's screenshot goes (null: none). */
   readonly screenshot: ((screen: WalkShot) => string) | null;
   /**
@@ -294,12 +296,17 @@ export const isPng = (bytes: Uint8Array): boolean => bytes.length > PNG_SIGNATUR
  * caller enables the Page, Runtime, Console and Log domains first.
  */
 export async function runAndroidWalk(client: CdpClient, url: string, link: string, options: AndroidWalkOptions): Promise<AndroidRun> {
+  return runAndroidSteps(client, url, androidWalkSteps(link, options.tv), options);
+}
+
+/** Walks `steps` (the setup walk's, or the phone's file walk: android-touch.ts, `fileSteps`) as `runAndroidWalk` does. */
+export async function runAndroidSteps(client: CdpClient, url: string, steps: readonly TouchStep[], options: AndroidWalkOptions): Promise<AndroidRun> {
   const started = Date.now();
   const watch = watchErrors(client);
-  const steps = androidWalkSteps(link, options.tv);
   const records: StepRecord[] = [];
   const screenshots: string[] = [];
   let screenshotError: string | null = null;
+  let touchError: string | null = null;
   const timeouts = { boot: options.bootTimeoutMs, key: options.keyTimeoutMs, load: options.loadTimeoutMs, live: options.liveTimeoutMs };
   try {
     for (const step of steps) {
@@ -311,6 +318,17 @@ export async function runAndroidWalk(client: CdpClient, url: string, link: strin
       }
       if (step.before !== undefined) await readProbe<unknown>(client, step.before);
       for (const key of step.keys ?? []) await pressKey(client, key);
+      if (step.tap !== undefined || step.pick === true) {
+        try {
+          if (options.touch === null) throw new Error("the walk has no phone's touch");
+          if (step.tap !== undefined) await options.touch.tap(step.tap);
+          if (step.pick === true) await options.touch.pick();
+        } catch (error) {
+          touchError = `${step.label}: ${error instanceof Error ? error.message : String(error)}`;
+          records.push({ id: step.id, label: step.label, expect: step.expect, layout: step.layout ?? null, met: false, state: await readProbe<WalkState>(client, WALK_EXPRESSION), ms: Date.now() - at });
+          break;
+        }
+      }
       if (step.type !== undefined) {
         // How the text went in when the first try missed: CI's log shows how often the keys came out wrong.
         const typing = await typeWhenReady(client, step.type);
@@ -338,7 +356,7 @@ export async function runAndroidWalk(client: CdpClient, url: string, link: strin
         }
       }
     }
-    return { url, steps: records, planned: steps.length, exceptions: watch.errors(), screenshots, screenshotError, durationMs: Date.now() - started };
+    return { url, steps: records, planned: steps.length, exceptions: watch.errors(), screenshots, screenshotError, touchError, durationMs: Date.now() - started };
   } finally {
     watch.stop();
   }

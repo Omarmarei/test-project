@@ -141,7 +141,7 @@ function passingRun(counts: readonly [number, number, number] = [40, 100, 6]): A
     state: step.id === 'add' ? { ...BASE, screen: 'done', zone: 'actions', counts } : BASE,
     ms: 10,
   }));
-  return { url: URL, steps, planned: steps.length, exceptions: [], screenshots: [], screenshotError: null, durationMs: 100 };
+  return { url: URL, steps, planned: steps.length, exceptions: [], screenshots: [], screenshotError: null, touchError: null, durationMs: 100 };
 }
 
 describe('the Android walk', () => {
@@ -189,16 +189,21 @@ describe('the Android walk', () => {
     expect(steps.some((step) => step.id === 'pick-arabic' || step.id === 'relaunch')).toBe(false);
   });
 
-  it('takes one Down to the M3U link on a phone, whose source list has no "Use your phone" row (step 103a2a)', () => {
-    const toLink = (tv?: boolean) => (tv === undefined ? androidWalkSteps(LINK) : androidWalkSteps(LINK, tv)).find((step) => step.id === 'source-m3u');
-    expect(toLink()).toMatchObject({ keys: [KEY.down, KEY.down], expect: { screen: 'source', index: 2 } });
-    expect(toLink(true)).toEqual(toLink());
-    expect(toLink(false)).toMatchObject({ label: 'ArrowDown to the M3U link', keys: [KEY.down], expect: { screen: 'source', index: 1 } });
-    // Only that step differs: the rest of the walk is the TV's.
-    const phone = androidWalkSteps(LINK, false);
+  it('sets a TV up by its keys and a phone by taps (step 103a3c)', () => {
     const tv = androidWalkSteps(LINK);
-    expect(phone.map((step) => step.id)).toEqual(tv.map((step) => step.id));
-    expect(phone.filter((step) => step.id !== 'source-m3u')).toEqual(tv.filter((step) => step.id !== 'source-m3u'));
+    expect(androidWalkSteps(LINK, true)).toEqual(tv);
+    expect(tv.find((step) => step.id === 'source-m3u')).toMatchObject({ keys: [KEY.down, KEY.down], expect: { screen: 'source', index: 2 } });
+    expect(tv.some((step) => step.tap !== undefined || step.pick !== undefined)).toBe(false);
+    const phone = androidWalkSteps(LINK, false);
+    expect(phone.find((step) => step.id === 'source')).toMatchObject({ tap: 'type-m3u', expect: { screen: 'form' } });
+    expect(phone.some((step) => step.id === 'source-m3u')).toBe(false);
+    expect(phone[phone.length - 1]?.id).toBe(LAST_STEP);
+  });
+
+  it('fails on a tap that could not be made', () => {
+    expect(evaluateAndroidRun({ ...passingRun(), touchError: 'a tap on English: no box [data-testid=language-en] to tap on the page' }, SOURCE)).toEqual([
+      'a tap failed: a tap on English: no box [data-testid=language-en] to tap on the page',
+    ]);
   });
 
   it('passes a run where every step landed on WebView 66 with the mock\'s live channels', () => {
