@@ -137,13 +137,16 @@ async function main(): Promise<number> {
   let screens: CheckRun | null = null;
   let rebuild: Omit<RebuildRun, 'client'> | null = null;
   let sdk = OLDEST_SDK;
+  let tv = false;
   const failures: string[] = [];
   try {
     must(serial, 'installing the test copy', ['install', '-r', apk], 180_000);
     // The API level sets the engine the walk takes: WebView 66 on the oldest image, no older one on a newer (step 101h).
     const level = Number(adb(serial, ['shell', 'getprop', 'ro.build.version.sdk']).out.trim());
     if (Number.isInteger(level) && level > 0) sdk = level;
-    console.log(`device: API ${sdk}`);
+    // A TV is held to the TV's canvas; a phone shows the TV's layout until its own screens (step 103).
+    tv = /\btv\b/.test(adb(serial, ['shell', 'getprop', 'ro.build.characteristics']).out);
+    console.log(`device: API ${sdk}, ${tv ? 'a TV' : 'not a TV'}`);
     must(serial, "clearing the app's data", ['shell', 'pm', 'clear', TEST_APP_ID]);
     must(serial, 'adb reverse to the mock', ['reverse', `tcp:${mockPort}`, `tcp:${mockPort}`]);
     const answer = await fetch(`${mock}/__lab/source`);
@@ -271,7 +274,7 @@ async function main(): Promise<number> {
       client.close();
     }
     failures.push(
-      ...evaluateAndroidRun(run, source, sdk),
+      ...evaluateAndroidRun(run, source, sdk, tv),
       ...routeFailures(route),
       ...(screens === null ? [] : checkFailures("the app's screens", screens)),
       ...(player === null ? [] : playerFailures(player)),
@@ -289,7 +292,7 @@ async function main(): Promise<number> {
     adb(serial, ['shell', 'am', 'force-stop', TEST_APP_ID]);
   }
 
-  writeFileSync(path.join(out, 'report.json'), `${JSON.stringify({ serial, apk, sdk, source, failures, run, route, screens, player, shellPlayer, rebuild, durationMs: Date.now() - started }, null, 2)}\n`);
+  writeFileSync(path.join(out, 'report.json'), `${JSON.stringify({ serial, apk, sdk, tv, source, failures, run, route, screens, player, shellPlayer, rebuild, durationMs: Date.now() - started }, null, 2)}\n`);
   for (const step of run?.steps ?? []) console.log(`${step.met ? 'ok  ' : 'FAIL'} ${step.label} (${(step.ms / 1000).toFixed(1)} s)`);
   for (const check of route) console.log(`route: ${check.name}: ${check.routed.error ? 'no answer' : check.routed.status} (a TV's fetch: ${check.direct.error ? 'no answer' : check.direct.status})`);
   for (const check of screens?.checks ?? []) console.log(`${check.met ? 'ok  ' : 'FAIL'} screens: ${check.label} (${(check.ms / 1000).toFixed(1)} s)`);

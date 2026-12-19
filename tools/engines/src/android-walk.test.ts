@@ -216,6 +216,17 @@ describe('the Android walk', () => {
     expect(evaluateAndroidRun({ ...run, steps: on(138) }, SOURCE, OLDEST_SDK)).toEqual([`the page ran on Chromium 138, not WebView ${ANDROID_ENGINE_MAJOR}`]);
   });
 
+  it("holds a TV to the TV's canvas, and not a phone, whose screens come in step 103 (PR #107's API 36 phone ran portrait)", () => {
+    const portrait = (run: AndroidRun): AndroidRun => ({ ...run, steps: run.steps.map((step) => ({ ...step, state: step.state === null ? null : { ...step.state, viewport: [1648, 3660] } })) });
+    const onTv = evaluateAndroidRun(portrait(passingRun()), SOURCE, 36);
+    expect(onTv.length).toBeGreaterThan(0);
+    expect(onTv.every((failure) => failure.endsWith(': the viewport is 1648x3660, expected 1920x1080'))).toBe(true);
+    expect(evaluateAndroidRun(portrait(passingRun()), SOURCE, 36, true)).toEqual(onTv);
+    expect(evaluateAndroidRun(portrait(passingRun()), SOURCE, 36, false)).toEqual([]);
+    // A phone is still held to the counts.
+    expect(evaluateAndroidRun(portrait(passingRun([39, 100, 6])), SOURCE, 36, false)).toEqual(['the done screen counts 39 live channels, the mock lists 40']);
+  });
+
   it("checks the done screen's counts against the mock's playlist", () => {
     expect(evaluateAndroidRun(passingRun([39, 100, 6]), SOURCE)).toEqual(['the done screen counts 39 live channels, the mock lists 40']);
     expect(evaluateAndroidRun(passingRun([40, 200, 6]), SOURCE)).toEqual(['the done screen counts 246 entries, the mock lists 160']);

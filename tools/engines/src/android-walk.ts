@@ -101,8 +101,13 @@ export interface AndroidRun {
   readonly durationMs: number;
 }
 
-/** Why the run failed (empty: it passed); `sdk` is the device's API level (`ro.build.version.sdk`). */
-export function evaluateAndroidRun(run: AndroidRun, source: Pick<MockSource, 'live' | 'items'>, sdk = OLDEST_SDK): string[] {
+/**
+ * Why the run failed (empty: it passed); `sdk` is the device's API level (`ro.build.version.sdk`).
+ * The TV's canvas checks (`screenFailures`: 1920x1080, no scroll, the safe area, no label cut) hold a
+ * TV only (`tv`: `ro.build.characteristics` names one): a phone shows the TV's layout until its own
+ * screens (step 103), and no phone is 16:9 (PR #107's API 36 phone ran portrait, 1648x3660).
+ */
+export function evaluateAndroidRun(run: AndroidRun, source: Pick<MockSource, 'live' | 'items'>, sdk = OLDEST_SDK, tv = true): string[] {
   const failures: string[] = [];
   const missed = run.steps.find((step) => !step.met);
   if (missed !== undefined) {
@@ -117,7 +122,7 @@ export function evaluateAndroidRun(run: AndroidRun, source: Pick<MockSource, 'li
   else if (first !== null && major !== null && sdk <= OLDEST_SDK && major !== ANDROID_ENGINE_MAJOR) failures.push(`the page ran on Chromium ${major}, not WebView ${ANDROID_ENGINE_MAJOR}`);
   else if (first !== null && major !== null && major < ANDROID_ENGINE_MAJOR) failures.push(`the page ran on Chromium ${major}, older than WebView ${ANDROID_ENGINE_MAJOR}`);
   for (const step of run.steps) {
-    if (step.met && step.layout !== null && step.state !== null) {
+    if (tv && step.met && step.layout !== null && step.state !== null) {
       for (const failure of screenFailures(step.state)) failures.push(`${step.layout}: ${failure}`);
     }
   }
