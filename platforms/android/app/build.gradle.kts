@@ -56,14 +56,12 @@ android {
     // Android lint in CI (job `android`, RELAY step 101b): every warning fails the build. Off: the
     // checks that compare with what was published since (a newer library, plugin or API level),
     // which would fail a commit that changed nothing; a pinned version and the target (Play's rule,
-    // PLAN-3 §2) move on purpose, in their own step. The baseline holds what later steps fix: the
-    // icon and the TV banner (101i), Back (101c), a renderer crash (101h); each step deletes its
-    // entries, and nothing new goes in.
+    // PLAN-3 §2) move on purpose, in their own step. No baseline since 101i: Back (101c), the
+    // renderer crash (101h), the icon and the TV banner (101i) emptied it, and nothing goes back in.
     lint {
         abortOnError = true
         warningsAsErrors = true
         checkReleaseBuilds = true
-        baseline = file("lint-baseline.xml")
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
     }
 }
