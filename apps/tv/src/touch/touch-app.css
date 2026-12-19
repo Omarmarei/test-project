@@ -118,7 +118,10 @@ html[data-ui='touch'] body {
 }
 
 /* A touch screen draws no focus: the TV's ring would stay on the last row tapped. */
-/* (tokens.css turns the text colours inside a focused element to the fill's: here they stay the page's.) */
+/* (tokens.css turns the text colours inside a focused element to the fill's: here they stay the page's;
+   also in a field's box the focus is on but not typed in, and in the PIN pad, step 103a3a.) */
+html[data-ui='touch'] .pin .is-focused:not(.z-field),
+.onboarding--touch .z-field.is-focused:not(.is-editing) .z-field__box,
 .onboarding--touch .is-focused:not(.z-field) {
   --color-text: inherit;
   --color-text-muted: inherit;
@@ -223,8 +226,71 @@ html[data-ui='touch'] body {
   height: 3rem;
 }
 
+/* A field the focus is on but not typed in (the backup code's, back on it after an answer, step
+   103a3a): the box as when idle, never the TV's focus fill; a problem keeps its red border. */
+.onboarding--touch .z-field.is-focused:not(.is-editing) .z-field__box {
+  border-color: var(--color-border);
+  background: var(--color-surface-raised);
+}
+
+.onboarding--touch .z-field.is-invalid.is-focused:not(.is-editing) .z-field__box {
+  border-color: var(--color-danger);
+}
+
 .onboarding.onboarding--touch .onboarding__actions--form,
 .onboarding.onboarding--touch .onboarding__notice {
   padding-left: 0;
   padding-right: 0;
+}
+
+/*
+ * The PIN pad (step 103a3a: done's "Set a PIN now"; later the rail's and Settings'): its dialog the
+ * screen's width inside the safe edges, the boxes and keys in rem, three keys a row sharing the
+ * width, each 48 px high or more. No focus drawn, as in setup. `html[data-ui='touch']` outranks
+ * parental.css's and Dialog.css's single classes.
+ */
+html[data-ui='touch'] .pin .z-dialog {
+  align-items: flex-start;
+  /* rtl:ignore */
+  padding: calc(var(--tk-safe-top, 0px) + var(--tk-edge)) calc(var(--tk-safe-right, 0px) + var(--tk-edge)) calc(var(--tk-safe-bottom, 0px) + var(--tk-edge)) calc(var(--tk-safe-left, 0px) + var(--tk-edge));
+  overflow-y: auto;
+}
+
+html[data-ui='touch'] .pin .z-dialog__panel {
+  width: 100%;
+  max-width: 24rem;
+  padding: var(--space-6) var(--space-5);
+}
+
+html[data-ui='touch'] .pin__box {
+  width: 3rem;
+  height: 3rem;
+  margin: 0 var(--space-2);
+  border-width: 2px;
+}
+
+html[data-ui='touch'] .pin__problem {
+  height: auto;
+  min-height: var(--line-height-body);
+  line-height: var(--line-height-body);
+}
+
+/* The TV's 240 px cells shrink alike to the panel's width (flex-shrink); never to their words'. */
+html[data-ui='touch'] .pin__cell {
+  min-width: 0;
+  margin: 0 var(--space-2);
+}
+
+html[data-ui='touch'] .pin__cell .z-button {
+  height: auto;
+  min-height: 3rem;
+  padding: var(--space-3) var(--space-2);
+  white-space: normal;
+  text-align: center;
+}
+
+html[data-ui='touch'] .pin .z-button.is-focused {
+  border-color: transparent;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
 }
