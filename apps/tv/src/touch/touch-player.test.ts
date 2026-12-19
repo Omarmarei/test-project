@@ -1,6 +1,41 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayerAction } from '../player/player-state';
-import { boxRect, leavePlayer, onAirShare, pickChannel, playerWide, pressButton, touchPlayerButtons, touchPlayerShown } from './touch-player';
+import { boxRect, leavePlayer, onAirShare, pickChannel, playerWide, pressButton, seekElapsed, seekSpan, seekTimeAt, touchPlayerButtons, touchPlayerShown } from './touch-player';
+
+describe("the portrait player's seek bar (RELAY step 103d3a)", () => {
+  const MIN = 60_000;
+
+  it("spans a catch-up's programme on the wall clock, a movie's media time, and nothing live", () => {
+    expect(seekSpan({ start: 1110, end: 1170 }, null)).toEqual({ start: 1110 * MIN, length: 60 * MIN });
+    // A catch-up wins over a movie (none plays both); a programme ending before its start: no length.
+    expect(seekSpan({ start: 1110, end: 1100 }, { lengthMs: 5 })).toEqual({ start: 1110 * MIN, length: 0 });
+    expect(seekSpan(null, { lengthMs: 5_400_000 })).toEqual({ start: 0, length: 5_400_000 });
+    expect(seekSpan(null, { lengthMs: null })).toEqual({ start: 0, length: null });
+    expect(seekSpan(null, null)).toBeNull();
+  });
+
+  it('counts the time gone by within the span', () => {
+    const span = { start: 1000, length: 600 };
+    expect(seekElapsed(span, 1150)).toBe(150);
+    expect(seekElapsed(span, 900)).toBe(0);
+    expect(seekElapsed(span, 1900)).toBe(600);
+    // A movie's length not known yet: the time from its start, unbounded.
+    expect(seekElapsed({ start: 0, length: null }, 7000)).toBe(7000);
+  });
+
+  it('turns a finger on the track into a time, held to the ends, left to right', () => {
+    const span = { start: 1000, length: 600 };
+    // A track from x 50, 200 wide: a quarter along.
+    expect(seekTimeAt(span, 100, 50, 200)).toBe(1150);
+    expect(seekTimeAt(span, 250, 50, 200)).toBe(1600);
+    expect(seekTimeAt(span, 10, 50, 200)).toBe(1000);
+    expect(seekTimeAt(span, 400, 50, 200)).toBe(1600);
+    // Nothing to seek in: a movie's unknown length, no length, a track not laid out.
+    expect(seekTimeAt({ start: 0, length: null }, 100, 50, 200)).toBeNull();
+    expect(seekTimeAt({ start: 0, length: 0 }, 100, 50, 200)).toBeNull();
+    expect(seekTimeAt(span, 100, 50, 0)).toBeNull();
+  });
+});
 
 describe("the portrait player's lines and buttons (RELAY step 103c2a)", () => {
   const MIN = 60_000;

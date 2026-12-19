@@ -699,6 +699,60 @@ html[dir='rtl'] .tk-player__back svg {
   margin-top: 8px;
 }
 
+/*
+ * A catch-up's or a movie's seek bar (step 103d3a): the time gone by, the bar, the length, left
+ * to right in every language (`dir="ltr"`, so no RTL copy). The track is a finger's height, the
+ * thin bar across its middle; the browser leaves a drag on it to the page (`touch-action`).
+ */
+.tk-player__seek {
+  display: flex;
+  align-items: center;
+  margin-top: 4px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+}
+
+.tk-player__elapsed,
+.tk-player__length {
+  flex: none;
+  min-width: 40px;
+}
+
+.tk-player__length {
+  /* rtl:ignore */
+  text-align: right;
+}
+
+.tk-player__track {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+  height: 48px;
+  /* rtl:ignore */
+  margin: 0 12px;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.tk-player__seekbar {
+  flex: 1 1 auto;
+}
+
+.tk-player__thumb {
+  position: absolute;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  /* rtl:ignore */
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  pointer-events: none;
+}
+
 /* Audio, Subtitles, Start over (or Go live), Favourite: an icon over its word, the row shared out. */
 .tk-player__buttons {
   display: flex;
@@ -787,7 +841,8 @@ html[data-ui='touch'] #app > .tk-player--wide {
 }
 
 .tk-player--wide .tk-player__number,
-.tk-player--wide .tk-player__times {
+.tk-player--wide .tk-player__times,
+.tk-player--wide .tk-player__seek {
   color: var(--color-on-scrim-muted);
 }
 
