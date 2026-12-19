@@ -1525,3 +1525,86 @@ html[data-ui='touch'] #app > .tk-home {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/*
+ * The Library tab (step 103f2, ./touch-library.tsx): over the TV's movies or series screen, which
+ * hides under it (`data-touch-library` on `<html>`; its zones and ids stay). The window less the tab
+ * bar, as Home: Movies and Series and the search, the entries as chips (the Live tab's), then the
+ * posters in rows, only those in view drawn, placed by `top` (the same on both sides).
+ */
+html[data-touch-library] #app > .movies {
+  visibility: hidden;
+}
+
+html[data-ui='touch'] #app > .tk-library {
+  position: fixed;
+  z-index: 1;
+  top: 0;
+  bottom: var(--tk-tabs-bottom, 0px);
+  left: var(--tk-tabs-side, 0px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--tk-safe-top, 0px);
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+.tk-library__header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: var(--space-3) var(--tk-edge) var(--space-1);
+}
+
+.tk-library__kinds {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.tk-library__entries {
+  border-bottom: 0;
+}
+
+.tk-library__grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 0 var(--tk-edge);
+}
+
+.tk-library__rows {
+  position: relative;
+}
+
+.tk-library__row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+}
+
+.tk-library__tile {
+  display: flex;
+  flex: 1 1 0px;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0 12px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-align: start;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tk-library__tile:last-child {
+  margin-right: 0;
+}
