@@ -1,20 +1,20 @@
-# Lablo IPTV: relay leg 710, PR #132 (step 103c2b) armed; then step 103d (player, landscape)
+# Lablo IPTV: relay leg 711, PR #133 (step 103d1) armed; then step 103d2 (the "Full screen" button)
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. All work happens there, never in the main checkout.
 
 ## State
-- **PR #132 (103c2b: the portrait player's channels, a tap zaps there) is armed** at `f0e57392` (`--min-checks 24 --private-after --deploy-status --health-url https://lablo.net/v1/health`). PRs #130 (103c1) and #131 (103c2a) merged in leg 709 (`44a8dbd7`, `bc704f86`), live-checked; 103c, 103c2 and 103c2b are ticked in RELAY.md.
-- Local commit not pushed: this handover's commit on top of `f0e57392` (HANDOVER.md only). Nothing else uncommitted.
+- **PR #133 (103d1: the player held sideways) is armed** at `8b915ff8` (`--min-checks 24 --private-after --deploy-status --health-url https://lablo.net/v1/health`). PR #132 (103c2b) merged in leg 710 as `334e6064`, live-checked (health 200, repo watch nothing new); 103d is split into 103d1–3 in RELAY.md and 103d1 is ticked.
+- Local commit not pushed: this handover's commit on top of `8b915ff8` (HANDOVER.md only). Nothing else uncommitted.
 
 ## Do, in order
-1. **When #132 merges:** fetch, `merge origin/main`, health and Vercel (the watcher checked them), `repo_watch.py`. The live check is CI's e2e (a phone feature, nothing on lablo.net). Add a row "103c2b PR #132 merged" under the 709 rows in RELAY.md (grep `^| 709 `).
-   **If #132 fails:** fix with `<rd>/fix-on-head.sh` (one local handover commit), rescan, flip, push, re-arm.
-2. **Step 103d, player landscape** (RELAY.md: grep `103d. Player, landscape`, a one-line step: split it first, one PR each). Read look A's phone board (`project/LookA-phone.dc.html`, the player sideways) and 103c1's "Left for later" note (grep `Left for later (103c2)`): the picture modes' rects (4:3, zoom) on a phone's full screen are still in the 1920 space; the TV's failure card, spinner and subtitles are hidden under the portrait view. Today, landscape shows the TV's player (`touchPlayerShown` needs height > width, `apps/tv/src/touch/touch-player.tsx` 30–32). Samsung main.js is at 499.9 KB of 500: keep new code in touch.js.
-   Build it uncommitted while #132's CI runs; commit after the merge.
+1. **When #133 merges:** fetch, `merge origin/main`, health and Vercel (the watcher checked them), `repo_watch.py`. The live check is CI's e2e (a phone feature, nothing on lablo.net). Add a row "103d1 PR #133 merged" under the 710 rows in RELAY.md (grep `^| 710 `).
+   **If #133 fails:** fix with `<rd>/fix-on-head.sh` (one local handover commit), rescan, flip, push, re-arm.
+2. **Step 103d2** (RELAY.md: grep `103d2. The "Full screen"`): the button over the upright picture asks the Android shell to turn the phone sideways, and upright again on leaving the player. First find whether the shell's bridge has anything for orientation (Explore agent: `apps/android` shell's JS bridge and its `requestedOrientation`; how `packages/platform-android` calls the shell, e.g. `shell.playerLoad` in `exo-engine.ts`). If there's no bridge for it, decide by the plan's own words ("with 103m if the bridge isn't there"): tick nothing, note it under 103d2, and go to **103d3** (the seek bar for a catch-up's or movie's position, drag to seek, both shapes; the TV's spinner, failure card and subtitles shown through the view). View code: `apps/tv/src/touch/touch-player.tsx` (`TouchPlayer`, `wide`, `useQuiet`), CSS `apps/tv/src/touch/touch-app.css` from `/* The player on a phone held upright` to the end. Samsung main.js is at 499.9 KB of 500: keep new code in touch.js.
+   Build it uncommitted while #133's CI runs; commit after the merge.
 
-## Found in leg 709 (already in memory `iptv-touch-player-103c`)
-- A touch list with no Screen zone: `PlayerChannels` windows rows itself. Text-fit over a scrolling list: `playerMisfits`/`hideEdges` in `e2e/touch-live.touch.ts`.
-- A handover naming a TV's real LAN address failed the secrets scan: write device addresses as `192.168.1.x`.
+## Found in leg 710 (in memory `iptv-touch-player-103c`)
+- Look A has no sideways board; frame a box (never `frame(null)`) so 4:3 is in the phone's space.
+- A mutant that only times out names no check: add an explicit `expect` and rerun.
 
 ## For Omar (nothing blocks)
-- He asked "remaining legs?": about 40 legs he doesn't block (103 about 28, 104 about 10, 105a–c about 4), plus the [needs Omar/TV/device] items.
+- About 39 legs he doesn't block (103 about 27, 104 about 10, 105a–c about 4), plus the [needs Omar/TV/device] items.
 - Unchanged: `next-670.md` and `Lablo-docs/omar-checklist.md` §2 (the look question, §2 Android 3).
