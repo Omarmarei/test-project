@@ -660,6 +660,92 @@ html[data-ui='touch'] #app > .tk-guide {
   white-space: nowrap;
 }
 
+/*
+ * The strip (or the pane) and the channel's day: one under the other on a phone, side by side on a
+ * tablet (step 103e3, `tk-guide--panes`: the channels near the one shown with what is on, as the
+ * Live tab's groups pane).
+ */
+.tk-guide__body,
+.tk-guide__column {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.tk-guide--panes > .tk-guide__body {
+  flex-direction: row;
+  border-top: 1px solid var(--color-border);
+}
+
+.tk-guide__channels {
+  flex: 0 0 36%;
+  min-width: 14rem;
+  max-width: 22rem;
+  margin: 0;
+  padding: var(--space-2) var(--space-3) var(--space-3) var(--tk-edge);
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-right: 1px solid var(--color-border);
+  list-style: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.tk-guide__pane-item {
+  margin: 0 0 var(--space-2);
+}
+
+.tk-guide__pane-row {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  min-height: 64px;
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tk-guide__pane-row.is-current {
+  border-color: var(--color-accent);
+  background: var(--color-surface-raised);
+}
+
+.tk-guide__pane-name,
+.tk-guide__pane-now {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tk-guide__pane-name {
+  font-weight: var(--font-weight-bold);
+}
+
+.tk-guide__pane-row.is-current .tk-guide__pane-name {
+  color: var(--color-accent);
+}
+
+.tk-guide__pane-number {
+  margin-right: var(--space-2);
+}
+
+.tk-guide__pane-now {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+}
+
 .tk-guide__channel {
   flex: 0 0 auto;
   margin: 0;

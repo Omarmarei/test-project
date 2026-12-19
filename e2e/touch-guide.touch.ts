@@ -5,6 +5,8 @@ import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { EN } from '../apps/tv/src/i18n/en';
+import { ES } from '../apps/tv/src/i18n/es';
+import { FR } from '../apps/tv/src/i18n/fr';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { appIdle, restartWith } from './profile-edit';
@@ -85,6 +87,13 @@ const showEdges = (page: Page): Promise<void> =>
   });
 
 const textOf = async (item: Locator): Promise<string> => stripIsolates((await item.textContent()) ?? '').trim();
+
+/** Text-fit of the touch guide, the chips, plates, pane rows and programmes cut at their scrollers' edges hidden. */
+async function guideFits(page: Page, where: string): Promise<void> {
+  await hideEdges(page, '.tk-guide__day-item, .tk-guide__plate, .tk-guide__pane-item, .tk-guide__item');
+  expect(await misfits(page, '[data-testid=touch-guide]'), where).toEqual([]);
+  await showEdges(page);
+}
 
 for (const { locale, dir, words } of [
   { locale: 'en-US', dir: 'ltr', words: EN },
@@ -327,14 +336,99 @@ for (const { locale, dir, words } of [
     const wide = (await view.boundingBox())!;
     if (dir === 'rtl') expect(Math.round(wide.x + wide.width)).toBe(Math.round(800 - rail.width));
     else expect(Math.round(wide.x)).toBe(Math.round(rail.width));
-    const middle = (await strip.locator('.tk-guide__plate[aria-current]').boundingBox())!;
-    expect(Math.abs(middle.x + middle.width / 2 - (wide.x + wide.width / 2))).toBeLessThanOrEqual(1);
+    // Two panes (step 103e3): the channels near the one shown, each with what is on, beside its day; no strip.
+    await expect(view).toHaveAttribute('data-layout', 'panes');
+    await expect(strip).toHaveCount(0);
+    const pane = view.getByTestId('touch-guide-channels');
+    const paneCurrent = pane.locator('.tk-guide__pane-row[aria-current]');
+    await expect(paneCurrent).toHaveAttribute('data-row', String(await view.getAttribute('data-row')));
+    expect(await colours(paneCurrent)).toMatchObject({ border: ACCENT });
+    const paneBox = (await pane.boundingBox())!;
+    const dayBox = (await view.getByTestId('touch-guide-programmes').boundingBox())!;
+    expect(dir === 'rtl' ? paneBox.x > dayBox.x : paneBox.x < dayBox.x, 'the pane on the start side').toBe(true);
+    expect(Math.abs(paneBox.y - dayBox.y)).toBeLessThanOrEqual(80);
+    // What is on: the row shown says the touch list's programme on air.
+    const onAirNow = await textOf(view.locator('.tk-guide__item.is-now .tk-guide__what'));
+    expect(await textOf(paneCurrent.locator('.tk-guide__pane-now'))).toBe(onAirNow);
+    const paneHeights = await pane.locator('.tk-guide__pane-row').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)));
+    for (const height of paneHeights) expect(height, 'a touch target').toBeGreaterThanOrEqual(48);
+    // One line each for the name and what is on: a long name is cut, not wrapped (the rows all one height).
+    expect(new Set(paneHeights).size, `pane rows' heights ${paneHeights.join(', ')}`).toBe(1);
+    // A tap on the next channel in the pane: the TV guide's cursor there.
+    const shownRow = Number(await view.getAttribute('data-row'));
+    await pane.locator(`[data-row="${shownRow + 1}"]`).tap();
+    await expect(view).toHaveAttribute('data-row', String(shownRow + 1));
+    await expect.poll(() => focusId(page)).toBe(`guide/grid/${shownRow + 1}`);
+    await expect(pane.locator('.tk-guide__pane-row[aria-current]')).toHaveAttribute('data-row', String(shownRow + 1));
     await page.screenshot({ path: path.join(SHOTS, `touch-guide-${locale}-800x1280.png`), animations: 'disabled' });
+    await guideFits(page, `${locale} 800x1280`);
+    // A tablet on its side: the panes still, the current row in the pane's view.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(view).toHaveAttribute('data-layout', 'panes');
+    await expect(pane.locator('.tk-guide__pane-row[aria-current]')).toBeInViewport();
+    // The day's list scrolled again to the programme on air, which the turn could have left out of view.
+    await expect(view.locator('.tk-guide__item.is-now')).toBeInViewport();
+    await guideFits(page, `${locale} 1280x800`);
+    await page.screenshot({ path: path.join(SHOTS, `touch-guide-${locale}-1280x800.png`), animations: 'disabled' });
 
     // Back closes the guide: the live screen.
     await page.keyboard.press('Escape');
     await expect.poll(() => focusId(page)).toMatch(/^live\//);
     await expect(view).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const { locale, words } of [
+  { locale: 'fr-CA', words: FR },
+  { locale: 'es-US', words: ES },
+] as const) {
+  test(`the guide's words fit, ${locale}: a phone, a tablet upright and on its side, with its sheets (RELAY step 103e3)`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`));
+    await appIdle(page);
+    await page.setViewportSize({ width: 360, height: 800 });
+    await restartWith(page, { prayerOff: true, tipsShown: ['follow-after-reminder'] }, `/?ui=touch&locale=${locale}`);
+    await expect.poll(() => focusId(page), { timeout: 20_000 }).toMatch(/^(live|player)\//);
+    if ((await focusId(page)).startsWith('player/')) {
+      await page.getByTestId('touch-player-back').tap();
+      await expect.poll(() => focusId(page)).toMatch(/^live\//);
+    }
+    await page.getByTestId('touch-tabs').locator('[data-tab="guide"]').tap();
+    const view = page.getByTestId('touch-guide');
+    await expect(view).toHaveAttribute('data-pending', '0', { timeout: 15_000 });
+    await expect(view.locator('.tk-guide__title')).toHaveText(words['guide.title']);
+    await expect(view.locator('.tk-guide__item.is-now')).toHaveCount(1);
+    await guideFits(page, `${locale} 360x800`);
+    // The sheets: the on-air menu (the first channel keeps catch-up), then a programme gone by's details.
+    await view.locator('.tk-guide__item.is-now .tk-guide__programme').tap();
+    await expect(page.getByTestId('touch-guide-now')).toBeVisible();
+    expect(await misfits(page, '[data-testid=touch-guide-now] .tk-sheet__panel'), `${locale} on-air sheet`).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => focusId(page)).toMatch(/^guide\/grid\//);
+    const past = view.locator('.tk-guide__item.is-past');
+    if ((await past.count()) > 0) {
+      await past.last().locator('.tk-guide__programme').tap();
+      const sheet = page.getByTestId('touch-programme');
+      await expect(sheet.getByTestId('touch-programme-body')).not.toHaveAttribute('data-status', 'reading', { timeout: 15_000 });
+      await expect(sheet.locator('.tk-programme__buttons .tk-button').first()).toHaveText(words['details.archive']);
+      expect(await misfits(page, '[data-testid=touch-programme] .tk-sheet__panel'), `${locale} details sheet`).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `touch-guide-details-${locale}-360x800.png`), animations: 'disabled' });
+      await page.keyboard.press('Escape');
+      await expect.poll(() => focusId(page)).toMatch(/^guide\/grid\//);
+    }
+    for (const [width, height] of [
+      [800, 1280],
+      [1280, 800],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(view).toHaveAttribute('data-layout', 'panes');
+      await guideFits(page, `${locale} ${width}x${height}`);
+      await page.screenshot({ path: path.join(SHOTS, `touch-guide-${locale}-${width}x${height}.png`), animations: 'disabled' });
+    }
     expect(errors).toEqual([]);
   });
 }
