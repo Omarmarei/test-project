@@ -65,6 +65,17 @@ async function decodeWarnings(path: string, seconds?: number): Promise<string> {
 
 const byType = (p: Probe, type: string): Stream[] => p.streams.filter((s) => s.codec_type === type);
 
+/** The packet times (s) of one stream (`s:2`: the third subtitle track), in order. */
+async function packetTimes(path: string, stream: string): Promise<number[]> {
+  const { stdout } = await exec(ffprobe, ['-v', 'error', '-select_streams', stream, '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', `${base}${path}`], {
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  return stdout
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== '')
+    .map((line) => Math.round(Number(line) * 1000) / 1000);
+}
+
 beforeAll(async () => {
   const probeTool = findTool('ffprobe');
   const mpegTool = findTool('ffmpeg');
@@ -155,7 +166,7 @@ describe('VOD and episodes', () => {
     });
   }
 
-  it('covers the formats the plan promises: 4K HEVC, 5.1 AC3 and E-AC3, SRT in MKV, mov_text in MP4', () => {
+  it('covers the formats the plan promises: 4K HEVC, 5.1 AC3 and E-AC3, SRT in MKV, mov_text in MP4, PGS and DVB pictures in MKV', () => {
     const entries = Object.values(media.manifest.files);
     expect(entries.some((e) => e.video.codec === 'hevc' && e.video.width === 3840)).toBe(true);
     const audio = entries.flatMap((e) => e.audio);
@@ -164,5 +175,19 @@ describe('VOD and episodes', () => {
     expect(new Set(audio.map((a) => a.lang))).toEqual(new Set(['ara', 'eng', 'spa']));
     expect(entries.some((e) => e.ext === 'mkv' && e.subtitles.some((s) => s.codec === 'subrip' && s.lang === 'ara'))).toBe(true);
     expect(entries.some((e) => e.ext === 'mp4' && e.subtitles.some((s) => s.codec === 'mov_text' && s.lang === 'eng'))).toBe(true);
+    expect(entries.some((e) => e.ext === 'mkv' && e.subtitles.some((s) => s.codec === 'hdmv_pgs_subtitle'))).toBe(true);
+    expect(entries.some((e) => e.ext === 'mkv' && e.subtitles.some((s) => s.codec === 'dvb_subtitle'))).toBe(true);
+  });
+
+  it('times the picture subtitles as their SRT twins: shown every 5 s, cleared after 4 (step 101f)', async () => {
+    const [key, entry] = Object.entries(media.manifest.files).find(([, e]) => e.subtitles.some((s) => s.codec === 'dvb_subtitle'))!;
+    const id = key.slice(key.indexOf(':') + 1);
+    const path = key.startsWith('movie:') ? `/movie/${AUTH}/${id}.${entry.ext}` : `/series/${AUTH}/${id}.${entry.ext}`;
+    for (const codec of ['hdmv_pgs_subtitle', 'dvb_subtitle']) {
+      const stream = entry.subtitles.findIndex((s) => s.codec === codec);
+      // Each packet's time: a picture at 0, 5, 10 … and its clear 4 s later.
+      const times = (await packetTimes(path, `s:${stream}`)).slice(0, 6);
+      expect(times, codec).toEqual([0, 4, 5, 9, 10, 14]);
+    }
   });
 });

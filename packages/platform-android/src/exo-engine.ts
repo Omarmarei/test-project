@@ -19,7 +19,9 @@
  *   says `tracks` when they change; a selection is an override on the shell's side. Text subtitles come
  *   up as `cues` events, the cues on screen at each change, which the app's overlay draws
  *   (`deliversSubtitleText`); text is off at each load until the page picks a track.
- * - Picture subtitles, fits beyond `contain`, stats, mute and buffers come later in step 101f.
+ * - Picture subtitles (DVB, PGS) never reach the page: the shell draws them over the picture, and a
+ *   picture track's `cues` events carry no text (step 101f part 2).
+ * - Fits beyond `contain`, stats, mute and buffers come later in step 101f.
  */
 import type { Clock, EngineCaps, EngineEvent, EngineSource, EngineStats, LoadOptions, PictureFit, PlaybackError, PlayerEngine, Rect, Track } from '@lablo/player';
 import { NO_STATS, SYSTEM_CLOCK } from '@lablo/player';

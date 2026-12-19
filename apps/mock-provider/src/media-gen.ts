@@ -19,16 +19,21 @@ import { MANIFEST_FILE } from './file-media';
 import type { FileAsset, LiveAsset, MediaAsset } from './media-plan';
 import {
   LIVE_LOOP_SECONDS,
+  PICTURE_SUBTITLE_FILE,
   SEGMENT_SECONDS,
   assetHash,
   assetSlug,
+  dvbSubtitleArgs,
   fileClipArgs,
   fileMuxArgs,
+  hasDvb,
   labelTexts,
   liveArgs,
   planMedia,
   srtText,
+  subtitleCodec,
 } from './media-plan';
+import { pgsSup } from './pgs';
 
 export const DEFAULT_MEDIA_DIR = join(import.meta.dirname, '..', '..', '..', '.cache', 'media');
 
@@ -130,7 +135,11 @@ async function encodeFile(ffmpeg: string, asset: FileAsset, font: string | null,
   await rm(tmp, { recursive: true, force: true });
   await mkdir(tmp, { recursive: true });
   if (font) await writeLabels(tmp, asset);
-  await Promise.all(asset.subtitles.map((s) => writeFile(join(tmp, `sub-${s.lang}.srt`), srtText(s.lang, asset.durationSecs), 'utf8')));
+  await Promise.all(asset.subtitles.filter((s) => s.picture === undefined).map((s) => writeFile(join(tmp, `sub-${s.lang}.srt`), srtText(s.lang, asset.durationSecs), 'utf8')));
+  if (asset.subtitles.some((s) => s.picture !== undefined)) {
+    await writeFile(join(tmp, PICTURE_SUBTITLE_FILE), pgsSup({ width: asset.video.width, height: asset.video.height }, asset.durationSecs));
+  }
+  if (hasDvb(asset)) await run(ffmpeg, dvbSubtitleArgs(), tmp);
   await run(ffmpeg, fileClipArgs(asset, font), tmp);
   const out = `out.${asset.ext}`;
   await run(ffmpeg, fileMuxArgs(asset, out), tmp);
@@ -200,7 +209,7 @@ export async function generateMedia(options: GenerateOptions): Promise<GenerateR
         durationSecs: asset.durationSecs,
         video: { codec: asset.video.codec, width: asset.video.width, height: asset.video.height, fps: asset.video.fps },
         audio: asset.audio.map((a) => ({ lang: a.lang, codec: a.codec, channels: a.channels })),
-        subtitles: asset.subtitles.map((s) => ({ lang: s.lang, codec: asset.ext === 'mp4' ? 'mov_text' : 'subrip' })),
+        subtitles: asset.subtitles.map((s) => ({ lang: s.lang, codec: subtitleCodec(s, asset.ext) })),
         ...(asset.openMovie ? { openMovie: asset.openMovie } : {}),
       };
       manifest.files[asset.key] = entry;

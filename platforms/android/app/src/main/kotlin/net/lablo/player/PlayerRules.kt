@@ -107,6 +107,52 @@ internal object PlayerRules {
         out.append(']')
     }
 
+    // Media3's `Cue.DIMEN_UNSET` and `Cue.ANCHOR_TYPE_*`, as plain values so the JVM tests need no Media3.
+    const val DIMEN_UNSET = -Float.MAX_VALUE
+    const val ANCHOR_START = 0
+    const val ANCHOR_MIDDLE = 1
+    const val ANCHOR_END = 2
+
+    /**
+     * Where a picture cue (DVB, PGS: Media3's bitmap cue; step 101f part 2) goes in a box of
+     * [boxWidth] × [boxHeight] pixels, the picture's place, as `left, top, width, height`, as Media3's
+     * own `SubtitlePainter` lays a bitmap out: [position] and [line] are its anchor's place as fractions
+     * of the box's width and height, [positionAnchor] and [lineAnchor] which of its edges (or its middle)
+     * sits there, [size] its width as a fraction of the box's, and [bitmapHeight] its height (unset: the
+     * bitmap's own shape kept). Null when the cue has no place or no size, or nothing would show.
+     */
+    fun pictureCueRect(
+        position: Float,
+        positionAnchor: Int,
+        line: Float,
+        lineAnchor: Int,
+        size: Float,
+        bitmapHeight: Float,
+        bitmapPixelsWide: Int,
+        bitmapPixelsHigh: Int,
+        boxWidth: Int,
+        boxHeight: Int,
+    ): IntArray? {
+        if (position == DIMEN_UNSET || line == DIMEN_UNSET || size == DIMEN_UNSET) return null
+        if (bitmapPixelsWide <= 0 || bitmapPixelsHigh <= 0 || boxWidth <= 0 || boxHeight <= 0) return null
+        val anchorX = boxWidth * position
+        val anchorY = boxHeight * line
+        val width = (boxWidth * size).roundToInt()
+        val height = if (bitmapHeight != DIMEN_UNSET) (boxHeight * bitmapHeight).roundToInt() else (width * (bitmapPixelsHigh.toFloat() / bitmapPixelsWide)).roundToInt()
+        if (width <= 0 || height <= 0) return null
+        val x = when (positionAnchor) {
+            ANCHOR_END -> anchorX - width
+            ANCHOR_MIDDLE -> anchorX - width / 2
+            else -> anchorX
+        }.roundToInt()
+        val y = when (lineAnchor) {
+            ANCHOR_END -> anchorY - height
+            ANCHOR_MIDDLE -> anchorY - height / 2
+            else -> anchorY
+        }.roundToInt()
+        return intArrayOf(x, y, width, height)
+    }
+
     /** The MIME type a source is opened as: HLS by name, the rest found by Media3 from the bytes (TS, MP4, MKV). */
     fun mimeFor(container: String): String? = if (container == "hls") HLS_MIME else null
 

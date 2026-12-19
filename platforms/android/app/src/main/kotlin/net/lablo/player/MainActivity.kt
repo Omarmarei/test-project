@@ -91,6 +91,8 @@ class MainActivity : Activity() {
         // decision 1). Hidden, and so no hole in the window, until the first load.
         val video = SurfaceView(this)
         video.visibility = View.INVISIBLE
+        // Picture subtitles (DVB, PGS; step 101f part 2): over the picture, under the page.
+        val pictures = PictureCueView(this)
 
         web = WebView(this)
         web.setBackgroundColor(Color.TRANSPARENT)
@@ -106,7 +108,7 @@ class MainActivity : Activity() {
         // test copy reaches the local API. A store build keeps the default, MIXED_CONTENT_NEVER_ALLOW.
         if (debuggable) settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         route = NetRoute(netClient, settings.userAgentString)
-        player = ShellPlayer(this, video, playerClient, playerCalls, settings.userAgentString, debuggable) { sendEvent("player", it) }
+        player = ShellPlayer(this, video, pictures, playerClient, playerCalls, settings.userAgentString, debuggable) { sendEvent("player", it) }
 
         val assets = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -137,6 +139,7 @@ class MainActivity : Activity() {
 
         val root = FrameLayout(this)
         root.addView(video, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        root.addView(pictures, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(web, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         setContentView(root)
 

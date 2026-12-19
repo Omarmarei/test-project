@@ -46,6 +46,22 @@ export interface AudioSpec {
 export interface SubtitleSpec {
   lang: 'ara' | 'eng';
   title: string;
+  /**
+   * A picture track (MKV only; RELAY step 101f part 2) from the PGS stream we write (pgs.ts): as
+   * it is (`pgs`), or through ffmpeg's DVB encoder (`dvb`, [dvbSubtitleArgs]). Absent: text (SRT,
+   * or mov_text in MP4). A change to pgs.ts's pictures needs MEDIA_GENERATOR_VERSION bumped.
+   */
+  picture?: 'pgs' | 'dvb';
+}
+
+/** The picture subtitles' source in a file's work folder (`pgsSup`). */
+export const PICTURE_SUBTITLE_FILE = 'pictures.sup';
+
+/** The codec ffprobe names a subtitle track by, as the manifest lists it. */
+export function subtitleCodec(subtitle: SubtitleSpec, ext: FileAsset['ext']): string {
+  if (subtitle.picture === 'pgs') return 'hdmv_pgs_subtitle';
+  if (subtitle.picture === 'dvb') return 'dvb_subtitle';
+  return ext === 'mp4' ? 'mov_text' : 'subrip';
 }
 
 export interface LiveAsset {
@@ -143,7 +159,7 @@ function fileProfile(media: FileMediaProfile, ext: 'mp4' | 'mkv', durationSecs: 
           { lang: 'eng', title: 'English 5.1 (AC3)', codec: 'ac3', channels: 6, freq: 300 },
           { lang: 'eng', title: 'English 5.1 (E-AC3)', codec: 'eac3', channels: 6, freq: 350 },
         ],
-        subtitles: SUBTITLES,
+        subtitles: [...SUBTITLES, { lang: 'eng', title: 'English (PGS)', picture: 'pgs' }, { lang: 'eng', title: 'English (DVB)', picture: 'dvb' }],
       };
     case 'vod':
       return {
@@ -371,17 +387,53 @@ export function fileClipArgs(asset: FileAsset, fontFile: string | null): string[
   ];
 }
 
-/** Step 2: loop the clip to full length (stream copy), add the subtitles and the language tags. */
+/** The DVB track, encoded from [PICTURE_SUBTITLE_FILE] by [dvbSubtitleArgs] before the mux. */
+export const DVB_SUBTITLE_FILE = 'pictures-dvb.ts';
+
+/**
+ * Step 1b, for a file with a DVB track: [PICTURE_SUBTITLE_FILE] through ffmpeg's DVB encoder into an
+ * MPEG-TS. Through a TS because ffmpeg's TS reader gives the track its page ids (from the PMT's
+ * subtitling descriptor), which the MKV then carries as CodecPrivate: Media3 refuses an `S_DVBSUB`
+ * track without them (a malformed container). ffmpeg's PGS decoder gives a cue no end, so the
+ * durations are fixed from the next cue (the clear), or the DVB track would never clear.
+ */
+export function dvbSubtitleArgs(): string[] {
+  return ['-hide_banner', '-nostdin', '-v', 'error', '-y', '-fix_sub_duration', '-i', PICTURE_SUBTITLE_FILE, '-map', '0:s', '-c:s', 'dvbsub', '-f', 'mpegts', DVB_SUBTITLE_FILE];
+}
+
+export const hasDvb = (asset: FileAsset): boolean => asset.subtitles.some((s) => s.picture === 'dvb');
+
+/**
+ * Step 2: loop the clip to full length (stream copy), add the subtitles and the language tags. Text
+ * subtitles come from their SRT files; picture ones are copied from [PICTURE_SUBTITLE_FILE] (PGS)
+ * and [DVB_SUBTITLE_FILE] (DVB).
+ */
 export function fileMuxArgs(asset: FileAsset, output: string): string[] {
   const looped = asset.clipSecs < asset.durationSecs;
+  const texts = asset.subtitles.filter((s) => s.picture === undefined);
+  const pgs = asset.subtitles.some((s) => s.picture === 'pgs');
+  const dvb = hasDvb(asset);
+  const pictures = pgs || dvb;
+  if (pictures && asset.ext !== 'mkv') throw new Error(`${asset.key}: picture subtitles go in MKV only`);
   const args = ['-hide_banner', '-nostdin', '-v', 'error', '-y'];
   if (looped) args.push('-stream_loop', '-1');
   args.push('-i', 'clip.mkv');
-  asset.subtitles.forEach((s) => args.push('-i', `sub-${s.lang}.srt`));
+  texts.forEach((s) => args.push('-i', `sub-${s.lang}.srt`));
+  const pgsInput = texts.length + 1;
+  if (pgs) args.push('-i', PICTURE_SUBTITLE_FILE);
+  const dvbInput = pgsInput + (pgs ? 1 : 0);
+  if (dvb) args.push('-i', DVB_SUBTITLE_FILE);
   args.push('-map', '0:v', '-map', '0:a');
-  asset.subtitles.forEach((_, i) => args.push('-map', `${i + 1}:s`));
+  asset.subtitles.forEach((s) => args.push('-map', `${s.picture === undefined ? texts.indexOf(s) + 1 : s.picture === 'pgs' ? pgsInput : dvbInput}:s`));
   args.push('-c:v', 'copy', '-c:a', 'copy');
-  if (asset.subtitles.length > 0) args.push('-c:s', asset.ext === 'mp4' ? 'mov_text' : 'srt');
+  if (!pictures && asset.subtitles.length > 0) args.push('-c:s', asset.ext === 'mp4' ? 'mov_text' : 'srt');
+  if (pictures) {
+    asset.subtitles.forEach((s, i) => {
+      args.push(`-c:s:${i}`, s.picture === undefined ? 'srt' : 'copy');
+      // One block per display set, as Media3's PGS reader takes it (ffmpeg 8's Matroska muxer does it by itself).
+      if (s.picture === 'pgs') args.push(`-bsf:s:${i}`, 'pgs_frame_merge');
+    });
+  }
   if (asset.video.codec === 'hevc' && asset.ext === 'mp4') args.push('-tag:v', 'hvc1');
   args.push(...metadataArgs(asset.audio, asset.subtitles, asset.ext));
   args.push('-t', String(asset.durationSecs));
@@ -415,7 +467,7 @@ export function srtText(lang: SubtitleSpec['lang'], durationSecs: number): strin
 
 /** Short stable hash of everything that shapes an asset's bytes, for the cache folder name. */
 export function assetHash(asset: MediaAsset, fontFile: string | null): string {
-  const args = asset.kind === 'live' ? liveArgs(asset, fontFile) : [...fileClipArgs(asset, fontFile), ...fileMuxArgs(asset, 'out')];
+  const args = asset.kind === 'live' ? liveArgs(asset, fontFile) : [...fileClipArgs(asset, fontFile), ...(hasDvb(asset) ? dvbSubtitleArgs() : []), ...fileMuxArgs(asset, 'out')];
   return createHash('sha256')
     .update(JSON.stringify({ v: MEDIA_GENERATOR_VERSION, asset, args, texts: labelTexts(asset) }))
     .digest('hex')

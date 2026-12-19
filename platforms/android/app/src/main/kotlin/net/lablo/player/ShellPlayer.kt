@@ -41,6 +41,8 @@ import androidx.media3.common.util.Log as Media3Log
  *   nothing of a channel left behind reaches the next one's token.
  * - **`stop`** answers (`stopped`) only once the player's connections are closed: [CallTracker] cancels
  *   them and counts them down, for at most [PlayerRules.STOP_WAIT_MS]. Providers often allow one.
+ * - **Subtitles** (step 101f): text cues go up to the page, which draws them with its own settings;
+ *   picture cues (DVB, PGS) the shell draws itself, in [pictures] over the picture.
  * - **Retries** belong to the page's controller: none of Media3's own on a live stream
  *   ([PlayerRules.mayRetry]).
  * - **Errors** go up with Media3's error code name and the HTTP status when one came; the page sorts
@@ -53,6 +55,8 @@ import androidx.media3.common.util.Log as Media3Log
 internal class ShellPlayer(
     private val context: Context,
     private val surface: SurfaceView,
+    /** Picture subtitles (step 101f part 2), over [surface] in the same place. */
+    private val pictures: PictureCueView,
     private val client: OkHttpClient,
     private val tracker: CallTracker,
     private val userAgent: String,
@@ -92,6 +96,9 @@ internal class ShellPlayer(
 
     /** A text track is on: its cues go up to the page. Off at each load, as on the TVs, until the page picks one. */
     private var textOn = false
+
+    /** The picture cues on show (a debug build logs each change, for the walk). */
+    private var pictureCount = 0
 
     init {
         if (!debuggable) Media3Log.setLogLevel(Media3Log.LOG_LEVEL_OFF)
@@ -166,6 +173,8 @@ internal class ShellPlayer(
         val params = exo.trackSelectionParameters.buildUpon()
         if (id.isEmpty()) {
             textOn = false
+            pictureCount = 0
+            pictures.clear()
             params.clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
         } else {
             val override = overrideFor(exo, id, C.TRACK_TYPE_TEXT) ?: return
@@ -206,6 +215,8 @@ internal class ShellPlayer(
         main.removeCallbacks(tick)
         current = null
         textOn = false
+        pictureCount = 0
+        pictures.clear()
         tracksJson = NO_TRACKS
         audioIds = emptySet()
         textIds = emptySet()
@@ -266,6 +277,8 @@ internal class ShellPlayer(
         params.leftMargin = left
         params.topMargin = top
         surface.layoutParams = params
+        // The picture subtitles' fractions are the picture's: the same box.
+        pictures.layoutParams = FrameLayout.LayoutParams(params)
     }
 
     private fun event(load: Load, name: String) = send(PlayerRules.eventJson(load.token, name))
@@ -352,9 +365,16 @@ internal class ShellPlayer(
             event(load, PlayerRules.TRACKS)
         }
 
-        // The text cues on screen now, at each change (Media3 tells no cue's length): the page draws them.
+        // The cues on screen now, at each change (Media3 tells no cue's length): the page draws the text
+        // ones, the shell the pictures (DVB, PGS).
         override fun onCues(cueGroup: CueGroup) = on {
-            if (textOn) send(PlayerRules.cuesJson(load.token, cueGroup.cues.mapNotNull { it.text?.toString() }))
+            if (textOn) {
+                send(PlayerRules.cuesJson(load.token, cueGroup.cues.mapNotNull { it.text?.toString() }))
+                val shown = cueGroup.cues.filter { it.bitmap != null }
+                if (shown.isNotEmpty() || pictureCount > 0) log("picture cues n=${shown.size}")
+                pictureCount = shown.size
+                pictures.show(shown)
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) = on { fail(load, error.errorCodeName, httpStatus(error)) }

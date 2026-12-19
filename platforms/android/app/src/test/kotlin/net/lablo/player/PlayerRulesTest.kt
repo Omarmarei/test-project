@@ -104,4 +104,50 @@ class PlayerRulesTest {
         // A ratio of 0 (not known) counts as square pixels: 720 × 576 is 5:4.
         assertArrayEquals(intArrayOf(285, 0, 1350, 1080), PlayerRules.place(0.0, 0.0, 1920.0, 1080.0, 1920, 720, 576, 0f))
     }
+
+    // A picture cue as Media3's PGS parser makes it: its place and size as fractions of a 1920 × 1080 plane.
+    private fun pgs(x: Int, y: Int, w: Int, h: Int, bitmapW: Int, bitmapH: Int, boxW: Int, boxH: Int) = PlayerRules.pictureCueRect(
+        x / 1920f, PlayerRules.ANCHOR_START, y / 1080f, PlayerRules.ANCHOR_START, w / 1920f, h / 1080f, bitmapW, bitmapH, boxW, boxH,
+    )
+
+    @Test
+    fun aPictureCueTakesItsPlaceInThePicture() {
+        // Full screen: the plane's own pixels.
+        assertArrayEquals(intArrayOf(480, 900, 960, 120), pgs(480, 900, 960, 120, 960, 120, 1920, 1080))
+        // The live list's preview box: the same place, scaled (the bitmap's own pixels don't matter).
+        assertArrayEquals(intArrayOf(240, 450, 480, 60), pgs(480, 900, 960, 120, 960, 120, 960, 540))
+        // DVB: a region of a 720 × 576 display in a 1920 × 1080 picture (PAL's wide pixels).
+        assertArrayEquals(
+            intArrayOf(192, 844, 1536, 150),
+            PlayerRules.pictureCueRect(72 / 720f, PlayerRules.ANCHOR_START, 450 / 576f, PlayerRules.ANCHOR_START, 576 / 720f, 80 / 576f, 576, 80, 1920, 1080),
+        )
+    }
+
+    @Test
+    fun aPictureCuesAnchorsAndUnsetHeightAreMedia3s() {
+        // Its middle at 0.5, its bottom at 0.9; no height given: the bitmap's 4:1 shape at half the box's width.
+        assertArrayEquals(
+            intArrayOf(250, 325, 500, 125),
+            PlayerRules.pictureCueRect(0.5f, PlayerRules.ANCHOR_MIDDLE, 0.9f, PlayerRules.ANCHOR_END, 0.5f, PlayerRules.DIMEN_UNSET, 200, 50, 1000, 500),
+        )
+        // Its end at 0.9, its middle at 0.5.
+        assertArrayEquals(
+            intArrayOf(400, 188, 500, 125),
+            PlayerRules.pictureCueRect(0.9f, PlayerRules.ANCHOR_END, 0.5f, PlayerRules.ANCHOR_MIDDLE, 0.5f, PlayerRules.DIMEN_UNSET, 200, 50, 1000, 500),
+        )
+    }
+
+    @Test
+    fun aPictureCueWithNoPlaceOrNothingToShowIsLeftOut() {
+        val unset = PlayerRules.DIMEN_UNSET
+        val start = PlayerRules.ANCHOR_START
+        assertNull(PlayerRules.pictureCueRect(unset, start, 0.8f, start, 0.5f, 0.1f, 100, 20, 1920, 1080))
+        assertNull(PlayerRules.pictureCueRect(0.2f, start, unset, start, 0.5f, 0.1f, 100, 20, 1920, 1080))
+        assertNull(PlayerRules.pictureCueRect(0.2f, start, 0.8f, start, unset, 0.1f, 100, 20, 1920, 1080))
+        assertNull(PlayerRules.pictureCueRect(0.2f, start, 0.8f, start, 0.5f, 0.1f, 0, 20, 1920, 1080))
+        // The view not laid out yet.
+        assertNull(PlayerRules.pictureCueRect(0.2f, start, 0.8f, start, 0.5f, 0.1f, 100, 20, 0, 0))
+        // Too small to cover a pixel.
+        assertNull(PlayerRules.pictureCueRect(0.2f, start, 0.8f, start, 0.0001f, 0.1f, 100, 20, 1920, 1080))
+    }
 }
