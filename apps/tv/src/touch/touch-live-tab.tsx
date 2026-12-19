@@ -3,6 +3,7 @@ import { useEffect } from 'preact/hooks';
 import type { Screen } from '@lablo/ui';
 import { useZone } from '@lablo/ui';
 import { TouchList, TouchMenu } from '@lablo/ui/touch';
+import type { TabsPlacement } from '@lablo/ui/touch';
 import type { CatalogItem } from '@lablo/core';
 import type { AppI18n } from '../i18n';
 import { entryLabel } from '../live/LiveApp';
@@ -34,6 +35,17 @@ export const TOUCH_LIVE_ATTR = 'data-touch-live';
  */
 export function touchLiveShown(screen: string, status: string, channels: { readonly kind: string; readonly axis?: string }): boolean {
   return screen === LIVE_SCREEN && status === 'ready' && channels.kind === 'list' && channels.axis === 'vertical';
+}
+
+/** How the Live tab lays out its groups: a row of chips over the channels, or a pane beside them. */
+export type LiveLayout = 'chips' | 'panes';
+
+/**
+ * The layout for where the tab bar sits (RELAY step 103b3): on a tablet (the bar a rail, from 800 px)
+ * the groups are a pane beside the channels, on a phone a row of chips above them.
+ */
+export function liveLayout(placement: TabsPlacement): LiveLayout {
+  return placement === 'side' ? 'panes' : 'chips';
 }
 
 /** The long-press menu's items: their ids. */
@@ -69,10 +81,11 @@ export interface TouchLiveTabProps {
   readonly live: Live;
   readonly i18n: AppI18n;
   readonly favourites: { show(item: CatalogItem): void } | null;
+  readonly layout: LiveLayout;
 }
 
-/** The Live tab's view: the title, the groups' chips and the channels. */
-export function TouchLiveTab({ live, i18n, favourites }: TouchLiveTabProps) {
+/** The Live tab's view: the title, then the groups (chips, or a pane on a tablet) and the channels. */
+export function TouchLiveTab({ live, i18n, favourites, layout }: TouchLiveTabProps) {
   useShownMark();
   const { t } = i18n;
   const { binding, home } = live;
@@ -85,10 +98,11 @@ export function TouchLiveTab({ live, i18n, favourites }: TouchLiveTabProps) {
   const shownRow = menuRow.value;
   const menuFor = shownRow < 0 ? null : live.row(shownRow);
   return [
-    <section key="view" class="tk-live" data-testid="touch-live" data-category={shown} data-version={version}>
+    <section key="view" class={`tk-live tk-live--${layout}`} data-testid="touch-live" data-layout={layout} data-category={shown} data-version={version}>
       <header class="tk-live__header">
         <h1 class="tk-live__title">{t('live.title')}</h1>
       </header>
+      <div class="tk-live__body">
       <div class="tk-live__groups" role="list" data-testid="touch-groups">
         {entries.map((entry, i) => {
           const { label, data } = entryLabel(entry, t);
@@ -143,6 +157,7 @@ export function TouchLiveTab({ live, i18n, favourites }: TouchLiveTabProps) {
           menuRow.value = i;
         }}
       />
+      </div>
     </section>,
     // Beside the view, not in it: the view's layer is under the tab bar, the menu over both.
     <TouchMenu

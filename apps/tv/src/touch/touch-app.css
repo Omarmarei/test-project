@@ -432,6 +432,7 @@ html[data-ui='touch'] #app > .tk-live {
 }
 
 .tk-live__group-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -446,6 +447,56 @@ html[data-ui='touch'] #app > .tk-live {
   flex: 1 1 auto;
   height: auto;
   min-height: 0;
+}
+
+/* The groups and the channels: one above the other on a phone, two panes on a tablet. */
+.tk-live__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/*
+ * A tablet (step 103b3, the tab bar a rail from 800 px): the groups a pane on the start side that
+ * scrolls up and down, each a full-width row; the channels fill the rest.
+ */
+.tk-live--panes > .tk-live__body {
+  flex-direction: row;
+}
+
+.tk-live--panes .tk-live__groups {
+  flex: 0 0 36%;
+  flex-direction: column;
+  min-width: 14rem;
+  max-width: 22rem;
+  padding: var(--space-2) var(--space-3) var(--space-3) var(--tk-edge);
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-bottom: 0;
+  border-right: 1px solid var(--color-border);
+}
+
+.tk-live--panes .tk-live__group-item {
+  margin-right: 0;
+  margin-bottom: var(--space-2);
+}
+
+.tk-live--panes .tk-live__group {
+  width: 100%;
+  max-width: none;
+  padding: 0 var(--space-4);
+  border-radius: 12px;
+  text-align: left;
+}
+
+.tk-live--panes .tk-live__group-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tk-live--panes .tk-live__channels {
+  min-width: 0;
 }
 
 .tk-live__row {

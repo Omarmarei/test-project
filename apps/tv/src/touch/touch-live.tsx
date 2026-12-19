@@ -22,7 +22,7 @@ import { MOVIES_SCREEN, SERIES_SCREEN } from '../movies/movies-state';
 import { MOVIE_SCREEN } from '../movies/movie-details';
 import { SHOW_SCREEN } from '../shows/show-details';
 import { TOUCH_ICONS } from './touch-icons';
-import { TouchLiveTab, touchLiveShown } from './touch-live-tab';
+import { TouchLiveTab, liveLayout, touchLiveShown } from './touch-live-tab';
 
 /**
  * The touch app's live view (RELAY step 103b1): the TV's (`LiveApp`, handed in by main) with the
@@ -153,7 +153,7 @@ export function touchLive(Live: ComponentType<LiveAppProps>): ComponentType<Live
     return (
       <>
         <Live {...props} onLanguage={languageIn} />
-        {shown && words.value !== null && <TouchLiveTab live={live} i18n={words.value} favourites={favourites} />}
+        {shown && words.value !== null && <TouchLiveTab live={live} i18n={words.value} favourites={favourites} layout={liveLayout(placement)} />}
         {words.value !== null && (
           <TouchTabs
             tabs={touchTabs(words.value)}
