@@ -30,8 +30,11 @@ export interface ShellBridge {
   exit?(): void;
   // The player (step 101e, `ExoEngine`): each command returns at once; its events come up as `player`
   // events. The same names are `MainActivity.kt`'s `Bridge` functions (`bridge-wire.test.ts`).
-  /** Opens and plays `url`; its events carry `token`. `startMs` 0: the start (or the live edge). */
-  playerLoad?(token: number, url: string, container: string, live: boolean, startMs: number, audioOnly: boolean): void;
+  /**
+   * Opens and plays `url`; its events carry `token`. `startMs` 0: the start (or the live edge).
+   * `playMs` and `resumeMs`: the media to hold before playing and after a stall (step 101f; -1: Media3's own).
+   */
+  playerLoad?(token: number, url: string, container: string, live: boolean, startMs: number, audioOnly: boolean, playMs: number, resumeMs: number): void;
   /** Releases the player; the answer, `stopped` with `seq`, comes once its connections are closed. */
   playerStop?(seq: number): void;
   playerPlay?(): void;
@@ -49,6 +52,8 @@ export interface ShellBridge {
   playerDuration?(): number;
   /** The audio and text tracks as JSON (step 101f): `{"audio":[…],"text":[…]}`, each `{id, lang, label, selected}`. */
   playerTracks?(): string;
+  /** The stream's stats as JSON (step 101f), `EngineStats`' fields, as the shell read them at its last tick. */
+  playerStats?(): string;
   /** Plays the audio track `id`; false when the current tracks hold none by that id. */
   playerSelectAudio?(id: string): boolean;
   /** Shows the text track `id` (its cues come up as `cues` events), or none for ''; false for an unknown id. */

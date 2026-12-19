@@ -29,7 +29,7 @@ import type { ShellBridge, ShellEventHandler } from './shell';
 import { SHELL_EVENT_HANDLER, readShell } from './shell';
 
 export type { ExoEvent, ExoEventName, ExoEvents, ExoEngineOptions } from './exo-engine';
-export { ExoEngine, STOP_GUARD_MS, exoError, parseExoEvent, parseExoTracks } from './exo-engine';
+export { ExoEngine, STOP_GUARD_MS, exoError, parseExoEvent, parseExoStats, parseExoTracks } from './exo-engine';
 export type { ShellBridge, ShellEventHandler, ShellEventName } from './shell';
 export { SHELL_EVENT_HANDLER, readShell } from './shell';
 

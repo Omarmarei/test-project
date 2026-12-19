@@ -175,4 +175,75 @@ class PlayerRulesTest {
         // Too small to cover a pixel.
         assertNull(PlayerRules.pictureCueRect(0.2f, start, 0.8f, start, 0.0001f, 0.1f, 100, 20, 1920, 1080))
     }
+
+    @Test
+    fun theStatsCarryEveryFieldANullForWhatMedia3DoesNotHaveAndNoBytes() {
+        assertEquals(
+            "{\"width\":1920,\"height\":1080,\"bitrate\":4500000,\"droppedFrames\":3,\"decodedFrames\":250,\"decodedBytes\":null,\"videoCodec\":\"H264\",\"audioCodec\":\"AAC\",\"audioChannels\":2}",
+            PlayerRules.statsJson(1920, 1080, 4_500_000, 3, 250, "H264", "AAC", 2),
+        )
+        // Radio: no picture, its sound's bitrate; a negative figure is Media3's NO_VALUE.
+        assertEquals(
+            "{\"width\":0,\"height\":0,\"bitrate\":128000,\"droppedFrames\":null,\"decodedFrames\":null,\"decodedBytes\":null,\"videoCodec\":\"\",\"audioCodec\":\"MP3\",\"audioChannels\":null}",
+            PlayerRules.statsJson(0, 0, 128_000, null, null, "", "MP3", -1),
+        )
+        assertEquals(
+            "{\"width\":0,\"height\":0,\"bitrate\":null,\"droppedFrames\":null,\"decodedFrames\":null,\"decodedBytes\":null,\"videoCodec\":\"\",\"audioCodec\":\"\",\"audioChannels\":null}",
+            PlayerRules.NO_STATS,
+        )
+    }
+
+    @Test
+    fun aCodecIsNamedAsAvplayNamesItAnotherByItsSubtype() {
+        assertEquals("H264", PlayerRules.codecName("video/avc"))
+        assertEquals("HEVC", PlayerRules.codecName("video/hevc"))
+        assertEquals("AAC", PlayerRules.codecName("audio/mp4a-latm"))
+        assertEquals("EAC3", PlayerRules.codecName("audio/eac3-joc"))
+        // Media3 writes MPEG audio layer 2 with a capital L.
+        assertEquals("MP2", PlayerRules.codecName("audio/mpeg-L2"))
+        assertEquals("VP9", PlayerRules.codecName("video/x-vnd.on2.vp9"))
+        assertEquals("NEWCODEC", PlayerRules.codecName("video/x-newcodec"))
+        assertEquals("", PlayerRules.codecName(null))
+        assertEquals("", PlayerRules.codecName(""))
+    }
+
+    @Test
+    fun theDeclaredBitrateIsThePicturesElseTheSounds() {
+        assertEquals(4_500_000, PlayerRules.declaredBitrate(4_500_000, 128_000))
+        // A TS picture declares none: the sound's would mislead.
+        assertNull(PlayerRules.declaredBitrate(-1, 128_000))
+        assertEquals(128_000, PlayerRules.declaredBitrate(null, 128_000))
+        assertNull(PlayerRules.declaredBitrate(null, -1))
+        assertNull(PlayerRules.declaredBitrate(null, null))
+    }
+
+    // Media3 1.11's own: min and max 50 s, 1 s to play, 2 s after a stall.
+    private fun buffer(playMs: Long, resumeMs: Long) = PlayerRules.bufferDurationsMs(playMs, resumeMs, 50_000, 50_000, 1_000, 2_000)
+
+    @Test
+    fun thePagesBufferIsMedia3sPlayAndResumeEachUnsetOneMedia3sOwn() {
+        assertArrayEquals(intArrayOf(50_000, 50_000, 1_000, 2_000), buffer(PlayerRules.BUFFER_UNSET, PlayerRules.BUFFER_UNSET))
+        // Fast start: 5 s before playing, the engine's own after a stall.
+        assertArrayEquals(intArrayOf(50_000, 50_000, 5_000, 2_000), buffer(5_000, PlayerRules.BUFFER_UNSET))
+        // Stable: 10 s and 15 s.
+        assertArrayEquals(intArrayOf(50_000, 50_000, 10_000, 15_000), buffer(10_000, 15_000))
+        assertArrayEquals(intArrayOf(50_000, 50_000, 0, 2_000), buffer(0, PlayerRules.BUFFER_UNSET))
+    }
+
+    @Test
+    fun aBufferAboveMedia3sMinimumRaisesItAndTheMostIsTwoMinutes() {
+        assertArrayEquals(intArrayOf(60_000, 60_000, 60_000, 15_000), buffer(60_000, 15_000))
+        assertArrayEquals(intArrayOf(70_000, 70_000, 5_000, 70_000), buffer(5_000, 70_000))
+        assertArrayEquals(intArrayOf(120_000, 120_000, 120_000, 120_000), buffer(600_000, 3_600_000))
+    }
+
+    @Test
+    fun thePlayerHoldsAQuarterOfTheHeapAtLeast16MbAndNoMoreThanMedia3s() {
+        val own = 144_179_200
+        assertEquals(32 * 1024 * 1024, PlayerRules.bufferBytes(128, own))
+        assertEquals(48 * 1024 * 1024, PlayerRules.bufferBytes(192, own))
+        assertEquals(16 * 1024 * 1024, PlayerRules.bufferBytes(32, own))
+        assertEquals(16 * 1024 * 1024, PlayerRules.bufferBytes(0, own))
+        assertEquals(own, PlayerRules.bufferBytes(1024, own))
+    }
 }

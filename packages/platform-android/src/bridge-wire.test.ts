@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { ExoEventName, ShellBridge, ShellEventName } from './index';
-import { BACK_KEY, SHELL_EVENT_HANDLER, exoError, parseExoEvent, parseExoTracks } from './index';
+import { BACK_KEY, SHELL_EVENT_HANDLER, exoError, parseExoEvent, parseExoStats, parseExoTracks } from './index';
 
 /**
  * The wire between this adapter and the shell (step 101c): the adapter's side and the Kotlin's are
@@ -30,7 +30,7 @@ const METHODS: Record<keyof Required<ShellBridge>, readonly string[]> = {
   volume: ['change'],
   muted: [],
   exit: [],
-  playerLoad: ['token', 'url', 'container', 'live', 'startMs', 'audioOnly'],
+  playerLoad: ['token', 'url', 'container', 'live', 'startMs', 'audioOnly', 'playMs', 'resumeMs'],
   playerStop: ['seq'],
   playerPlay: [],
   playerPause: [],
@@ -41,6 +41,7 @@ const METHODS: Record<keyof Required<ShellBridge>, readonly string[]> = {
   playerPosition: [],
   playerDuration: [],
   playerTracks: [],
+  playerStats: [],
   playerSelectAudio: ['id'],
   playerSelectText: ['id'],
 };
@@ -89,11 +90,16 @@ describe("the shell's bridge, as the Kotlin has it", () => {
   it('reads every player event and track list the Kotlin tests pin, with its fields', () => {
     // Each JSON string literal of PlayerRulesTest.kt: Kotlin's escapes are JSON's.
     const pinned = [...playerRulesTest.matchAll(/"(\{\\"(?:[^"\\]|\\.)*)"/g)].map((match) => JSON.parse(`"${match[1]!}"`) as string);
-    // The track lists (`playerTracks`, step 101f) are read by their own parser; the rest are events.
+    // The track lists and the stats (`playerTracks`, `playerStats`, step 101f) are read by their own
+    // parsers; the rest are events.
     const lists = pinned.filter((value) => value.startsWith('{"audio":'));
-    const events = pinned.filter((value) => !value.startsWith('{"audio":'));
+    const stats = pinned.filter((value) => value.startsWith('{"width":'));
+    const events = pinned.filter((value) => !value.startsWith('{"audio":') && !value.startsWith('{"width":'));
     expect(events.length).toBeGreaterThanOrEqual(10);
     expect(lists.length).toBeGreaterThanOrEqual(2);
+    expect(stats.length).toBeGreaterThanOrEqual(2);
+    // Every field of the stats, each as the engine reads it.
+    for (const value of stats) expect(parseExoStats(value), value).toEqual(JSON.parse(value));
     for (const value of events) {
       const event = parseExoEvent(value);
       expect(event, value).not.toBeNull();

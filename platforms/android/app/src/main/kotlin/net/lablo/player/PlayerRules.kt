@@ -153,6 +153,108 @@ internal object PlayerRules {
         return intArrayOf(x, y, width, height)
     }
 
+    /**
+     * The page's stats (`playerStats`, `EngineStats` in `@lablo/player`; step 101f part 3), every field
+     * always there: the picture's size (0 while none), the bitrate the stream declares, the frames shown
+     * and dropped since the load began, the codecs ([codecName]) and the sound's channels. A null is a
+     * figure Media3 doesn't have; Media3 counts no bytes.
+     */
+    fun statsJson(
+        width: Int,
+        height: Int,
+        bitrate: Int?,
+        droppedFrames: Int?,
+        decodedFrames: Int?,
+        videoCodec: String,
+        audioCodec: String,
+        audioChannels: Int?,
+    ): String {
+        fun figure(value: Int?): String = if (value != null && value >= 0) value.toString() else "null"
+        return "{\"width\":${width.coerceAtLeast(0)},\"height\":${height.coerceAtLeast(0)},\"bitrate\":${figure(bitrate)}" +
+            ",\"droppedFrames\":${figure(droppedFrames)},\"decodedFrames\":${figure(decodedFrames)},\"decodedBytes\":null" +
+            ",\"videoCodec\":${ShellRules.jsonString(videoCodec)},\"audioCodec\":${ShellRules.jsonString(audioCodec)}" +
+            ",\"audioChannels\":${figure(audioChannels)}}"
+    }
+
+    /**
+     * The bitrate the stream declares, from its playing formats' (null: no such format; Media3's
+     * `NO_VALUE` is -1): a picture's when there is one (HLS gives its variant's), else the sound's
+     * (radio). A sound's bitrate never stands for a whole stream with a picture.
+     */
+    fun declaredBitrate(video: Int?, audio: Int?): Int? = if (video != null) video.takeIf { it > 0 } else audio?.takeIf { it > 0 }
+
+    /** The stats with nothing playing. */
+    val NO_STATS = statsJson(0, 0, null, null, null, "", "", null)
+
+    /** Media3's sample MIME types, by the names AVPlay gives the same codecs (`H264`, `HEVC`, `AAC`). */
+    private val CODECS = mapOf(
+        "video/avc" to "H264",
+        "video/hevc" to "HEVC",
+        "video/mpeg2" to "MPEG2",
+        "video/mp4v-es" to "MPEG4",
+        "video/av01" to "AV1",
+        "video/x-vnd.on2.vp9" to "VP9",
+        "video/x-vnd.on2.vp8" to "VP8",
+        "video/dolby-vision" to "DOLBY_VISION",
+        "audio/mp4a-latm" to "AAC",
+        "audio/ac3" to "AC3",
+        "audio/eac3" to "EAC3",
+        "audio/eac3-joc" to "EAC3",
+        "audio/ac4" to "AC4",
+        "audio/mpeg" to "MP3",
+        "audio/mpeg-l1" to "MP1",
+        "audio/mpeg-l2" to "MP2",
+        "audio/opus" to "OPUS",
+        "audio/vorbis" to "VORBIS",
+        "audio/flac" to "FLAC",
+        "audio/raw" to "PCM",
+        "audio/true-hd" to "TRUEHD",
+        "audio/vnd.dts" to "DTS",
+        "audio/vnd.dts.hd" to "DTS-HD",
+    )
+
+    /** A codec's name for the page from Media3's sample MIME type: another one by its subtype ("x-" left off), none as ''. */
+    fun codecName(mime: String?): String {
+        if (mime.isNullOrEmpty()) return ""
+        val lower = mime.lowercase()
+        CODECS[lower]?.let { return it }
+        return lower.substringAfter('/').removePrefix("x-").uppercase()
+    }
+
+    /** No buffer from the page (`playerLoad`'s -1): Media3's own. */
+    const val BUFFER_UNSET = -1L
+
+    /** The most a buffer may ask for (a config's mistake must not hold the start for minutes). */
+    const val BUFFER_MAX_MS = 120_000L
+
+    /**
+     * Media3's buffer durations for the page's buffer (`EngineBuffer`; step 101f part 3), as `min, max,
+     * play, resume` for `DefaultLoadControl.setBufferDurationsMs`: [playMs] before playback starts and
+     * [resumeMs] after a stall, each Media3's own ([ownPlayMs], [ownResumeMs]) when unset and at most
+     * [BUFFER_MAX_MS]. Media3 keeps loading up to min and stops at max ([ownMinMs], [ownMaxMs]), and
+     * refuses a play or resume above min: min grows to them, and max to min.
+     */
+    fun bufferDurationsMs(playMs: Long, resumeMs: Long, ownMinMs: Int, ownMaxMs: Int, ownPlayMs: Int, ownResumeMs: Int): IntArray {
+        val play = if (playMs < 0) ownPlayMs else playMs.coerceAtMost(BUFFER_MAX_MS).toInt()
+        val resume = if (resumeMs < 0) ownResumeMs else resumeMs.coerceAtMost(BUFFER_MAX_MS).toInt()
+        val min = maxOf(ownMinMs, play, resume)
+        return intArrayOf(min, maxOf(ownMaxMs, min), play, resume)
+    }
+
+    /** The least the player may hold, whatever the device (a stream needs a few seconds of HD). */
+    const val BUFFER_BYTES_MIN = 16 * 1024 * 1024
+
+    /**
+     * The media bytes the player may hold (`DefaultLoadControl.setTargetBufferBytes`): a quarter of the
+     * app's heap ([memoryClassMb], `ActivityManager.memoryClass`), where Media3's buffers live, at least
+     * [BUFFER_BYTES_MIN] and never more than Media3's own for a picture and its sound ([ownBytes]).
+     * Media3's own sizes them for a phone's heap: on a 1 GB TV box 50 s of a 4K stream would outgrow it.
+     */
+    fun bufferBytes(memoryClassMb: Int, ownBytes: Int): Int {
+        val quarter = memoryClassMb.coerceAtLeast(0).toLong() * 1024 * 1024 / 4
+        return quarter.coerceIn(BUFFER_BYTES_MIN.toLong(), maxOf(ownBytes, BUFFER_BYTES_MIN).toLong()).toInt()
+    }
+
     /** The MIME type a source is opened as: HLS by name, the rest found by Media3 from the bytes (TS, MP4, MKV). */
     fun mimeFor(container: String): String? = if (container == "hls") HLS_MIME else null
 

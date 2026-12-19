@@ -1,6 +1,7 @@
 package net.lablo.player
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -22,6 +23,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -84,6 +86,17 @@ internal class ShellPlayer(
     var durationMs = 0L
         private set
 
+    /** The page's stats (`playerStats`, step 101f part 3), read at each tick and read on the bridge's thread. */
+    @Volatile
+    var statsJson: String = PlayerRules.NO_STATS
+        private set
+
+    /** The media bytes a player may hold, from the device's memory class ([PlayerRules.bufferBytes]). */
+    private val bufferBytes by lazy {
+        val memoryClass = (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.memoryClass ?: 0
+        PlayerRules.bufferBytes(memoryClass, DefaultLoadControl.DEFAULT_VIDEO_BUFFER_SIZE + DefaultLoadControl.DEFAULT_AUDIO_BUFFER_SIZE)
+    }
+
     /** The page's track lists (`playerTracks`, step 101f), kept at each change and read on the bridge's thread. */
     @Volatile
     var tracksJson: String = NO_TRACKS
@@ -117,8 +130,11 @@ internal class ShellPlayer(
         var failed = false
     }
 
-    /** Opens [url] and plays it; its events carry [token]. */
-    fun load(token: Int, url: String, container: String, live: Boolean, startMs: Long, audioOnly: Boolean) {
+    /**
+     * Opens [url] and plays it; its events carry [token]. [playMs] and [resumeMs] are the media to hold
+     * before playing and after a stall ([PlayerRules.BUFFER_UNSET]: Media3's own).
+     */
+    fun load(token: Int, url: String, container: String, live: Boolean, startMs: Long, audioOnly: Boolean, playMs: Long, resumeMs: Long) {
         // The page always stops first; a load without a stop replaces the player all the same.
         release()
         loads++
@@ -129,7 +145,7 @@ internal class ShellPlayer(
         video = VideoSize.UNKNOWN
         surface.visibility = View.VISIBLE
         layout()
-        val exo = build(live)
+        val exo = build(live, playMs, resumeMs)
         player = exo
         exo.volume = if (muted) 0f else 1f
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
@@ -140,7 +156,7 @@ internal class ShellPlayer(
         exo.playWhenReady = true
         exo.prepare()
         main.postDelayed(tick, PlayerRules.TICK_MS)
-        log("load token=$token container=$container live=$live")
+        log("load token=$token container=$container live=$live start=$startMs buffer=$playMs/$resumeMs")
     }
 
     /** Releases the player, then answers stop [seq] once its connections are closed. */
@@ -239,6 +255,7 @@ internal class ShellPlayer(
         pictureCount = 0
         pictures.clear()
         tracksJson = NO_TRACKS
+        statsJson = PlayerRules.NO_STATS
         audioIds = emptySet()
         textIds = emptySet()
         val old = player ?: return
@@ -267,17 +284,47 @@ internal class ShellPlayer(
                 positionMs = exo.currentPosition.coerceAtLeast(0)
                 val duration = exo.duration
                 durationMs = if (exo.isCurrentMediaItemLive || duration == C.TIME_UNSET) 0 else duration
+                keepStats(exo)
                 main.postDelayed(this, PlayerRules.TICK_MS)
             }
         }
     }
 
-    private fun build(live: Boolean): ExoPlayer {
+    /** The playing formats and the video decoder's counters, for the page's stream info. */
+    private fun keepStats(exo: ExoPlayer) {
+        val videoFormat = exo.videoFormat
+        val audioFormat = exo.audioFormat
+        val counters = exo.videoDecoderCounters
+        // The decoder counts on the playback thread: this makes its figures seen here.
+        counters?.ensureUpdated()
+        statsJson = PlayerRules.statsJson(
+            exo.videoSize.width,
+            exo.videoSize.height,
+            PlayerRules.declaredBitrate(videoFormat?.bitrate, audioFormat?.bitrate),
+            counters?.droppedBufferCount,
+            counters?.renderedOutputBufferCount,
+            PlayerRules.codecName(videoFormat?.sampleMimeType),
+            PlayerRules.codecName(audioFormat?.sampleMimeType),
+            audioFormat?.channelCount,
+        )
+    }
+
+    private fun build(live: Boolean, playMs: Long, resumeMs: Long): ExoPlayer {
         val data = OkHttpDataSource.Factory(client).setUserAgent(userAgent)
         // Many providers' TS streams key on frames that aren't IDR: without the flag nothing shows.
         val extractors = DefaultExtractorsFactory().setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
         val sources = DefaultMediaSourceFactory(data, extractors).setLoadErrorHandlingPolicy(RetryPolicy(live))
-        return ExoPlayer.Builder(context).setMediaSourceFactory(sources).build()
+        val ms = PlayerRules.bufferDurationsMs(
+            playMs,
+            resumeMs,
+            DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+            DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+            DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+            DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+        )
+        // One load control per player: each load has its own buffer (Fast start or Stable, live or VOD).
+        val loadControl = DefaultLoadControl.Builder().setBufferDurationsMs(ms[0], ms[1], ms[2], ms[3]).setTargetBufferBytes(bufferBytes).build()
+        return ExoPlayer.Builder(context).setMediaSourceFactory(sources).setLoadControl(loadControl).build()
     }
 
     /** Media3's retries, but none on a live stream and none after an HTTP error status ([PlayerRules.mayRetry]). */

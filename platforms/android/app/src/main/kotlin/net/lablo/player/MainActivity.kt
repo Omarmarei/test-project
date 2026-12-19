@@ -293,10 +293,13 @@ class MainActivity : Activity() {
         // The player (step 101e; `ExoEngine` in platform-android): each command runs on the main thread,
         // where Media3 lives, under the player's guard. Its events and a stop's answer come up as `player` events.
 
-        /** Opens and plays [url] (its events carry [token]): [container] as the page reads it from the address. */
+        /**
+         * Opens and plays [url] (its events carry [token]): [container] as the page reads it from the address;
+         * [playMs] and [resumeMs] the media to hold before playing and after a stall (-1: Media3's own).
+         */
         @JavascriptInterface
-        fun playerLoad(token: Int, url: String, container: String, live: Boolean, startMs: Long, audioOnly: Boolean) =
-            onPlayer { it.load(token, url, container, live, startMs, audioOnly) }
+        fun playerLoad(token: Int, url: String, container: String, live: Boolean, startMs: Long, audioOnly: Boolean, playMs: Long, resumeMs: Long) =
+            onPlayer { it.load(token, url, container, live, startMs, audioOnly, playMs, resumeMs) }
 
         /** Stops and releases the player; the answer, `stopped` with [seq], comes once its connections are closed. */
         @JavascriptInterface
@@ -334,6 +337,10 @@ class MainActivity : Activity() {
         /** The audio and text tracks as JSON (step 101f): `{"audio":[…],"text":[…]}`, each `{id, lang, label, selected}`. */
         @JavascriptInterface
         fun playerTracks(): String = player.tracksJson
+
+        /** The stream's stats as JSON (step 101f), as the main thread last read them. */
+        @JavascriptInterface
+        fun playerStats(): String = player.statsJson
 
         /** Plays the audio track [id]; false when the current tracks hold none by that id. */
         @JavascriptInterface

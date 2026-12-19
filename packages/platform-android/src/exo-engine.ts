@@ -22,7 +22,16 @@
  * - Picture subtitles (DVB, PGS) never reach the page: the shell draws them over the picture, and a
  *   picture track's `cues` events carry no text (step 101f part 2).
  * - Fits (`contain`, `fill`, `cover`) and mute (the player's own volume) are the shell's, kept for
- *   every later load (step 101f part 3). Stats and buffers come later in step 101f.
+ *   every later load (step 101f part 3).
+ * - **Stats** (step 101f part 3): Media3's formats and decoder counters, as the shell read them at
+ *   its last tick (`playerStats`, JSON): the size, the declared bitrate, the codecs, the channels, the
+ *   frames shown and dropped. No byte count.
+ * - **Buffers:** the load's `EngineBuffer` goes down with it, in ms (-1: Media3's own); the shell
+ *   also caps the bytes held by the device's memory class.
+ * - **Leaving the app** (`suspend`/`resume`) closes the stream and opens it again, as the `<video>`
+ *   does on webOS: a live stream at its live edge, a VOD or catch-up where it was. A paused player
+ *   would hold the provider's one connection while the app is away, a TS stream has no live edge
+ *   to seek back to, and the controller waits for a new first frame after `resume()`.
  */
 import type { Clock, EngineCaps, EngineEvent, EngineSource, EngineStats, LoadOptions, PictureFit, PlaybackError, PlayerEngine, Rect, Track } from '@lablo/player';
 import { NO_STATS, SYSTEM_CLOCK } from '@lablo/player';
@@ -113,12 +122,51 @@ export interface ExoEngineOptions {
   readonly stopGuardMs?: number;
 }
 
-/** One `load()`: its token and how far it got. */
+/** One `load()`: its token, what it opened (to open it again after the app hid) and how far it got. */
 interface Load {
   readonly token: number;
+  readonly source: EngineSource;
+  readonly opts: LoadOptions;
+  /** Where a VOD or catch-up opens: the request's start, then where the app hid it. */
+  startMs: number;
   settle: { readonly resolve: () => void; readonly reject: (error: PlaybackError) => void } | null;
   framed: boolean;
   failed: boolean;
+  /** The app hid it: the shell's player is released until `resume()` opens it again. */
+  suspended: boolean;
+}
+
+/** A buffer's seconds in the shell's ms: -1 for none given (Media3's own). */
+function bufferMs(seconds: number | null | undefined): number {
+  return typeof seconds === 'number' && isFinite(seconds) && seconds >= 0 ? Math.round(seconds * 1000) : -1;
+}
+
+/** A count or size the shell reads back, or `null` when it said none. */
+function count(value: unknown): number | null {
+  return typeof value === 'number' && isFinite(value) && value >= 0 ? value : null;
+}
+
+/** The shell's stats (`playerStats`, step 101f), read: a field it didn't say is the engine's "nothing to say". */
+export function parseExoStats(value: unknown): EngineStats {
+  let raw: unknown = null;
+  try {
+    if (typeof value === 'string') raw = JSON.parse(value);
+  } catch {
+    raw = null;
+  }
+  if (typeof raw !== 'object' || raw === null) return NO_STATS;
+  const r = raw as Record<string, unknown>;
+  return {
+    width: count(r.width) ?? 0,
+    height: count(r.height) ?? 0,
+    bitrate: count(r.bitrate),
+    droppedFrames: count(r.droppedFrames),
+    decodedFrames: count(r.decodedFrames),
+    decodedBytes: count(r.decodedBytes),
+    videoCodec: typeof r.videoCodec === 'string' ? r.videoCodec : '',
+    audioCodec: typeof r.audioCodec === 'string' ? r.audioCodec : '',
+    audioChannels: count(r.audioChannels),
+  };
 }
 
 const ABORTED: PlaybackError = { kind: 'app', code: 'ABORTED' };
@@ -206,21 +254,38 @@ export class ExoEngine implements PlayerEngine {
 
   load(source: EngineSource, token: number, opts: LoadOptions = {}): Promise<void> {
     if (this.destroyed) return Promise.reject(DESTROYED);
-    const shell = this.shell;
-    const open = shell.playerLoad;
-    if (open === undefined) return Promise.reject(NO_SHELL);
+    if (this.shell.playerLoad === undefined) return Promise.reject(NO_SHELL);
     // The controller always stops first; a load without one replaces the old source.
     this.drop();
     return new Promise<void>((resolve, reject) => {
-      const load: Load = { token, settle: { resolve, reject }, framed: false, failed: false };
-      this.cur = load;
       const start = opts.startMs;
       const startMs = !source.live && start !== undefined && start > 0 ? Math.round(start) : 0;
-      if (!attempt(() => open.call(shell, token, source.url, source.container, source.live, startMs, opts.audioOnly === true))) {
+      const load: Load = { token, source, opts, startMs, settle: { resolve, reject }, framed: false, failed: false, suspended: false };
+      this.cur = load;
+      if (!this.open(load)) {
         this.cur = null;
         reject(NO_SHELL);
       }
     });
+  }
+
+  /** Has the shell open `load` (again after the app hid it); whether the call went through. */
+  private open(load: Load): boolean {
+    const shell = this.shell;
+    const open = shell.playerLoad;
+    const { source, opts } = load;
+    const buffer = opts.buffer;
+    return (
+      open !== undefined &&
+      attempt(() => open.call(shell, load.token, source.url, source.container, source.live, load.startMs, opts.audioOnly === true, bufferMs(buffer?.playSeconds), bufferMs(buffer?.resumeSeconds)))
+    );
+  }
+
+  /** Has the shell release its player, with no one waiting for the answer. */
+  private close(): void {
+    const shell = this.shell;
+    const seq = ++this.stopSeq;
+    attempt(() => shell.playerStop?.(seq));
   }
 
   stop(): Promise<void> {
@@ -303,17 +368,43 @@ export class ExoEngine implements PlayerEngine {
     return this.cur === null ? 0 : readNumber(() => this.shell.playerDuration?.(), 0);
   }
 
+  /** From the first frame on, what the shell read at its last tick; nothing before. */
   stats(): EngineStats {
-    return NO_STATS;
+    const load = this.cur;
+    if (load === null || !load.framed) return NO_STATS;
+    const shell = this.shell;
+    let value: unknown = null;
+    attempt(() => {
+      value = shell.playerStats?.();
+    });
+    return parseExoStats(value);
   }
 
-  /** The app hides: the picture holds and the sound stops (step 101f decides what a live stream does). */
+  /**
+   * The app hides: the shell releases the player and its connection. A VOD or catch-up keeps where
+   * it was, to open there again.
+   */
   suspend(): void {
-    this.pause();
+    const load = this.cur;
+    if (load === null || load.failed || load.suspended) return;
+    if (!load.source.live) {
+      const at = this.positionMs();
+      if (at > 0) load.startMs = Math.round(at);
+    }
+    load.suspended = true;
+    load.framed = false;
+    this.close();
   }
 
+  /** The app is back: the stream opens again, with a new first frame (a live one at its live edge). */
   resume(): void {
-    this.play();
+    const load = this.cur;
+    if (load === null || !load.suspended) return;
+    load.suspended = false;
+    if (!this.open(load)) {
+      load.failed = true;
+      this.emit(load.token, { type: 'error', error: NO_SHELL });
+    }
   }
 
   on(cb: (e: EngineEvent & { readonly token: number }) => void): () => void {
@@ -356,8 +447,9 @@ export class ExoEngine implements PlayerEngine {
       return;
     }
     const load = this.cur;
-    // An event of a load the controller has left (fast zapping) changes nothing.
-    if (load === null || event.t !== load.token) return;
+    // An event of a load the controller has left (fast zapping), or of the player released when the
+    // app hid, changes nothing.
+    if (load === null || event.t !== load.token || load.suspended) return;
     switch (event.e) {
       case 'ready':
         this.settle(load);
