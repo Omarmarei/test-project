@@ -69,6 +69,14 @@ class ShellRulesTest {
     }
 
     @Test
+    fun writesTheScreenFactsInCssPixels() {
+        // A 2.625 density (a Pixel): 63 device px of status bar is 24 CSS px; the cut-out's 132 px is 50.3.
+        assertEquals("{\"fontScale\":1.15,\"insets\":[24.0,0.0,50.3,0.0]}", ShellRules.metricsJson(1.15f, 2.625f, 63, 0, 132, 0))
+        // No density (never on a device) counts as 1; a negative inset as none.
+        assertEquals("{\"fontScale\":1.0,\"insets\":[0.0,12.0,0.0,7.0]}", ShellRules.metricsJson(1.0f, 0f, -3, 12, 0, 7))
+    }
+
+    @Test
     fun writesTheFactsThePageReads() {
         assertEquals(
             "{\"model\":\"Android TV\",\"manufacturer\":\"Google\",\"release\":\"9\",\"sdk\":28,\"build\":\"PSR1.180720.075\",\"tv\":true,\"webView\":\"com.google.android.webview 66.0.3359.158\"}",

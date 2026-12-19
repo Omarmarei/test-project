@@ -20,7 +20,7 @@
  *   come up as the shell's `player` event (`exo-engine.ts`).
  */
 import { chromiumMajorFromUserAgent } from '@lablo/core';
-import type { DeviceInfo, Intent, KeyLike, KeyRegistration, LifecycleEvent, Platform, PlatformCall, ScreenReaderState, TextKey, TvVolume } from '@lablo/platform-api';
+import type { DeviceInfo, Intent, KeyLike, KeyRegistration, LifecycleEvent, Platform, PlatformCall, ScreenMetrics, ScreenReaderState, TextKey, TvVolume } from '@lablo/platform-api';
 import { DIGIT_INTENTS, nativeKeyboardAsked } from '@lablo/platform-api';
 import { Html5Engine, createStageVideo } from '@lablo/player';
 import type { ExoEvents } from './exo-engine';
@@ -97,6 +97,40 @@ const ANDROID_TEXT_KEYS: ReadonlyMap<string, TextKey> = new Map<string, TextKey>
 export function androidTextKey(event: KeyLike): TextKey | null {
   if (event.ctrlKey === true || event.altKey === true || event.metaKey === true) return null;
   return event.key === undefined ? null : (ANDROID_TEXT_KEYS.get(event.key) ?? null);
+}
+
+/** The default font size and no insets: what a screen with no shell, or a shell that sent nonsense, gets. */
+export const PLAIN_SCREEN: ScreenMetrics = { fontScale: 1, insets: { top: 0, right: 0, bottom: 0, left: 0 } };
+
+/**
+ * The shell's screen facts (`metrics()` and the `metrics` event, step 103a1):
+ * `{"fontScale":1.15,"insets":[top,right,bottom,left]}`. A missing or wrong field takes its
+ * default (1, or 0 px), so an old shell or a bad value never breaks the layout.
+ */
+export function parseScreenMetrics(text: string | null | undefined): ScreenMetrics {
+  let raw: unknown = null;
+  try {
+    raw = JSON.parse(text ?? 'null');
+  } catch {
+    return PLAIN_SCREEN;
+  }
+  if (typeof raw !== 'object' || raw === null) return PLAIN_SCREEN;
+  const { fontScale, insets } = raw as { fontScale?: unknown; insets?: unknown };
+  const sides = Array.isArray(insets) ? insets : [];
+  const side = (i: number): number => {
+    const value: unknown = sides[i];
+    return typeof value === 'number' && isFinite(value) && value > 0 ? value : 0;
+  };
+  return {
+    fontScale: typeof fontScale === 'number' && isFinite(fontScale) && fontScale > 0 ? fontScale : 1,
+    insets: { top: side(0), right: side(1), bottom: side(2), left: side(3) },
+  };
+}
+
+/** Whether this page runs in the shell on a phone or tablet (step 103a1): the touch app's, not the TV's. */
+export function androidTouch(host: unknown = typeof window === 'undefined' ? null : window): boolean {
+  const shell = readShell(host);
+  return ask(() => shell?.television?.() === false, false);
 }
 
 /** The facts the shell's `deviceInfo()` gives, as JSON (`Facts.kt`). */
@@ -221,6 +255,7 @@ export function createAndroidPlatform(env: AndroidEnv = defaultEnv()): Platform 
   const relaunched = new Set<(event: LifecycleEvent) => void>();
   const keyboards = new Set<(visible: boolean) => void>();
   const players = new Set<(value: string) => void>();
+  const screens = new Set<(metrics: ScreenMetrics) => void>();
   // The shell's events: Back as a key on the focused element (so a text field being edited takes it
   // first), a relaunch from the launcher, the system keyboard shown or hidden, and the player's.
   const onShellEvent: ShellEventHandler = (name, value) => {
@@ -233,6 +268,9 @@ export function createAndroidPlatform(env: AndroidEnv = defaultEnv()): Platform 
       for (const listener of [...keyboards]) listener(value === 'shown');
     } else if (name === 'player') {
       for (const listener of [...players]) listener(value);
+    } else if (name === 'metrics') {
+      const metrics = parseScreenMetrics(value);
+      for (const listener of [...screens]) listener(metrics);
     }
   };
   const playerEvents: ExoEvents = (listener) => {
@@ -293,6 +331,18 @@ export function createAndroidPlatform(env: AndroidEnv = defaultEnv()): Platform 
       return Promise.resolve(ask((): PlatformCall => (shell?.speak?.(text) === true ? 'done' : 'unsupported'), 'unsupported'));
     },
     ...shellVolume(shell),
+    // A phone's or tablet's font size and insets (step 103a1); a TV's screen never scales.
+    ...(television
+      ? {}
+      : {
+          touch: {
+            metrics: () => parseScreenMetrics(ask(() => shell?.metrics?.() ?? null, null)),
+            onMetrics(listener: (metrics: ScreenMetrics) => void): () => void {
+              screens.add(listener);
+              return () => screens.delete(listener);
+            },
+          },
+        }),
     exitApp(): void {
       // Outside the shell (a desktop browser) the tab may not close; nothing else to do there.
       if (shell?.exit !== undefined) ask(() => shell.exit?.(), undefined);

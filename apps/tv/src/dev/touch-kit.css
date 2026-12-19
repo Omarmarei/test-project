@@ -1,5 +1,5 @@
 /*
- * The touch kit's page (RELAY step 102e1; `pnpm dev` with `?ui=touch` only). A phone's sizes:
+ * The touch kit's page (RELAY step 102e1; `pnpm dev` with `?ui=kit` only). A phone's sizes:
  * text in rem (step 102e3: the root's 16 px times the system's font size and "Larger text").
  * Physical properties; postcss-rtlcss mirrors them.
  */

@@ -95,6 +95,13 @@ class MainActivity : Activity() {
     /** Between onResume and onPause: a WebView rebuilt in the background starts paused. */
     private var resumed = false
 
+    /**
+     * A phone's screen facts as the page reads them (step 103a1), the last insets the root was given;
+     * the bridge's thread reads it. A new font size restarts the activity (the manifest doesn't take
+     * `fontScale` changes), so the page asks again.
+     */
+    @Volatile private var metrics = ""
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WebView.setWebContentsDebuggingEnabled(debuggable)
@@ -130,17 +137,25 @@ class MainActivity : Activity() {
                 sendEvent("keyup", ShellRules.BACK_KEY)
             }
         }
-        // The system keyboard shown or hidden (a phone's; a TV types with the page's own), from Android 11.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            var shown = false
-            root.setOnApplyWindowInsetsListener { view, insets ->
+        // The system keyboard shown or hidden (a phone's; a TV types with the page's own), from Android 11,
+        // and a phone's insets over the page (step 103a1): sent when they change (a rotation, the bars).
+        var shown = false
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val now = insets.isVisible(WindowInsets.Type.ime())
                 if (now != shown) {
                     shown = now
                     sendEvent("keyboard", if (now) "shown" else "hidden")
                 }
-                view.onApplyWindowInsets(insets)
             }
+            if (!television) {
+                val now = screenMetrics(insets)
+                if (now != metrics) {
+                    metrics = now
+                    sendEvent("metrics", now)
+                }
+            }
+            view.onApplyWindowInsets(insets)
         }
 
         startUrl = "https://$HOST/assets/${proofExtra("page") ?: "web/index.html"}"
@@ -227,6 +242,30 @@ class MainActivity : Activity() {
     /** An intent extra the proof reads (`page`), in a debug build only: any app can start this activity. */
     private fun proofExtra(name: String): String? = if (debuggable) intent?.getStringExtra(name) else null
 
+    /**
+     * The system bars' and the cut-out's insets over the page with the font size (step 103a1). Before
+     * Android 15 an app is drawn between the bars, so the root is given none for them; from 15 it
+     * is drawn under them, and given them.
+     */
+    @Suppress("DEPRECATION")
+    private fun screenMetrics(insets: WindowInsets): String {
+        val density = resources.displayMetrics.density
+        val fontScale = resources.configuration.fontScale
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val sides = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            return ShellRules.metricsJson(fontScale, density, sides.top, sides.right, sides.bottom, sides.left)
+        }
+        val cut = insets.displayCutout
+        return ShellRules.metricsJson(
+            fontScale,
+            density,
+            maxOf(insets.systemWindowInsetTop, cut?.safeInsetTop ?: 0),
+            maxOf(insets.systemWindowInsetRight, cut?.safeInsetRight ?: 0),
+            maxOf(insets.systemWindowInsetBottom, cut?.safeInsetBottom ?: 0),
+            maxOf(insets.systemWindowInsetLeft, cut?.safeInsetLeft ?: 0),
+        )
+    }
+
     /** Hands the page's adapter one event (on the UI thread, which every caller is on). */
     private fun sendEvent(name: String, value: String) {
         if (debuggable) Log.i(KEY_TAG, "event $name $value")
@@ -288,6 +327,10 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun television(): Boolean = television
+
+        /** A phone's or tablet's screen facts as JSON (`parseScreenMetrics`), before the root's first insets too. */
+        @JavascriptInterface
+        fun metrics(): String = metrics.ifEmpty { ShellRules.metricsJson(resources.configuration.fontScale, resources.displayMetrics.density, 0, 0, 0, 0) }
 
         // The device's own ID for the encrypted backup's key (architecture.md §3.3), as the TVs' DUID and
         // LGUDID: one per device, user and signing key, never sent or logged as it is, never for ads.

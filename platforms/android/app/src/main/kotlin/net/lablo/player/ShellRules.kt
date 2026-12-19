@@ -71,6 +71,17 @@ internal object ShellRules {
         return out.append('"').toString()
     }
 
+    /**
+     * A phone's screen facts as the page reads them (`parseScreenMetrics` in platform-android, step
+     * 103a1): the system's font size, and the insets over the page in px of the device divided by
+     * [density] (CSS px), rounded to a tenth.
+     */
+    fun metricsJson(fontScale: Float, density: Float, top: Int, right: Int, bottom: Int, left: Int): String {
+        val scale = if (density > 0f) density else 1f
+        fun css(px: Int): String = (Math.round(px.coerceAtLeast(0) / scale * 10f) / 10f).toString()
+        return "{\"fontScale\":$fontScale,\"insets\":[${css(top)},${css(right)},${css(bottom)},${css(left)}]}"
+    }
+
     /** The device's facts as the page's `deviceInfo()` reads them (`AndroidFacts` in platform-android). */
     fun factsJson(model: String?, manufacturer: String?, release: String?, sdk: Int, build: String?, tv: Boolean, webView: String?): String {
         val fields = ArrayList<String>()

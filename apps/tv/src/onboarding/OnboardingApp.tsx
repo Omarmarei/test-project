@@ -534,7 +534,7 @@ function ExitDialog({ ob, i18n }: ScreenProps) {
   );
 }
 
-function OnboardingScreen({ ob, i18n, tv, PairPage }: ScreenProps & { tv: Language; PairPage: PairView }) {
+function OnboardingScreen({ ob, i18n, tv, PairPage, touch }: ScreenProps & { tv: Language; PairPage: PairView; touch: boolean }) {
   const focus = useFocus(ob.binding);
   const editing = ob.editor.editing.value;
   // The done screen's "Set a PIN" (step 38c3): the pad over everything, as on the live screen.
@@ -543,9 +543,10 @@ function OnboardingScreen({ ob, i18n, tv, PairPage }: ScreenProps & { tv: Langua
   const under = focus.screen === 'exit' ? ob.root.value.id : focus.screen;
   return (
     <main
-      class="onboarding"
+      class={touch ? 'onboarding onboarding--touch' : 'onboarding'}
       data-testid="onboarding"
       data-ready="true"
+      data-ui={touch ? 'touch' : 'tv'}
       data-language={i18n.locale.pseudo ? 'pseudo' : i18n.locale.language}
       data-screen={focus.screen}
       data-zone={focus.zone}
@@ -589,6 +590,11 @@ interface Props {
   readonly PairPage: PairView;
   /** "Start watching" on the last screen (the live screen takes over from here, step 14a). */
   readonly onFinish?: () => void;
+  /**
+   * The touch app's setup (RELAY step 103a1): the same screens, drawn for a phone or tablet by the
+   * touch app's CSS (touch.js, `.onboarding--touch`); a tap is the item's press, as a pointer's is.
+   */
+  readonly touch?: boolean;
 }
 
 /**
@@ -598,7 +604,7 @@ interface Props {
  * language and a pick an earlier start saved load behind the spinner (step 84a2); any other pick
  * loads its file before the next screen (`OnboardingOptions.catalogs`).
  */
-export function OnboardingApp({ platform, onboarding, PairPage, onFinish }: Props) {
+export function OnboardingApp({ platform, onboarding, PairPage, onFinish, touch = false }: Props) {
   const i18n = useSignal<AppI18n | null>(null);
   const tv = useSignal<Language | null>(null);
   useEffect(() => {
@@ -654,5 +660,5 @@ export function OnboardingApp({ platform, onboarding, PairPage, onFinish }: Prop
       </main>
     );
   }
-  return <OnboardingScreen ob={onboarding} i18n={i18n.value} tv={tv.value} PairPage={PairPage} />;
+  return <OnboardingScreen ob={onboarding} i18n={i18n.value} tv={tv.value} PairPage={PairPage} touch={touch} />;
 }

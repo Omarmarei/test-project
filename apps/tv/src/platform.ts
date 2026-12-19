@@ -1,8 +1,9 @@
-import { createAndroidPlatform } from '@lablo/platform-android';
+import { androidTouch, createAndroidPlatform } from '@lablo/platform-android';
 import type { Platform, PlatformOptions } from '@lablo/platform-api';
 import { BROWSER_KEY_HELP, createBrowserPlatform } from '@lablo/platform-browser';
 import { createTizenPlatform } from '@lablo/platform-tizen';
 import { createPaymentwallStore, createWebosPlatform, paymentwallPage } from '@lablo/platform-webos';
+import { devTouchAsked, devTouchScreen } from './dev/dev-touch';
 
 /**
  * The platform for this build. `__PLATFORM__` is a literal after replacement, so the
@@ -16,11 +17,23 @@ export function createPlatform(options: PlatformOptions = {}): Platform {
   if (__PLATFORM__ === 'tizen') return createTizenPlatform(options);
   if (__PLATFORM__ === 'webos') return createWebosPlatform({ paymentwallKey: __PAYMENTWALL_KEY__ });
   if (__PLATFORM__ === 'android') return createAndroidPlatform();
-  const browser = createBrowserPlatform();
+  const plain = createBrowserPlatform();
+  // The desktop loop's touch app fakes a phone's screen (`?ui=touch&fontScale=…&insets=…`, step 103a1).
+  const browser: Platform = devTouchAsked(location.search) ? { ...plain, touch: devTouchScreen(location.search, window as unknown as Record<string, unknown>) } : plain;
   const key = __PAYMENTWALL_KEY__;
   // (A regex, not URLSearchParams: its constructor would bring polyfills into every TV build's main.js.)
   if (key === null || !/[?&]store=paymentwall(?:&|$)/.test(location.search)) return browser;
   return { ...browser, store: createPaymentwallStore({ key, page: paymentwallPage(window) }) };
+}
+
+/**
+ * Whether this page is the touch app (step 103a1): Android's shell on a phone or tablet, or the
+ * desktop loop's `?ui=touch`. A TV (an Android TV included) never is: the TV builds fold it to false.
+ */
+export function touchApp(): boolean {
+  if (__PLATFORM__ === 'android') return androidTouch();
+  if (__PLATFORM__ === 'browser') return devTouchAsked(location.search);
+  return false;
 }
 
 const TV_KEY_HELP: ReadonlyArray<readonly [string, string]> = [

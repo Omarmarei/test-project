@@ -6,7 +6,7 @@ import { trackErrors } from './onboard';
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 
 /**
- * The touch kit (RELAY step 102e1) on its page, the desktop loop's `?ui=touch`
+ * The touch kit (RELAY step 102e1) on its page, the desktop loop's `?ui=kit` (`?ui=touch` until step 103a1)
  * (apps/tv/src/dev/touch-kit.tsx), in the `touch` project (touch events, a phone's size). The
  * list is the first caller of `Screen.scrollTo` (step 102d1): a scroll moves the zone's view and
  * leaves the focus, a tap focuses and selects, and a view the engine moves scrolls the box.
@@ -27,7 +27,7 @@ const SIZES = [
 ] as const;
 
 async function open(page: Page, query = ''): Promise<void> {
-  await page.goto(`/?ui=touch${query}`);
+  await page.goto(`/?ui=kit${query}`);
   await expect(page.getByTestId('touch-list')).toHaveAttribute('data-count', String(CHANNELS));
 }
 

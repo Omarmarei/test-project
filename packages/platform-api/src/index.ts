@@ -320,6 +320,21 @@ export interface TvVolume {
   unmute(): boolean;
 }
 
+/** What a touch screen's system says about it (step 103a1): CSS px, physical sides (never mirrored). */
+export interface ScreenMetrics {
+  /** The system's font size, 1 at its default (Android's `Configuration.fontScale`). */
+  readonly fontScale: number;
+  /** The system bars and a display cut-out over the page, in CSS px. */
+  readonly insets: { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number };
+}
+
+/** A touch screen's facts as they are now, and their changes (a rotation, a new font size). */
+export interface TouchScreen {
+  metrics(): ScreenMetrics;
+  /** Calls `listener` with each change; returns an unsubscribe function. */
+  onMetrics(listener: (metrics: ScreenMetrics) => void): () => void;
+}
+
 /**
  * The only seam between the app and a TV platform. Later steps add the optional extras listed
  * in docs/architecture.md §1.1.
@@ -410,6 +425,12 @@ export interface Platform {
    * for it (a phone's Mute there is the player's own), and a desktop browser.
    */
   readonly volume?: TvVolume;
+  /**
+   * A phone's or tablet's screen (RELAY step 103a1): the system's font size and the system bars'
+   * and cut-out's insets, which the touch app's text and edges follow. Absent on a TV (an Android
+   * TV included), where nothing scales.
+   */
+  readonly touch?: TouchScreen;
   /** Leaves the app the platform's way (on webOS this is Back to the launcher). */
   exitApp(): void;
 }
