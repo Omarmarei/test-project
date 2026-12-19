@@ -9,6 +9,7 @@ How `pnpm build:android` builds Lablo for Android TV (and later phones and table
 | `pnpm build:android` | `build-tv.ts --platform android` for the app, its test copy and the lab: `dist/tv/android`, `dist/tv-dev/android`, `dist/tv-lab/android`, each through the same gates and budgets as the TVs' builds, then Gradle in `platforms/android` for each (below). `--skip-package` builds the pages only, with no JDK or SDK. The other `build-tv` options work too (`--target`, `--lab-server`, `--lab-version`, `--out`). |
 | `pnpm build:tv --platform android` | The same thing, with whatever `--target` you give (default all four). `pnpm build:tv` alone still builds only Tizen and webOS. |
 | `pnpm android:dns serve` / `check <serial>` | The emulator's DNS guard, so it never reaches lablo.net (ADR-020, decision 6). |
+| `pnpm android:ffmpeg [--check]` | Builds the FFmpeg audio libraries in Docker into `platforms/android/ffmpeg`, to commit; `--check` changes nothing and compares the build with the committed files (below, "Sound: FFmpeg"). |
 
 ## The page
 
@@ -34,6 +35,22 @@ How `pnpm build:android` builds Lablo for Android TV (and later phones and table
 It needs **a JDK 17 and the Android SDK** in `JAVA_HOME` and `ANDROID_SDK_ROOT` (or `ANDROID_HOME`). On the owner's PC everything is on D: (`D:/tools/android/`); `artifacts/672-android/env.sh` sets every path, so source it first in Git Bash. Without them the step skips and says why.
 
 **Debug and release builds differ in the shell** (`MainActivity.kt`): only a debug build (the test copy and the lab, package `net.lablo.player.dev`) allows mixed content (tests reach the mock provider and the local API over http), opens WebView DevTools, and takes the proof's intent extras (`page`, `video`, `play`). A release build keeps WebView's defaults and always opens `web/index.html`. The probe page lives in the debug source set (`app/src/debug/assets/probe/`), so a release build doesn't carry it.
+
+## Sound: FFmpeg
+
+Many phones and boxes have no AC3, E-AC3 or MP2 decoder (PLAN-3 §2), and Google publishes no build of Media3's FFmpeg renderer, so the app carries its own (RELAY step 101g). It lives in the Gradle module `platforms/android/ffmpeg` (`:ffmpeg`, which the app depends on):
+
+- **Java:** Media3 1.11.1's `FfmpegAudioRenderer`, `FfmpegAudioDecoder`, `FfmpegLibrary`, `FfmpegDecoderException` and `package-info`, copied unchanged (Apache 2.0) from `libraries/decoder_ffmpeg` at the tag of the Media3 the app uses, with its consumer ProGuard rules. A Media3 update copies them again from the new tag (and `native/ffmpeg_jni.cc` with them), then rebuilds the libraries.
+- **Native:** `src/main/jniLibs/<abi>/` holds, for `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64`, FFmpeg's `libavutil.so`, `libswresample.so` and `libavcodec.so` as shared libraries (LGPL 2.1: no `--enable-gpl`, no nonfree, so they can be swapped for a build of the same version) and Media3's wrapper `libffmpegJNI.so`, which links them. `libs.sha256` names each file's SHA-256. All of it is committed: the app's build needs no NDK, and `.gitattributes` marks `*.so` binary.
+- **What FFmpeg holds:** every component off, then the `ac3`, `eac3` and `mp3` decoders (Media3 asks for FFmpeg's MPEG audio decoder by the name `mp3` for layers 1 and 2 too) and libswresample. No DTS (PLAN-3's call). About 1.2 MB a device.
+
+**Building:** `pnpm android:ffmpeg` runs `docker build --output` on `native/` (`Dockerfile`, `build.sh`). The image (Debian trixie by digest) downloads NDK r30, checked against Google's SHA-1 and our SHA-256, and FFmpeg 7.1.6, checked by SHA-256 (pinned after its signature checked out against FFmpeg's release key, `FCF986EA15E6E293A5644F10B4322F04D67658D8`). It configures FFmpeg for API 28 (the app's minSdk) with a 16 KB page size, builds the four ABIs out of tree, links the wrapper the way Media3's `CMakeLists.txt` does (C++11, hidden symbols, the C++ library linked in, `-Bsymbolic` on arm64) and strips everything. The first run downloads the NDK (740 MB; 10 minutes on a slow line); after that a build takes about 30 seconds. The script checks the result (below) before it replaces `jniLibs` and `libs.sha256`.
+
+**The checks** (`tools/build/src/android-ffmpeg.ts`, run by `pnpm test` on the committed files and by `pnpm android:ffmpeg` on a new build): the four ABIs and four libraries each, nothing else; each library built for its ABI's machine, named by its own file name inside (`SONAME`), needing nothing but each other and Android's `libc`, `libm`, `libdl` and `liblog` (no C++ runtime beside them); every loadable segment aligned to 16 KB or more; libavcodec's licence string "libavcodec license: LGPL version 2.1 or later" and a build line that turns every component off; and the hashes in `libs.sha256`. In the APK the libraries are stored uncompressed and 16 KB-aligned (`zipalign -c -P 16 -v 4 <apk>` says so).
+
+**CI:** the `ffmpeg` job runs `pnpm android:ffmpeg --check` when `native/`, the libraries, their hashes or the check change (`changes.mjs`): it builds again on a fresh runner and fails unless every file matches the committed one byte for byte. Two builds on the owner's PC gave the same FFmpeg libraries (leg 683).
+
+**Updating FFmpeg:** take the newest release of the line in use (or move line once Media3 supports it), check the tarball's signature (`gpg --verify ffmpeg-<v>.tar.xz.asc`, with the key above), put the version and its SHA-256 in the Dockerfile, `pnpm android:ffmpeg`, commit the libraries and `libs.sha256` together, and update the version named in About.
 
 ## The release key
 
