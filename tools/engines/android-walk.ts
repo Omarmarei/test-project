@@ -196,6 +196,7 @@ async function main(): Promise<number> {
         keyTimeoutMs: 15_000,
         loadTimeoutMs: 180_000,
         liveTimeoutMs: 45_000,
+        tv,
         screenshot: (screen) => path.join(out, `android-${screen}.png`),
         capture: () => screencap(serial),
         save: (file, png) => writeFileSync(file, png),
