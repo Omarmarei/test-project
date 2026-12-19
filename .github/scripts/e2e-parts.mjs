@@ -123,6 +123,7 @@ export const PARTS = {
   },
   'e2e 3/4': {
     config: 'tv',
+    touch: ['e2e/touch-setup-fit.touch.ts'],
     files: [
       'e2e/backup-code.spec.ts',
       'e2e/backup-logins-xa.spec.ts',
