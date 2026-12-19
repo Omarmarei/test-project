@@ -1065,6 +1065,12 @@ html[dir='rtl'] .tk-player__back svg {
   background: var(--color-bg);
 }
 
+/* Under a movie's buttons (step 103f3): no channels, the page's colour to the window's bottom. */
+.tk-player__rest {
+  flex: 1 1 auto;
+  background: var(--color-bg);
+}
+
 .tk-player__heading {
   flex: none;
   margin: 0;
@@ -1607,4 +1613,92 @@ html[data-ui='touch'] #app > .tk-library {
 
 .tk-library__tile:last-child {
   margin-right: 0;
+}
+
+/*
+ * A movie's details on a phone (step 103f3, ./touch-movie.tsx): over the TV's details screen, which
+ * hides under it (`data-touch-movie` on `<html>`; its zone and ids stay). The window less the tab
+ * bar: Back, then the page scrolling: the poster, the title and the facts, the buttons full width
+ * one under the other, the plot and the credits.
+ */
+html[data-touch-movie] #app > .movie {
+  visibility: hidden;
+}
+
+html[data-ui='touch'] #app > .tk-movie {
+  position: fixed;
+  z-index: 1;
+  top: 0;
+  bottom: var(--tk-tabs-bottom, 0px);
+  left: var(--tk-tabs-side, 0px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--tk-safe-top, 0px);
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+.tk-movie__header {
+  display: flex;
+  flex: 0 0 auto;
+  padding: var(--space-2) var(--space-2) 0;
+}
+
+/* The arrow points to the start side. */
+html[dir='rtl'] .tk-movie__header svg {
+  transform: scaleX(-1);
+}
+
+.tk-movie__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 0 var(--tk-edge) var(--space-4);
+}
+
+.tk-movie__poster {
+  width: 10rem;
+  margin: 0 auto var(--space-4);
+}
+
+.tk-movie__title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-title);
+  line-height: var(--line-height-title);
+  overflow-wrap: break-word;
+}
+
+.tk-movie__muted {
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+  overflow-wrap: break-word;
+}
+
+.tk-movie__buttons {
+  margin: var(--space-3) 0 var(--space-4);
+}
+
+.tk-movie__buttons .tk-button {
+  display: flex;
+  width: 100%;
+  margin-top: var(--space-2);
+}
+
+.tk-movie__wait {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-3) 0;
+}
+
+.tk-movie__plot {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  overflow-wrap: break-word;
 }

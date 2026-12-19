@@ -2,7 +2,7 @@ import { providerUrl } from '@lablo/core';
 import type { Focus, FocusBinding } from '@lablo/ui';
 import { Button, Spinner, useZone } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
-import type { MovieAction, MovieDetails } from './movie-details';
+import type { MovieAction, MovieDetails, MovieFacts } from './movie-details';
 import { MOVIE_ACTIONS, movieFacts } from './movie-details';
 import type { ResumePoint } from './movie-progress';
 import './movie.css';
@@ -24,8 +24,18 @@ export function lengthText(i18n: AppI18n, seconds: number): string {
   return h > 0 ? i18n.t('movie.hours', { h: i18n.number(h), m: i18n.number(m) }) : i18n.t('movie.minutes', { m: i18n.number(m) });
 }
 
+/** The year, the length and the rating, those known, for a " · " between them (the touch page's too, step 103f3). */
+export function factsLine(i18n: AppI18n, facts: Pick<MovieFacts, 'year' | 'lengthSecs' | 'rating'>): string[] {
+  const line: string[] = [];
+  if (facts.year !== null) line.push(String(facts.year));
+  if (facts.lengthSecs !== null) line.push(lengthText(i18n, facts.lengthSecs));
+  // The whole "7.5/10" is one argument: isolated alone, the 7.5 would part from its "/10" in Arabic.
+  if (facts.rating !== null) line.push(i18n.t('movie.rating', { rating: `${i18n.number(facts.rating, 1)}/10` }));
+  return line;
+}
+
 /** A button's words: "Resume from 12:34" (the time one argument), "Play" or "Play from the start" after it, "Back". */
-function actionLabel(i18n: AppI18n, action: MovieAction, point: ResumePoint | null): string {
+export function actionLabel(i18n: AppI18n, action: MovieAction, point: ResumePoint | null): string {
   if (action === 'back') return i18n.t('movie.back');
   if (action === 'resume' && point !== null) return i18n.t('movie.resume', { time: i18n.duration(point.positionMs / 1000) });
   return i18n.t(point === null ? 'movie.play' : 'movie.restart');
@@ -47,11 +57,7 @@ export function MovieDetailsScreen({ details, i18n, binding, focus, clock }: Pro
   if (shown === null || screen === null) return null;
   const actions = useZone(binding, screen, MOVIE_ACTIONS);
   const facts = movieFacts(shown.item, shown.info);
-  const line: string[] = [];
-  if (facts.year !== null) line.push(String(facts.year));
-  if (facts.lengthSecs !== null) line.push(lengthText(i18n, facts.lengthSecs));
-  // The whole "7.5/10" is one argument: isolated alone, the 7.5 would part from its "/10" in Arabic.
-  if (facts.rating !== null) line.push(t('movie.rating', { rating: `${i18n.number(facts.rating, 1)}/10` }));
+  const line = factsLine(i18n, facts);
   const poster = facts.poster !== null && !details.posterFailed.value ? facts.poster : null;
   const point = details.point.value;
   const buttons = details.actions.value;

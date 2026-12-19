@@ -26,6 +26,7 @@ import { TouchHome, touchHomeShown } from './touch-home';
 import { TouchLibrary, touchLibraryShown } from './touch-library';
 import { TOUCH_ICONS } from './touch-icons';
 import { TouchLiveTab, liveLayout, touchLiveShown } from './touch-live-tab';
+import { TouchMovie, touchMovieShown } from './touch-movie';
 import { TouchPlayer, playerWide, touchPlayerShown } from './touch-player';
 
 /**
@@ -147,7 +148,7 @@ function useTabsInset(side: boolean): void {
 /** The touch app's live view around the TV's `Live`. */
 export function touchLive(Live: ComponentType<LiveAppProps>): ComponentType<LiveAppProps> {
   return function TouchLive(props: LiveAppProps) {
-    const { live, player = null, home = null, movies = null, series = null, searchPage = null, favourites = null, guide = null, onLanguage } = props;
+    const { live, player = null, home = null, movies = null, series = null, details = null, searchPage = null, favourites = null, guide = null, onLanguage } = props;
     // The tabs' words: the page's language once the live view has set it (`LiveApp`'s `onLanguage`).
     const words = useSignal<AppI18n | null>(null);
     const width = useSignal(window.innerWidth);
@@ -175,6 +176,8 @@ export function touchLive(Live: ComponentType<LiveAppProps>): ComponentType<Live
     const homeShown = words.value !== null && home !== null && touchHomeShown(screen, home.screen.value !== null);
     // The Library (step 103f2): over the TV's movies or series screen, beside the tab bar.
     const libraryShown = words.value !== null && shelf !== null && touchLibraryShown(screen, shelf.screen.value !== null);
+    // A movie's details (step 103f3): over the TV's details, from the Library, Home or the search, beside the tab bar.
+    const movieShown = words.value !== null && details !== null && touchMovieShown(screen, details.screen.value !== null);
     const hosts: TabHosts = { live, home, movies, series, library: library.current, searchPage };
     // The player, upright (step 103c1) or sideways (103d1): over the TV's, with no tab bar.
     const playing = words.value !== null && player !== null && touchPlayerShown(screen);
@@ -189,6 +192,7 @@ export function touchLive(Live: ComponentType<LiveAppProps>): ComponentType<Live
         {guideShown && guide !== null && words.value !== null && <TouchGuide live={live} guide={guide} i18n={words.value} nav={live.binding.nav} top={screen} layout={guideLayout(placement)} />}
         {homeShown && home !== null && words.value !== null && <TouchHome home={home} i18n={words.value} nav={live.binding.nav} top={screen} clock={live.clock.value} />}
         {libraryShown && shelf !== null && words.value !== null && <TouchLibrary movies={shelf} i18n={words.value} onKind={(kind) => openLibrary(kind, hosts)} />}
+        {movieShown && details !== null && words.value !== null && <TouchMovie details={details} i18n={words.value} />}
         {playing && player !== null && words.value !== null && <TouchPlayer live={live} player={player} i18n={words.value} wide={playerWide(width.value, height.value)} />}
         {words.value !== null && !playing && (
           <TouchTabs
