@@ -6,7 +6,7 @@ import type { FavouriteList, GroupRef, KeyItemsRequest, LockState, NumberRequest
 import { channelEditsOf, favouriteListsOf, groupId, groupOrderOf, hiddenGroupsOf } from '@lablo/data/client';
 import type { Platform } from '@lablo/platform-api';
 import type { Rect } from '@lablo/player';
-import type { Focus, FocusBinding, Navigator, Screen, ScreenSpec, ZoneSpec } from '@lablo/ui';
+import type { Focus, FocusBinding, Navigator, Screen, ScreenSpec, Viewport, ZoneSpec } from '@lablo/ui';
 import { LAYOUT, SCREEN, bindFocus, createNavigator, fits } from '@lablo/ui';
 import type { FocusedChannel } from '../data/engine';
 import { mark } from '../marks';
@@ -114,10 +114,29 @@ export function previewBox(rtl: boolean, storageLine: boolean): Rect {
   };
 }
 
-/** The rail's and the list's height: the safe area less the header. */
-export const LIVE_BODY = SCREEN.height - 2 * SCREEN.safeY - LIVE.headerHeight - LIVE.headerGap;
-export const RAIL_VISIBLE = fits(LIVE_BODY, LAYOUT.railHeight, LIVE.railGap);
-export const CHANNELS_VISIBLE = fits(LIVE_BODY, LAYOUT.rowHeight, LIVE.rowGap);
+/**
+ * The live screen's rail, list and grid in view on `screen` (RELAY step 102d3): the body is the
+ * safe area less the header; the list's rows at both densities, the grid's columns (fewer beside
+ * the preview's column) and rows. A touch screen gives its own screen, and a new one when it turns
+ * (`LiveOptions.screen`); the TV's are the constants below.
+ */
+export function liveSizes(screen: Viewport) {
+  const body = screen.height - 2 * screen.safeY - LIVE.headerHeight - LIVE.headerGap;
+  const list = screen.width - 2 * screen.safeX - LIVE.railWidth - LIVE.columnGap;
+  return {
+    body,
+    rail: fits(body, LAYOUT.railHeight, LIVE.railGap),
+    channels: fits(body, LAYOUT.rowHeight, LIVE.rowGap),
+    compact: fits(body - LIVE.storageLine, COMPACT_ROW, COMPACT_GAP),
+    // (A grid keeps one column where none fits: a narrow screen beside the preview.)
+    gridColumns: Math.max(1, fits(list, LAYOUT.tileWidth, GRID_GAP)),
+    gridNarrowColumns: Math.max(1, fits(list - LIVE.columnGap - LIVE.previewWidth, LAYOUT.tileWidth, GRID_GAP)),
+    gridRows: fits(body - LIVE.storageLine, LAYOUT.tileHeight, GRID_GAP),
+  };
+}
+
+export type LiveSizes = ReturnType<typeof liveSizes>;
+
 /**
  * "List density: Compact" (step 82c2): one line per channel, 52 px rows (the number's 44 px line
  * inside the focus ring) 4 px apart, so 15 in view; Larger text makes them 12 taller ones
@@ -125,22 +144,27 @@ export const CHANNELS_VISIBLE = fits(LIVE_BODY, LAYOUT.rowHeight, LIVE.rowGap);
  */
 export const COMPACT_ROW = 52;
 export const COMPACT_GAP = 4;
-export const COMPACT_VISIBLE = fits(LIVE_BODY - LIVE.storageLine, COMPACT_ROW, COMPACT_GAP);
-
-/** The list's rows in view, their size and the gap between them at `density`. */
-export function channelRows(density: Density): { readonly visible: number; readonly size: number; readonly gap: number } {
-  return density === 'compact' ? { visible: COMPACT_VISIBLE, size: COMPACT_ROW, gap: COMPACT_GAP } : { visible: CHANNELS_VISIBLE, size: LAYOUT.rowHeight, gap: LIVE.rowGap };
-}
-
 /**
  * "Channel view: Grid" (step 82d): `LAYOUT.tileWidth` x `tileHeight` tiles, `GRID_GAP` apart both
  * ways, in the list's area (the body less the rail): 4 columns, 2 beside the preview's column
  * (step 67b), and 5 rows under the storage line (step 39s1). The tile has no Larger-text size.
  */
 export const GRID_GAP = 24;
-export const GRID_COLUMNS = fits(LIVE.width - LIVE.railWidth - LIVE.columnGap, LAYOUT.tileWidth, GRID_GAP);
-export const GRID_NARROW_COLUMNS = fits(LIVE.width - LIVE.railWidth - 2 * LIVE.columnGap - LIVE.previewWidth, LAYOUT.tileWidth, GRID_GAP);
-export const GRID_ROWS = fits(LIVE_BODY - LIVE.storageLine, LAYOUT.tileHeight, GRID_GAP);
+
+/** The TV's sizes (1920x1080): the rail's and the list's height, and the rows and columns in view. */
+export const TV_LIVE = liveSizes(SCREEN);
+export const LIVE_BODY = TV_LIVE.body;
+export const RAIL_VISIBLE = TV_LIVE.rail;
+export const CHANNELS_VISIBLE = TV_LIVE.channels;
+export const COMPACT_VISIBLE = TV_LIVE.compact;
+export const GRID_COLUMNS = TV_LIVE.gridColumns;
+export const GRID_NARROW_COLUMNS = TV_LIVE.gridNarrowColumns;
+export const GRID_ROWS = TV_LIVE.gridRows;
+
+/** The list's rows in view, their size and the gap between them at `density`, on the screen `sizes` are for. */
+export function channelRows(density: Density, sizes: LiveSizes = TV_LIVE): { readonly visible: number; readonly size: number; readonly gap: number } {
+  return density === 'compact' ? { visible: sizes.compact, size: COMPACT_ROW, gap: COMPACT_GAP } : { visible: sizes.channels, size: LAYOUT.rowHeight, gap: LIVE.rowGap };
+}
 
 /** The channels' zone's shape: a grid of `columns` (step 82d) or the list, and its rows in view. */
 export interface ChannelShape {
@@ -149,9 +173,9 @@ export interface ChannelShape {
   readonly rows: number;
 }
 
-/** The shape at `view` and `density`, `narrow` beside the preview's column. */
-export function channelShape(view: ChannelView, density: Density, narrow: boolean): ChannelShape {
-  return view === 'grid' ? { grid: true, columns: narrow ? GRID_NARROW_COLUMNS : GRID_COLUMNS, rows: GRID_ROWS } : { grid: false, columns: 1, rows: channelRows(density).visible };
+/** The shape at `view` and `density`, `narrow` beside the preview's column, on the screen `sizes` are for. */
+export function channelShape(view: ChannelView, density: Density, narrow: boolean, sizes: LiveSizes = TV_LIVE): ChannelShape {
+  return view === 'grid' ? { grid: true, columns: narrow ? sizes.gridNarrowColumns : sizes.gridColumns, rows: sizes.gridRows } : { grid: false, columns: 1, rows: channelRows(density, sizes).visible };
 }
 
 /** Chunks (of up to 500 channels) the screen keeps; the query worker keeps its own 16. */
@@ -315,6 +339,8 @@ export interface LiveOptions {
   readonly previews?: boolean;
   /** The list's density at the start (step 82c2; absent: normal). */
   readonly density?: Density;
+  /** The screen drawn on at the start (step 102d3; absent: the TV's `SCREEN`): the rail's, list's and grid's sizes in view. */
+  readonly screen?: Viewport;
   /** Channel logos in the rows at the start (step 82c3; absent: off). */
   readonly logos?: Logos;
   /** The channel view at the start (step 82d; absent: the list). */
@@ -411,6 +437,10 @@ export interface Live {
   readonly density: ReadonlySignal<Density>;
   /** Settings › "Appearance" changed it: the list's window is made again around the focused row. */
   setDensity(value: Density): void;
+  /** The rail's, list's and grid's sizes in view on the screen drawn on (step 102d3, `liveSizes`). */
+  readonly sizes: ReadonlySignal<LiveSizes>;
+  /** The screen changed (a touch screen turned, step 102d3): the rail and the channels' zone made again with its sizes, the new window read. */
+  setScreen(screen: Viewport): void;
   /** Channel logos in the rows (step 82c3): off, or a box of either size at each row's start. */
   readonly logos: ReadonlySignal<Logos>;
   /** Settings › "Appearance" changed it: the rows draw their boxes, and the logos are asked once the window rests. */
@@ -544,8 +574,8 @@ interface KeyedRows {
 
 const BUTTONS: ScreenSpec['zones'] = [{ kind: 'list', id: 'buttons', axis: 'horizontal', count: 2 }];
 
-function railZone(count: number): ZoneSpec {
-  return { kind: 'list', id: 'rail', axis: 'vertical', count, visible: RAIL_VISIBLE, neighbours: { end: 'channels', up: 'header' } };
+function railZone(count: number, visible: number): ZoneSpec {
+  return { kind: 'list', id: 'rail', axis: 'vertical', count, visible, neighbours: { end: 'channels', up: 'header' } };
 }
 
 /** The list's zone: its rows in view, by the density (step 82c2); or the grid's (step 82d). */
@@ -892,7 +922,9 @@ export function createLive(options: LiveOptions): Live {
   const density = signal<Density>(options.density === 'compact' ? 'compact' : 'normal');
   /** The channel view (step 82d): the zone's shape follows it, the density and the preview's column. */
   const view = signal<ChannelView>(asView(options.view));
-  const shape = (): ChannelShape => channelShape(view.peek(), density.peek(), previews.peek());
+  /** The sizes in view on the screen drawn on (step 102d3). */
+  const sizes = signal(liveSizes(options.screen ?? SCREEN));
+  const shape = (): ChannelShape => channelShape(view.peek(), density.peek(), previews.peek(), sizes.peek());
   /** The zone made again with its shape now, around the focused channel; the new window read. */
   const reshape = (): void => {
     home.update(channelsZone((home.zone('channels') as { count: number }).count, shape()));
@@ -1591,7 +1623,7 @@ export function createLive(options: LiveOptions): Live {
     guardedGroups = Object.create(null) as Record<string, true>;
     for (const source of all) for (const cat of source.categories) if (cat.adult === true || cat.locked === true) guardedGroups[groupId({ src: source.src, name: cat.name })] = true;
     rail.value = entries;
-    home.update(railZone(entries.length));
+    home.update(railZone(entries.length, sizes.peek().rail));
     return entries;
   };
 
@@ -1748,7 +1780,7 @@ export function createLive(options: LiveOptions): Live {
     const followed = onRecent ? rowAt(place) : null;
     recentRows = rows;
     rail.value = entries;
-    home.update(railZone(entries.length));
+    home.update(railZone(entries.length, sizes.peek().rail));
     if (onRecent && rows.items.length === 0) {
       // Gone from under the focus: "All channels", now first, from its first row.
       showCategory(0);
@@ -1819,7 +1851,7 @@ export function createLive(options: LiveOptions): Live {
   const nav = createNavigator({
     root: {
       id: 'live',
-      zones: [railZone(0), channelsZone(0, shape()), retryZone(0), headerZone((viewerSwitch ? 7 : 6) - (kids ? 1 : 0))],
+      zones: [railZone(0, sizes.peek().rail), channelsZone(0, shape()), retryZone(0), headerZone((viewerSwitch ? 7 : 6) - (kids ? 1 : 0))],
       initial: 'channels',
       onIntent: (intent, focus) => {
         // Back in the list goes to the rail, on the category on show.
@@ -1936,6 +1968,12 @@ export function createLive(options: LiveOptions): Live {
       density.value = value;
       // The zone with the new rows in view: its window moves only as far as the focused row needs;
       // a window of more rows reads their chunks and asks their now/next.
+      reshape();
+    },
+    sizes,
+    setScreen(screen: Viewport): void {
+      sizes.value = liveSizes(screen);
+      home.update(railZone((home.zone('rail') as { count: number }).count, sizes.peek().rail));
       reshape();
     },
     logos,

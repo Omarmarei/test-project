@@ -1,3 +1,5 @@
+import { EN_PRAYER } from '../i18n/en-prayer';
+import { addEnglish } from '../i18n/loaded';
 import { createPrayerClock } from './prayer-clock';
 import { playerActs } from './prayer-acts';
 import { ramadanCountdown } from './ramadan';
@@ -21,6 +23,8 @@ export interface PrayerFile {
   readonly ramadanCountdown: typeof ramadanCountdown;
 }
 
+/** prayer.js's English words (../i18n/en-prayer.ts, step 102d3) join the app's as it opens: only its cards read them. */
 export function openPrayer(): PrayerFile {
+  addEnglish(EN_PRAYER);
   return { createPrayerClock, playerActs, ramadanCountdown };
 }

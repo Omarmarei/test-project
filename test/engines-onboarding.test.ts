@@ -165,7 +165,12 @@ describe('the live screen of the old-engine harness (RELAY step 14c)', () => {
       expect(new RegExp(`const ${name} = '([^']+)';`).exec(spec)?.[1], `const ${name} in e2e/live.spec.ts`).toBe(selectors);
     }
     expect(spec).toContain(`const VISIBLE = ${CHANNELS_VISIBLE};`);
-    expect(read('apps/tv/src/live/live-state.ts')).toContain('export const CHANNELS_VISIBLE = fits(LIVE_BODY, LAYOUT.rowHeight, LIVE.rowGap);');
+    // (Step 102d3a: the TV's rows are `liveSizes(SCREEN)`'s, the body less the header.)
+    const live = read('apps/tv/src/live/live-state.ts');
+    expect(live).toContain('  const body = screen.height - 2 * screen.safeY - LIVE.headerHeight - LIVE.headerGap;');
+    expect(live).toContain('    channels: fits(body, LAYOUT.rowHeight, LIVE.rowGap),');
+    expect(live).toContain('export const TV_LIVE = liveSizes(SCREEN);');
+    expect(live).toContain('export const CHANNELS_VISIBLE = TV_LIVE.channels;');
   });
 
   it('expects our own words as the catalogs have them', () => {

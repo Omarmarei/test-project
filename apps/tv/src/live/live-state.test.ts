@@ -4,6 +4,7 @@ import type { CategoryInfo, EpgNowNext, LastChannel, LoadedProfile, ShortEpgNowN
 import type { KeyItemsRequest, LockState, NumberRequest, NumberedChannel } from '@lablo/data/client';
 import { channelEditsOf } from '@lablo/data/client';
 import type { Intent, RootBackPolicy } from '@lablo/platform-api';
+import type { Viewport } from '@lablo/ui';
 import { LARGE_TEXT_ROWS, LAYOUT, SCREEN, listHeight, setRowScale, shownRowSize, shownRows } from '@lablo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FocusedChannel } from '../data/engine';
@@ -23,6 +24,7 @@ import {
   GRID_ROWS,
   channelRows,
   channelShape,
+  liveSizes,
   HEADER_GUIDE,
   HEADER_HOME,
   HEADER_MOVIES,
@@ -315,6 +317,7 @@ async function setup(
     preview?: (index: number | null) => void;
     previews?: boolean;
     density?: Density;
+    screen?: Viewport;
     logos?: Logos;
     view?: ChannelView;
     tier?: () => 'full' | 'low';
@@ -348,6 +351,7 @@ async function setup(
     ...(options.preview === undefined ? {} : { preview: options.preview }),
     ...(options.previews === undefined ? {} : { previews: options.previews }),
     ...(options.density === undefined ? {} : { density: options.density }),
+    ...(options.screen === undefined ? {} : { screen: options.screen }),
     ...(options.logos === undefined ? {} : { logos: options.logos }),
     ...(options.view === undefined ? {} : { view: options.view }),
     ...(options.tier === undefined ? {} : { tier: options.tier }),
@@ -4187,6 +4191,73 @@ describe('"List density" (RELAY step 82c2)', () => {
     } finally {
       setRowScale(1);
     }
+  });
+});
+
+describe('the screen drawn on (RELAY step 102d3)', () => {
+  /** A tall touch screen: 1744 px of body, 680 px of list beside the rail. */
+  const TALL: Viewport = { width: 1200, height: 1920, safeX: 24, safeY: 48 };
+  const visible = (t: { live: { home: { zone(id: string): unknown } } }, id = 'channels'): number => (t.live.home.zone(id) as { visible: number }).visible;
+
+  it("gives the TV's sizes for its screen, and a tall screen's for its own", () => {
+    expect(liveSizes(SCREEN)).toEqual({ body: LIVE_BODY, rail: RAIL_VISIBLE, channels: 9, compact: 15, gridColumns: 4, gridNarrowColumns: 2, gridRows: 5 });
+    expect(RAIL_VISIBLE).toBe(12);
+    // 1744 px: 18 rows of 88 + 8, 24 chips of 64 + 8, 30 compact rows under the storage line; 2 columns of tiles, 1 beside the preview (none fits), 10 rows.
+    expect(liveSizes(TALL)).toEqual({ body: 1744, rail: 24, channels: 18, compact: 30, gridColumns: 2, gridNarrowColumns: 1, gridRows: 10 });
+    expect(channelRows('compact', liveSizes(TALL)).visible).toBe(30);
+    expect(channelShape('grid', 'normal', true, liveSizes(TALL))).toEqual({ grid: true, columns: 1, rows: 10 });
+  });
+
+  it('starts with the sizes of the screen it is given: the zones, the rows read and their now/next', async () => {
+    const t = await setup({ screen: TALL });
+    expect(t.live.sizes.value).toEqual(liveSizes(TALL));
+    expect(visible(t)).toBe(18);
+    expect(visible(t, 'rail')).toBe(24);
+    expect(t.rows()).toHaveLength(18);
+    expect(t.rows().every((r) => r !== '…')).toBe(true);
+    t.clock.advance(GUIDE_DELAY_MS);
+    await flush();
+    expect(t.engine.nowNextCalls.map((keys) => keys.length)).toEqual([18]);
+  });
+
+  it('a new screen makes the rail and the list again around the focused row, reads the rows now in view and asks their now/next', async () => {
+    const t = await setup();
+    await t.press(...Array.from({ length: 12 }, () => 'DOWN' as const));
+    expect(t.live.home.position('channels').top).toBe(4);
+    t.clock.advance(GUIDE_DELAY_MS);
+    await flush();
+    const before = t.engine.nowNextCalls.length;
+    t.live.setScreen(TALL);
+    await flush();
+    expect(t.live.sizes.value).toEqual(liveSizes(TALL));
+    expect(visible(t)).toBe(18);
+    expect(visible(t, 'rail')).toBe(24);
+    // The focus stays; the window, 9 rows longer, stays where it was.
+    expect(t.at()).toBe('live · channels 12');
+    expect(t.live.home.position('channels').top).toBe(4);
+    expect(t.rows()).toHaveLength(18);
+    expect(t.rows().every((r) => r !== '…')).toBe(true);
+    t.clock.advance(GUIDE_DELAY_MS);
+    await flush();
+    expect(t.engine.nowNextCalls).toHaveLength(before + 1);
+    expect(t.engine.nowNextCalls[before]).toContain(t.live.row(21)!.item.key);
+    // Back on the TV's: 9 rows, the window as far as the focused row needs.
+    await t.press('DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN');
+    expect(t.at()).toBe('live · channels 22');
+    t.live.setScreen(SCREEN);
+    expect(visible(t)).toBe(CHANNELS_VISIBLE);
+    expect(visible(t, 'rail')).toBe(RAIL_VISIBLE);
+    expect(t.at()).toBe('live · channels 22');
+    expect(t.live.home.position('channels').top).toBe(14);
+  });
+
+  it("makes the grid again with the new screen's columns and rows", async () => {
+    const t = await setup({ view: 'grid', previews: false });
+    expect((t.live.home.zone('channels') as { columns: number }).columns).toBe(GRID_COLUMNS);
+    t.live.setScreen(TALL);
+    const zone = t.live.home.zone('channels') as { columns: number; visibleRows: number };
+    expect(zone.columns).toBe(2);
+    expect(zone.visibleRows).toBe(10);
   });
 });
 

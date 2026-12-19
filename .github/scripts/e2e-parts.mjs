@@ -66,6 +66,7 @@ export const PARTS = {
       'e2e/licence-link.spec.ts',
       'e2e/licence-never-online.spec.ts',
       'e2e/live-preview-scale.spec.ts',
+      'e2e/live-screen.spec.ts',
       'e2e/no-production.spec.ts',
       'e2e/onboarding.spec.ts',
       'e2e/parental-settings.spec.ts',

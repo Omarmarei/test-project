@@ -5,6 +5,18 @@
  * custom properties; test/ui-tokens.test.ts keeps the two equal.
  */
 
+/**
+ * A screen the views are drawn for (RELAY step 102d3): its size in CSS pixels and the margins kept
+ * clear at its sides. The screens' rows, columns and tiles in view are worked out from it, so a
+ * touch screen gives its own (and a new one when it turns); the TV's is `SCREEN`.
+ */
+export interface Viewport {
+  readonly width: number;
+  readonly height: number;
+  readonly safeX: number;
+  readonly safeY: number;
+}
+
 /** The TV canvas in CSS pixels, and its title-safe margins (5%). */
 export const SCREEN = { width: 1920, height: 1080, safeX: 96, safeY: 54 } as const;
 
