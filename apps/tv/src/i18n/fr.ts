@@ -374,6 +374,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'search.everything': 'Tout rechercher',
   // The touch app's tab bar (step 103b1). "Bibliothèque" was cut by 4 px in a 360 px phone's tab (step 103b3).
   'touch.library': 'Vidéos',
+  'touch.search': 'Chercher',
 
   'show.reading': 'Chargement des épisodes',
   'show.failed': 'Impossible de lire les épisodes de cette série.',

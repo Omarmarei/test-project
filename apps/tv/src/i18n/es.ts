@@ -392,6 +392,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'search.everything': 'Buscar en todo',
   // The touch app's tab bar (step 103b1).
   'touch.library': 'Biblioteca',
+  'touch.search': 'Buscar',
 
   'show.reading': 'Leyendo los episodios de la serie',
   'show.failed': 'No se pudieron leer los episodios de esta serie.',

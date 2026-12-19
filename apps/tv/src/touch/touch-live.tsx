@@ -95,7 +95,7 @@ export function touchTabs(i18n: AppI18n): TouchTab[] {
     { id: 'live', label: t('live.title'), icon: TOUCH_ICONS.live },
     { id: 'guide', label: t('guide.title'), icon: TOUCH_ICONS.guide },
     { id: 'library', label: t('touch.library'), icon: TOUCH_ICONS.movies },
-    { id: 'search', label: t('search.open'), icon: TOUCH_ICONS.search },
+    { id: 'search', label: t('touch.search'), icon: TOUCH_ICONS.search },
   ];
 }
 
