@@ -103,7 +103,8 @@ export function evaluateAndroidRun(run: AndroidRun, source: Pick<MockSource, 'li
   const failures: string[] = [];
   const missed = run.steps.find((step) => !step.met);
   if (missed !== undefined) {
-    failures.push(`"${missed.label}" did not land: expected ${describeExpectation(missed.expect)}; saw ${missed.state === null ? 'no page' : describeState(missed.state)}`);
+    const saw = missed.state === null ? 'no page' : describeState(missed.state) + valueDiff(missed.expect.value, missed.state.value);
+    failures.push(`"${missed.label}" did not land: expected ${describeExpectation(missed.expect)}; saw ${saw}`);
   } else if (run.steps.length < run.planned) {
     failures.push(`the walk stopped after ${run.steps.length} of ${run.planned} steps`);
   }
@@ -173,7 +174,29 @@ export const FIRST_CHAR_TRIES = 3;
 /** How many times the walk types a whole text when the field ended up holding something else. */
 export const TYPE_TRIES = 3;
 
+/** A retry types each character alone, this long after the last, as a person's remote would. */
+export const PACED_CHAR_MS = 80;
+
 const BACKSPACE = { key: 'Backspace', keyCode: 8 };
+
+/** Each character alone, `PACED_CHAR_MS` apart: the field shows one before the next comes. */
+async function typePaced(client: CdpClient, text: string): Promise<void> {
+  for (const char of text) {
+    await typeText(client, char);
+    await delay(PACED_CHAR_MS);
+  }
+}
+
+/**
+ * Where a field's text first differs from the one expected, by place and length only: CI's log
+ * masks the link's login, and on PR #104's run the expected and the seen link read the same there.
+ */
+export function valueDiff(expected: string | undefined, seen: string | null): string {
+  if (expected === undefined || seen === null || seen === expected) return '';
+  let at = 0;
+  while (at < expected.length && at < seen.length && expected[at] === seen[at]) at += 1;
+  return ` (the field differs from character ${at + 1}: ${seen.length} characters for ${expected.length})`;
+}
 
 /** The first character alone until the field shows it (typed again while it shows nothing), then the rest. */
 async function typeFirstThenRest(client: CdpClient, text: string, waitMs: number): Promise<void> {
@@ -195,16 +218,23 @@ async function typeFirstThenRest(client: CdpClient, text: string, waitMs: number
  * goes alone and the walk waits until the field shows it. That was not enough: on PR #103's run the
  * field showed the `1` and lost it as the rest came. So once all is typed the walk waits for the whole
  * text, and when the field holds something else it empties it with Backspace and types it again, up to
- * `TYPE_TRIES` times. A field that never takes it is left for the step's own check to report.
+ * `TYPE_TRIES` times. On PR #104's run all three tries at full speed still came out wrong: so a retry
+ * waits for the field to be empty (a Backspace can be lost too) and types each character alone,
+ * `PACED_CHAR_MS` apart. A field that never takes it is left for the step's own check to report.
  */
 export async function typeWhenReady(client: CdpClient, text: string, waitMs = FIRST_CHAR_WAIT_MS): Promise<void> {
   if (text === '') return;
   for (let tries = 1; ; tries += 1) {
-    await typeFirstThenRest(client, text, waitMs);
+    if (tries === 1) await typeFirstThenRest(client, text, waitMs);
+    else await typePaced(client, text);
     const typed = await waitForProbe<string | null>(client, FIELD_VALUE, (value) => value === text, waitMs);
     // Typed whole, or the focus isn't on a field, or the last try: the step's own check says what the field holds.
     if (typed.met || typed.state === null || tries >= TYPE_TRIES) return;
-    for (let i = 0; i < typed.state.length; i += 1) await pressKey(client, BACKSPACE);
+    let left: string | null = typed.state;
+    for (let round = 0; round < 2 && left !== null && left !== ''; round += 1) {
+      for (let i = 0; i < left.length; i += 1) await pressKey(client, BACKSPACE);
+      left = (await waitForProbe<string | null>(client, FIELD_VALUE, (value) => value === '', waitMs)).state;
+    }
   }
 }
 

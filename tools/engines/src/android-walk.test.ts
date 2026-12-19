@@ -5,6 +5,7 @@ import type { AndroidRun, PlayerIo, PlayerOptions, PlayerRun, PlayerSeen, Player
 import {
   ANDROID_ENGINE_MAJOR,
   FIRST_CHAR_TRIES,
+  PACED_CHAR_MS,
   TYPE_TRIES,
   LAST_STEP,
   NO_ANSWER,
@@ -31,6 +32,7 @@ import {
   setupRouteFailures,
   typeWhenReady,
   typedLink,
+  valueDiff,
   withFault,
   WALK_PAGE,
   FIT_CYCLE,
@@ -272,12 +274,57 @@ describe('typing in the walk (PR #100: the first character lost on CI)', () => {
     expect(field.value()).toBe('abc');
   });
 
-  it(`gives up after ${TYPE_TRIES} whole tries of ${FIRST_CHAR_TRIES} first characters each, and leaves the field for the step's check`, async () => {
+  it(`gives up after ${TYPE_TRIES} whole tries (the first with ${FIRST_CHAR_TRIES} first characters), and leaves the field for the step's check`, async () => {
     const field = fieldDropping(99);
     await typeWhenReady(field.client, 'xyz', 20);
-    const once = [...Array<string>(FIRST_CHAR_TRIES).fill('x'), 'y', 'z'];
-    expect(field.typed).toEqual([...once, ...once, ...once]);
+    const first = [...Array<string>(FIRST_CHAR_TRIES).fill('x'), 'y', 'z'];
+    // The retries go one character at a time: nothing to type first and wait for.
+    expect(field.typed).toEqual([...first, 'x', 'y', 'z', 'x', 'y', 'z']);
     expect(field.value()).toBe('');
+  });
+
+  it('types a retry one character at a time once the field is empty, when fast typing lost one and a Backspace was lost too (PR #104)', async () => {
+    let value = '';
+    let last = 0;
+    let backspacesLost = 0;
+    /** Each time from empty, the field loses the character that comes fast after its fifth (it is still drawing). */
+    let armed = true;
+    const gaps: number[] = [];
+    const typed: string[] = [];
+    const send = (method: string, params?: { text?: string; key?: string; type?: string }): Promise<unknown> => {
+      if (method === 'Input.dispatchKeyEvent') {
+        if (params?.key === 'Backspace') {
+          if (params.type !== 'rawKeyDown') return Promise.resolve({});
+          typed.push('⌫');
+          if (backspacesLost++ > 0) value = value.slice(0, -1);
+          if (value === '') armed = true;
+          return Promise.resolve({});
+        }
+        const now = Date.now();
+        gaps.push(now - last);
+        last = now;
+        typed.push(params?.text ?? '');
+        if (armed && value.length === 5 && gaps[gaps.length - 1]! < PACED_CHAR_MS / 2) armed = false;
+        else value += params?.text ?? '';
+        return Promise.resolve({});
+      }
+      if (method === 'Runtime.evaluate') return Promise.resolve({ result: { value: JSON.stringify(value) } });
+      return Promise.resolve({});
+    };
+    await typeWhenReady({ send } as unknown as CdpClient, '127.0.0.1', 50);
+    expect(value).toBe('127.0.0.1');
+    // Fast: `127.0.0.1` lost its sixth; eight Backspaces, one lost; one more; then typed again, slowly.
+    expect(typed.join('')).toBe(`127.0.0.1${'⌫'.repeat(8)}⌫127.0.0.1`);
+    expect(Math.min(...gaps.slice(-8))).toBeGreaterThanOrEqual(PACED_CHAR_MS - 5);
+  });
+
+  it("names where the field's text first differs, by place and length only", () => {
+    expect(valueDiff('abcdef', 'abcxef')).toBe(' (the field differs from character 4: 6 characters for 6)');
+    expect(valueDiff('abcdef', 'abc')).toBe(' (the field differs from character 4: 3 characters for 6)');
+    expect(valueDiff('abc', 'abcd')).toBe(' (the field differs from character 4: 4 characters for 3)');
+    expect(valueDiff('abc', 'abc')).toBe('');
+    expect(valueDiff(undefined, 'abc')).toBe('');
+    expect(valueDiff('abc', null)).toBe('');
   });
 
   it('empties the field and types it all again when it lost a character it had shown (PR #103)', async () => {
