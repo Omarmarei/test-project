@@ -8,6 +8,8 @@ import {
   KEY_TRAP_SEEN,
   LOW_RAM_LIMIT_MB,
   TV_CHECKS,
+  WAKE_KEY,
+  afterWake,
   globalKeys,
   graphicsKb,
   keepsScreenOn,
@@ -179,11 +181,15 @@ describe("Google's TV checklist on the emulator (step 101i)", () => {
    * again opens the film anew and never plays it (the screen stays on, but nothing plays).
    */
   function fakeApp(
-    options: { unlisted?: boolean; sleepy?: boolean; misnamed?: boolean; lost?: boolean; deaf?: boolean; awake?: boolean; stuck?: boolean; heavy?: boolean; tvGuide?: boolean; leaky?: boolean; stops?: boolean; reopens?: boolean } = {},
+    options: { unlisted?: boolean; sleepy?: boolean; misnamed?: boolean; lost?: boolean; deaf?: boolean; awake?: boolean; stuck?: boolean; heavy?: boolean; tvGuide?: boolean; leaky?: boolean; stops?: boolean; reopens?: boolean; touch?: boolean } = {},
   ) {
     let seen: PlayerSeen = { open: true, state: 'playing', failure: '', playing: '', plays: 12 };
     let trap: string[] | null = null;
     let actedOn = 0;
+    // `touch`: a phone's window starts in touch mode, and its first navigation key only leaves it
+    // (Android's ViewRootImpl: the D-pad, Tab, Enter, Space, page and home/end keys), reaching nothing.
+    let inTouchMode = options.touch === true;
+    const navigation = ['KEYCODE_DPAD_UP', 'KEYCODE_DPAD_DOWN', 'KEYCODE_DPAD_LEFT', 'KEYCODE_DPAD_RIGHT', 'KEYCODE_DPAD_CENTER', 'KEYCODE_TAB', 'KEYCODE_ENTER', 'KEYCODE_SPACE', 'KEYCODE_PAGE_UP', 'KEYCODE_PAGE_DOWN', 'KEYCODE_MOVE_HOME', 'KEYCODE_MOVE_END'];
     // The device's codes and the names WebView gives them, written out (not the walk's table).
     const names: Record<string, string> = {
       KEYCODE_DPAD_UP: 'ArrowUp', KEYCODE_DPAD_DOWN: 'ArrowDown', KEYCODE_DPAD_LEFT: 'ArrowLeft', KEYCODE_DPAD_RIGHT: 'ArrowRight', KEYCODE_DPAD_CENTER: 'Enter',
@@ -191,7 +197,7 @@ describe("Google's TV checklist on the emulator (step 101i)", () => {
       KEYCODE_MEDIA_FAST_FORWARD: 'MediaFastForward', KEYCODE_MEDIA_REWIND: 'MediaRewind', KEYCODE_CHANNEL_UP: 'ChannelUp', KEYCODE_CHANNEL_DOWN: 'ChannelDown',
       KEYCODE_LAST_CHANNEL: 'MediaLast', KEYCODE_INFO: 'Info', KEYCODE_GUIDE: options.misnamed === true ? 'Unidentified' : 'Guide',
       KEYCODE_PROG_RED: 'ColorF0Red', KEYCODE_PROG_GREEN: 'ColorF1Green', KEYCODE_PROG_YELLOW: 'ColorF2Yellow', KEYCODE_PROG_BLUE: 'ColorF3Blue',
-      KEYCODE_MEDIA_AUDIO_TRACK: 'MediaAudioTrack', KEYCODE_CAPTIONS: 'ClosedCaptionToggle', KEYCODE_0: '0', KEYCODE_9: '9',
+      KEYCODE_MEDIA_AUDIO_TRACK: 'MediaAudioTrack', KEYCODE_CAPTIONS: 'ClosedCaptionToggle', KEYCODE_0: '0', KEYCODE_9: '9', KEYCODE_TAB: 'Tab',
     };
     const answers: Record<string, () => unknown> = {
       [PLAYER_PROBE]: () => seen,
@@ -245,6 +251,10 @@ describe("Google's TV checklist on the emulator (step 101i)", () => {
           : '    mShortPressOnPowerBehavior=1\n',
       keys: (codes) => {
         for (const code of codes) {
+          if (inTouchMode && navigation.indexOf(code) !== -1) {
+            inTouchMode = false;
+            continue;
+          }
           if (trap !== null) {
             const kept = options.tvGuide === true && code === 'KEYCODE_GUIDE';
             if (!(options.lost === true && code === 'KEYCODE_9') && !kept) trap.push(names[code] ?? 'Unidentified');
@@ -281,6 +291,23 @@ describe("Google's TV checklist on the emulator (step 101i)", () => {
     expect(app.attached()).toBe(true);
     expect(result.client).toBe(app.current());
     expect(result.client).not.toBe(app.client);
+  });
+
+  it("passes on a touch screen, whose first navigation key only leaves touch mode (the API 36 phone, leg 687), and still finds a key lost after it", async () => {
+    const phone = fakeApp({ touch: true });
+    const result = await run(phone);
+    expect(result.checks.map((check) => [check.label, check.met, check.detail])).toEqual(TV_CHECKS.map((label) => [label, true, '']));
+    expect(phone.acted()).toBe(2);
+    const lost = await run(fakeApp({ touch: true, lost: true }));
+    expect(lost.checks.map((check) => check.met)).toEqual([true, true, false]);
+    expect(lost.checks[2]?.detail).toBe('KEYCODE_9 → nothing (not 9)');
+  });
+
+  it("drops the wake key only at the head of what the page saw", () => {
+    expect(WAKE_KEY).toEqual({ code: 'KEYCODE_TAB', key: 'Tab' });
+    expect(afterWake(['Tab', 'ArrowUp', 'Tab'])).toEqual(['ArrowUp', 'Tab']);
+    expect(afterWake(['ArrowUp', 'Tab'])).toEqual(['ArrowUp', 'Tab']);
+    expect(afterWake([])).toEqual([]);
   });
 
   it('passes when the system keeps its own keys (Guide on the TV image), and names them; fails when one reaches the page anyway', async () => {

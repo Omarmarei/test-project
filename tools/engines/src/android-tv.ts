@@ -12,8 +12,9 @@
  *   the media, channel and colour keys and digits reach the page under the `KeyboardEvent.key` names
  *   the Android adapter reads (packages/platform-android, `ANDROID_KEYS`). The page catches them
  *   before the app does, so they change nothing; the rest of the walk presses the same names by
- *   DevTools. Keys the system keeps (`globalKeys`: Guide on the TV image) must not arrive. Then the
- *   device's play/pause pauses the film and plays it again.
+ *   DevTools. Keys the system keeps (`globalKeys`: Guide on the TV image) must not arrive. A wake
+ *   key goes first (`WAKE_KEY`): a phone spends its first navigation key on leaving touch mode.
+ *   Then the device's play/pause pauses the film and plays it again.
  * - **Memory** (TV-ME): the app's process and WebView's renderer, as Google's memory guide counts
  *   them (Anon+Swap, File, Graphics), while the film plays. Google's limit holds low-RAM devices
  *   only (`isLowRamDevice()`): there the walk holds the app to it, elsewhere it reports the reading.
@@ -53,6 +54,20 @@ export const DEVICE_KEYS = [
   { code: 'KEYCODE_0', key: '0' },
   { code: 'KEYCODE_9', key: '9' },
 ] as const;
+
+/**
+ * Sent before `DEVICE_KEYS` (leg 687). A touch screen's window starts in touch mode, and Android
+ * spends the first navigation key on leaving it: the key gives a view focus and goes no further
+ * (ViewRootImpl's `checkForLeavingTouchModeAndConsume`). On the API 36 phone the D-pad's UP never
+ * reached the page, and every later key was read as the one before it. A TV has no touch mode, so
+ * there the page's trap catches this key, and `afterWake` takes it out of what the page saw.
+ */
+export const WAKE_KEY = { code: 'KEYCODE_TAB', key: 'Tab' } as const;
+
+/** What the page saw of `DEVICE_KEYS`: `seen` without the wake key at its head, where it came. */
+export function afterWake(seen: readonly string[]): string[] {
+  return seen[0] === WAKE_KEY.key ? seen.slice(1) : seen.slice();
+}
 
 /** The checks `runTvChecks` makes, in order. */
 export const TV_CHECKS = [
@@ -278,12 +293,13 @@ export async function runTvChecks(first: CdpClient, io: TvIo, options: TvOptions
     await readProbe<boolean>(client, KEY_TRAP_ON);
     let seen: string[] = [];
     try {
-      io.keys(DEVICE_KEYS.map((key) => key.code));
-      seen = (await pollUntil(async () => (await readProbe<string[]>(client, KEY_TRAP_SEEN)) ?? [], (keys) => keys.length >= expected.length, wait)).last;
+      // The wake key first: a touch screen spends it on leaving touch mode, a TV's page catches it.
+      io.keys([WAKE_KEY.code, ...DEVICE_KEYS.map((key) => key.code)]);
+      seen = (await pollUntil(async () => (await readProbe<string[]>(client, KEY_TRAP_SEEN)) ?? [], (keys) => afterWake(keys).length >= expected.length, wait)).last;
     } finally {
       seen = (await readProbe<string[]>(client, KEY_TRAP_OFF)) ?? seen;
     }
-    const wrong = keyMismatches(expected, seen);
+    const wrong = keyMismatches(expected, afterWake(seen));
     if (!check(TV_CHECKS[2], at, wrong.length === 0, wrong.join('; '))) return done(null);
     // Play/pause by the device, with DevTools away: the screen may sleep (ambient mode isn't held off); paused.
     at = Date.now();
