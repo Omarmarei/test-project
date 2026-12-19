@@ -74,6 +74,8 @@ for (const size of SIZES) {
     await page.setViewportSize(size);
     const onboarding = await open(page, '&locale=en-US&insets=24,0,16,0');
     await expect(page.locator('html')).toHaveAttribute('data-ui', 'touch');
+    // The page as wide as the phone (step 103b0): touch.js sets the viewport tag Android's page has as a TV's.
+    await expect(page.locator('meta[name="viewport"]')).toHaveAttribute('content', 'width=device-width, initial-scale=1');
     await expect(onboarding).toHaveAttribute('data-screen', 'language');
     // The edges keep clear of the bars: 24 + 16 px at the top, 16 + 16 at the bottom.
     await expect(onboarding).toHaveCSS('padding-top', '40px');

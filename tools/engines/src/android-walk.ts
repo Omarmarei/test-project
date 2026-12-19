@@ -119,6 +119,13 @@ export function isTv(features: string): boolean {
 }
 
 /**
+ * The widest page the touch app draws, in CSS px: a large tablet's (PLAN-3 §102e, 800–1280). Wider is
+ * Android's TV page (1920, or 1648 on a phone, its browser's smallest zoom), which a phone showed
+ * at a quarter of its size until step 103b0 (PR #125's run).
+ */
+export const TOUCH_PAGE_MAX = 1280;
+
+/**
  * Why the run failed (empty: it passed); `sdk` is the device's API level (`ro.build.version.sdk`).
  * The TV's canvas checks (`screenFailures`: 1920x1080, no scroll, the safe area, no label cut) hold a
  * TV only (`tv`: `isTv`): a phone shows the TV's layout until its own screens (step 103), and no
@@ -138,6 +145,10 @@ export function evaluateAndroidRun(run: AndroidRun, source: Pick<MockSource, 'li
   if (first !== null && major === null) failures.push(`the page ran on an engine it could not name (${first.userAgent})`);
   else if (first !== null && major !== null && sdk <= OLDEST_SDK && major !== ANDROID_ENGINE_MAJOR) failures.push(`the page ran on Chromium ${major}, not WebView ${ANDROID_ENGINE_MAJOR}`);
   else if (first !== null && major !== null && major < ANDROID_ENGINE_MAJOR) failures.push(`the page ran on Chromium ${major}, older than WebView ${ANDROID_ENGINE_MAJOR}`);
+  // A phone or tablet draws the touch app as wide as its screen (step 103b0), never Android's TV page.
+  if (!tv && first !== null && first.viewport[0] > TOUCH_PAGE_MAX) {
+    failures.push(`the touch app's page is ${first.viewport[0]} CSS px wide, a TV's layout: its viewport was not made the screen's (step 103b0)`);
+  }
   for (const step of run.steps) {
     if (tv && step.met && step.layout !== null && step.state !== null) {
       for (const failure of screenFailures(step.state)) failures.push(`${step.layout}: ${failure}`);

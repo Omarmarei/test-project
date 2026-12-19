@@ -61,7 +61,7 @@ describe("the phone's walk by taps (step 103a3c)", () => {
 
   it("holds the file walk's done screen to the mock's counts", () => {
     const steps = fileSteps(tvSteps()).map((step) => ({ id: step.id, label: step.label, expect: step.expect, layout: null, met: true, state: null, ms: 1 }));
-    const done = (live: number) => ({ ...steps[steps.length - 1]!, state: { counts: [live, 100, 6], userAgent: 'Mozilla/5.0 (Linux; Android 16; wv) Chrome/138.0.0.0 Mobile Safari/537.36' } as never });
+    const done = (live: number) => ({ ...steps[steps.length - 1]!, state: { counts: [live, 100, 6], viewport: [411, 914], userAgent: 'Mozilla/5.0 (Linux; Android 16; wv) Chrome/138.0.0.0 Mobile Safari/537.36' } as never });
     const run = (live: number) => ({ url: 'u', steps: [...steps.slice(0, -1), done(live)], planned: steps.length, exceptions: [], screenshots: [], screenshotError: null, touchError: null, durationMs: 1 });
     expect(evaluateAndroidRun(run(40), { live: 40, items: 160 }, 36, false)).toEqual([]);
     expect(evaluateAndroidRun(run(39), { live: 40, items: 160 }, 36, false)).toEqual(['the done screen counts 39 live channels, the mock lists 40']);

@@ -62,6 +62,37 @@ export function touchPlatform(make: (options: PlatformOptions) => Platform): (op
   };
 }
 
+/**
+ * The page's viewport as the touch app sets it (RELAY step 103b0): as wide as the phone or tablet,
+ * at its own scale, so the touch sizes (48 px buttons, 16 px text) are the screen's. Android's
+ * page says `width=1920` for a TV's layout (ADR-020, decision 2), which a phone drew at a quarter
+ * of its size, and its browser zoomed in on a field being typed in.
+ */
+export const TOUCH_VIEWPORT = 'width=device-width, initial-scale=1';
+
+/** A tag of the page, as `fitViewport` sets it. */
+export interface Tag {
+  setAttribute(name: string, value: string): void;
+}
+
+/** The parts of the page `fitViewport` touches (`document`), its tags of type `T`. */
+export interface ViewportPage<T extends Tag> {
+  querySelector(selector: string): T | null;
+  createElement(name: 'meta'): T;
+  readonly head: { appendChild(tag: T): unknown };
+}
+
+/** Sets the page's viewport tag to `TOUCH_VIEWPORT`, adding the tag where the page has none (the desktop loop). */
+export function fitViewport<T extends Tag>(page: ViewportPage<T>): void {
+  let tag = page.querySelector('meta[name="viewport"]');
+  if (tag === null) {
+    tag = page.createElement('meta');
+    tag.setAttribute('name', 'viewport');
+    page.head.appendChild(tag);
+  }
+  tag.setAttribute('content', TOUCH_VIEWPORT);
+}
+
 /** Setup's file for the touch app: its screens drawn for touch (`OnboardingApp`'s `touch`). */
 export function touchOnboarding(file: OnboardingFile): OnboardingFile {
   const { OnboardingApp } = file;
@@ -74,6 +105,8 @@ export interface TouchFile {
   readonly touchOnboarding: typeof touchOnboarding;
 }
 
+/** touch.js's start: the page made as wide as the screen, before main draws anything. */
 export function openTouch(): TouchFile {
+  fitViewport<Element>(document);
   return { touchPlatform, touchOnboarding };
 }
