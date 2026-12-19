@@ -89,12 +89,32 @@ function useShownMark(): void {
   }, []);
 }
 
+/**
+ * The picture's box as `<html>`'s custom properties (step 103d3b), CSS px from the window's
+ * corner, so the TV's spinner and subtitles (under the view, ./touch-app.css) sit in it.
+ */
+export const PICTURE_VARS = ['--tk-picture-x', '--tk-picture-y', '--tk-picture-w', '--tk-picture-h'] as const;
+
+/** Sets `PICTURE_VARS` on `style` to `rect`, or removes them (`null`). */
+export function setPictureVars(style: Pick<CSSStyleDeclaration, 'setProperty' | 'removeProperty'>, rect: Rect | null): void {
+  const values = rect === null ? null : [rect.x, rect.y, rect.width, rect.height];
+  PICTURE_VARS.forEach((name, i) => {
+    if (values === null) style.removeProperty(name);
+    else style.setProperty(name, `${values[i]}px`);
+  });
+}
+
 /** Keeps the player's picture in `ref`'s box while it shows (it moves with the window), the whole screen after. */
 function usePictureBox(ref: { readonly current: HTMLElement | null }, player: Pick<Player, 'frame'>): void {
   useLayoutEffect(() => {
     const box = ref.current;
     if (box === null) return undefined;
-    const place = (): void => player.frame(boxRect(box.getBoundingClientRect()));
+    const rootStyle = document.documentElement.style;
+    const place = (): void => {
+      const rect = boxRect(box.getBoundingClientRect());
+      player.frame(rect);
+      setPictureVars(rootStyle, rect);
+    };
     place();
     const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
     watch?.observe(box);
@@ -103,6 +123,7 @@ function usePictureBox(ref: { readonly current: HTMLElement | null }, player: Pi
       watch?.disconnect();
       window.removeEventListener('resize', place);
       player.frame(null);
+      setPictureVars(rootStyle, null);
     };
   }, [player]);
 }
