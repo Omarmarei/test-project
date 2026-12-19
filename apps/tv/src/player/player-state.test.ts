@@ -7759,3 +7759,40 @@ describe("the player's commands for a touch screen (RELAY step 102c)", () => {
     expect(t.player.archive.value).toEqual(ON_AIR);
   });
 });
+
+describe("the portrait player's box (RELAY step 103c1)", () => {
+  const top: Rect = { x: 0, y: 24, width: 360, height: 202.5 };
+  const listBox: Rect = { x: 1184, y: 134, width: 640, height: 360 };
+
+  it('draws the open player\'s stream in the box, the whole screen again on null; nothing while closed', () => {
+    const t = setup();
+    t.player.frame(top);
+    expect(t.controller.boxes).toEqual([]);
+    t.player.show(2);
+    t.player.frame(top);
+    t.player.frame(null);
+    t.player.frame(top);
+    expect(t.controller.boxes).toEqual([top, null, top]);
+  });
+
+  it('clears the box on close: a stop, or Back into the list\'s box after it', async () => {
+    const stopped = setup();
+    stopped.player.show(2);
+    stopped.player.frame(top);
+    stopped.player.close();
+    expect(stopped.controller.boxes).toEqual([top, null]);
+    // Closed with no box: nothing more to clear.
+    stopped.player.show(3);
+    stopped.player.close();
+    expect(stopped.controller.boxes).toEqual([top, null]);
+
+    const kept = setup('ltr', { keep: () => listBox });
+    kept.player.show(3);
+    kept.controller.set('playing');
+    kept.player.frame(top);
+    await kept.key('BACK');
+    await kept.key('BACK');
+    expect(kept.player).toMatchObject({ open: { value: false }, previewing: { value: 3 } });
+    expect(kept.controller.boxes).toEqual([top, null, listBox]);
+  });
+});

@@ -2,7 +2,9 @@
  * ExoEngine (RELAY step 101e, PLAN-3 §101e, ADR-020 decisions 1 and 4): a `PlayerEngine` over the
  * shell's Media3 player (`ShellPlayer.kt`), which plays into a SurfaceView under the page. The page
  * keeps its player screen clear where the picture shows (`html[data-player='on']`, as for AVPlay).
- * One engine for the live list's preview and the full screen: `setRect` moves the picture.
+ * One engine for the live list's preview and the full screen: `setRect` moves the picture. The
+ * shell's rects are in a 1920-wide page's CSS pixels; a phone's page is as wide as the phone (step
+ * 103b0), so its rects are scaled into that space and `'full'` is the page's own size (step 103c1).
  *
  * - **Commands** go down as the bridge's `player*` methods; each returns at once (the shell runs it on
  *   its main thread). **Events** come up as the shell's `player` event, a JSON object: `t` the load's
@@ -120,6 +122,34 @@ export type ExoEvents = (listener: (value: string) => void) => () => void;
 export interface ExoEngineOptions {
   readonly clock?: Clock;
   readonly stopGuardMs?: number;
+  /** The page's size in its CSS pixels, read at each `setRect` (default: the document's, else 1920 × 1080). */
+  readonly page?: () => PageSize;
+}
+
+export interface PageSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The width of the page the shell's rects are in (`PlayerRules.PAGE_WIDTH`): a TV's. */
+export const SHELL_PAGE_WIDTH = 1920;
+
+/** The document's size, or a TV's without one. */
+function documentPage(): PageSize {
+  if (typeof document === 'undefined') return { width: FULL.width, height: FULL.height };
+  const root = document.documentElement;
+  return { width: root.clientWidth, height: root.clientHeight };
+}
+
+/**
+ * `r` in the shell's space: a TV's page (1920 wide) as it is, `'full'` its 1920 × 1080; another
+ * page's rect scaled by 1920 over its width, `'full'` the page's own size scaled so.
+ */
+export function shellRect(r: Rect | 'full', page: PageSize): Rect {
+  if (page.width === SHELL_PAGE_WIDTH || page.width <= 0) return r === 'full' ? FULL : r;
+  const box = r === 'full' ? { x: 0, y: 0, width: page.width, height: page.height } : r;
+  const scale = SHELL_PAGE_WIDTH / page.width;
+  return { x: box.x * scale, y: box.y * scale, width: box.width * scale, height: box.height * scale };
 }
 
 /** One `load()`: its token, what it opened (to open it again after the app hid) and how far it got. */
@@ -236,6 +266,7 @@ export class ExoEngine implements PlayerEngine {
   readonly caps: EngineCaps = { maxHeight: 2160, trackSwitch: 'reliable', deliversSubtitleText: true, preloadSlots: 0, rates: [1], fits: ['contain', 'fill', 'cover'], mute: 'stream' };
   private readonly clock: Clock;
   private readonly stopGuardMs: number;
+  private readonly page: () => PageSize;
   private listeners: ((e: EngineEvent & { readonly token: number }) => void)[] = [];
   private cur: Load | null = null;
   private stopSeq = 0;
@@ -251,6 +282,7 @@ export class ExoEngine implements PlayerEngine {
   ) {
     this.clock = options.clock ?? SYSTEM_CLOCK;
     this.stopGuardMs = options.stopGuardMs ?? STOP_GUARD_MS;
+    this.page = options.page ?? documentPage;
     this.unsubscribe = events((value) => this.onEvent(value));
   }
 
@@ -324,9 +356,9 @@ export class ExoEngine implements PlayerEngine {
     return attempt(() => seekTo.call(shell, Math.max(0, Math.round(ms)))) ? Promise.resolve() : Promise.reject(NO_SEEK);
   }
 
-  /** The shell keeps the rect for every later load. */
+  /** The shell keeps the rect for every later load: in its 1920-wide space (`shellRect`). */
   setRect(r: Rect | 'full'): void {
-    const box = r === 'full' ? FULL : r;
+    const box = shellRect(r, this.page());
     attempt(() => this.shell.playerRect?.(box.x, box.y, box.width, box.height));
   }
 

@@ -240,3 +240,84 @@ for (const words of LOCALES) {
     expect(errors).toEqual([]);
   });
 }
+
+/** Whether `box` is `want` to the pixel: the `<video>`'s place is rounded to whole pixels. */
+const near = (box: { x: number; y: number; width: number; height: number } | null, want: { x: number; y: number; width: number; height: number }): boolean =>
+  box !== null && Math.abs(box.x - want.x) <= 1 && Math.abs(box.y - want.y) <= 1 && Math.abs(box.width - want.width) <= 1 && Math.abs(box.height - want.height) <= 1;
+
+for (const words of LOCALES) {
+  test(`the player held upright, ${words.locale}: the picture across the top, the channel under it, Back (RELAY step 103c1)`, async ({ page }) => {
+    test.setTimeout(150_000);
+    const errors = trackErrors(page);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await addM3uAndWatch(new RemoteDriver(page), `${host}/get.php?username=${U}&password=${P}&type=m3u_plus`, `locale=${words.locale}`);
+    await appIdle(page);
+    await page.setViewportSize({ width: 360, height: 800 });
+    await restartWith(page, { prayerOff: true }, `/?ui=touch&locale=${words.locale}`);
+    await expect.poll(() => focusId(page), { timeout: 20_000 }).toMatch(/^(live|player)\//);
+    if ((await focusId(page)).startsWith('player/')) {
+      await page.getByTestId('touch-player-back').tap();
+      await expect.poll(() => focusId(page)).toMatch(/^live\//);
+    }
+    const tab = page.getByTestId('touch-live');
+    await expect(tab).toBeVisible();
+    const rows = tab.locator('.tk-list__row');
+    const name = (await rows.nth(1).locator('.tk-live__name').textContent()) ?? '';
+    expect(name).not.toBe('');
+
+    // A tap plays the channel: the portrait player over the TV's (hidden), with no tab bar.
+    await rows.nth(1).tap();
+    await expect.poll(() => focusId(page)).toMatch(/^player\//);
+    const view = page.getByTestId('touch-player');
+    await expect(view).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-touch-player', 'on');
+    await expect(page.getByTestId('player')).toBeHidden();
+    await expect(page.getByTestId('touch-tabs')).toHaveCount(0);
+    await expect(page.getByTestId('touch-player-channel')).toContainText(name);
+
+    // The picture: 16:9 across the top, and the stream's <video> in that box.
+    const picture = (await page.getByTestId('touch-picture').boundingBox())!;
+    expect(picture).toMatchObject({ x: 0, y: 0, width: 360, height: 202.5 });
+    const video = page.getByTestId('player-video');
+    await expect.poll(async () => near(await video.boundingBox(), picture)).toBe(true);
+    // Where the picture shows, nothing paints over it; under it the page's background does.
+    const paints = await page.evaluate(() => {
+      const bg = (el: Element | null) => (el === null ? '' : getComputedStyle(el).backgroundColor);
+      return { picture: bg(document.querySelector('[data-testid=touch-picture]')), html: bg(document.documentElement), info: bg(document.querySelector('.tk-player__info')) };
+    });
+    expect(paints.picture).toBe('rgba(0, 0, 0, 0)');
+    expect(paints.html).toBe('rgba(0, 0, 0, 0)');
+    expect(paints.info).toBe('rgb(11, 15, 20)');
+
+    // Back over the picture, on the start side (the right in Arabic), a 48 px target.
+    const back = (await page.getByTestId('touch-player-back').boundingBox())!;
+    expect(back.width).toBeGreaterThanOrEqual(48);
+    expect(back.height).toBeGreaterThanOrEqual(48);
+    expect(back.y).toBeLessThan(picture.height);
+    if (words.dir === 'rtl') expect(back.x).toBeGreaterThan(360 / 2);
+    else expect(back.x).toBeLessThan(360 / 2);
+    // What's on starts on the page's side, a Latin title in Arabic too (the mock's titles are Latin).
+    const title = (await page.getByTestId('touch-player-now').locator('span').boundingBox())!;
+    if (words.dir === 'rtl') expect(title.x + title.width).toBeGreaterThan(360 - 40);
+    else expect(title.x).toBeLessThan(40);
+    await page.screenshot({ path: path.join(SHOTS, `touch-player-portrait-${words.locale}.png`), animations: 'disabled' });
+
+    // Turned sideways: the TV's player for now (step 103d), the picture the whole screen again.
+    await page.setViewportSize({ width: 800, height: 360 });
+    await expect(view).toHaveCount(0);
+    await expect(page.locator('html')).not.toHaveAttribute('data-touch-player', 'on');
+    await expect.poll(async () => (await video.boundingBox())?.width ?? 0).toBeGreaterThan(360);
+    await page.setViewportSize({ width: 360, height: 800 });
+    await expect(view).toBeVisible();
+    await expect.poll(async () => near(await video.boundingBox(), picture)).toBe(true);
+
+    // Back: the list on the channel that played, the tab bar again.
+    await page.getByTestId('touch-player-back').tap();
+    await expect.poll(() => focusId(page)).toBe('live/channels/1');
+    await expect(view).toHaveCount(0);
+    await expect(page.locator('html')).not.toHaveAttribute('data-touch-player', 'on');
+    await expect(tab).toBeVisible();
+    await expect(page.getByTestId('touch-tabs')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
