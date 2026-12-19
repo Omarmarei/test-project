@@ -54,6 +54,8 @@ export interface TouchDetailsProps {
   readonly details: Details;
   readonly nav: Navigator;
   readonly i18n: AppI18n;
+  /** The dialog's screen id: the guide's (`DETAILS_SCREEN`), or Home's (`HOME_DETAILS`, step 103f1). */
+  readonly id?: string;
 }
 
 /**
@@ -61,7 +63,7 @@ export interface TouchDetailsProps {
  * the day, times and length, the days left in the archive, the reminder's line, the tags, the
  * description) and its buttons, full width, the first the primary.
  */
-export function TouchDetails({ details, nav, i18n }: TouchDetailsProps) {
+export function TouchDetails({ details, nav, i18n, id = DETAILS_SCREEN }: TouchDetailsProps) {
   const { t } = i18n;
   const shown = details.shown.value;
   if (shown === null) return null;
@@ -73,7 +75,7 @@ export function TouchDetails({ details, nav, i18n }: TouchDetailsProps) {
   // (Read in the paint: the label follows main's reminders.)
   const reminded = actions[0] === 'remind' ? details.reminded() : null;
   return (
-    <Sheet open title={target.title === '' ? t('guide.noInfo') : target.title} closeLabel={t('action.close')} onClose={() => closeDialog(nav, DETAILS_SCREEN)} testId="touch-programme">
+    <Sheet open title={target.title === '' ? t('guide.noInfo') : target.title} closeLabel={t('action.close')} onClose={() => closeDialog(nav, id)} testId="touch-programme">
       <div class="tk-programme" data-testid="touch-programme-body" data-status={status} data-reminded={reminded === null ? undefined : String(reminded)}>
         <ChannelLine number={target.channel.number} name={target.channel.name} />
         {lines.sub !== '' && (
@@ -120,7 +122,7 @@ export function TouchDetails({ details, nav, i18n }: TouchDetailsProps) {
           {touchDetailsButtons(actions).map(({ action, index }) => {
             const [text, testId] = ACTION_TEXT[action];
             const label = action === 'remind' && reminded === true ? 'details.unremind' : action === 'follow' && details.followed.value ? 'details.following' : text;
-            return <TouchButton key={action} label={t(label)} variant={index === 0 ? 'primary' : 'secondary'} testId={`touch-${testId}`} onPress={() => pressDialog(nav, DETAILS_SCREEN, DETAILS_ACTIONS, index)} />;
+            return <TouchButton key={action} label={t(label)} variant={index === 0 ? 'primary' : 'secondary'} testId={`touch-${testId}`} onPress={() => pressDialog(nav, id, DETAILS_ACTIONS, index)} />;
           })}
         </div>
       </div>
