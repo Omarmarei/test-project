@@ -82,6 +82,29 @@ internal object ShellRules {
         return "{\"fontScale\":$fontScale,\"insets\":[${css(top)},${css(right)},${css(bottom)},${css(left)}]}"
     }
 
+    /**
+     * Where the shell serves the file the person picked (step 103a2b): `https://HOST/file/?id=<id>`, on
+     * the page's own origin, so the page reads it with `fetch` and no big string crosses the bridge.
+     */
+    const val FILE_PATH = "/file/"
+
+    /** The picked file's address for its [id] (random, new for each pick). */
+    fun fileUrl(id: String): String = "https://$HOST$FILE_PATH?id=$id"
+
+    /**
+     * The `file` event's value for a pick (`parsePickedFile` in platform-android): its [name], its
+     * [size] in bytes (0 when the system doesn't say) and its address; `{}` when the person backed
+     * out (a null [id]). A file with no name is called `playlist.m3u`.
+     */
+    fun pickedJson(id: String?, name: String?, size: Long): String {
+        if (id == null) return "{}"
+        val shown = if (name.isNullOrBlank()) "playlist.m3u" else name
+        return "{\"name\":${jsonString(shown)},\"size\":${size.coerceAtLeast(0)},\"url\":${jsonString(fileUrl(id))}}"
+    }
+
+    /** Whether a request for [path] with the query's [id] is the picked file [picked] (the last pick's id). */
+    fun isPickedFile(path: String?, id: String?, picked: String?): Boolean = path == FILE_PATH && picked != null && id == picked
+
     /** The device's facts as the page's `deviceInfo()` reads them (`AndroidFacts` in platform-android). */
     fun factsJson(model: String?, manufacturer: String?, release: String?, sdk: Int, build: String?, tv: Boolean, webView: String?): String {
         val fields = ArrayList<String>()

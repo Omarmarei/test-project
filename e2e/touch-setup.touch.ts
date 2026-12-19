@@ -217,6 +217,33 @@ for (const size of SIZES) {
   });
 }
 
+test("an M3U file on the phone (step 103a2b): the system's picker, the file read from its address, then done and the channels", async ({ page }) => {
+  const errors = trackErrors(page);
+  // The provider's playlist, saved as a file on the phone.
+  const list = Buffer.from(await (await fetch(`http://${host}/get.php?username=${U}&password=${P}&type=m3u_plus`)).arrayBuffer());
+  expect(list.subarray(0, 7).toString()).toBe('#EXTM3U');
+  await page.setViewportSize(SIZES[0]);
+  const onboarding = await open(page, '&locale=en-US');
+  await toSources(page, onboarding, 'en');
+  // After the types, before the code.
+  const rows = await onboarding.locator('.onboarding__type').evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')));
+  expect(rows.indexOf('type-file')).toBe(rows.indexOf('type-m3u') + 1);
+  await expect(page.getByTestId('type-file')).toContainText('file on this device');
+  await fitsTouch(page, onboarding);
+  await page.screenshot({ path: path.join(SHOTS, 'touch-setup-source-file-360x800.png'), animations: 'disabled' });
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByTestId('type-file').tap();
+  await (await chooser).setFiles({ name: 'Home list.m3u', mimeType: 'audio/x-mpegurl', buffer: list });
+  await expect(onboarding).toHaveAttribute('data-screen', /^(loading|done)$/);
+  await expect(onboarding).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });
+  // Named by the file, without its ending.
+  await expect(onboarding).toContainText('Home list');
+  await expect(page.getByTestId('done-live')).not.toHaveAttribute('data-n', '0');
+  await page.getByTestId('action-0').tap();
+  await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready');
+  expect(errors).toEqual([]);
+});
+
 test('an M3U link pasted, in Arabic: the form right to left, loading, then done', async ({ page }) => {
   const errors = trackErrors(page);
   const onboarding = await open(page, '&locale=ar-SA');

@@ -34,6 +34,12 @@ export interface ShellBridge {
   muted?(): boolean;
   /** Leaves the app (the activity finishes), as Back on the first screen does. */
   exit?(): void;
+  /**
+   * Opens the system's file picker (step 103a2b, `ACTION_OPEN_DOCUMENT`); false when it can't (one is
+   * open already, or none is installed). The pick comes up as a `file` event: `{"name","size","url"}`,
+   * or `{}` when the person backed out.
+   */
+  pickFile?(): boolean;
   // The player (step 101e, `ExoEngine`): each command returns at once; its events come up as `player`
   // events. The same names are `MainActivity.kt`'s `Bridge` functions (`bridge-wire.test.ts`).
   /**
@@ -70,7 +76,7 @@ export interface ShellBridge {
 export const SHELL_EVENT_HANDLER = '__labloShellEvent';
 
 /** The events the shell sends up (`ShellEvents.kt`). */
-export type ShellEventName = 'keydown' | 'keyup' | 'relaunch' | 'keyboard' | 'player' | 'metrics';
+export type ShellEventName = 'keydown' | 'keyup' | 'relaunch' | 'keyboard' | 'player' | 'metrics' | 'file';
 
 /** The shell's handler: an event's name and its one text value (a key's name, `shown` or `hidden`, a player event's or the screen's JSON, or empty). */
 export type ShellEventHandler = (name: string, value: string) => void;

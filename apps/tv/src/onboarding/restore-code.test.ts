@@ -204,6 +204,9 @@ describe("the source screen's row", () => {
     expect(sourceRows(true, false)).toEqual(['phone', 'xtream', 'm3u']);
     expect(sourceRows(false, true)).toEqual(['xtream', 'm3u', 'restore']);
     expect(sourceRows(true, true)).toEqual(['phone', 'xtream', 'm3u', 'restore']);
+    // A file on the phone (step 103a2b): after the types, before the code.
+    expect(sourceRows(false, true, true)).toEqual(['xtream', 'm3u', 'file', 'restore']);
+    expect(sourceRows(true, false, true)).toEqual(['phone', 'xtream', 'm3u', 'file']);
     // A fresh list each time: SOURCE_TYPES itself is never added to.
     expect(SOURCE_TYPES).toEqual(['xtream', 'm3u']);
   });

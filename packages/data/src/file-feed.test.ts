@@ -1,8 +1,8 @@
 import { FILE_FRAME_BYTES, sealFile } from '@lablo/crypto';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { ByteSource } from './bytes';
+import type { ByteSource, ByteTransport } from './bytes';
 import { NetworkError } from './bytes';
-import { feedResponse } from './file-feed';
+import { feedResponse, fetchedFileFeed } from './file-feed';
 import { FileError, openFileFrames, serveFileFrames } from './file-frames';
 import { IngestError } from './ingest-errors';
 import type { RpcPort } from './rpc';
@@ -165,5 +165,65 @@ describe('the file feed', () => {
     );
     const feed = feedResponse({ port: port2 as unknown as RpcPort, size: SIZE });
     expect(await feed.read().catch((e: unknown) => e)).toBeInstanceOf(NetworkError);
+  });
+});
+
+describe("a file the phone holds (step 103a2b: the shell's picker)", () => {
+  /** A transport that answers `url` with `status` and `bytes` (no `content-length` when `length` is null). */
+  function served(status: number, bytes: Uint8Array, length: string | null = String(bytes.length)) {
+    const asked: string[] = [];
+    let cancels = 0;
+    const transport: ByteTransport = {
+      get(url) {
+        asked.push(url);
+        const source = download(bytes);
+        return Promise.resolve({
+          status,
+          header: (name: string) => (name.toLowerCase() === 'content-length' ? length : null),
+          read: () => source.read(),
+          cancel: () => {
+            cancels++;
+            source.cancel();
+          },
+        });
+      },
+    };
+    return { transport, asked, cancels: () => cancels };
+  }
+
+  it('reads the whole file through a feed, its size the picker’s', async () => {
+    const { transport, asked } = served(200, PLAIN);
+    const given = await fetchedFileFeed('https://appassets.androidplatform.net/file/?id=a1', 123, transport);
+    opened.push(given.port as unknown as MessagePort);
+    expect(asked).toEqual(['https://appassets.androidplatform.net/file/?id=a1']);
+    expect(given.size).toBe(123);
+    const feed = feedResponse(given);
+    const parts: Uint8Array[] = [];
+    for (let chunk = await feed.read(); chunk !== null; chunk = await feed.read()) parts.push(chunk);
+    expect(same(new Uint8Array(Buffer.concat(parts)), PLAIN)).toBe(true);
+  });
+
+  it("takes the answer's length when the picker gave none, and 0 when neither says", async () => {
+    const one = await fetchedFileFeed('blob:x', 0, served(200, PLAIN).transport);
+    const two = await fetchedFileFeed('blob:y', 0, served(200, PLAIN, null).transport);
+    opened.push(one.port as unknown as MessagePort, two.port as unknown as MessagePort);
+    expect([one.size, two.size]).toEqual([SIZE, 0]);
+  });
+
+  it("fails with the ingest's `file`, and lets the answer go, when the file isn't there any more", async () => {
+    const { transport, cancels } = served(404, new Uint8Array(0));
+    const error = await fetchedFileFeed('https://appassets.androidplatform.net/file/?id=old', 10, transport).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(IngestError);
+    expect((error as IngestError).code).toBe('file');
+    expect(cancels()).toBe(1);
+  });
+
+  it('lets the download go when the reader cancels', async () => {
+    const { transport, cancels } = served(200, PLAIN);
+    const feed = feedResponse(await fetchedFileFeed('blob:z', 0, transport));
+    await feed.read();
+    feed.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(cancels()).toBe(1);
   });
 });

@@ -346,6 +346,21 @@ export interface TouchScreen {
   metrics(): ScreenMetrics;
   /** Calls `listener` with each change; returns an unsubscribe function. */
   onMetrics(listener: (metrics: ScreenMetrics) => void): () => void;
+  /**
+   * Opens the system's file picker (step 103a2b: Android's `ACTION_OPEN_DOCUMENT`): the file the
+   * person picked, or null when they backed out or no picker opened. Absent where there is none.
+   */
+  readonly pickFile?: () => Promise<PickedFile | null>;
+}
+
+/** A file picked on the device (step 103a2b), read by fetching `url` on the page's own origin. */
+export interface PickedFile {
+  /** Its name as the system shows it, e.g. `My list.m3u`. */
+  readonly name: string;
+  /** Its length in bytes, 0 when the system doesn't say. */
+  readonly size: number;
+  /** Where the page reads it: the shell serves it there (a `blob:` address in the desktop loop). */
+  readonly url: string;
 }
 
 /**

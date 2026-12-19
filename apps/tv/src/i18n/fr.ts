@@ -174,6 +174,8 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'onboarding.xtreamHint': "Une adresse de serveur, un nom d'utilisateur et un mot de passe",
   'onboarding.m3u': 'Lien de liste {format}',
   'onboarding.m3uHint': 'Un lien vers une liste de lecture',
+  'onboarding.file': 'Fichier {format} sur cet appareil',
+  'onboarding.fileHint': 'Une liste de lecture envoyée par votre fournisseur, enregistrée sur cet appareil',
   'onboarding.typeHint': 'Appuyez sur OK sur un champ pour le remplir, et de nouveau sur OK quand vous avez terminé.',
   'onboarding.add': 'Ajouter la source',
   'onboarding.phone': 'Avec votre téléphone',

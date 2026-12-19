@@ -172,6 +172,8 @@ export function createConfigClient(port: RpcPort & { onerror?: ((event: ErrorEve
 export type { PairCode, PairFailure, PairFileFailure, PairFileResult, PairOpenResult, PairPollResult, PairStatusResult } from './pair-service';
 // The phone's file as the ingest worker gets it (RELAY step 31d2a): a port and the plain length.
 export type { FileFeed } from './file-feed';
+// A file the phone itself holds (step 103a2b), as the same feed.
+export { fetchedFileFeed } from './file-feed';
 export { PAIR_POLL_MS, PAIR_RETRY_MS, PAIR_TIMEOUT_MS } from './pair-constants';
 
 /** The pair worker's RPC methods (pair.worker.ts, RELAY step 31c1). */

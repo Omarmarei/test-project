@@ -80,6 +80,9 @@ export const EN_ONBOARDING = {
   'onboarding.xtreamHint': 'A server address, a username and a password',
   'onboarding.m3u': '{format} playlist link',
   'onboarding.m3uHint': 'A link to a playlist file',
+  // A phone's or tablet's own file (step 103a2b): the system's file picker.
+  'onboarding.file': '{format} file on this device',
+  'onboarding.fileHint': 'A playlist file your provider sent, saved on this device',
   'onboarding.phone': 'Use your phone',
   'onboarding.phoneHint': 'Scan a code, then type the details on your phone',
   // The phone row's badge (step 96f1, S1): it is first and has the focus.

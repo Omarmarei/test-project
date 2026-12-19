@@ -20,7 +20,7 @@
  *   come up as the shell's `player` event (`exo-engine.ts`).
  */
 import { chromiumMajorFromUserAgent } from '@lablo/core';
-import type { DeviceInfo, Intent, KeyLike, KeyRegistration, LifecycleEvent, Platform, PlatformCall, ScreenMetrics, ScreenReaderState, TextKey, TvVolume } from '@lablo/platform-api';
+import type { DeviceInfo, Intent, KeyLike, KeyRegistration, LifecycleEvent, PickedFile, Platform, PlatformCall, ScreenMetrics, ScreenReaderState, TextKey, TouchScreen, TvVolume } from '@lablo/platform-api';
 import { DIGIT_INTENTS, nativeKeyboardAsked, phoneScreen } from '@lablo/platform-api';
 import { Html5Engine, createStageVideo } from '@lablo/player';
 import type { ExoEvents } from './exo-engine';
@@ -125,6 +125,24 @@ export function parseScreenMetrics(text: string | null | undefined): ScreenMetri
     fontScale: typeof fontScale === 'number' && isFinite(fontScale) && fontScale > 0 ? fontScale : 1,
     insets: { top: side(0), right: side(1), bottom: side(2), left: side(3) },
   };
+}
+
+/**
+ * The shell's `file` event (step 103a2b): `{"name","size","url"}` for a picked file, null for `{}`
+ * (the person backed out) or anything without a name and an address. A size that isn't a
+ * non-negative whole number is 0 (unknown).
+ */
+export function parsePickedFile(text: string | null | undefined): PickedFile | null {
+  let raw: unknown = null;
+  try {
+    raw = JSON.parse(text ?? 'null');
+  } catch {
+    return null;
+  }
+  if (typeof raw !== 'object' || raw === null) return null;
+  const { name, size, url } = raw as { name?: unknown; size?: unknown; url?: unknown };
+  if (typeof name !== 'string' || name === '' || typeof url !== 'string' || url === '') return null;
+  return { name, size: typeof size === 'number' && Number.isInteger(size) && size > 0 ? size : 0, url };
 }
 
 /** Whether this page runs in the shell on a phone or tablet (step 103a1): the touch app's, not the TV's. */
@@ -253,6 +271,24 @@ function shellVolume(shell: ShellBridge | null): { readonly volume?: TvVolume } 
   return { volume: { up: () => turn('up'), down: () => turn('down'), muted: () => ask(() => shell.muted?.() === true, false), unmute: () => turn('unmute') } };
 }
 
+/** A phone's or tablet's screen (step 103a1), with the shell's file picker when it has one (step 103a2b). */
+function touchScreen(
+  shell: ShellBridge | null,
+  screen: AndroidEnv['screen'],
+  screens: Set<(metrics: ScreenMetrics) => void>,
+  pickFile: () => Promise<PickedFile | null>,
+): TouchScreen {
+  return {
+    phone: phoneScreen(screen.width, screen.height),
+    metrics: () => parseScreenMetrics(ask(() => shell?.metrics?.() ?? null, null)),
+    onMetrics(listener: (metrics: ScreenMetrics) => void): () => void {
+      screens.add(listener);
+      return () => screens.delete(listener);
+    },
+    ...(shell?.pickFile === undefined ? {} : { pickFile }),
+  };
+}
+
 export function createAndroidPlatform(env: AndroidEnv = defaultEnv()): Platform {
   const shell = env.shell;
   const relaunched = new Set<(event: LifecycleEvent) => void>();
@@ -274,7 +310,24 @@ export function createAndroidPlatform(env: AndroidEnv = defaultEnv()): Platform 
     } else if (name === 'metrics') {
       const metrics = parseScreenMetrics(value);
       for (const listener of [...screens]) listener(metrics);
+    } else if (name === 'file') {
+      const answer = picking;
+      picking = null;
+      answer?.(parsePickedFile(value));
     }
+  };
+  /** The file picker open now (step 103a2b): its answer, the shell's `file` event. */
+  let picking: ((file: PickedFile | null) => void) | null = null;
+  const pickFile = (): Promise<PickedFile | null> => {
+    // One picker at a time: a second tap while it is open gets nothing.
+    if (picking !== null) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      picking = resolve;
+      if (!ask(() => shell?.pickFile?.() === true, false)) {
+        picking = null;
+        resolve(null);
+      }
+    });
   };
   const playerEvents: ExoEvents = (listener) => {
     players.add(listener);
@@ -334,19 +387,9 @@ export function createAndroidPlatform(env: AndroidEnv = defaultEnv()): Platform 
       return Promise.resolve(ask((): PlatformCall => (shell?.speak?.(text) === true ? 'done' : 'unsupported'), 'unsupported'));
     },
     ...shellVolume(shell),
-    // A phone's or tablet's font size and insets (step 103a1); a TV's screen never scales.
-    ...(television
-      ? {}
-      : {
-          touch: {
-            phone: phoneScreen(env.screen.width, env.screen.height),
-            metrics: () => parseScreenMetrics(ask(() => shell?.metrics?.() ?? null, null)),
-            onMetrics(listener: (metrics: ScreenMetrics) => void): () => void {
-              screens.add(listener);
-              return () => screens.delete(listener);
-            },
-          },
-        }),
+    // A phone's or tablet's font size and insets (step 103a1); a TV's screen never scales. Its file
+    // picker (step 103a2b) where the shell has one.
+    ...(television ? {} : { touch: touchScreen(shell, env.screen, screens, pickFile) }),
     exitApp(): void {
       // Outside the shell (a desktop browser) the tab may not close; nothing else to do there.
       if (shell?.exit !== undefined) ask(() => shell.exit?.(), undefined);

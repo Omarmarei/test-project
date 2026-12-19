@@ -1,7 +1,9 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
 import type { TvTexts } from '@lablo/data';
-import type { Platform } from '@lablo/platform-api';
+import type { FileFeed } from '@lablo/data/client';
+import { fetchedFileFeed } from '@lablo/data/client';
+import type { PickedFile, Platform } from '@lablo/platform-api';
 import type { EditorBinding, FocusBinding, Language, Navigator, Screen, ScreenSpec, TextEditorOptions } from '@lablo/ui';
 import { bindEditor, bindFocus, createNavigator, createTextEditor } from '@lablo/ui';
 import type { Refusal } from '../gate/gate-state';
@@ -84,18 +86,47 @@ export function titleLanguages(tv: Language, offered: readonly Language[] = LANG
 
 export const SOURCE_TYPES: readonly SourceType[] = ['xtream', 'm3u'];
 
-/** A row of the source screen: a type's form, "Use your phone" (step 31c2a), "Restore with a backup code" (step 32d3c). */
-export type SourceRow = SourceType | 'phone' | 'restore';
+/**
+ * A row of the source screen: a type's form, "Use your phone" (step 31c2a), "A file on this phone"
+ * (step 103a2b), "Restore with a backup code" (step 32d3c).
+ */
+export type SourceRow = SourceType | 'phone' | 'file' | 'restore';
 
 /**
  * The source screen's rows, in screen order: "Use your phone" first when the app can pair (step
- * 96f1, S1: the easiest way, so it has the first focus), then the types, then the code.
+ * 96f1, S1: the easiest way, so it has the first focus), then the types, then a file on the phone
+ * where it has a file picker, then the code.
  */
-export function sourceRows(pairing: boolean, restore: boolean): SourceRow[] {
+export function sourceRows(pairing: boolean, restore: boolean, file = false): SourceRow[] {
   const rows: SourceRow[] = pairing ? ['phone'] : [];
   rows.push(...SOURCE_TYPES);
+  if (file) rows.push('file');
   if (restore) rows.push('restore');
   return rows;
+}
+
+/** A picked file's name as its source's: without its playlist ending (`My list.m3u8` is `My list`), never empty. */
+export function pickedName(name: string): string {
+  const bare = name.trim().replace(/\.(m3u8?|txt)$/i, '').trim();
+  return bare === '' ? name.trim() : bare;
+}
+
+/**
+ * The source of a file picked on the phone (step 103a2b): an M3U file, read once from the address
+ * the shell serves it at, as a phone's file is from the pairing session. Its feed fails as the
+ * load's `file` (the file is gone, or the shell couldn't read it).
+ */
+export function pickedDraft(picked: PickedFile, feed: (url: string, size: number) => Promise<FileFeed> = fetchedFileFeed): SourceDraft {
+  return {
+    type: 'm3u-file',
+    name: pickedName(picked.name),
+    named: true,
+    epgUrls: [],
+    file: () =>
+      feed(picked.url, picked.size).catch(() => {
+        throw new LoadError('file');
+      }),
+  };
 }
 
 /** The DOM id of a field's input (the text editor finds it by this). */
@@ -146,6 +177,8 @@ export interface Onboarding {
   readonly pairing: Pairing | null;
   /** The backup code's screen, when the app can restore (step 32d3c): the source screen's last row. */
   readonly restoreCode: RestoreCode | null;
+  /** The source screen has "A file on this phone" (step 103a2b): the platform has a file picker. */
+  readonly pickFile: boolean;
   /** The PIN pad of the done screen's "Set a PIN" (step 38c3), when the app gives one. */
   readonly parental: Parental | null;
   /** The done screen offers "Set a PIN" and "Later" (step 38c3): the source brought locked groups, no PIN is set, and there is a pad. */
@@ -166,7 +199,8 @@ export interface OnboardingAnswer {
 }
 
 export interface OnboardingOptions {
-  readonly platform: Pick<Platform, 'rootBackPolicy' | 'exitApp' | 'textKey' | 'onSoftKeyboard'>;
+  /** `touch`'s file picker gives the source screen "A file on this phone" (step 103a2b). */
+  readonly platform: Pick<Platform, 'rootBackPolicy' | 'exitApp' | 'textKey' | 'onSoftKeyboard' | 'touch'>;
   readonly loader: SourceLoader;
   /** Called with each answer as it is given (the app saves it in the profile). */
   readonly answer?: (answer: OnboardingAnswer) => void;
@@ -426,7 +460,22 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
     },
   });
 
-  const rows = sourceRows(options.pairing !== undefined, options.restoreCode !== undefined);
+  // A TV's build folds it away (`__PLATFORM__` is a literal there), and with it the file's feed:
+  // the modules it brings would sit in their main.js.
+  const pickFile = __PLATFORM__ === 'android' || __PLATFORM__ === 'browser' ? platform.touch?.pickFile : undefined;
+  const rows = sourceRows(options.pairing !== undefined, options.restoreCode !== undefined, pickFile !== undefined);
+  /** "A file on this phone" (step 103a2b): the system's picker, then the picked file loads as a typed source does. */
+  const pickSource = (pick: () => Promise<PickedFile | null>): void => {
+    const from = nav.top;
+    void pick().then((picked) => {
+      // Backed out, or setup moved on meanwhile (Back, a dispose): nothing.
+      if (picked === null || disposed || nav.top !== from) return;
+      const source = pickedDraft(picked);
+      draft.value = source;
+      loading = nav.push(loadingSpec);
+      begin(source);
+    });
+  };
   const sourceSpec: ScreenSpec = {
     id: 'source',
     zones: [{ kind: 'list', id: 'types', axis: 'vertical', count: rows.length }],
@@ -439,6 +488,10 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
       }
       if (row === 'restore') {
         restoreCode?.open();
+        return;
+      }
+      if (row === 'file') {
+        if (pickFile !== undefined) pickSource(pickFile);
         return;
       }
       const picked = row;
@@ -679,6 +732,7 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
     exitRequested,
     pairing,
     restoreCode,
+    pickFile: pickFile !== undefined,
     parental,
     asksPin,
     setValue(id: FieldId, value: string): void {

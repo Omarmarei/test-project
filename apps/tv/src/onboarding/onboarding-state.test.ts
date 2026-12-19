@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 import type { BackupRestoreResult } from '@lablo/data';
-import type { Intent, KeyLike, RootBackPolicy, TextKey } from '@lablo/platform-api';
+import type { Intent, KeyLike, PickedFile, RootBackPolicy, TextKey } from '@lablo/platform-api';
 import { POLICY_VERSION, TERMS_VERSION } from '@lablo/protocol/legal-version';
 import type { Catalog, EditableLike } from '@lablo/ui';
 import { OK_CLICK_WINDOW_MS } from '@lablo/ui';
@@ -17,7 +17,7 @@ import type { FieldId, SourceDraft } from './form';
 import type { FakeLoaderOptions, LoadResult, SourceLoader } from './loader';
 import { LoadError, createFakeLoader } from './loader';
 import type { OnboardingAnswer, OnboardingOptions } from './onboarding-state';
-import { DONE_SET_PIN, DONE_START, LANGUAGES, SOURCE_TYPES, TRIAL_WAIT_MS, createOnboarding, fieldDomId, offeredLanguage, setupStep, titleLanguages } from './onboarding-state';
+import { DONE_SET_PIN, DONE_START, LANGUAGES, SOURCE_TYPES, TRIAL_WAIT_MS, createOnboarding, fieldDomId, offeredLanguage, pickedDraft, pickedName, setupStep, titleLanguages } from './onboarding-state';
 
 const TEXT_KEYS: Record<number, TextKey> = { 13: 'done', 27: 'close', 38: 'up', 40: 'down' };
 
@@ -47,6 +47,7 @@ function setup(
     closed?: OnboardingOptions['closed'];
     lookBack?: OnboardingOptions['lookBack'];
     terms?: OnboardingOptions['terms'];
+    touch?: OnboardingOptions['platform']['touch'];
   } = {},
 ) {
   const exitApp = vi.fn();
@@ -57,16 +58,20 @@ function setup(
   const fake = createFakeLoader({ ...options.loader, setTimeout: (run) => timers.push(run) });
   /** Each load the loader was asked for. */
   let starts = 0;
+  /** The drafts the loader was given, in order. */
+  const drafts: SourceDraft[] = [];
   const ob = createOnboarding({
     platform: {
       rootBackPolicy: () => options.rootBack ?? 'exit-dialog',
       exitApp,
       textKey: (event: KeyLike) => TEXT_KEYS[event.keyCode] ?? null,
       onSoftKeyboard: () => () => undefined,
+      touch: options.touch,
     },
     loader: {
       start: (draft, onProgress) => {
         starts += 1;
+        drafts.push(draft);
         return fake.start(draft, onProgress);
       },
     },
@@ -120,7 +125,7 @@ function setup(
     ob.editor.field(fieldDomId(id)).onEditKey(event);
     expect(event.preventDefault).toHaveBeenCalled();
   };
-  return { ob, exitApp, at, press, flush, later, type, inputs, waits, starts: () => starts };
+  return { ob, exitApp, at, press, flush, later, type, inputs, waits, drafts, starts: () => starts };
 }
 
 /** "I agree", from the first key point. */
@@ -1089,6 +1094,85 @@ describe('"Use your phone" (RELAY step 31c2a)', () => {
     expect(s.ob.pairing).toBeNull();
     s.press('OK', ...AGREE, 'OK');
     expect((s.ob.nav.top.zone('types') as { count: number }).count).toBe(SOURCE_TYPES.length);
+  });
+});
+
+describe('"A file on this device" (RELAY step 103a2b)', () => {
+  /** A touch screen whose picker answers when the test says (`answer`). */
+  function withPicker() {
+    const answers: Array<(file: PickedFile | null) => void> = [];
+    const pickFile = vi.fn(() => new Promise<PickedFile | null>((resolve) => answers.push(resolve)));
+    const touch = { phone: true, metrics: () => ({ fontScale: 1, insets: { top: 0, right: 0, bottom: 0, left: 0 } }), onMetrics: () => () => undefined, pickFile };
+    const s = setup({ touch, loader: { result: { live: 3, movies: 0, series: 0 } } });
+    const answer = async (file: PickedFile | null): Promise<void> => {
+      answers.shift()!(file);
+      for (let i = 0; i < 3; i++) await Promise.resolve();
+    };
+    return { s, pickFile, answer };
+  }
+  const PICKED: PickedFile = { name: 'My list.m3u', size: 2048, url: 'blob:picked' };
+
+  it('is the row after the types, and loads the picked file as an M3U file, then done', async () => {
+    const { s, pickFile, answer } = withPicker();
+    expect(s.ob.pickFile).toBe(true);
+    s.press('OK', ...AGREE, 'OK');
+    expect((s.ob.nav.top.zone('types') as { count: number }).count).toBe(SOURCE_TYPES.length + 1);
+    s.press('DOWN', 'DOWN', 'OK');
+    expect(pickFile).toHaveBeenCalledTimes(1);
+    // The picker is open: setup stays on the source screen until it answers.
+    expect(s.at()).toBe('source · types 2');
+    expect(s.starts()).toBe(0);
+    await answer(PICKED);
+    expect(s.at()).toBe('loading · actions 0');
+    expect(s.starts()).toBe(1);
+    const draft = s.drafts[0]!;
+    expect(draft).toMatchObject({ type: 'm3u-file', name: 'My list', named: true, epgUrls: [] });
+    expect(s.ob.draft.value).toBe(draft);
+    await s.flush();
+    expect(s.at()).toBe('done · actions 0');
+  });
+
+  it('stays on the source screen when the person backs out of the picker', async () => {
+    const { s, answer } = withPicker();
+    s.press('OK', ...AGREE, 'OK', 'DOWN', 'DOWN', 'OK');
+    await answer(null);
+    expect(s.at()).toBe('source · types 2');
+    expect(s.starts()).toBe(0);
+  });
+
+  it('drops a pick that answers after setup moved on (Back) or ended', async () => {
+    const back = withPicker();
+    back.s.press('OK', ...AGREE, 'OK', 'DOWN', 'DOWN', 'OK', 'BACK');
+    await back.answer(PICKED);
+    expect(back.s.starts()).toBe(0);
+    const ended = withPicker();
+    ended.s.press('OK', ...AGREE, 'OK', 'DOWN', 'DOWN', 'OK');
+    ended.s.ob.dispose();
+    await ended.answer(PICKED);
+    expect(ended.s.starts()).toBe(0);
+  });
+
+  it('has no such row without a picker (a TV, an older shell)', () => {
+    const s = setup({ touch: { phone: true, metrics: () => ({ fontScale: 1, insets: { top: 0, right: 0, bottom: 0, left: 0 } }), onMetrics: () => () => undefined } });
+    expect(s.ob.pickFile).toBe(false);
+    s.press('OK', ...AGREE, 'OK');
+    expect((s.ob.nav.top.zone('types') as { count: number }).count).toBe(SOURCE_TYPES.length);
+    expect(setup().ob.pickFile).toBe(false);
+  });
+
+  it("names the source by the file, without its playlist ending, and reads the file from the picker's address", async () => {
+    expect(['My list.m3u', 'tv.M3U8', 'a.txt', 'plain', '.m3u', ' x.m3u '].map(pickedName)).toEqual(['My list', 'tv', 'a', 'plain', '.m3u', 'x']);
+    const feeds: Array<[string, number]> = [];
+    const feed = { port: {} as never, size: 9 };
+    const draft = pickedDraft(PICKED, (url, size) => (feeds.push([url, size]), Promise.resolve(feed)));
+    expect(feeds).toEqual([]);
+    expect(draft.type === 'm3u-file' && (await draft.file())).toBe(feed);
+    expect(feeds).toEqual([['blob:picked', 2048]]);
+    // A file that's gone (the shell's 404) or a broken read: the load's `file`.
+    const gone = pickedDraft(PICKED, () => Promise.reject(new Error('gone')));
+    const error = await (gone.type === 'm3u-file' ? gone.file() : null)?.catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(LoadError);
+    expect((error as LoadError).code).toBe('file');
   });
 });
 
