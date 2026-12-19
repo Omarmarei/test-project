@@ -38,8 +38,8 @@
   background: transparent;
   color: var(--color-text-muted);
   font: inherit;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 0.75rem;
+  line-height: 1rem;
   -webkit-tap-highlight-color: transparent;
 }
 

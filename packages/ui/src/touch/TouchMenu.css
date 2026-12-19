@@ -1,0 +1,19 @@
+/* The long-press menu (RELAY step 102e2): full-width rows of 48 px or more. Physical properties; postcss-rtlcss mirrors them. */
+.tk-menu__item {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-m);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tk-menu__item:active {
+  background: var(--color-surface-raised);
+}
