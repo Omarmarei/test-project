@@ -703,10 +703,11 @@ describe("PlayerController: an engine's cues on screen (Media3, step 101f)", () 
 
   it(`ends cues whose end never came after ${ENGINE_CUES_HOLD_MS} ms, and keeps ${MAX_ENGINE_CUES} at most, each once`, async () => {
     const r = await media3();
+    // A text twice keeps its later place (each goes through `onCue`); a blank one shows nothing.
     r.engine.emit(r.token(), { type: 'cues', texts: ['a', 'b', 'a', '<b> </b>', 'c', 'd', 'e'] });
-    expect(r.player.subtitles.cues).toEqual(['b', 'c', 'd', 'e']);
+    expect(r.player.subtitles.cues).toEqual(['a', 'c', 'd', 'e']);
     await r.clock.advance(ENGINE_CUES_HOLD_MS - 1);
-    expect(r.player.subtitles.cues).toEqual(['b', 'c', 'd', 'e']);
+    expect(r.player.subtitles.cues).toEqual(['a', 'c', 'd', 'e']);
     await r.clock.advance(1);
     expect(r.player.subtitles.cues).toEqual([]);
   });

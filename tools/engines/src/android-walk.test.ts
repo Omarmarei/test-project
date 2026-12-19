@@ -33,7 +33,20 @@ import {
   typedLink,
   withFault,
   WALK_PAGE,
+  FIT_CYCLE,
+  FOCUS_PROBE,
+  SHELL_PLAYER_CHECKS,
+  STATS_PROBE,
+  TILES_PROBE,
+  fitsLogged,
+  linesWith,
+  pgsRow,
+  runShellPlayerChecks,
+  shellPlayerFailures,
+  srtRow,
+  statsWrong,
 } from './android-walk';
+import type { ShellPlayerIo } from './android-walk';
 import type { CdpClient } from './cdp';
 import type { StepRecord, WalkState } from './onboarding';
 
@@ -625,5 +638,142 @@ describe("the player's walk (step 101e)", () => {
     const sampled = await sampler.stop();
     expect(sampled.most).toBe(2);
     expect(sampled.samples).toBe(at - 1);
+  });
+});
+
+describe("the shell player's walk (step 101f)", () => {
+  const stats = (frames: number | null, over: Record<string, unknown> = {}): string =>
+    JSON.stringify({ width: 960, height: 540, bitrate: null, droppedFrames: 0, decodedFrames: frames, decodedBytes: null, videoCodec: 'H264', audioCodec: 'AAC', audioChannels: 2, ...over });
+
+  it('takes two readings of a playing channel as right only with a size, both codecs and frames that grew', () => {
+    expect(statsWrong(stats(24), stats(75))).toBeNull();
+    expect(statsWrong(null, stats(75))).toMatch(/no stats/);
+    expect(statsWrong(stats(24), 'not json')).toMatch(/no stats/);
+    expect(statsWrong(stats(24), stats(75, { width: 0 }))).toMatch(/no picture size/);
+    expect(statsWrong(stats(24), stats(75, { height: 0 }))).toMatch(/no picture size/);
+    expect(statsWrong(stats(24), stats(75, { videoCodec: '' }))).toMatch(/codec unnamed/);
+    expect(statsWrong(stats(24), stats(75, { audioCodec: '' }))).toMatch(/codec unnamed/);
+    expect(statsWrong(stats(75), stats(75))).toMatch(/did not grow \(75 → 75\)/);
+    expect(statsWrong(stats(null), stats(75))).toMatch(/did not grow/);
+    expect(statsWrong(stats(24), stats(null))).toMatch(/did not grow/);
+  });
+
+  it("reads the fits and counts the lines the shell logged, Windows' line ends and all", () => {
+    const lines = ['12-19 01:02:03.456 I/LabloPlayer( 4224): fit cover\r', 'I/LabloPlayer( 4224): fit fill', 'I/LabloPlayer( 4224): mute true', 'I/LabloPlayer( 4224): fitted nothing', 'I/LabloPlayer( 4224): picture cues n=1\r', 'I/LabloPlayer( 4224): picture cues n=0'];
+    expect(fitsLogged(lines)).toEqual(['cover', 'fill']);
+    expect(linesWith(lines, 'picture cues n=1')).toBe(1);
+    expect(linesWith(lines, 'stopped seq=')).toBe(0);
+    expect(FIT_CYCLE).toEqual(['cover', 'fill', 'fill', 'contain']);
+  });
+
+  it("knows film 206's English SRT row from its picture rows", () => {
+    expect(['Off', 'Arabic', 'English', 'English (PGS)', 'English (DVB)'].map((text) => [srtRow(text), pgsRow(text)])).toEqual([
+      [false, false],
+      [false, false],
+      [true, false],
+      [false, true],
+      [false, false],
+    ]);
+  });
+
+  it('fails on the first check missed, on a walk stopped short, and on an error', () => {
+    const met = SHELL_PLAYER_CHECKS.map((label) => ({ label, met: true, detail: '', ms: 1 }));
+    expect(shellPlayerFailures({ checks: met, planned: 6, error: null })).toEqual([]);
+    expect(shellPlayerFailures({ checks: [met[0]!, { label: SHELL_PLAYER_CHECKS[1], met: false, detail: '1 stream(s) open', ms: 9 }], planned: 6, error: null })).toEqual([
+      `the shell's player, "${SHELL_PLAYER_CHECKS[1]}": 1 stream(s) open`,
+    ]);
+    expect(shellPlayerFailures({ checks: met.slice(0, 2), planned: 6, error: null })).toEqual(["the shell player's walk stopped after 2 of 6 checks"]);
+    expect(shellPlayerFailures({ checks: met.slice(0, 2), planned: 6, error: 'the page went away' })).toEqual([
+      "the shell player's walk stopped after 2 of 6 checks",
+      "the shell player's walk: the page went away",
+    ]);
+  });
+
+  /**
+   * An app that plays channel 2 on its digit (a first frame logged, one stream at the provider),
+   * counts frames at each stats reading, closes its stream at HOME and opens it again at the launch;
+   * Movies shows no film 206 (`tiles`). `frozen` stats never grow; `holds` keeps the stream at HOME.
+   */
+  function fakeShellApp(options: { frozen?: boolean; holds?: boolean; tiles?: string[] } = {}) {
+    let seen: PlayerSeen = { open: true, state: 'failed', failure: 'PRV-HTTP-404', playing: '4', plays: 5 };
+    let focus = 'player/actions/1';
+    let escapes = 0;
+    let frames = 0;
+    let open = 0;
+    const log: string[] = [];
+    const keys: string[] = [];
+    const answers: Record<string, () => unknown> = {
+      [PLAYER_PROBE]: () => seen,
+      [FOCUS_PROBE]: () => focus,
+      [STATS_PROBE]: () => stats((frames += options.frozen === true ? 0 : 25)),
+      [TILES_PROBE]: () => options.tiles ?? ['Film A', 'Film B', 'Film C'],
+    };
+    const client = {
+      send: async (method: string, params: { type?: string; key?: string; expression?: string }) => {
+        if (method === 'Input.dispatchKeyEvent') {
+          if (params.type !== 'rawKeyDown') return {};
+          const key = params.key ?? '';
+          keys.push(key);
+          if (key === '2')
+            setTimeout(() => {
+              seen = { open: true, state: 'playing', failure: '', playing: '2', plays: seen.plays + 1 };
+              log.push('I/LabloPlayer( 7): first frame token=6');
+              open = 1;
+            }, 30);
+          if (key === 'Escape' && ++escapes >= 2) focus = 'live/list/0';
+          if (key === 'ArrowUp' && focus.startsWith('live/')) focus = 'live/header/1';
+          // Movies opens on OK, and a tile's page on OK, whatever the tile.
+          if (key === 'Enter') focus = focus === 'live/header/1' ? 'movies/grid/0' : focus.startsWith('movies/grid/') ? 'movie/actions/0' : focus;
+          return {};
+        }
+        const answer = answers[params.expression ?? ''];
+        expect(answer, params.expression).toBeDefined();
+        return { result: { value: JSON.stringify(answer!()) } };
+      },
+    } as unknown as CdpClient;
+    const io: ShellPlayerIo = {
+      connections: async () => open,
+      playerLog: () => [...log],
+      home: () => {
+        log.push('I/LabloPlayer( 7): stopped seq=9 open=0');
+        if (options.holds !== true) open = 0;
+      },
+      launch: () => {
+        setTimeout(() => {
+          log.push('I/LabloPlayer( 7): first frame token=6');
+          open = 1;
+        }, 30);
+      },
+      capture: () => Buffer.alloc(0),
+      save: () => undefined,
+    };
+    return { client, io, keys };
+  }
+
+  it("plays channel 2 with moving stats, closes it at HOME and opens it again, and says so when film 206 isn't in Movies", async () => {
+    const app = fakeShellApp();
+    const run = await runShellPlayerChecks(app.client, app.io, { timeoutMs: 300 });
+    expect(run.checks.map((check) => [check.label, check.met])).toEqual([
+      [SHELL_PLAYER_CHECKS[0], true],
+      [SHELL_PLAYER_CHECKS[1], true],
+      [SHELL_PLAYER_CHECKS[2], true],
+      [SHELL_PLAYER_CHECKS[3], false],
+    ]);
+    expect(run.checks[3]!.detail).toMatch(/^film 206 did not play: the header live\/header\/1, the tiles \["Film A","Film B","Film C"\], on movies\/grid\/0, then movie\/actions\/0/);
+    expect(run.error).toBeNull();
+    expect(app.keys.slice(0, 4)).toEqual(['2', 'Escape', 'Escape', 'ArrowUp']);
+    expect(shellPlayerFailures(run)).toHaveLength(1);
+  });
+
+  it('stops at stats that never move, and at a stream the provider still holds after HOME', async () => {
+    const still = fakeShellApp({ frozen: true });
+    const frozen = await runShellPlayerChecks(still.client, still.io, { timeoutMs: 300 });
+    expect(frozen.checks.map((check) => [check.met, check.detail])).toEqual([[false, 'the frames shown did not grow (0 → 0)']]);
+    const holding = fakeShellApp({ holds: true });
+    const held = await runShellPlayerChecks(holding.client, holding.io, { timeoutMs: 300 });
+    expect(held.checks.map((check) => [check.met, check.detail])).toEqual([
+      [true, ''],
+      [false, '1 stop(s) logged, 1 stream(s) open at the provider'],
+    ]);
   });
 });

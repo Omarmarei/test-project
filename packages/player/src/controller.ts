@@ -975,26 +975,15 @@ export class PlayerController {
         this.onCue(s, e.text, e.durationMs);
         return;
       case 'cues':
-        this.onCues(s, e.texts);
+        // The cues on screen now (Media3, step 101f): they replace the engine's before, none clears
+        // them, and each shows until the next change or the hold. (`onCue`'s own code: Samsung's
+        // main.js has no room for a copy.)
+        this.engineCues = [];
+        this.armEngineCueTimer();
+        this.updateSubtitles();
+        for (const raw of e.texts) this.onCue(s, raw, ENGINE_CUES_HOLD_MS);
         return;
     }
-  }
-
-  /**
-   * An engine told the cues of the stream's own subtitles on screen now (Media3): they replace its
-   * cues before, and an empty list clears them. Each shows until the next change, or the hold.
-   */
-  private onCues(s: Session, raws: readonly string[]): void {
-    if (!this.engine.caps.deliversSubtitleText || !ownTextOn(s)) return;
-    const until = this.clock.now() + ENGINE_CUES_HOLD_MS;
-    const cues: EngineCue[] = [];
-    for (const raw of raws) {
-      const text = cueText(raw);
-      if (text !== '' && !cues.some((c) => c.text === text)) cues.push({ text, until });
-    }
-    this.engineCues = cues.slice(-MAX_ENGINE_CUES);
-    this.armEngineCueTimer();
-    this.updateSubtitles();
   }
 
   /**
