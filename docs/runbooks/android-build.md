@@ -34,6 +34,8 @@ How `pnpm build:android` builds Lablo for Android TV (and later phones and table
 
 It needs **a JDK 17 and the Android SDK** in `JAVA_HOME` and `ANDROID_SDK_ROOT` (or `ANDROID_HOME`). On the owner's PC everything is on D: (`D:/tools/android/`); `artifacts/672-android/env.sh` sets every path, so source it first in Git Bash. Without them the step skips and says why.
 
+**Where Gradle fetches from** (`platforms/android/settings.gradle.kts`, step 101k): `google()`, then Google's copy of Maven Central (`maven-central.storage-download.googleapis.com/maven2/`), then `mavenCentral()` (and the plugin portal for plugins). CI's runners got Maven Central's "429 Too Many Requests" three times in one day; Gradle asks each repository in order, so a module the copy lacks still comes from Central. No module may list its own repositories (`FAIL_ON_PROJECT_REPOS`); `test/android-gradle-repos.test.ts` holds the order. CI keeps no Gradle cache: a pull request reads only its own caches and `main`'s, and CI doesn't build Android on `main`.
+
 **Debug and release builds differ in the shell** (`MainActivity.kt`): only a debug build (the test copy and the lab, package `net.lablo.player.dev`) allows mixed content (tests reach the mock provider and the local API over http), opens WebView DevTools, and takes the proof's intent extras (`page`, `video`, `play`). A release build keeps WebView's defaults and always opens `web/index.html`. The probe page lives in the debug source set (`app/src/debug/assets/probe/`), so a release build doesn't carry it.
 
 ## Sound: FFmpeg
