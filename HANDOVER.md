@@ -1,19 +1,18 @@
-# Lablo IPTV: relay leg 714, after PR #136 (steps 103e1+103e2) merges: commit and PR step 103e3, then split and start 103f
+# Lablo IPTV: relay leg 715, while PR #138 (step 103f1) runs: build 103f2 (the Library tab) uncommitted
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. All work happens there, never in the main checkout.
 
 ## State
-- **PR #136 (103e1 + 103e2: the touch Guide tab, its details and on-air menu as sheets)** is armed at `96fe1b76` (`--min-checks 24 --private-after --deploy-status --health-url https://lablo.net/v1/health`); CI was running at the handover. On a failure: read the failed job's log; a runner fault (memory `ci-runner-network-fault`) gets a flip public, 30 s, `gh run rerun <run> --repo Omarmarei/test-project --failed`, then the same `relay.py pr` line again.
-- PR #135 (103d3b) merged in leg 713 as `78733741`; worktree merged with `origin/main` (`a3e3d1b0`), logged in RELAY.md.
-- **Uncommitted, green, step 103e3** (keep it out of #136): `apps/tv/src/touch/touch-guide.tsx` (`guideLayout`, `onNowIndex`, the pane, `scrollList`/`centrePane` on resize), `apps/tv/src/touch/touch-guide.test.ts`, `apps/tv/src/touch/touch-live.tsx` (`layout={guideLayout(placement)}`), `apps/tv/src/touch/touch-app.css` (block from "The strip (or the pane) and the channel's day"), `e2e/touch-guide.touch.ts` (panes checks, 1280x800, new fr-CA/es-US fit tests), `RELAY.md` (103e3 written up and ticked, 103e ticked, 713 rows). Checked: lint, typecheck, unit 25,942, `build:tv` (Samsung main.js 499.9 KB unchanged), e2e touch-guide + touch-tabs 6 passed, mutation 9/10 (one equivalent; `<rd>/mutants-103e3.py`). PR body ready: `<rd>/pr-103e3.md`. Plus this handover's HANDOVER.md commit, local only.
+- **PR #138 (103f1: the Home tab on a phone)** is armed at `5db4d2e9` (`--min-checks 24 --private-after --deploy-status --health-url https://lablo.net/v1/health`); CI was running at the handover. On a failure: read the failed job's log; a runner fault (memory `ci-runner-network-fault`) gets a flip public, 30 s, `gh run rerun <run> --repo Omarmarei/test-project --failed`, then the same `relay.py pr` line again.
+- Leg 714: PR #136 (103e1+103e2) merged as `91dd874b`, PR #137 (103e3) merged as `a630e1c9`; worktree up to date with `origin/main`; both logged in RELAY.md. 103f split into 103f1–103f5 (RELAY.md, grep `103f. Home, movies, series`).
+- Clean worktree apart from this handover's HANDOVER.md commit (local only, pushes with the next PR).
 
 ## Do, in order
-1. **When #136 merges:** fetch, `merge origin/main`, `repo_watch.py`; live check is CI's e2e (phone feature). Add a "103e1+103e2 PR #136 merged" row after the 713 rows (grep `^| 713 `) and a "Merged" line under 103e2 (RELAY.md, grep `103e2. The programme's details`).
-2. Commit 103e3 (scoped add of the files above; `test/rights-names.test.ts` after the add; set its 713 row's commit), scan the range, flip, push, `gh pr create --body-file <rd>/pr-103e3.md`, arm with the same flags (`--min-checks 24`).
-3. **103f** (RELAY.md, grep `103f. Home, movies, series`): one line only, so split it first into session-sized steps (one PR each) as 103e was (look A's boards; the TV's Home, movies, series, details and resume screens under `apps/tv/src/home/`, `apps/tv/src/movies/` or similar: ask an Explore agent for the paths), then build 103f1 uncommitted while #137 runs.
+1. **When #138 merges:** fetch, `merge origin/main`, `repo_watch.py`; live check is CI's e2e (a phone feature). Add a "103f1 PR #138 merged" row after the 714 rows (grep `^| 714 `) and a "Merged" line under 103f1's "Left for later" (grep `103f1. The Home tab`).
+2. **103f2, the Library tab** (RELAY.md, grep `103f2. The Library tab`; the TV side's paths and lines are in the "Split in leg 714" bullet just above it). Pattern: `apps/tv/src/touch/touch-home.tsx` (view over the TV's screen, hidden by an `<html>` attribute; taps are `screen.click`; scrolls move the zone's view by `Screen.scrollTo` so posters come). The grid is `movies-state.ts`' grid zone (windowed reads: check how `TouchList` drives a vertical zone, `packages/ui/src/touch/TouchList.tsx`, and whether a grid zone needs rows of columns). The Library tab opens only Movies today (`touch-live.tsx` `pickTab` :82-90); Series needs `hosts.series` (create-app.tsx :948-953 wires series). Build it uncommitted while #138 runs; new files first, shared-file edits (touch-live.tsx, touch-app.css) are fine since #138 holds nothing uncommitted. e2e: new `e2e/touch-library.touch.ts` in the part with the least time (`gh run view <id> --json jobs`) of `.github/scripts/e2e-parts.mjs`.
 
-## Found in leg 713 (in memory `iptv-touch-guide-103e`)
-- Sheets over a TV dialog: tap its zone via `nav.top.click`; not `TouchMenu` (its `onClose` runs before `onPick`). The "Follow your teams" tip alert takes taps after a first reminder: seed `tipsShown`. Scroll effects need a `resize` listener for a turn.
-- Left for later (in RELAY.md): the TV's tips and alerts draw the TV's way over the touch app; "Wrong guide?" opens the TV's mapping picker.
+## Found in leg 714 (in memory `iptv-touch-home-103f`)
+- Posters follow the state's view (`top` and each zone's `position().top`), not the DOM; mock posters are blank placeholders; `restartWith` keeps no recent channels; text-fit on a page that scrolls must hide what its scroll cuts.
+- Mutation survivor `invite-cut` (`<rd>/mutants-103f1.py`): 103f5's fr/es fit of Home should kill it.
 
 ## For Omar (nothing blocks)
 - Unchanged: `next-670.md` and `Lablo-docs/omar-checklist.md` §2.
