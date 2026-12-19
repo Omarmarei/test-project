@@ -200,7 +200,7 @@ function PreviewColumn({ live, i18n, player, at }: { live: Live; i18n: AppI18n; 
 }
 
 /** A rail entry's label: ours for "All channels", a group without a name and a list without one ("Favourites"), else the provider's or the user's. */
-function entryLabel(entry: RailEntry, t: AppI18n['t']): { label: string; data: boolean } {
+export function entryLabel(entry: RailEntry, t: AppI18n['t']): { label: string; data: boolean } {
   if (entry.kind === 'all') return { label: t('category.all'), data: false };
   // The rail's first entry while the channels played last hold one (step 92b).
   if (entry.kind === 'recent') return { label: t('live.recent'), data: false };

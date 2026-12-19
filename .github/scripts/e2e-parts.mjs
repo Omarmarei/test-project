@@ -84,7 +84,7 @@ export const PARTS = {
   },
   'e2e 2/4': {
     config: 'tv',
-    touch: ['e2e/touch-kit.touch.ts', 'e2e/touch-setup.touch.ts'],
+    touch: ['e2e/touch-kit.touch.ts', 'e2e/touch-live.touch.ts', 'e2e/touch-setup.touch.ts'],
     files: [
       'e2e/about.spec.ts',
       'e2e/agreement.spec.ts',
