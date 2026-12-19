@@ -351,3 +351,137 @@ html[data-ui='touch'] #app > .tk-tabs--side {
   height: auto;
   padding-top: var(--tk-safe-top, 0px);
 }
+
+/*
+ * The Live tab on a phone (step 103b2, ./touch-live-tab.tsx): over the TV's live screen, whose
+ * header and list hide under it (`data-touch-live` on `<html>`, their focus ids still read by e2e
+ * and the phone walk). The window less the tab bar (`--tk-tabs-bottom` or, as a rail, `--tk-tabs-side`
+ * on the start side: postcss-rtlcss puts it on the right in Arabic) and the system bars.
+ */
+html[data-touch-live] #app > .live > .live__header,
+html[data-touch-live] #app > .live > .live__body {
+  visibility: hidden;
+}
+
+html[data-ui='touch'] #app > .tk-live {
+  position: fixed;
+  z-index: 1;
+  top: 0;
+  bottom: var(--tk-tabs-bottom, 0px);
+  left: var(--tk-tabs-side, 0px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--tk-safe-top, 0px);
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+.tk-live__header {
+  flex: 0 0 auto;
+  padding: var(--space-4) var(--tk-edge) var(--space-2);
+}
+
+.tk-live__title {
+  margin: 0;
+  font-size: var(--font-size-title);
+  line-height: var(--line-height-title);
+}
+
+/* The groups: one row of chips that the finger scrolls sideways. */
+.tk-live__groups {
+  display: flex;
+  flex: 0 0 auto;
+  padding: var(--space-2) var(--tk-edge) var(--space-3);
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.tk-live__group-item {
+  flex: 0 0 auto;
+  margin-right: var(--space-3);
+}
+
+.tk-live__group {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  max-width: 16rem;
+  margin: 0;
+  padding: 0 var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: 24px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The group on show: outlined and named in the accent, as the current tab (teal fills only a few small marks, ui-tokens.test.ts). */
+.tk-live__group.is-current {
+  border: 2px solid var(--color-accent);
+  background: var(--color-surface-raised);
+  color: var(--color-accent);
+  font-weight: var(--font-weight-bold);
+}
+
+.tk-live__group-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tk-live__group-count {
+  flex: 0 0 auto;
+  margin-left: var(--space-3);
+  opacity: 0.8;
+}
+
+.tk-live__channels {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.tk-live__row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.tk-live__number {
+  flex: 0 0 3rem;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-label);
+}
+
+.tk-live__text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tk-live__name,
+.tk-live__now {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tk-live__name {
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+.tk-live__now {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+}

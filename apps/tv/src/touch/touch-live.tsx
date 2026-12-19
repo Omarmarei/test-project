@@ -1,6 +1,6 @@
 import type { ComponentType } from 'preact';
 import { useSignal } from '@preact/signals';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useLayoutEffect } from 'preact/hooks';
 import type { Navigator } from '@lablo/ui';
 import { useFocus } from '@lablo/ui';
 import type { TouchTab } from '@lablo/ui/touch';
@@ -22,11 +22,12 @@ import { MOVIES_SCREEN, SERIES_SCREEN } from '../movies/movies-state';
 import { MOVIE_SCREEN } from '../movies/movie-details';
 import { SHOW_SCREEN } from '../shows/show-details';
 import { TOUCH_ICONS } from './touch-icons';
+import { TouchLiveTab, touchLiveShown } from './touch-live-tab';
 
 /**
  * The touch app's live view (RELAY step 103b1): the TV's (`LiveApp`, handed in by main) with the
  * tab bar, along the bottom on a phone and a rail down the start side from 800 px (`tabsPlacement`).
- * The TV's screens stay inside for now (103b2 on draw them for touch). A Fragment, so the live
+ * The TV's screens stay inside for now; the live screen draws for touch over the TV's (step 103b2, ./touch-live-tab.tsx). A Fragment, so the live
  * screen's `<main data-screen>` stays a child of `#app`, where e2e and the phone walk read it.
  */
 
@@ -98,10 +99,38 @@ export function touchTabs(i18n: AppI18n): TouchTab[] {
   ];
 }
 
+/** `<html>`'s properties the tab bar's size goes in, for the views beside it (./touch-app.css). */
+export const TABS_BOTTOM = '--tk-tabs-bottom';
+export const TABS_SIDE = '--tk-tabs-side';
+
+/** The room the tab bar `box` takes: its height along the bottom, or its width as a side rail. */
+export function tabsInset(box: { readonly offsetHeight: number; readonly offsetWidth: number } | null, side: boolean): { bottom: number; side: number } {
+  if (box === null) return { bottom: 0, side: 0 };
+  return side ? { bottom: 0, side: box.offsetWidth } : { bottom: box.offsetHeight, side: 0 };
+}
+
+/** Keeps `TABS_BOTTOM` and `TABS_SIDE` on the tab bar's size: it grows with the text and the system bar's inset. */
+function useTabsInset(side: boolean): void {
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const box = document.querySelector<HTMLElement>('#app > .tk-tabs');
+    const apply = (): void => {
+      const inset = tabsInset(box, side);
+      root.style.setProperty(TABS_BOTTOM, `${inset.bottom}px`);
+      root.style.setProperty(TABS_SIDE, `${inset.side}px`);
+    };
+    apply();
+    if (box === null || typeof ResizeObserver === 'undefined') return undefined;
+    const watch = new ResizeObserver(apply);
+    watch.observe(box);
+    return () => watch.disconnect();
+  });
+}
+
 /** The touch app's live view around the TV's `Live`. */
 export function touchLive(Live: ComponentType<LiveAppProps>): ComponentType<LiveAppProps> {
   return function TouchLive(props: LiveAppProps) {
-    const { live, home = null, movies = null, searchPage = null, onLanguage } = props;
+    const { live, home = null, movies = null, searchPage = null, favourites = null, onLanguage } = props;
     // The tabs' words: the page's language once the live view has set it (`LiveApp`'s `onLanguage`).
     const words = useSignal<AppI18n | null>(null);
     const width = useSignal(window.innerWidth);
@@ -114,6 +143,9 @@ export function touchLive(Live: ComponentType<LiveAppProps>): ComponentType<Live
     }, []);
     const screen = useFocus(live.binding).screen;
     const current = tabOf(screen, [...(searchPage?.file.loaded.value?.screens ?? [])]);
+    const placement = tabsPlacement(width.value);
+    useTabsInset(placement === 'side');
+    const shown = words.value !== null && touchLiveShown(screen, live.status.value, live.home.zone('channels'));
     const languageIn = (): void => {
       words.value = appI18n(document.documentElement.lang);
       onLanguage?.();
@@ -121,11 +153,12 @@ export function touchLive(Live: ComponentType<LiveAppProps>): ComponentType<Live
     return (
       <>
         <Live {...props} onLanguage={languageIn} />
+        {shown && words.value !== null && <TouchLiveTab live={live} i18n={words.value} favourites={favourites} />}
         {words.value !== null && (
           <TouchTabs
             tabs={touchTabs(words.value)}
             current={current}
-            placement={tabsPlacement(width.value)}
+            placement={placement}
             testId="touch-tabs"
             onPick={(id) => pickTab(id, current, { live, home, movies, searchPage })}
           />
