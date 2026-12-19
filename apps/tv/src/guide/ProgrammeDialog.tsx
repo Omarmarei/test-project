@@ -7,8 +7,8 @@ import { DETAILS_ACTIONS } from './programme-details';
 
 const MINUTE_MS = 60_000;
 
-/** Each button's text and test id; the first one is the primary. */
-const ACTION_TEXT: Readonly<Record<DetailsAction, readonly [MessageKey, string]>> = {
+/** Each button's text and test id; the first one is the primary (the touch guide's sheet reads it too, step 103e2). */
+export const ACTION_TEXT: Readonly<Record<DetailsAction, readonly [MessageKey, string]>> = {
   // ("Remove reminder" once it has one, under the "Reminder set" line: steps 68b1, 96c.)
   remind: ['details.remind', 'programme-remind'],
   archive: ['details.archive', 'programme-archive'],

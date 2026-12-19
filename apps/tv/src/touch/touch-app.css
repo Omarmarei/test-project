@@ -538,6 +538,271 @@ html[data-ui='touch'] #app > .tk-live {
 }
 
 /*
+ * The Guide tab on a phone (step 103e1, ./touch-guide.tsx): over the TV's guide screen, which hides
+ * under it (`data-touch-guide` on `<html>`; its grid's ids and cells still read by e2e and the
+ * phone walk). The window less the tab bar, as the Live tab: the days, the channels near the one
+ * shown, its line, then its day's programmes, which scroll.
+ */
+html[data-touch-guide] #app > .guide {
+  visibility: hidden;
+}
+
+html[data-ui='touch'] #app > .tk-guide {
+  position: fixed;
+  z-index: 1;
+  top: 0;
+  bottom: var(--tk-tabs-bottom, 0px);
+  left: var(--tk-tabs-side, 0px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--tk-safe-top, 0px);
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+.tk-guide__header {
+  flex: 0 0 auto;
+  padding: var(--space-4) var(--tk-edge) var(--space-2);
+}
+
+.tk-guide__title {
+  margin: 0;
+  font-size: var(--font-size-title);
+  line-height: var(--line-height-title);
+}
+
+/* The days: chips the finger scrolls sideways, the day shown outlined and named in the accent (as the Live tab's groups). */
+.tk-guide__days {
+  display: flex;
+  flex: 0 0 auto;
+  padding: var(--space-2) var(--tk-edge) var(--space-3);
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.tk-guide__day-item {
+  flex: 0 0 auto;
+  margin-right: var(--space-3);
+}
+
+.tk-guide__day {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  margin: 0;
+  padding: 0 var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: 24px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tk-guide__day.is-current {
+  border: 2px solid var(--color-accent);
+  background: var(--color-surface-raised);
+  color: var(--color-accent);
+  font-weight: var(--font-weight-bold);
+}
+
+/*
+ * The channels near the one shown: plates with their numbers, the one shown in the middle
+ * (`stripRows` keeps as many either side, gaps past the list's ends), ringed in the accent. Wider
+ * than the window, they overflow both sides evenly.
+ */
+.tk-guide__strip {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: center;
+  padding: 0 0 var(--space-2);
+  overflow: hidden;
+}
+
+.tk-guide__plate {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 3.5rem;
+  height: 48px;
+  margin: 0 5px;
+  padding: 0 var(--space-1);
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-label);
+  font-weight: var(--font-weight-bold);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tk-guide__plate.is-current {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.tk-guide__plate--none {
+  visibility: hidden;
+}
+
+.tk-guide__plate-mark {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tk-guide__channel {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: var(--space-1) var(--tk-edge) var(--space-3);
+  overflow: hidden;
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The day's programmes: gone by in the muted colour, the one on air on the raised surface with its bar. */
+.tk-guide__programmes {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-2) var(--space-4);
+  overflow-y: auto;
+  list-style: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.tk-guide__item {
+  margin: 0 0 2px;
+}
+
+.tk-guide__programme {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 56px;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tk-guide__item.is-now .tk-guide__programme {
+  background: var(--color-surface-raised);
+}
+
+.tk-guide__item.is-past .tk-guide__programme {
+  color: var(--color-text-muted);
+}
+
+.tk-guide__time {
+  flex: 0 0 5rem;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+}
+
+.tk-guide__text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tk-guide__line {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.tk-guide__what {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tk-guide__badge {
+  flex: none;
+  height: 22px;
+  margin-left: var(--space-2);
+  padding: 0 6px;
+  border-width: 1px;
+  font-size: var(--font-size-caption);
+  line-height: 20px;
+}
+
+.tk-guide__bar {
+  display: block;
+  margin-top: var(--space-2);
+}
+
+.tk-guide__empty {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: var(--space-4) var(--tk-edge);
+  color: var(--color-text-muted);
+}
+
+/*
+ * The programme's details and the on-air menu over the touch guide (step 103e2,
+ * ./touch-programme.tsx): sheets, the TV dialog hidden under them with the guide. The lines, then
+ * the buttons full width, one under the other.
+ */
+.tk-programme__channel,
+.tk-programme__sub,
+.tk-programme__when,
+.tk-programme__left,
+.tk-programme__note,
+.tk-programme__tags,
+.tk-programme__desc {
+  margin: 0 0 var(--space-2);
+}
+
+.tk-programme__number,
+.tk-programme__when,
+.tk-programme__note {
+  color: var(--color-text-muted);
+}
+
+.tk-programme__tags .z-badge {
+  margin-right: var(--space-2);
+}
+
+.tk-programme__buttons {
+  margin-top: var(--space-4);
+}
+
+.tk-programme__buttons .tk-button {
+  display: flex;
+  width: 100%;
+  margin-top: var(--space-2);
+}
+
+/*
  * The player on a phone held upright (step 103c1, ./touch-player.tsx): over the TV's player screen,
  * which hides under it (`data-touch-player` on `<html>`). The picture's box stays clear (the page is
  * transparent there while the player shows, html[data-player='on']); the rest paints the page's

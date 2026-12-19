@@ -21,6 +21,7 @@ import type { Movies } from '../movies/movies-state';
 import { MOVIES_SCREEN, SERIES_SCREEN } from '../movies/movies-state';
 import { MOVIE_SCREEN } from '../movies/movie-details';
 import { SHOW_SCREEN } from '../shows/show-details';
+import { TouchGuide, touchGuideShown } from './touch-guide';
 import { TOUCH_ICONS } from './touch-icons';
 import { TouchLiveTab, liveLayout, touchLiveShown } from './touch-live-tab';
 import { TouchPlayer, playerWide, touchPlayerShown } from './touch-player';
@@ -28,7 +29,7 @@ import { TouchPlayer, playerWide, touchPlayerShown } from './touch-player';
 /**
  * The touch app's live view (RELAY step 103b1): the TV's (`LiveApp`, handed in by main) with the
  * tab bar, along the bottom on a phone and a rail down the start side from 800 px (`tabsPlacement`).
- * The TV's screens stay inside for now; the live screen draws for touch over the TV's (step 103b2, ./touch-live-tab.tsx). A Fragment, so the live
+ * The TV's screens stay inside for now; the live screen draws for touch over the TV's (step 103b2, ./touch-live-tab.tsx), the guide over the TV's guide (103e1, ./touch-guide.tsx). A Fragment, so the live
  * screen's `<main data-screen>` stays a child of `#app`, where e2e and the phone walk read it.
  */
 
@@ -131,7 +132,7 @@ function useTabsInset(side: boolean): void {
 /** The touch app's live view around the TV's `Live`. */
 export function touchLive(Live: ComponentType<LiveAppProps>): ComponentType<LiveAppProps> {
   return function TouchLive(props: LiveAppProps) {
-    const { live, player = null, home = null, movies = null, searchPage = null, favourites = null, onLanguage } = props;
+    const { live, player = null, home = null, movies = null, searchPage = null, favourites = null, guide = null, onLanguage } = props;
     // The tabs' words: the page's language once the live view has set it (`LiveApp`'s `onLanguage`).
     const words = useSignal<AppI18n | null>(null);
     const width = useSignal(window.innerWidth);
@@ -149,6 +150,8 @@ export function touchLive(Live: ComponentType<LiveAppProps>): ComponentType<Live
     const placement = tabsPlacement(width.value);
     useTabsInset(placement === 'side');
     const shown = words.value !== null && touchLiveShown(screen, live.status.value, live.home.zone('channels'));
+    // The guide (step 103e1): over the TV's guide screen, beside the tab bar; its details and on-air menu as sheets (103e2).
+    const guideShown = words.value !== null && guide !== null && touchGuideShown(screen, guide.screen.value !== null, { details: guide.details.shown.value !== null, now: guide.nowMenu.shown.value !== null });
     // The player, upright (step 103c1) or sideways (103d1): over the TV's, with no tab bar.
     const playing = words.value !== null && player !== null && touchPlayerShown(screen);
     const languageIn = (): void => {
@@ -159,6 +162,7 @@ export function touchLive(Live: ComponentType<LiveAppProps>): ComponentType<Live
       <>
         <Live {...props} onLanguage={languageIn} />
         {shown && words.value !== null && <TouchLiveTab live={live} i18n={words.value} favourites={favourites} layout={liveLayout(placement)} />}
+        {guideShown && guide !== null && words.value !== null && <TouchGuide live={live} guide={guide} i18n={words.value} nav={live.binding.nav} top={screen} />}
         {playing && player !== null && words.value !== null && <TouchPlayer live={live} player={player} i18n={words.value} wide={playerWide(width.value, height.value)} />}
         {words.value !== null && !playing && (
           <TouchTabs
