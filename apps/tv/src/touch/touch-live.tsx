@@ -22,6 +22,7 @@ import { MOVIES_SCREEN, SERIES_SCREEN } from '../movies/movies-state';
 import { MOVIE_SCREEN } from '../movies/movie-details';
 import { SHOW_SCREEN } from '../shows/show-details';
 import { TouchGuide, guideLayout, touchGuideShown } from './touch-guide';
+import { TouchHome, touchHomeShown } from './touch-home';
 import { TOUCH_ICONS } from './touch-icons';
 import { TouchLiveTab, liveLayout, touchLiveShown } from './touch-live-tab';
 import { TouchPlayer, playerWide, touchPlayerShown } from './touch-player';
@@ -152,6 +153,8 @@ export function touchLive(Live: ComponentType<LiveAppProps>): ComponentType<Live
     const shown = words.value !== null && touchLiveShown(screen, live.status.value, live.home.zone('channels'));
     // The guide (step 103e1): over the TV's guide screen, beside the tab bar; its details and on-air menu as sheets (103e2).
     const guideShown = words.value !== null && guide !== null && touchGuideShown(screen, guide.screen.value !== null, { details: guide.details.shown.value !== null, now: guide.nowMenu.shown.value !== null });
+    // Home (step 103f1): over the TV's Home, beside the tab bar; a programme's details as a sheet.
+    const homeShown = words.value !== null && home !== null && touchHomeShown(screen, home.screen.value !== null);
     // The player, upright (step 103c1) or sideways (103d1): over the TV's, with no tab bar.
     const playing = words.value !== null && player !== null && touchPlayerShown(screen);
     const languageIn = (): void => {
@@ -163,6 +166,7 @@ export function touchLive(Live: ComponentType<LiveAppProps>): ComponentType<Live
         <Live {...props} onLanguage={languageIn} />
         {shown && words.value !== null && <TouchLiveTab live={live} i18n={words.value} favourites={favourites} layout={liveLayout(placement)} />}
         {guideShown && guide !== null && words.value !== null && <TouchGuide live={live} guide={guide} i18n={words.value} nav={live.binding.nav} top={screen} layout={guideLayout(placement)} />}
+        {homeShown && home !== null && words.value !== null && <TouchHome home={home} i18n={words.value} nav={live.binding.nav} top={screen} clock={live.clock.value} />}
         {playing && player !== null && words.value !== null && <TouchPlayer live={live} player={player} i18n={words.value} wide={playerWide(width.value, height.value)} />}
         {words.value !== null && !playing && (
           <TouchTabs

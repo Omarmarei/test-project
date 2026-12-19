@@ -1312,3 +1312,216 @@ html[data-ui='touch'] #app > .tk-player--wide {
 .tk-player--wide.is-quiet .tk-player__buttons {
   visibility: hidden;
 }
+
+/*
+ * The Home tab on a phone (step 103f1, ./touch-home.tsx): over the TV's Home, which hides under it
+ * (`data-touch-home` on `<html>`; its zones and ids stay). The window less the tab bar, as the Live
+ * tab: the title, then every shelf, the page scrolling; each shelf's tiles a row the finger
+ * scrolls sideways. Posters are 2:3 with the title under them, channels and invitations 16:9.
+ */
+html[data-touch-home] #app > .home {
+  visibility: hidden;
+}
+
+html[data-ui='touch'] #app > .tk-home {
+  position: fixed;
+  z-index: 1;
+  top: 0;
+  bottom: var(--tk-tabs-bottom, 0px);
+  left: var(--tk-tabs-side, 0px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--tk-safe-top, 0px);
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+.tk-home__header {
+  flex: 0 0 auto;
+  padding: var(--space-4) var(--tk-edge) var(--space-2);
+}
+
+.tk-home__title {
+  margin: 0;
+  font-size: var(--font-size-title);
+  line-height: var(--line-height-title);
+}
+
+.tk-home__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding-bottom: var(--space-4);
+}
+
+.tk-home__message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--space-6) var(--tk-edge);
+  text-align: center;
+}
+
+.tk-home__text {
+  margin: 0 0 var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+.tk-home__text--above {
+  padding: var(--space-2) var(--tk-edge) 0;
+}
+
+.tk-home__shelf {
+  padding: var(--space-3) 0 var(--space-2);
+}
+
+.tk-home__shelf-title {
+  margin: 0;
+  padding: 0 var(--tk-edge);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-body);
+}
+
+.tk-home__shelf-note {
+  margin: 0;
+  padding: 0 var(--tk-edge);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+}
+
+/* The tiles: a row the finger scrolls sideways, the window's edge margin at both ends. */
+.tk-home__row {
+  display: flex;
+  padding: var(--space-2) var(--tk-edge);
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+.tk-home__tile {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  width: 7.5rem;
+  margin: 0 var(--space-3) 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-align: start;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tk-home__tile:last-child {
+  margin-right: 0;
+}
+
+.tk-home__tile--wide {
+  width: 10rem;
+}
+
+.tk-home__art {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface-raised);
+}
+
+/* 2:3 and 16:9 by their padding (`aspect-ratio` is past Chromium 68). */
+.tk-home__art--poster {
+  height: 0;
+  padding-top: 150%;
+}
+
+.tk-home__art--wide {
+  height: 0;
+  padding-top: 56.25%;
+}
+
+.tk-home__image,
+.tk-home__art-name,
+.tk-home__art--more > svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.tk-home__art--poster > .tk-home__image {
+  object-fit: cover;
+}
+
+.tk-home__art--logo > .tk-home__image {
+  padding: var(--space-2);
+  box-sizing: border-box;
+  object-fit: contain;
+}
+
+.tk-home__art--more > svg {
+  top: 25%;
+  left: 25%;
+  width: 50%;
+  height: 50%;
+  color: var(--color-accent);
+}
+
+.tk-home__art-name.tk-home__name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--space-2);
+  color: var(--color-text-muted);
+  text-align: center;
+  white-space: normal;
+}
+
+.tk-home__progress {
+  margin-top: var(--space-1);
+}
+
+.tk-home__name {
+  display: block;
+  margin-top: var(--space-1);
+  overflow: hidden;
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Our own words on an invitation: two lines, never cut. */
+.tk-home__tile--more > .tk-home__name {
+  white-space: normal;
+}
+
+.tk-home__art--more > svg {
+  fill: currentColor;
+}
+
+.tk-home__sub {
+  display: block;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
