@@ -32,3 +32,51 @@ Finished steps of this section, moved here unchanged from RELAY.md. Each keeps i
   - **Why:** `.github/workflows/ci.yml` line ~421, "Install ffmpeg" (`apt-get update` + `apt-get install ffmpeg fonts-dejavu-core`), crawls on azure.archive.ubuntu.com: 17.7 minutes on PR #397's first run, so the job's 30-minute cap cut `verify:media` (memory iptv-ci-media-ffmpeg-apt: the same since leg 62, many reruns).
   - **The change:** get the same tools without the apt mirror's download on most runs. Options, pick by measuring: (a) cache the downloaded `.deb` files (`actions/cache` on a folder of debs keyed by the runner image and the package list, installed with `dpkg -i` or apt from that folder, falling back to apt on a miss); (b) a pinned static ffmpeg build cached by `actions/cache`. Keep what the media tests need: libx264, libx265, drawtext with the DejaVu font, ffprobe. Mind the step after it: "Cache the generated media" keys assets by their ffmpeg arguments, so a different ffmpeg build must not silently reuse assets made by another (add the version to the key if the build changes).
   - **Done when:** the media job is green on two CI runs, its ffmpeg step under 2 minutes on a cache hit (read step times with `gh run view <run> --json jobs`), `verify:media` unchanged; test/ci-changes.test.ts and runbooks follow if they name the step; memory iptv-ci-media-ffmpeg-apt updated.
+- [x] 82. **Themes and layouts (#10).** 6 legs. PLAN-2 §6.10. **Done:** every part below is (checked in leg 668).
+  - **Refine first against:**
+    - `packages/ui/src/styles/tokens.css:10-36`;
+    - `packages/ui/src/design/tokens.ts:38-63`;
+    - `test/ui-tokens.test.ts:56-103`;
+    - `apps/tv/src/player/appearance.ts`;
+    - `Tile.css:52` and `player.css`;
+    - `apps/tv/src/live/`;
+    - `packages/ui`'s `VirtualGrid`.
+  - **Refined in leg 363 (2026-12-06), against the code:**
+    - **The CSS costs main.js nothing.** Every `.css` a module imports, lazy files' too, goes into one `app.css` (tools/build/src/css.ts; 143 KB, no budget). So the palettes go in tokens.css freely. Only the code that reads, keeps and applies the theme is in main.js (3.1 KB left): about 0.4 KB.
+    - **Colours are already tokens almost everywhere:** about 340 `var(--color-*)` uses in 36 files. The hard-coded ones left:
+      - Tile.css:52, the caption's transparent start `rgba(5, 8, 12, 0)`;
+      - gallery.css:124-144, six placeholder gradients that end on today's surface colours;
+      - player.css, `#000` and `#fff` (bars, blank, text shadows, captions and their three colours);
+      - PairPage.tsx:56-57, the QR code (stays black on white, for the phone's camera);
+      - lab.css and dev-screens.css (dev only, never in the store build).
+    - **Text over pictures follows the theme today, and must not.** A tile's caption (Tile.css `.z-tile__caption`) inherits `--color-text` over the dark scrim: in a light theme that is dark text on a dark scrim. Text over a picture or a scrim needs its own tokens that stay light in every theme.
+    - **The player's overlays stay dark by one rule:** stage.ts sets `html[data-player='on']` while the player shows. No theme applies then (each theme's selector ends in `:not([data-player='on'])`, as built in 82a1), so the player, its panels, and the alerts and PIN pad over it are dark in every theme. The live screen's preview is a hole in the live screen (`html[data-preview='on']`), which follows the theme.
+    - **Where the theme is kept: per TV, in `player.options.theme`, as 82b says.** No question for Omar: 81f's rule keeps Larger text and the picture per TV (a viewer's prefs are player choices only), a room's light decides the theme, and `startWith` (main.tsx:1421-1425) applies the appearance before the "Who's watching?" picker draws, which is before any viewer is known. The loading screen before it stays dark.
+    - **The four themes:**
+      - Dark (today's, the default);
+      - Light;
+      - High contrast (black, white text, a yellow focus ring, for low vision beside Larger text);
+      - Black (true black surfaces for OLED TVs).
+      - They are only tokens, so Omar can rename or swap them at any time.
+    - **Later parts, noted now:**
+      - 82b's Appearance page goes in settings.js (191.3 of 200 KB).
+      - 82d's grid view is live-screen code, which is main.js's. Plan it as a lazy file, as the start's screens are (startup.js). If it can't be one, that's a question for Omar then.
+  - [x] 82a. **Themes.** Done; details: [docs/relay-archive/step-82-finished-parts.md](docs/relay-archive/step-82-finished-parts.md).
+  - [x] 82b. **The Appearance page.** Done; details: [docs/relay-archive/step-82-finished-parts.md](docs/relay-archive/step-82-finished-parts.md).
+  - [x] 82c. **Density and logo size** Done; details: [docs/relay-archive/step-82-finished-parts.md](docs/relay-archive/step-82-finished-parts.md).
+  - [x] 82d. **A channel grid view** Done; details: [docs/relay-archive/step-82-finished-parts.md](docs/relay-archive/step-82-finished-parts.md).
+  - [x] 82e. **Guide density.** Done; details: [docs/relay-archive/step-82-finished-parts.md](docs/relay-archive/step-82-finished-parts.md).
+  - [x] 82f. **The engines run** Done; details: [docs/relay-archive/step-82-finished-parts.md](docs/relay-archive/step-82-finished-parts.md).
+- [x] 83. **Growth links (#13, web).** 3 legs. PLAN-2 §6.13. **Done:** every part below is (checked in leg 668).
+  - **Refine first against:**
+    - `apps/web/src/app/`;
+    - `apps/web/src/phone/` (the success screen, the catalog);
+    - `next.config.ts` (CSP);
+    - `apps/web/test/web-db.ts` and `database.web.test.ts`;
+    - `packages/protocol/src/legal.ts`.
+  - **Refined in leg 375 (2026-12-07), against `0dc789f`:**
+    - **What exists:** no `/` page (`apps/web/src/app/` has `/p`, `/r`, `/h`, `/buy`, `/terms`, `/privacy`, `/dev`, `/v1/*`). The root layout says `robots: noindex` (the legal pages override it). The legal pages and `/buy` pick the language as `pickLang(?lang, Accept-Language)` and put `lang`/`dir` on their own root. The page words live in `apps/web/src/phone/catalog.ts` (en/ar, `buy.*` beside the phone's). The production CSP is per path in `next.config.ts`'s `pageHeaders` (`/p`, `/terms`, `/privacy`, `/buy`, `/r`, `/h`); the tests are in `test/phone-catalog.test.ts`. No store link or store ID exists anywhere (the Samsung Partner and LG Seller accounts are on Omar's checklist). The TV's status POST (`pairStatusRequestSchema`) carries only `status`; the phone's `done` view knows only the status and the sent type, never the TV's platform. `FORBIDDEN_COLUMN_WORDS` in `test/web-db.ts` bans `email` in every column. The privacy text's "In short" paragraph and the terms' "What Lablo is" paragraph say what the landing page needs, so it needs no new legal wording.
+    - **Choices Omar can change:** the store links are env config, not a code constant (they come after the stores accept the app); with no link set the page names the TVs without a link ("Coming soon"); the landing page reuses legal.ts's own sentences (no new claims for counsel); the platform rides the TV's status POST (83b), so the typed-code path has it too; share sends the landing page's address; unsubscribe deletes the row.
+  - [x] 83a. **A landing page** Done; details: [docs/relay-archive/step-83-finished-parts.md](docs/relay-archive/step-83-finished-parts.md).
+  - [x] 83b. **Share and rate,** Done; details: [docs/relay-archive/step-83-finished-parts.md](docs/relay-archive/step-83-finished-parts.md).
+  - [x] 83c. **The email opt-in.** Done; details: [docs/relay-archive/step-83-finished-parts.md](docs/relay-archive/step-83-finished-parts.md).

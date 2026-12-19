@@ -1,0 +1,44 @@
+# RELAY archive: phase-14-the-guide-s-features-and-the-prayer-pack
+
+Finished steps of this section, moved here unchanged from RELAY.md. Each keeps its one-line entry there.
+
+- [x] 68. **Reminders and Follow my team (#4).** 7 legs. PLAN-2 §6.7. **Done:** every part below is (checked in leg 668).
+  - **Refine first against:**
+    - 62a's alert host and 62b's extras worker;
+    - `packages/core/src/epg-guide.ts` (the bucket columns);
+    - `packages/core/src/search.ts` (`normalizeName`, AND words);
+    - `packages/data/src/profile.ts` (optional fields);
+    - `apps/tv/src/guide/` (programme details) and `apps/tv/src/search/`.
+  - **Refined in leg 195 (before building):**
+    - **A reminder** (`packages/data/src/reminders.ts`; the profile's optional field `reminders`, so no version bump and the version pins stay at 9):
+      - `{ key, start, end, title }`: the live channel's ContentKey; the programme's start and end in UTC epoch minutes, as the guide's buckets keep them (`EpgProgramme`); its title, trimmed and cut to `REMINDER_TITLE_MAX` (200) code units without splitting a pair. An empty title is kept: the UI names the channel then.
+      - **`end` is added to PLAN's "channel key, start, title":** a reminder is past once its programme has ended (`end` at or before now). So a Lablo opened after the alert's minute, while the programme is on, can still say so (68b1's call).
+      - **The channel by its key, never its number:** keys survive a refresh (ADR-009); numbers don't (the provider renumbers, and so can the user, step 36). No re-matching like the favourites': a reminder lives at most the guide's reach (7 days). A key that a refresh dropped leaves the reminder in place; 68b1's alert then has no Watch.
+      - **One per programme:** `key` + `start` name it. Adding one that is there with the same end and title writes nothing; with a new end or title (the guide changed) it is replaced in its place.
+    - **Past ones are dropped on both sides:**
+      - every read (`remindersOf(doc, now)`) leaves them out, so a stored past one never alerts;
+      - every reminder edit that changes something drops them in the same write (the edit carries the caller's `now`, as favourites carry `added`);
+      - an edit that changes nothing writes nothing, so `editProfile`'s answer stays honest (an add refused by the cap answers `false`);
+      - a source's removal drops its reminders (`removeSourceFromProfile`).
+    - **The cap refuses:** at `MAX_REMINDERS` (100) reminders not past, an add writes nothing, as the favourites' caps do. 68b says so on screen; 68e's automatic adds stop there. Dropping the oldest would drop the soonest one, the one most likely wanted.
+    - **The order:** by start, then key, on every read and write, so 68b1's alert clock and 68b2's page read them in order. A read keeps the soonest `MAX_REMINDERS`.
+    - **Edits:** `{ kind: 'reminder', change }`, with `{ op: 'add', reminder, now }` and `{ op: 'remove', key, start, now }` (`now` in epoch ms).
+    - **The backup:**
+      - the document goes whole, so reminders travel and a restore brings them back;
+      - they hold no login (a ContentKey never does, ADR-009), so `withoutLogins` leaves them alone;
+      - `check-backup`'s no-logins profile gets a reminder, and its title must come through (`KEPT_MARKERS`);
+      - the "no plaintext" e2e (`e2e/backup-api.spec.ts`, en) adds two reminders: their titles join the needles, and the restore brings them back.
+    - **Main reads them through `@lablo/data/client`** (`remindersOf`, `MAX_REMINDERS`, the types): reminders.ts imports nothing at run time.
+    - **The legs:**
+      - 68b is two legs' work, so it splits:
+        - **68b1:** "Remind me" on a future programme's details (the guide's), and the alert clock: one minute before, Watch / Dismiss, through 62a. Proposal: an alert answered or timed out removes its reminder.
+        - **68b2:** the Reminders page in a lazy file (`APP_LAZY`).
+      - 68c, 68d and 68e fit one leg each.
+      - 68f is small. Its "low-memory TVs scan fewer days" is the guide's own window by tier (`EPG_WINDOWS`), which the scan reads anyway; since ADR-015, `low` has no supported TV. 68f joins 68e's leg if that leg is light.
+  - [x] 68a. **Reminders in the data.** Done; details: [docs/relay-archive/step-68-finished-parts.md](docs/relay-archive/step-68-finished-parts.md).
+  - [x] 68b. **Remind me.** Done; details: [docs/relay-archive/step-68-finished-parts.md](docs/relay-archive/step-68-finished-parts.md).
+  - [x] 68c. **The guide scan.** Done; details: [docs/relay-archive/step-68-finished-parts.md](docs/relay-archive/step-68-finished-parts.md).
+  - [x] 68d. **The My teams page.** Done; details: [docs/relay-archive/step-68-finished-parts.md](docs/relay-archive/step-68-finished-parts.md).
+  - [x] 68e. **Remind me of all.** Done; details: [docs/relay-archive/step-68-finished-parts.md](docs/relay-archive/step-68-finished-parts.md).
+  - [x] 68f. **Wording and limits.** Done; details: [docs/relay-archive/step-68-finished-parts.md](docs/relay-archive/step-68-finished-parts.md).
+  - [x] 68g. **[needs TV]** Done; details: [docs/relay-archive/step-68-finished-parts.md](docs/relay-archive/step-68-finished-parts.md).
