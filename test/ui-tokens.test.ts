@@ -232,11 +232,12 @@ describe('design tokens', () => {
     // A text field's label sits on the page above its box: it brightens to the page's text colour.
     const onPage = ['.z-field.is-focused .z-field__label'];
     // The touch app draws no focus (step 103a1): its focus rules give a focused row or button the
-    // idle look (the page's tokens), each under `.onboarding--touch`.
+    // idle look (the page's tokens), each under `.onboarding--touch` or, for what is drawn over
+    // setup or later screens (the PIN pad, step 103a3a), the touch root `html[data-ui='touch']`.
     const touch = cssRules().filter((rule) => rule.file === TOUCH_APP_CSS && rule.selector.includes('.is-focused'));
     expect(touch.length).toBeGreaterThan(3);
     for (const rule of touch) {
-      expect(rule.selector.split(',').every((part) => part.trim().startsWith('.onboarding--touch '))).toBe(true);
+      expect([rule.selector, rule.selector.split(',').every((part) => part.trim().startsWith('.onboarding--touch ') || part.trim().startsWith("html[data-ui='touch'] "))]).toEqual([rule.selector, true]);
       const colours = ['background', 'border', 'color'].flatMap((property) => colourTokens(rule.body, property));
       expect([rule.selector, colours.filter((t) => t === '--color-focus' || t === '--color-on-focus' || t === '--color-focus-ring')]).toEqual([rule.selector, []]);
     }

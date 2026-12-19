@@ -3,7 +3,14 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
-import { trackErrors } from './onboard';
+import { AR } from '../apps/tv/src/i18n/ar';
+import { devSignedAnswer } from '../tools/engines/src/config';
+import type { ConfigServer } from './config-server';
+import { doc, startConfigServer } from './config-server';
+import { addM3uAndWatch, trackErrors } from './onboard';
+import { chips } from './parental-steps';
+import { RemoteDriver } from './remote-driver';
+import { SETTINGS_FIRST, toSettingsRow } from './settings-rows';
 
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 
@@ -243,6 +250,275 @@ test("an M3U file on the phone (step 103a2b): the system's picker, the file read
   await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready');
   expect(errors).toEqual([]);
 });
+
+/** A code the TV could have made, under which the stand-in has no backup. */
+const NO_BACKUP = '7ZZZ ZZZZ ZZZZ ZZZZ ZZZZ ZZZZ ZZ';
+const M3U_LIST = '#EXTM3U\n#EXTINF:-1 tvg-id="news" group-title="News",Family News\nhttp://127.0.0.1:9/live/1.ts\n';
+
+async function withConfig(run: (server: ConfigServer) => Promise<void>): Promise<void> {
+  const server = await startConfigServer(devSignedAnswer(doc()));
+  server.file('/list.m3u', M3U_LIST, 'audio/x-mpegurl');
+  try {
+    await run(server);
+  } finally {
+    await server.close();
+  }
+}
+
+/** No config run and no backup worker in the database. */
+async function appIdle(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => (window.__LABLO_TEST__?.configIdle() ?? false) && (window.__LABLO_TEST__?.backupIdle() ?? false))).toBe(true);
+}
+
+/**
+ * A backup made on a TV (the TV's setup by keys at 1920 wide, "Allow", the M3U list, an upload),
+ * its code read from Settings › Backup; then the app data wiped. Returns the code.
+ */
+async function backupThenWipe(page: Page, server: ConfigServer): Promise<string> {
+  const remote = new RemoteDriver(page);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await addM3uAndWatch(remote, `${server.origin.replace(/^http:\/\//, '')}/list.m3u`, `api=${server.origin}&locale=en-US`);
+  await appIdle(page);
+  expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('sent');
+  await remote.go('UP', 'live/header/0');
+  for (let i = 1; i <= 5; i += 1) await remote.go('RIGHT', `live/header/${i}`);
+  await remote.go('OK', SETTINGS_FIRST);
+  await toSettingsRow(remote, 'backup');
+  await remote.go('OK', 'backup/switch/0');
+  const code = (await page.getByTestId('backup-code').getAttribute('data-code')) ?? '';
+  expect(code).toMatch(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
+  await appIdle(page);
+  await page.goto('/?screen=gallery');
+  const wiped = await page.evaluate(
+    () =>
+      new Promise<string>((resolve) => {
+        const request = indexedDB.deleteDatabase('lablo');
+        request.onsuccess = () => resolve('ok');
+        request.onerror = () => resolve('error');
+        request.onblocked = () => resolve('blocked');
+      }),
+  );
+  expect(wiped).toBe('ok');
+  return code;
+}
+
+/** From the source list's "Use a backup code" (its last row) to the code's screen, by a tap. */
+async function toCodeScreen(page: Page, onboarding: Locator): Promise<Locator> {
+  const rows = await onboarding.locator('.onboarding__type').evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')));
+  expect(rows[rows.length - 1]).toBe('type-restore');
+  await page.getByTestId('type-restore').tap();
+  const screen = page.getByTestId('restore-code');
+  await expect(screen).toHaveAttribute('data-phase', 'typing');
+  // No "Press OK on a field" and the like: the field is tapped, nothing more.
+  await expect(page.locator('#onboarding-code')).toHaveAttribute('dir', 'ltr');
+  return screen;
+}
+
+/**
+ * An element's ground, border and text colours once its transitions have ended (boxes and buttons
+ * ease their colours over --motion-fast: read at once, a focused one still looks idle).
+ */
+async function settledLook(el: Locator): Promise<string[]> {
+  await el.evaluate((node) => Promise.all(node.getAnimations().map((a) => a.finished)).then(() => undefined));
+  return el.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return [style.backgroundColor, style.borderTopColor, style.color];
+  });
+}
+
+/**
+ * The code's field with the focus on it but not typed in looks idle: the raised surface, the page's
+ * text, never the TV's focus fill (step 103a3a: the answer put the focus back on a teal box).
+ */
+async function idleCodeField(page: Page, border: 'border' | 'danger'): Promise<void> {
+  const field = page.getByTestId('field-code');
+  await expect(field).toHaveClass(/is-focused/);
+  await expect(field).not.toHaveClass(/is-editing/);
+  const want = await page.evaluate((side) => {
+    const probe = document.createElement('div');
+    probe.style.background = 'var(--color-surface-raised)';
+    probe.style.borderColor = `var(--color-${side})`;
+    document.body.appendChild(probe);
+    const style = getComputedStyle(probe);
+    const answer = [style.backgroundColor, style.borderTopColor, getComputedStyle(document.body).color];
+    probe.remove();
+    return answer;
+  }, border);
+  const box = field.locator('.z-field__box');
+  expect((await settledLook(box)).slice(0, 2)).toEqual([want[0], want[1]]);
+  await expect(page.locator('#onboarding-code')).toHaveCSS('color', want[2]!);
+}
+
+/** The code's field cleared and `text` typed into it with the system keyboard. */
+async function retypeCode(page: Page, text: string): Promise<void> {
+  await page.getByTestId('field-code').tap();
+  await expect(page.locator('#onboarding-code')).toBeFocused();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type(text);
+}
+
+test('restore by code, by taps (step 103a3a): a code too short, one with no backup, then the real one: "Welcome back" and the live list', async ({ page }) => {
+  test.setTimeout(150_000);
+  const errors = trackErrors(page);
+  await withConfig(async (server) => {
+    const code = await backupThenWipe(page, server);
+    const before = server.backup.requests.length;
+    await page.setViewportSize(SIZES[0]);
+    const onboarding = await open(page, `&api=${server.origin}&locale=en-US`);
+    await toSources(page, onboarding, 'en');
+    const screen = await toCodeScreen(page, onboarding);
+    await expect(page.getByTestId('onboarding-title')).toHaveText('Restore with a backup code');
+    await fitsTouch(page, onboarding);
+    await page.screenshot({ path: path.join(SHOTS, 'touch-setup-code-360x800.png'), animations: 'disabled' });
+
+    // Too short: its problem under the field, nothing asked.
+    await retypeCode(page, code.slice(0, 20).toLowerCase());
+    await page.getByTestId('action-0').tap();
+    await expect(screen).toHaveAttribute('data-problem', 'length');
+    await idleCodeField(page, 'danger');
+    await expect(screen).toContainText('A backup code has 26 letters and digits.');
+    expect(server.backup.requests).toHaveLength(before);
+
+    // A code with no backup: the stand-in's 404, said under the field.
+    await retypeCode(page, NO_BACKUP.toLowerCase());
+    await page.getByTestId('action-0').tap();
+    await expect(screen).toHaveAttribute('data-notice', 'none', { timeout: 20_000 });
+    await expect(page.getByTestId('restore-notice')).toHaveText('No backup was found for this code. Check it and try again.');
+    await idleCodeField(page, 'border');
+    await fitsTouch(page, onboarding);
+    await page.screenshot({ path: path.join(SHOTS, 'touch-setup-code-none-360x800.png'), animations: 'disabled' });
+
+    // The real code: "Opening your backup", then the app starts again in the touch app.
+    await retypeCode(page, code.toLowerCase());
+    const release = server.backup.holdGets();
+    await page.getByTestId('action-0').tap();
+    await expect(screen).toHaveAttribute('data-phase', 'restoring');
+    await expect.poll(() => server.backup.held()).toBe(1);
+    await fitsTouch(page, onboarding);
+    await page.screenshot({ path: path.join(SHOTS, 'touch-setup-code-restoring-360x800.png'), animations: 'disabled' });
+    release();
+    await expect(page.getByTestId('backup-start')).toHaveAttribute('data-screen', 'welcome', { timeout: 20_000 });
+    await expect(page.locator('html')).toHaveAttribute('data-ui', 'touch');
+    await expect(page.getByTestId('backup-title')).toHaveText('Welcome back');
+    const live = page.getByTestId('live');
+    await expect(live).toHaveAttribute('data-status', 'ready', { timeout: 20_000 });
+    await expect(live).toContainText('Family News');
+  });
+  expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
+});
+
+test('restore by code in Arabic at 800 wide (step 103a3a): the code left to right, the answer in Arabic, Cancel while restoring', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = trackErrors(page);
+  await withConfig(async (server) => {
+    await page.setViewportSize(SIZES[1]);
+    const onboarding = await open(page, `&api=${server.origin}&locale=ar-SA`);
+    await toSources(page, onboarding, 'ar');
+    const screen = await toCodeScreen(page, onboarding);
+    await expect(page.getByTestId('onboarding-title')).toHaveText(AR['restore.title']);
+
+    // A character no code has: its problem in Arabic.
+    await retypeCode(page, 'u'.repeat(26));
+    await page.getByTestId('action-0').tap();
+    await expect(screen).toHaveAttribute('data-problem', 'invalid');
+    await idleCodeField(page, 'danger');
+    await expect(screen).toContainText(AR['restore.invalid']);
+
+    await retypeCode(page, NO_BACKUP);
+    await page.getByTestId('action-0').tap();
+    await expect(screen).toHaveAttribute('data-notice', 'none', { timeout: 20_000 });
+    await expect(page.getByTestId('restore-notice')).toHaveText(AR['restore.none']);
+    await idleCodeField(page, 'border');
+    // The label at the right, the box under it; the code inside it left to right.
+    expect(await page.locator('#onboarding-code').evaluate((el) => getComputedStyle(el).direction)).toBe('ltr');
+    await fitsTouch(page, onboarding);
+    await page.screenshot({ path: path.join(SHOTS, 'touch-setup-code-none-ar-800x1280.png'), animations: 'disabled' });
+
+    // Cancel while restoring: the field again, nothing written.
+    const release = server.backup.holdGets();
+    await page.getByTestId('action-0').tap();
+    await expect(screen).toHaveAttribute('data-phase', 'restoring');
+    await expect.poll(() => server.backup.held()).toBe(1);
+    await page.getByTestId('action-0').tap();
+    await expect(screen).toHaveAttribute('data-phase', 'typing');
+    await expect(screen).toHaveAttribute('data-notice', '');
+    release();
+    await appIdle(page);
+    await expect(screen).toHaveAttribute('data-phase', 'typing');
+  });
+  expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
+});
+
+/** The pad's cell for each digit (1–9 first, then Delete, 0, Cancel). */
+const PIN_CELL: Readonly<Record<string, number>> = { '1': 0, '2': 1, '3': 2, '4': 3, '5': 4, '6': 5, '7': 6, '8': 7, '9': 8, '0': 10 };
+const PIN_CANCEL = 11;
+
+async function tapPin(page: Page, pin: string): Promise<void> {
+  for (const digit of pin) await page.getByTestId(`pin-${PIN_CELL[digit]}`).tap();
+}
+
+for (const { size, locale, tag } of [
+  { size: SIZES[0], locale: 'en-US', tag: 'en' },
+  { size: SIZES[1], locale: 'ar-SA', tag: 'ar' },
+] as const) {
+  test(`the PIN at done, by taps, ${size.width}x${size.height} ${locale} (step 103a3a): "Set a PIN now", the pad, Cancel, the PIN twice, the live list locked`, async ({ page }) => {
+    test.setTimeout(90_000);
+    const errors = trackErrors(page);
+    await page.setViewportSize(size);
+    const onboarding = await open(page, `&locale=${locale}`);
+    await toSources(page, onboarding, tag);
+    await page.getByTestId('type-xtream').tap();
+    await typeByTouch(page, 'server', host);
+    await typeByTouch(page, 'username', U);
+    await typeByTouch(page, 'password', P);
+    await page.getByTestId('action-0').tap();
+    await expect(onboarding).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });
+    // The mock's 18+ group is locked and no PIN is set: the note and "Set a PIN now".
+    await expect(page.getByTestId('done-pin')).toBeVisible();
+    await expect(page.getByTestId('action-1')).toHaveText(tag === 'ar' ? AR['done.setPin'] : 'Set a PIN now');
+    await fitsTouch(page, onboarding);
+
+    await page.getByTestId('action-1').tap();
+    const pin = page.getByTestId('pin');
+    await expect(pin).toHaveAttribute('data-purpose', 'set');
+    // The pad on the screen, every key a touch target.
+    const fit = await pin.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+    expect(fit.scroll, 'nothing wider than the screen').toBeLessThanOrEqual(fit.client);
+    const keys = await page.getByTestId('pin-grid').locator('.z-button').evaluateAll((els) => els.map((el) => el.getBoundingClientRect()));
+    expect(keys).toHaveLength(12);
+    // On a tablet too the pad stays a phone's width (24 rem), never the TV's 1000 px panel.
+    const panel = await pin.locator('.z-dialog__panel').boundingBox();
+    expect(panel!.width).toBeLessThanOrEqual(384);
+    for (const key of keys) {
+      expect(key.height, 'a touch target').toBeGreaterThanOrEqual(48);
+      expect(key.right).toBeLessThanOrEqual(size.width);
+      expect(key.bottom).toBeLessThanOrEqual(size.height);
+    }
+    await page.screenshot({ path: path.join(SHOTS, `touch-setup-pin-${tag}-${size.width}x${size.height}.png`), animations: 'disabled' });
+    // Cancel: back on the done screen and its two buttons.
+    await page.getByTestId(`pin-${PIN_CANCEL}`).tap();
+    await expect(pin).toHaveCount(0);
+    await expect(onboarding).toHaveAttribute('data-screen', 'done');
+
+    await page.getByTestId('action-1').tap();
+    // A digit, then Delete: nothing typed; the key last tapped looks as the others (no focus drawn).
+    await tapPin(page, '1');
+    await expect(page.getByTestId('pin-boxes')).toHaveAttribute('data-typed', '1');
+    await page.getByTestId('pin-9').tap();
+    await expect(page.getByTestId('pin-boxes')).toHaveAttribute('data-typed', '0');
+    await expect(page.getByTestId('pin-9')).toHaveClass(/is-focused/);
+    expect(await settledLook(page.getByTestId('pin-9'))).toEqual(await settledLook(page.getByTestId('pin-1')));
+    await tapPin(page, '4826');
+    await expect(pin).toHaveAttribute('data-purpose', 'again');
+    await tapPin(page, '4826');
+    const live = page.getByTestId('live');
+    await expect(live).toHaveAttribute('data-status', 'ready', { timeout: 20_000 });
+    await expect(onboarding).toHaveCount(0);
+    await expect.poll(() => chips(page)).toContain(`locked ${tag === 'ar' ? AR['parental.lockedGroups'] : 'Locked groups'}`);
+    expect(errors).toEqual([]);
+  });
+}
 
 test('an M3U link pasted, in Arabic: the form right to left, loading, then done', async ({ page }) => {
   const errors = trackErrors(page);
