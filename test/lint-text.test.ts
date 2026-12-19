@@ -83,8 +83,8 @@ describe('lablo/no-hard-coded-text', () => {
     }
   });
 
-  it('checks the user screens next to the hello screen: onboarding, the gallery, main.tsx', async () => {
-    for (const file of ['apps/tv/src/onboarding/OnboardingApp.tsx', 'apps/tv/src/gallery/GalleryApp.tsx', 'apps/tv/src/main.tsx', 'apps/tv/src/Hello.tsx']) {
+  it('checks the user screens next to the hello screen: onboarding, the gallery, main.tsx, create-app.tsx', async () => {
+    for (const file of ['apps/tv/src/onboarding/OnboardingApp.tsx', 'apps/tv/src/gallery/GalleryApp.tsx', 'apps/tv/src/main.tsx', 'apps/tv/src/create-app.tsx', 'apps/tv/src/Hello.tsx']) {
       expect(await hardCoded('<p>Worker: ok</p>', file), file).toEqual(['Worker: ok']);
     }
   });

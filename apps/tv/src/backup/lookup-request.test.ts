@@ -76,15 +76,16 @@ describe('who reads the device ID (a scan of apps/tv/src)', () => {
   it('only the backup requests call the platform', () => {
     expect(callers(/\.deviceSecret\(/)).toEqual({ 'backup/backup-request.ts': 1 });
     expect(callers(/\breadDeviceSecret\(/)).toEqual({ 'backup/backup-request.ts': 2, 'backup/lookup-request.ts': 1 });
-    expect(callers(/\bbackupRequest\(/)).toEqual({ 'backup/backup-request.ts': 1, 'main.tsx': 1 });
+    expect(callers(/\bbackupRequest\(/)).toEqual({ 'backup/backup-request.ts': 1, 'create-app.tsx': 1 });
   });
 
   it('only setup\'s "I used Lablo on this TV before" calls lookupRequest', () => {
-    expect(callers(/\blookupRequest\(/)).toEqual({ 'backup/lookup-request.ts': 1, 'main.tsx': 1 });
+    expect(callers(/\blookupRequest\(/)).toEqual({ 'backup/lookup-request.ts': 1, 'create-app.tsx': 1 });
     // As the look-up's own request, which is asked for at that press (onboarding/look-back.test.ts).
-    const main = readFileSync(join(SRC, 'main.tsx'), 'utf8');
-    const host = main.indexOf('    lookBack: {');
+    // The app's wiring is `createApp`'s body (step 102a), so its lines are indented once more.
+    const app = readFileSync(join(SRC, 'create-app.tsx'), 'utf8');
+    const host = app.indexOf('      lookBack: {');
     expect(host).toBeGreaterThan(-1);
-    expect(main.slice(host, main.indexOf('\n    },\n', host))).toMatch(/\n {6}request: \(\) => lookupRequest\(/);
+    expect(app.slice(host, app.indexOf('\n      },\n', host))).toMatch(/\n {8}request: \(\) => lookupRequest\(/);
   });
 });
