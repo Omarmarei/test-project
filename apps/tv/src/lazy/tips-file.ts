@@ -8,8 +8,9 @@ import type { TipStripHost } from './tip-strip';
 
 /**
  * Main's host of the one-time tips (RELAY step 96i2, docs/design/ux-pass.md L2). `offer(id)` asks
- * the start's budget (../tips/tip-budget.ts); a yes loads tips.js quietly (its `import()` lives
- * here, in main, as a lazy file may depend only on main) and shows the tip's card on the alert
+ * the start's budget (../tips/tip-budget.ts); a yes loads tips.js quietly (no loading screen; its
+ * `import()` is the entry's, `AppFiles.tips`, in main as a lazy file may depend only on main; the
+ * cards and the key strip, ./tip-strip.tsx, both come from it) and shows the tip's card on the alert
  * host, low priority, so a reminder or a prayer alert goes first.
  *
  * - The card's first paint (the host's `shown` holds it) writes the tip (`budget.painted`): any
@@ -28,8 +29,8 @@ export interface TipOffersOptions {
   readonly nav: Pick<Navigator, 'subscribe'> & { readonly top: Pick<Screen, 'id'> };
   /** "Show me": opens the target's page (on `row`, for "Player"'s). */
   readonly open: (target: TipTarget, row?: TipRow) => void;
-  /** Default: the app's tips.js. */
-  readonly load?: () => Promise<TipsFile>;
+  /** The entry's tips file (`AppFiles.tips`). */
+  readonly load: () => Promise<TipsFile>;
   /** A card that showed has its answer (step 96i6: the usage report's `tip` event): a button's id, or the host's end; a key strip's is `shown`. */
   readonly answered?: (id: string, answer: string) => void;
   /** The key strip's host (./tip-strip.tsx) and the player's info bar it sits above (step 96o2b; none: `strip` offers nothing). */
@@ -73,12 +74,8 @@ export interface TipOffers {
 /** A tip card's buttons: "Show me" is focused, BACK answers "Not now". */
 export const TIP_ACTIONS: readonly string[] = ['show', 'later'];
 
-/** tips.js, loaded quietly (no loading screen); the cards and the key strip (./tip-strip.tsx) both come from it. */
-export const loadTips = (): Promise<TipsFile> => import('../tips/tips').then((file) => file.openTips());
-
 export function createTipOffers(options: TipOffersOptions): TipOffers {
-  const { budget, alerts, playerOpen } = options;
-  const load = options.load ?? loadTips;
+  const { budget, alerts, playerOpen, load } = options;
   let stopWaiting: (() => void) | null = null;
 
   /** Tip `id`'s answer, once: the usage report, "Show me"'s page, then the caller's `then` with the card answered. */

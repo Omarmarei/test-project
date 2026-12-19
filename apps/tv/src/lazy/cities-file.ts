@@ -1,5 +1,4 @@
 import type { Navigator } from '@lablo/ui';
-import type { CityBook } from '../cities/city-book';
 import type { CitiesFile } from '../cities/cities';
 import type { CityChoice, CityPicker, CityPickerOptions } from '../cities/city-picker';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
@@ -8,9 +7,10 @@ import { createLazyFile } from './lazy-file';
 
 /**
  * Main's loader of cities.js (RELAY step 69c1): the city list for prayer times, a lazy file the
- * build writes from apps/tv/src/cities/cities.ts. Its `import()` lives here, in main, because a
- * lazy file may depend only on main (tools/build/src/amd-loader.ts): the settings (settings.js)
- * and the picker (69c2) ask this loader, never import the file themselves.
+ * build writes from apps/tv/src/cities/cities.ts. Its `import()` is the entry's (main.tsx, step
+ * 102b: `AppFiles.cities`, the picker being a screen), in main because a lazy file may depend only
+ * on main (tools/build/src/amd-loader.ts): the settings (settings.js) and the picker (69c2) ask
+ * createApp's loader, made with `createCitiesLoader`, never import the file themselves.
  *
  * Main keeps only this and the types: the data, the country table and the search are cities.js's
  * alone (`APP_LAZY` holds everything under apps/tv/src/cities/). A screen that waits on it shows the
@@ -56,19 +56,6 @@ export function createCitiesLoader<T>(file: () => Promise<T>): CitiesLoader<T> {
   };
 }
 
-/** The app's: cities.js (the build names a lazy file after its module, `apps/tv/src/cities/cities.ts`). */
-const cities = createCitiesLoader(() => import('../cities/cities').then((file) => file.openCities()));
-
-/** cities.js's book, picker and view (loaded on the first ask). */
-export function loadCitiesFile(): Promise<CitiesFile> {
-  return cities.load();
-}
-
-/** The city book, from cities.js (loaded on the first ask). */
-export function loadCities(): Promise<CityBook> {
-  return cities.load().then((file) => file.book);
-}
-
 /** The loading screen's id while cities.js loads for the picker (settings.js's is `LOADING_SCREEN`). */
 export const CITIES_LOADING = 'cities-loading';
 
@@ -84,8 +71,8 @@ export interface CityPickerHostOptions {
   readonly platform: CityPickerOptions['platform'];
   /** The TV's country, asked with the file (step 96t: the picker's suggestions); null when the TV can't say. */
   readonly country: () => Promise<string | null>;
-  /** Default: the app's cities.js (`loadCitiesFile`). */
-  readonly load?: () => Promise<CitiesFile>;
+  /** cities.js's book, picker and view: createApp's loader of `AppFiles.cities`. */
+  readonly load: () => Promise<CitiesFile>;
   readonly timers?: SchedulerTimers;
 }
 
@@ -106,8 +93,7 @@ export interface CityPickerHost {
  * (step 69e1), and the test hook (`__LABLO_TEST__.openCityPicker`).
  */
 export function createCityPickerHost(options: CityPickerHostOptions): CityPickerHost {
-  const { nav, platform, country } = options;
-  const load = options.load ?? loadCitiesFile;
+  const { nav, platform, country, load } = options;
   const file = createLazyFile<OpenedCities>({
     nav,
     id: CITIES_LOADING,

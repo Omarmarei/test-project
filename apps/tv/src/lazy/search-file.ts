@@ -6,8 +6,9 @@ import { createLazyFile } from './lazy-file';
 
 /**
  * Main's host of search.js (RELAY step 96r0): the search screen, a lazy file the build writes from
- * apps/tv/src/search/search.ts. Its `import()` lives here, in main, because a lazy file may depend
- * only on main (tools/build/src/amd-loader.ts). The headers' "Search", the blue key and Home ask
+ * apps/tv/src/search/search.ts. Its `import()` is the entry's (main.tsx, step 102b: a touch app
+ * gives its own screens), in main because a lazy file may depend only on main
+ * (tools/build/src/amd-loader.ts). The headers' "Search", the blue key and Home ask
  * this host: the first opening loads the file behind its own loading screen (`createLazyFile`:
  * quiet, then a spinner, then "Try again") and makes the search once; each one after that opens at once.
  */
@@ -16,8 +17,8 @@ import { createLazyFile } from './lazy-file';
 export const SEARCH_LOADING = 'search-loading';
 
 export interface SearchHostOptions extends SearchOptions {
-  /** Default: the app's search.js. */
-  readonly load?: (options: SearchOptions) => Promise<SearchFile>;
+  /** The entry's search file (`AppFiles.search`). */
+  readonly load: (options: SearchOptions) => Promise<SearchFile>;
   /** The loading screen's timers (the search's own are `timers`). */
   readonly loadTimers?: SchedulerTimers;
 }
@@ -31,11 +32,8 @@ export interface SearchHost {
   catalogChanged(): void;
 }
 
-/** The app's search.js (the build names a lazy file after its module). */
-const loadSearch = (options: SearchOptions): Promise<SearchFile> => import('../search/search').then((file) => file.openSearch(options));
-
 export function createSearchHost(options: SearchHostOptions): SearchHost {
-  const { load = loadSearch, loadTimers, ...given } = options;
+  const { load, loadTimers, ...given } = options;
   const file = createLazyFile<SearchFile>({ nav: options.nav, id: SEARCH_LOADING, timers: loadTimers, load: () => load(given) });
   return {
     file,

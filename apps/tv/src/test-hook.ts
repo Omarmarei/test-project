@@ -95,7 +95,7 @@ export interface StripHookSource {
 /** A city as a test reads it (`LabloCity` in env.d.ts): its search words left out. */
 export type CityView = Omit<City, 'also'>;
 
-/** What the hook searches the cities through (main.tsx: apps/tv/src/lazy/cities-file.ts's `loadCities`). */
+/** What the hook searches the cities through (createApp's loader of the entry's cities.js, step 102b). */
 export interface CitiesHookSource {
   search(text: string): Promise<readonly City[]>;
   /** The picker opened on the live screen: the city picked (its id), or null (Back, or no live screen yet). */

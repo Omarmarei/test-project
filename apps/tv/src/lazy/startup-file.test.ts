@@ -10,7 +10,11 @@ import { LOADED } from '../i18n/loaded';
 import { createWho } from '../startup/who';
 import { WhoApp } from '../startup/WhoApp';
 import type { UnaskedEngine } from './startup-file';
-import { loadStartup, startUnasked } from './startup-file';
+import { TV_VIEWS } from '../tv-views';
+import { startUnasked } from './startup-file';
+
+/** The TV's startup.js (tv-views.tsx, step 102b). */
+const loadStartup = TV_VIEWS.files.startup;
 
 describe("main's loader of startup.js (RELAY step 81c1)", () => {
   const kept = LOADED.en;

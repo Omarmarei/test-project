@@ -6,6 +6,7 @@ import type { SearchFile } from '../search/search';
 import type { SearchFrom, SearchOptions } from '../search/search-state';
 import { SEARCH_FIELD, SEARCH_SCREEN } from '../search/search-state';
 import { SearchScreen } from '../search/SearchScreen';
+import { TV_VIEWS } from '../tv-views';
 import { SEARCH_LOADING, createSearchHost } from './search-file';
 
 const never = (): Promise<never> => new Promise<never>(() => undefined);
@@ -37,7 +38,7 @@ function setup(load?: (file: SearchFile, options: SearchOptions) => Promise<Sear
     place: () => 7,
   };
   const made = fake(nav);
-  return { nav, given, made, host: createSearchHost(load === undefined ? given : { ...given, load: (options) => load(made.file, options) }) };
+  return { nav, given, made, host: createSearchHost(load === undefined ? { ...given, load: TV_VIEWS.files.search } : { ...given, load: (options) => load(made.file, options) }) };
 }
 
 describe("main's host of search.js (RELAY step 96r0)", () => {

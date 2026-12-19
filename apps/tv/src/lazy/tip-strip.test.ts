@@ -48,7 +48,7 @@ describe('the key strip (RELAY step 96i4)', () => {
     expect(p.type).toBe('p');
     expect(p.props).toEqual({ class: 'tip-strip__line', children: 'Rewind · Pause' });
     expect(handlers(line)).toEqual([]);
-    expect(handlers(TipStripRoot({ platform, host: createTipStrip() }))).toEqual([]);
+    expect(handlers(TipStripRoot({ platform, host: createTipStrip(() => Promise.resolve(openTips())) }))).toEqual([]);
   });
 
   it('draws keys and what they do (step 96o2b): Left as an arrow, OK as its word, each in a cap named for a screen reader, a dot between', () => {

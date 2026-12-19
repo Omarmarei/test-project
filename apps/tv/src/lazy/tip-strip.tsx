@@ -2,7 +2,6 @@ import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
 import type { Platform } from '@lablo/platform-api';
 import type { StripProps, TipsFile } from '../tips/tips';
-import { loadTips } from './tips-file';
 
 /**
  * Main's host of the key strip (RELAY step 96i4, docs/design/ux-pass.md L2). The strip itself is
@@ -35,7 +34,8 @@ export interface TipStripHost {
   hide(): void;
 }
 
-export function createTipStrip(load: () => Promise<Pick<TipsFile, 'Strip'>> = loadTips): TipStripHost {
+/** `load`: the entry's tips file (`AppFiles.tips`). */
+export function createTipStrip(load: () => Promise<Pick<TipsFile, 'Strip'>>): TipStripHost {
   const shown = signal<TipStripView | null>(null);
   let timer: ReturnType<typeof setTimeout> | null = null;
   const hide = (): void => {

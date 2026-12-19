@@ -5,7 +5,8 @@ import type { City, CityBook } from '../cities/city-book';
 import type { CitiesFile } from '../cities/cities';
 import type { CityChoice, CityPicker } from '../cities/city-picker';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
-import { CITIES_LOADING, createCitiesLoader, createCityPickerHost, loadCities, loadCitiesFile } from './cities-file';
+import { TV_VIEWS } from '../tv-views';
+import { CITIES_LOADING, createCitiesLoader, createCityPickerHost } from './cities-file';
 import { LOADING_RETRY } from './lazy-file';
 
 const BOOK = { cities: [] } as unknown as CityBook;
@@ -78,14 +79,13 @@ describe('createCitiesLoader', () => {
   });
 });
 
-describe('loadCities', () => {
-  it("loads the app's own cities.js (cities.ts) once", async () => {
-    const book = await loadCities();
-    expect(book.search('makkah')[0]?.id).toBe(104515);
-    expect(await loadCities()).toBe(book);
-    // The same load gives the picker's file (step 69c2).
-    const file = await loadCitiesFile();
-    expect(file.book).toBe(book);
+describe("the TV's cities.js (tv-views.tsx, step 102b)", () => {
+  it("loads the app's own cities.js (cities.ts) once through the loader", async () => {
+    const loader = createCitiesLoader(TV_VIEWS.files.cities);
+    const file = await loader.load();
+    expect(file.book.search('makkah')[0]?.id).toBe(104515);
+    expect(await loader.load()).toBe(file);
+    // The same file gives the picker (step 69c2).
     expect(file.screens).toEqual(['city-picker']);
   });
 });

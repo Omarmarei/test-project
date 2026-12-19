@@ -17,8 +17,8 @@ import { createLazyFile } from './lazy-file';
 
 /**
  * Main's host of remote.js (RELAY step 78a1): the lazy file of the phone remote's TV side, from
- * apps/tv/src/remote/remote.ts. Its `import()` lives here, in main, because a lazy file may depend
- * only on main (tools/build/src/amd-loader.ts): Settings › "Phone remote" (settings.js) and the
+ * apps/tv/src/remote/remote.ts. Its `import()` is the entry's (main.tsx, step 102b), in main
+ * because a lazy file may depend only on main (tools/build/src/amd-loader.ts): Settings › "Phone remote" (settings.js) and the
  * live list's yellow key ask this host to open the screen.
  *
  * The first opening loads the file behind its own loading screen (`createLazyFile`: quiet, then a
@@ -112,8 +112,8 @@ export function remoteLineup(sources: RemoteLineupSources): RemoteFileOptions['l
 export const REMOTE_LOADING = 'remote-loading';
 
 export interface RemoteFileHostOptions extends RemoteFileOptions {
-  /** Default: the app's remote.js. */
-  readonly load?: (options: RemoteFileOptions) => Promise<RemoteFile>;
+  /** The entry's remote file (`AppFiles.remote`). */
+  readonly load: (options: RemoteFileOptions) => Promise<RemoteFile>;
   readonly timers?: SchedulerTimers;
 }
 
@@ -126,12 +126,8 @@ export interface RemoteFileHost {
   type(): void;
 }
 
-/** The app's remote.js (the build names a lazy file after its module). */
-const loadRemote = (options: RemoteFileOptions): Promise<RemoteFile> => import('../remote/remote').then((file) => file.openRemote(options));
-
 export function createRemoteFileHost(options: RemoteFileHostOptions): RemoteFileHost {
-  const { nav, session, relay, api, lang, keys, sound, search, lineup, edits, alerts, pin, tv, trusted, connected, settings } = options;
-  const load = options.load ?? loadRemote;
+  const { nav, session, relay, api, lang, keys, sound, search, lineup, edits, alerts, pin, tv, trusted, connected, settings, load } = options;
   const file = createLazyFile<RemoteFile>({ nav, id: REMOTE_LOADING, timers: options.timers, load: () => load({ nav, session, relay, api, lang, keys, sound, search, lineup, edits, alerts, pin, tv, trusted, connected, settings }) });
   return {
     file,

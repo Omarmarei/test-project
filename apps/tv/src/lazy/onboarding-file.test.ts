@@ -6,6 +6,7 @@ import { LOADED } from '../i18n/loaded';
 import type { OnboardingFile } from '../onboarding/onboarding';
 import { OnboardingApp } from '../onboarding/OnboardingApp';
 import { createOnboarding } from '../onboarding/onboarding-state';
+import { TV_VIEWS } from '../tv-views';
 import { ONBOARDING_RETRY_MS, ONBOARDING_TRIES, loadOnboarding } from './onboarding-file';
 
 const FILE: OnboardingFile = { createOnboarding, OnboardingApp };
@@ -37,7 +38,8 @@ describe("main's loader of onboarding.js (RELAY step 96a)", () => {
   it("gives onboarding's screens from the file, and adds their English words as it opens", async () => {
     LOADED.en = EN as Partial<typeof ENGLISH> as typeof ENGLISH;
     expect(LOADED.en['agree.yes']).toBeUndefined();
-    const file = await loadOnboarding();
+    // The TV's onboarding.js (tv-views.tsx, step 102b).
+    const file = await loadOnboarding({ load: TV_VIEWS.files.onboarding });
     expect(file.createOnboarding).toBe(createOnboarding);
     expect(file.OnboardingApp).toBe(OnboardingApp);
     expect(LOADED.en).toEqual({ ...EN, ...EN_ONBOARDING });
