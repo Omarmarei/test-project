@@ -425,6 +425,19 @@ describe('opening the guide', () => {
     expect([top.list.loads, end.list.loads]).toEqual([[], []]);
   });
 
+  it("asks the rows and the day a touch grid's scroll shows, leaving the cursor where it was (step 102d)", async () => {
+    const t = setup();
+    t.guide.open(42);
+    t.clock.advance(0);
+    await flush();
+    const before = t.engine.asked().length;
+    // Scrolled down to row 600 and on to tomorrow morning: the cursor stays on row 42, now.
+    t.guide.screen.value!.scrollTo(GUIDE_GRID, 600, midnight(1) + 6 * 60);
+    expect(t.position()).toEqual({ index: 42, top: 600, time: NOW, view: midnight(1) + 6 * 60 });
+    t.clock.advance(GUIDE_ASK_MS);
+    expect(t.engine.asked().slice(before)).toEqual([`d1:${asked(600 - GUIDE_VISIBLE, 600 + 2 * GUIDE_VISIBLE)}`]);
+  });
+
   it('waits for the view to rest when a key comes before the first ask, and asks nothing once closed', async () => {
     const t = setup();
     t.guide.open(42);

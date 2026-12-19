@@ -1,7 +1,7 @@
 import type { Intent, RootBackPolicy } from '@lablo/platform-api';
 import type { Direction, TextDirection, ZonePosition, ZoneSpec } from './types';
 import { moveDirection } from './types';
-import { clampPosition, initialPosition, page, pages, scroll, step, zoneCount } from './zones';
+import { clampPosition, clampView, initialPosition, page, pages, scroll, step, zoneCount } from './zones';
 
 /** What has the focus: a zone of the top screen, and the item in it. */
 export interface Focus {
@@ -67,6 +67,13 @@ export interface Screen {
    * whether it selected.
    */
   click(zone: string, index: number, time?: number): boolean;
+  /**
+   * A touch list's own scroll (step 102d): the zone's view starts at row `top` (an EPG's also
+   * at minute `view`), and the focus stays where it is, out of view if need be. New data keeps
+   * that view (`update`, `remember`) until the focus moves. Nothing is focused or selected, so
+   * nothing that waits for the focus starts (the live list's preview). The TVs never call it.
+   */
+  scrollTo(zone: string, top: number, view?: number): void;
 }
 
 /** What Back did: popped a screen, or at the root followed the platform's `rootBackPolicy`. */
@@ -155,6 +162,8 @@ class ScreenState implements Screen {
   active: string;
   private readonly zones = new Map<string, ZoneSpec>();
   private readonly positions = new Map<string, ZonePosition>();
+  /** The zones whose view a touch list moved away from the focus (`scrollTo`), until the focus moves. */
+  private readonly scrolled = new Set<string>();
 
   constructor(
     readonly spec: ScreenSpec,
@@ -183,7 +192,10 @@ class ScreenState implements Screen {
     return this.positions.get(id)!;
   }
 
-  set(id: string, pos: ZonePosition): void {
+  /** `scrolled`: the view stays where a touch list put it (`scrollTo`); every other change ends that. */
+  set(id: string, pos: ZonePosition, scrolled = false): void {
+    if (scrolled) this.scrolled.add(id);
+    else this.scrolled.delete(id);
     if (samePosition(this.positions.get(id), pos)) return;
     this.positions.set(id, pos);
     this.nav.changed();
@@ -200,7 +212,7 @@ class ScreenState implements Screen {
     this.zone(zone.id);
     this.checkNeighbours(zone);
     this.zones.set(zone.id, zone);
-    this.nav.batch(() => this.set(zone.id, clampPosition(zone, this.positions.get(zone.id)!)));
+    this.nav.batch(() => this.keep(zone, this.positions.get(zone.id)!));
   }
 
   focus(id: string, index: number, time?: number): void {
@@ -218,7 +230,21 @@ class ScreenState implements Screen {
     if (!this.open) return;
     const zone = this.zone(id);
     const pos = this.positions.get(id)!;
-    this.nav.batch(() => this.set(id, clampPosition(zone, { ...pos, index })));
+    this.nav.batch(() => this.keep(zone, { ...pos, index }));
+  }
+
+  scrollTo(id: string, top: number, view?: number): void {
+    if (!this.open) return;
+    const zone = this.zone(id);
+    const pos = this.positions.get(id)!;
+    const minute = view !== undefined && Number.isFinite(view) ? view : pos.view;
+    this.nav.batch(() => this.set(id, clampView(zone, { ...pos, top, view: minute }), true));
+  }
+
+  /** `pos` made valid for the zone, its view kept where a touch list scrolled it, if one did. */
+  private keep(zone: ZoneSpec, pos: ZonePosition): void {
+    const scrolled = this.scrolled.has(zone.id);
+    this.set(zone.id, scrolled ? clampView(zone, pos) : clampPosition(zone, pos), scrolled);
   }
 
   hover(id: string, index: number, time?: number): boolean {

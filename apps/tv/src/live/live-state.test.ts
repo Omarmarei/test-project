@@ -607,6 +607,36 @@ describe('the live screen', () => {
     }
   });
 
+  it("reads the rows a touch list's scroll shows, and keeps the focused row's chunk (step 102d)", async () => {
+    const engine = new FakeEngine();
+    // Twelve categories of one chunk each, 20 channels apart from each other.
+    CATEGORIES.s3 = Array.from({ length: 12 }, (_v, i) => info(i, `C${i}`, [20]));
+    engine.profileDoc = { doc: { v: 2, sources: [{ ...S1, id: 's3' }] }, newer: false, migratedFrom: null };
+    try {
+      const t = await setup({ engine });
+      for (let top = 0; top <= 240; top += 9) {
+        t.live.home.scrollTo('channels', top);
+        await flush();
+      }
+      // The focus stayed on the first row; the view shows the last rows, each read as it came into view.
+      expect(t.at()).toBe('live · channels 0');
+      expect(t.live.home.position('channels').top).toBe(240 - CHANNELS_VISIBLE);
+      expect(engine.chunkCalls).toHaveLength(12);
+      expect(t.rows()[0]).toBe(`${241 - CHANNELS_VISIBLE} Channel s3 11-${20 - CHANNELS_VISIBLE}`);
+      expect(t.rows().every((r) => r !== '…')).toBe(true);
+      // Back to the top: the dropped chunks are read again, but not the focused row's, kept the whole way.
+      for (let top = 240; top > -9; top -= 9) {
+        t.live.home.scrollTo('channels', Math.max(0, top));
+        await flush();
+      }
+      expect(engine.chunkCalls.slice(12)).toContain('s3|1|0');
+      expect(engine.chunkCalls.slice(12)).not.toContain('s3|0|0');
+      expect(t.rows()[0]).toBe('1 Channel s3 0-0');
+    } finally {
+      delete CATEGORIES.s3;
+    }
+  });
+
   it('reads one window ahead either way, across category boundaries', async () => {
     const engine = new FakeEngine();
     // Three categories of 10: rows 0-9, 10-19, 20-29.
@@ -3316,6 +3346,34 @@ describe('the preview while browsing (RELAY step 67b)', () => {
     // Nothing more while it rests.
     t.clock.advance(10 * PREVIEW_DELAY_MS);
     expect(t.asked).toEqual([0]);
+  });
+
+  it("never starts or ends a preview on a touch list's scroll; the wheel, which moves the focus, does (step 102d)", async () => {
+    const engine = new FakeEngine();
+    // Twelve categories of one chunk each: a scroll to the end goes past CHUNK_CACHE chunks.
+    CATEGORIES.s3 = Array.from({ length: 12 }, (_v, i) => info(i, `C${i}`, [20]));
+    engine.profileDoc = { doc: { v: 2, sources: [{ ...S1, id: 's3' }] }, newer: false, migratedFrom: null };
+    try {
+      const t = await previewed({ engine });
+      t.clock.advance(PREVIEW_DELAY_MS);
+      expect(t.asked).toEqual([0]);
+      // Down through all twelve chunks (more than CHUNK_CACHE) and back, resting on each view.
+      for (const top of [...Array.from({ length: 27 }, (_v, i) => i * 9), 120, 0]) {
+        t.live.home.scrollTo('channels', top);
+        await flush();
+        t.clock.advance(2 * PREVIEW_DELAY_MS);
+      }
+      expect(engine.chunkCalls).toHaveLength(12);
+      expect(t.asked).toEqual([0]);
+      expect(t.at()).toBe('live · channels 0');
+      expect(t.live.nav.wheel(3)).toBe(true);
+      expect(t.at()).toBe('live · channels 3');
+      expect(t.asked).toEqual([0, null]);
+      t.clock.advance(PREVIEW_DELAY_MS);
+      expect(t.asked).toEqual([0, null, 3]);
+    } finally {
+      delete CATEGORIES.s3;
+    }
   });
 
   it('starts nothing for a move inside the wait: the wait starts again on the new row', async () => {

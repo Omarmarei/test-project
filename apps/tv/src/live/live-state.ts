@@ -1273,6 +1273,10 @@ export function createLive(options: LiveOptions): Live {
     if (status.value === 'ready') {
       const { from, to } = wanted();
       const needed = index.chunksFor(from, to);
+      // A touch list scrolls its view away from the focus (step 102d): the focused row's chunk
+      // stays, so its preview and its details go on while the list scrolls.
+      const focused = home.position('channels').index;
+      if (focused >= 0 && (focused < from || focused >= to)) needed.push(...index.chunksFor(focused, focused + 1));
       keepChunks(needed);
       const seq = loadSeq;
       for (const ref of needed) {
