@@ -27,6 +27,9 @@ function rootTokens(): Map<string, string> {
 
 /** The themes: dark is `:root`'s (no attribute), the others `<html data-theme>`'s. */
 const THEMES = ['dark', 'light', 'contrast', 'black'] as const;
+
+/** The touch app's CSS (step 103a1), which draws no focus on a touch screen. */
+const TOUCH_APP_CSS = 'apps/tv/src/touch/touch-app.css';
 type Theme = (typeof THEMES)[number];
 
 /** The selector a theme's block has: never while the player shows (its overlays stay dark). */
@@ -166,7 +169,17 @@ describe('design tokens', () => {
     expect([...focused.keys()]).toEqual(['--color-text', '--color-text-muted', '--color-text-disabled', '--color-accent', '--color-warn', '--color-danger', '--color-success']);
     for (const file of [...cssFiles('apps/tv/src'), ...cssFiles('packages/ui/src')]) {
       if (file.endsWith('styles/tokens.css')) continue;
-      const code = readFileSync(path.join(repo, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      let code = readFileSync(path.join(repo, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      // The touch app draws no focus (step 103a1): inside a focused element its text colours stay
+      // the page's, so its one block hands that block's tokens back, each `inherit`, and no colour.
+      if (file === TOUCH_APP_CSS) {
+        const block = /\.onboarding--touch \.is-focused:not\(\.z-field\)\s*\{([^}]*)\}/.exec(code);
+        expect(block, TOUCH_APP_CSS).not.toBeNull();
+        const undone = declarations(block![1]!);
+        expect([...undone.keys()]).toEqual([...focused.keys()]);
+        expect([...undone.values()].every((value) => value === 'inherit')).toBe(true);
+        code = code.replace(block![0], '');
+      }
       expect([file, /--color-[a-z0-9-]+\s*:/.test(code)]).toEqual([file, false]);
     }
   });
@@ -217,7 +230,16 @@ describe('design tokens', () => {
     const allowed = ['--color-focus', '--color-focus-ring', '--color-on-focus', '--color-on-focus-muted'];
     // A text field's label sits on the page above its box: it brightens to the page's text colour.
     const onPage = ['.z-field.is-focused .z-field__label'];
-    const rules = cssRules().filter((rule) => rule.selector.includes('.is-focused') && !onPage.includes(rule.selector));
+    // The touch app draws no focus (step 103a1): its focus rules give a focused row or button the
+    // idle look (the page's tokens), each under `.onboarding--touch`.
+    const touch = cssRules().filter((rule) => rule.file === TOUCH_APP_CSS && rule.selector.includes('.is-focused'));
+    expect(touch.length).toBeGreaterThan(3);
+    for (const rule of touch) {
+      expect(rule.selector.split(',').every((part) => part.trim().startsWith('.onboarding--touch '))).toBe(true);
+      const colours = ['background', 'border', 'color'].flatMap((property) => colourTokens(rule.body, property));
+      expect([rule.selector, colours.filter((t) => t === '--color-focus' || t === '--color-on-focus' || t === '--color-focus-ring')]).toEqual([rule.selector, []]);
+    }
+    const rules = cssRules().filter((rule) => rule.selector.includes('.is-focused') && !onPage.includes(rule.selector) && rule.file !== TOUCH_APP_CSS);
     expect(rules.length).toBeGreaterThan(20);
     for (const rule of rules) {
       const colours = ['background', 'border', 'color'].flatMap((property) => colourTokens(rule.body, property));

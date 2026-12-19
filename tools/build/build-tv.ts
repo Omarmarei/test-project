@@ -61,7 +61,7 @@ import type { BudgetResult } from './src/budgets';
 import { bundleBudgets, formatBudget, kb } from './src/budgets';
 import type { BundleResult, LazyChunk } from './src/bundle';
 import { LAB_SWAPS, STORE_SWAPS, SyntaxGateError, bundleIife } from './src/bundle';
-import { APP_LAZY, lazyProblems } from './src/lazy-files';
+import { appLazy, lazyProblems } from './src/lazy-files';
 import type { CssBuild } from './src/css';
 import { ASSET_DIR, buildCss } from './src/css';
 import { CssGateError } from './src/css-gate';
@@ -112,6 +112,9 @@ function pagePolicy(): PolicyOptions {
 }
 
 const rel = (file: string): string => path.relative(ROOT, file).split(path.sep).join('/');
+
+/** The touch app's and the touch kit's CSS files (step 103a1): Android's app.css only. */
+const TOUCH_CSS = /^(apps\/tv\/src\/touch\/|apps\/tv\/src\/dev\/touch-kit|packages\/ui\/src\/touch\/)/;
 
 type Target = 'app' | 'dev' | 'lab' | 'vectors';
 const TARGETS: readonly Target[] = ['app', 'dev', 'lab', 'vectors'];
@@ -216,7 +219,7 @@ async function buildPlatform(platform: TvPlatform, target: Target, options: Buil
   const { code } = bundle;
 
   if (split) {
-    const problems = lazyProblems(bundle, APP_LAZY, ROOT);
+    const problems = lazyProblems(bundle, appLazy(platform), ROOT);
     if (problems.length > 0) throw new Error(`${label}: each lazy file must hold its own modules (RELAY steps 35e and 61d):\n${problems.map((p) => `  ${p}`).join('\n')}`);
   }
 
@@ -236,6 +239,9 @@ async function buildPlatform(platform: TvPlatform, target: Target, options: Buil
   }
 
   const css = await buildCss(bundle.css, `${target === 'lab' ? 'lab ' : target === 'dev' ? 'test copy ' : ''}app.css (${platform})`);
+  // The touch app's CSS and the touch kit's (step 103a1) are Android's: a TV's app.css holds neither.
+  const touchFiles = platform === 'android' ? [] : bundle.css.filter((file) => TOUCH_CSS.test(rel(file)));
+  if (touchFiles.length > 0) throw new Error(`app.css (${platform}) holds the touch app's CSS, which only Android's build loads: ${touchFiles.map(rel).join(', ')}`);
   const staged = stage(platform, target, code, bundle.lazy, css, options);
   let packaged: PackageResult | null = null;
   if (platform === 'android') {

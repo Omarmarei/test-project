@@ -1,0 +1,193 @@
+/*
+ * The touch app's page (RELAY step 103a1), in touch.js only: never a TV's app.css.
+ *
+ * `html[data-ui='touch']` (touch.tsx sets it) gives the app's tokens in `rem`, so the TV's
+ * components drawn here follow the root's text size: the system's font size and Larger text
+ * (`applyTouchMetrics`, 16 px at the default). The TV's own Larger text in px never applies here:
+ * the second selector outranks tokens.css's `html[data-large-text='on']`.
+ * The page scrolls as a phone's does; the edges keep clear of the system bars and the cut-out
+ * (`--tk-safe-*`, physical sides: `rtl:ignore`).
+ */
+html[data-ui='touch'],
+html[data-ui='touch'][data-large-text='on'] {
+  --font-size-display: 2rem;
+  --line-height-display: 2.5rem;
+  --font-size-title: 1.5rem;
+  --line-height-title: 2rem;
+  --font-size-heading: 1.25rem;
+  --line-height-heading: 1.75rem;
+  --font-size-body: 1rem;
+  --line-height-body: 1.5rem;
+  --font-size-label: 0.875rem;
+  --line-height-label: 1.25rem;
+  --font-size-caption: 0.75rem;
+  --line-height-caption: 1rem;
+  --space-1: 0.125rem;
+  --space-2: 0.25rem;
+  --space-3: 0.5rem;
+  --space-4: 0.75rem;
+  --space-5: 1rem;
+  --space-6: 1.25rem;
+  --space-7: 1.75rem;
+  --space-8: 2.25rem;
+  --focus-ring: 2px;
+  --tk-edge: 1rem;
+}
+
+html[data-ui='touch'],
+html[data-ui='touch'] body {
+  height: 100%;
+  overflow: hidden;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/*
+ * Setup: one column that scrolls, inside the safe edges. Every rule here outranks onboarding.css's
+ * (loaded after this file in the desktop loop): two classes or more.
+ */
+.onboarding.onboarding--touch {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* rtl:ignore */
+  padding: calc(var(--tk-safe-top, 0px) + var(--tk-edge)) calc(var(--tk-safe-right, 0px) + var(--tk-edge)) calc(var(--tk-safe-bottom, 0px) + var(--tk-edge)) calc(var(--tk-safe-left, 0px) + var(--tk-edge));
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.onboarding--touch .onboarding__panel {
+  width: 100%;
+  max-width: 40rem;
+  margin: 0 auto;
+}
+
+.onboarding--touch .onboarding__steps {
+  justify-content: center;
+}
+
+.onboarding--touch .onboarding__dot {
+  width: 0.5rem;
+  height: 0.5rem;
+}
+
+.onboarding--touch .onboarding__dot.is-current {
+  width: 1.5rem;
+}
+
+.onboarding--touch .onboarding__mark-art {
+  width: 3rem;
+  height: 3rem;
+}
+
+.onboarding--touch .onboarding__title--second {
+  margin-top: calc(-1 * var(--space-4));
+}
+
+/* Buttons: one under the other, each the column's width and at least 48 px high. */
+.onboarding--touch .onboarding__actions {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.onboarding--touch .onboarding__actions > * + * {
+  margin-left: 0;
+  margin-top: var(--space-4);
+}
+
+.onboarding--touch .z-button {
+  justify-content: center;
+  height: auto;
+  min-height: 3rem;
+  max-width: none;
+  padding: var(--space-3) var(--space-6);
+  white-space: normal;
+  text-align: center;
+}
+
+/* Rows (the "new on this TV?" answers, the choices): the column's width, 48 px or more. */
+.onboarding--touch .onboarding__types {
+  align-items: stretch;
+}
+
+.onboarding--touch .onboarding__type {
+  width: 100%;
+  min-height: 3rem;
+  padding: var(--space-3) var(--space-5);
+}
+
+/* A touch screen draws no focus: the TV's ring would stay on the last row tapped. */
+/* (tokens.css turns the text colours inside a focused element to the fill's: here they stay the page's.) */
+.onboarding--touch .is-focused:not(.z-field) {
+  --color-text: inherit;
+  --color-text-muted: inherit;
+  --color-text-disabled: inherit;
+  --color-accent: inherit;
+  --color-warn: inherit;
+  --color-danger: inherit;
+  --color-success: inherit;
+}
+
+.onboarding--touch .z-button.is-focused,
+.onboarding--touch .onboarding__type.is-focused {
+  border-color: transparent;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+.onboarding--touch .z-button--primary.is-focused {
+  border-color: var(--color-accent);
+}
+
+.onboarding--touch .onboarding__type.is-focused .onboarding__easiest {
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+}
+
+.onboarding--touch .onboarding__type.is-focused .onboarding__choice {
+  border-color: var(--color-border);
+}
+
+.onboarding--touch .onboarding__type.is-focused .onboarding__choice.is-on {
+  border-color: var(--color-accent);
+}
+
+.onboarding--touch .agree__point.is-focused {
+  border-color: transparent;
+  background: none;
+  color: var(--color-text);
+}
+
+.onboarding--touch .agree__point {
+  padding: var(--space-3) 0;
+}
+
+.onboarding--touch .agree__number,
+.onboarding--touch .agree__point.is-focused .agree__number {
+  width: 2rem;
+  color: var(--color-accent);
+}
+
+/* The terms: the points and the buttons in one column, the page scrolling (no QR: this is the phone). */
+.onboarding--touch .agree__header {
+  flex-wrap: wrap;
+}
+
+.onboarding--touch .agree__columns {
+  flex-direction: column;
+}
+
+.onboarding--touch .agree__points {
+  overflow: visible;
+}
+
+.onboarding--touch .agree__side {
+  width: auto;
+  margin: var(--space-5) 0 0;
+  padding: 0;
+}
+
+.onboarding--touch .agree__print {
+  display: none;
+}

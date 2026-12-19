@@ -4,7 +4,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import type { BundleResult, LazyCopy, StoreSwap } from './bundle';
-import { LAB_SWAPS, LAZY_COPIES, STORE_SWAPS, SyntaxGateError, UNUSED_POLYFILLS, WEBVIEW_66_NATIVE, bundleIife, checkChunks, engineFor, isProfileSyncCycle, stringLiteral } from './bundle';
+import { LAB_SWAPS, LAZY_COPIES, STORE_SWAPS, SyntaxGateError, UNUSED_POLYFILLS, WEBVIEW_66_NATIVE, bundleIife, checkChunks, cssOrder, engineFor, isProfileSyncCycle, stringLiteral } from './bundle';
 import { DEFINE_NAME } from './amd-loader';
 import { scriptPage } from '../test/script-page';
 import { tvDefines } from '../../../tv-defines.config';
@@ -43,6 +43,34 @@ function parsesAs(code: string, ecmaVersion: 2016 | 2018): boolean {
 /** The core-js modules in a bundle, by name (`es.object.from-entries`). */
 const coreJs = (modules: readonly string[]): string[] =>
   modules.map((id) => /core-js[\\/]modules[\\/]((?:es|esnext|web)\.[a-z0-9.-]+?)\.js/.exec(id)?.[1]).filter((name): name is string => name !== undefined);
+
+describe("app.css's files (cssOrder, step 103a1)", () => {
+  // main imports a.css and a component (with its b.css); it loads settings (written) and, in a
+  // branch the build folds away, the touch app (not written) with touch.css and the kit's kit.css.
+  const graph: Record<string, { importedIds: string[]; dynamicallyImportedIds: string[] }> = {
+    'main.tsx': { importedIds: ['a.css', 'Button.tsx'], dynamicallyImportedIds: ['settings.ts', 'touch.tsx'] },
+    'Button.tsx': { importedIds: ['b.css'], dynamicallyImportedIds: [] },
+    'settings.ts': { importedIds: ['settings.css', 'Button.tsx'], dynamicallyImportedIds: [] },
+    'touch.tsx': { importedIds: ['touch.css', 'kit.ts'], dynamicallyImportedIds: [] },
+    'kit.ts': { importedIds: ['kit.css'], dynamicallyImportedIds: [] },
+    'a.css': { importedIds: [], dynamicallyImportedIds: [] },
+    'b.css': { importedIds: [], dynamicallyImportedIds: [] },
+    'settings.css': { importedIds: [], dynamicallyImportedIds: [] },
+    'touch.css': { importedIds: [], dynamicallyImportedIds: [] },
+    'kit.css': { importedIds: [], dynamicallyImportedIds: [] },
+  };
+  const info = (id: string) => graph[id] ?? null;
+
+  it("takes a written lazy file's CSS after main's, a module's own before its importer's, and each once", () => {
+    expect(cssOrder(['main.tsx'], info, () => true)).toEqual(['a.css', 'b.css', 'settings.css', 'touch.css', 'kit.css']);
+  });
+
+  it('leaves out the CSS of an import() whose file the build does not write (a folded branch)', () => {
+    expect(cssOrder(['main.tsx'], info, (id) => id !== 'touch.tsx')).toEqual(['a.css', 'b.css', 'settings.css']);
+    // A module the file imports statically comes with it, whatever its own import()s.
+    expect(cssOrder(['main.tsx'], info, () => false)).toEqual(['a.css', 'b.css']);
+  });
+});
 
 describe('isProfileSyncCycle (step 80d3b1)', () => {
   it("quiets only the profile's cycle with the sync modules", () => {

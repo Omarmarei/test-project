@@ -478,27 +478,43 @@ function substituteWorkers(literals: readonly string[], inlined: Map<string, num
  * app.css. The order is the modules' evaluation order (a depth-first walk of the static
  * imports from the entry, in source order), so CSS a module imports comes before the CSS of
  * the modules that import it, as in Vite's dev server.
+ *
+ * An `import()` is followed only when its file is written (RELAY step 103a1): one in a branch the
+ * build folds away (`__PLATFORM__ === 'browser'`, `touchApp()` on a TV) is still in the module
+ * graph, and its CSS (the touch kit's page, touch.js's) would otherwise join a TV's app.css.
  */
+export function cssOrder(entries: readonly string[], info: (id: string) => { readonly importedIds: readonly string[]; readonly dynamicallyImportedIds: readonly string[] } | null, written: (id: string) => boolean): string[] {
+  const css: string[] = [];
+  const seen = new Set<string>();
+  const visit = (id: string): void => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    const module = info(id);
+    if (module === null) return;
+    for (const dependency of module.importedIds) visit(dependency);
+    for (const dependency of module.dynamicallyImportedIds) if (written(dependency)) visit(dependency);
+    if (id.endsWith('.css')) css.push(id);
+  };
+  for (const id of entries) visit(id);
+  return css;
+}
+
 function collectCss(css: string[]): Plugin {
   return {
     name: 'lablo-css',
     load(id) {
       return id.endsWith('.css') ? { code: '', moduleSideEffects: false } : null;
     },
-    buildEnd(error) {
-      if (error !== undefined) return;
-      const seen = new Set<string>();
-      const visit = (id: string): void => {
-        if (seen.has(id)) return;
-        seen.add(id);
-        const info = this.getModuleInfo(id);
-        if (info === null) return;
-        for (const dependency of [...info.importedIds, ...info.dynamicallyImportedIds]) visit(dependency);
-        if (id.endsWith('.css')) css.push(id);
-      };
-      for (const id of this.getModuleIds()) {
-        if (this.getModuleInfo(id)?.isEntry === true) visit(id);
+    generateBundle(_options, bundle) {
+      const written = new Set<string>();
+      // A lazy file's module, or one inlined into the single file (the lab's), is in a chunk's modules.
+      for (const file of Object.values(bundle)) {
+        if (file.type !== 'chunk') continue;
+        if (file.facadeModuleId !== null) written.add(file.facadeModuleId);
+        for (const id of Object.keys(file.modules)) written.add(id);
       }
+      const entries = [...this.getModuleIds()].filter((id) => this.getModuleInfo(id)?.isEntry === true);
+      css.splice(0, css.length, ...cssOrder(entries, (id) => this.getModuleInfo(id), (id) => written.has(id)));
     },
   };
 }

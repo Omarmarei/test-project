@@ -14,6 +14,12 @@ export interface ShellBridge {
   deviceInfo?(): string;
   /** True on a TV (leanback, or the TV UI mode), false on a phone or tablet. */
   television?(): boolean;
+  /**
+   * A phone's or tablet's screen facts as JSON (step 103a1): `{"fontScale":1.15,"insets":[top,right,bottom,left]}`,
+   * the insets in CSS px (the system bars' and the cut-out's, divided by the density). Sent again as a
+   * `metrics` event on each change.
+   */
+  metrics?(): string;
   /** `Settings.Secure.ANDROID_ID`: one per device, user and signing key; null or empty when it has none. */
   deviceId?(): string | null;
   /** Keeps the screen on (`FLAG_KEEP_SCREEN_ON`) while the app is in front, or lets it sleep. */
@@ -64,9 +70,9 @@ export interface ShellBridge {
 export const SHELL_EVENT_HANDLER = '__labloShellEvent';
 
 /** The events the shell sends up (`ShellEvents.kt`). */
-export type ShellEventName = 'keydown' | 'keyup' | 'relaunch' | 'keyboard' | 'player';
+export type ShellEventName = 'keydown' | 'keyup' | 'relaunch' | 'keyboard' | 'player' | 'metrics';
 
-/** The shell's handler: an event's name and its one text value (a key's name, `shown` or `hidden`, a player event's JSON, or empty). */
+/** The shell's handler: an event's name and its one text value (a key's name, `shown` or `hidden`, a player event's or the screen's JSON, or empty). */
 export type ShellEventHandler = (name: string, value: string) => void;
 
 /** The bridge on this page, or null outside the shell (a desktop browser, a test). */

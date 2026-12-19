@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AndroidDocument, AndroidEnv, ShellBridge } from './index';
-import { BACK_KEY, SHELL_EVENT_HANDLER, androidDeviceInfo, androidKeyToIntent, androidTextKey, createAndroidPlatform, parseAndroidFacts, readShell } from './index';
+import { BACK_KEY, PLAIN_SCREEN, SHELL_EVENT_HANDLER, androidDeviceInfo, androidTouch, parseScreenMetrics, androidKeyToIntent, androidTextKey, createAndroidPlatform, parseAndroidFacts, readShell } from './index';
 
 /** A key as WebView 66 gives it on the API 28 TV emulator (spike S10): keyCode 0 for most media keys. */
 const key = (k: string, keyCode = 0): { key: string; keyCode: number } => ({ key: k, keyCode });
@@ -229,6 +229,39 @@ describe('createAndroidPlatform', () => {
     expect(createAndroidPlatform(envWith(null).env).ownKeyboard).toBe(true);
     // A shell whose call throws: the TV's way too.
     expect(createAndroidPlatform(envWith({ television: () => { throw new Error('gone'); } }).env).ownKeyboard).toBe(true);
+  });
+
+  it("gives a phone's font size and insets, and their changes, and a TV none (step 103a1)", () => {
+    const sent = '{"fontScale":1.3,"insets":[24,0,48,0]}';
+    const { env, host } = envWith({ television: () => false, metrics: () => sent });
+    const touch = createAndroidPlatform(env).touch;
+    expect(touch?.metrics()).toEqual({ fontScale: 1.3, insets: { top: 24, right: 0, bottom: 48, left: 0 } });
+    const seen: unknown[] = [];
+    const stop = touch!.onMetrics((metrics) => seen.push(metrics));
+    emit(host, 'metrics', '{"fontScale":1.3,"insets":[0,32,21,40.5]}');
+    stop();
+    emit(host, 'metrics', sent);
+    expect(seen).toEqual([{ fontScale: 1.3, insets: { top: 0, right: 32, bottom: 21, left: 40.5 } }]);
+    // A TV, and the TV build with no shell, never scale.
+    expect(createAndroidPlatform(envWith({ television: () => true, metrics: () => sent }).env).touch).toBeUndefined();
+    expect(createAndroidPlatform(envWith(null).env).touch).toBeUndefined();
+    // An older shell without the method: the plain screen.
+    expect(createAndroidPlatform(envWith({ television: () => false }).env).touch?.metrics()).toEqual(PLAIN_SCREEN);
+  });
+
+  it('reads the screen facts, any field wrong taking its default', () => {
+    expect(parseScreenMetrics('{"fontScale":0.85,"insets":[1,2,3,4]}')).toEqual({ fontScale: 0.85, insets: { top: 1, right: 2, bottom: 3, left: 4 } });
+    expect(parseScreenMetrics('{"fontScale":-1,"insets":[-5,"8",null]}')).toEqual(PLAIN_SCREEN);
+    expect(parseScreenMetrics('{"fontScale":2}')).toEqual({ fontScale: 2, insets: PLAIN_SCREEN.insets });
+    for (const bad of [null, undefined, '', 'nonsense', '[]', '7', 'null']) expect(parseScreenMetrics(bad), String(bad)).toEqual(PLAIN_SCREEN);
+  });
+
+  it('says whether the page runs on a phone or tablet in the shell', () => {
+    expect(androidTouch({ LabloShell: { television: () => false } })).toBe(true);
+    expect(androidTouch({ LabloShell: { television: () => true } })).toBe(false);
+    expect(androidTouch({ LabloShell: {} })).toBe(false);
+    expect(androidTouch({})).toBe(false);
+    expect(androidTouch({ LabloShell: { television: () => { throw new Error('gone'); } } })).toBe(false);
   });
 
   it("gives the shell's facts and device ID", async () => {

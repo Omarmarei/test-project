@@ -155,6 +155,20 @@ export const APP_LAZY: LazyRule = {
   ],
 };
 
+/**
+ * Android's (step 103a1): the TVs' files, and touch.js with the touch app's part for a phone or
+ * tablet (apps/tv/src/touch/) and the touch kit (packages/ui/src/touch/). main.js keeps only its
+ * `import()` (main.tsx, behind `touchApp()`, which a TV's build folds to false).
+ */
+export const ANDROID_LAZY: LazyRule = {
+  files: [...APP_LAZY.files, { file: 'touch.js', only: ['apps/tv/src/touch/', 'packages/ui/src/touch.ts', 'packages/ui/src/touch/'] }],
+};
+
+/** The rule the app's split build of `platform` keeps. */
+export function appLazy(platform: string): LazyRule {
+  return platform === 'android' ? ANDROID_LAZY : APP_LAZY;
+}
+
 /** The rule whose modules include `file` (a path relative to the root), if any. */
 function ownerOf(rule: LazyRule, file: string): LazyFileRule | undefined {
   return rule.files.find((lazy) => lazy.only.some((only) => (only.endsWith('/') ? file.startsWith(only) : file === only)));

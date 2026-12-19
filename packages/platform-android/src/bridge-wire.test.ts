@@ -23,6 +23,7 @@ const playerRulesTest = readFileSync(fileURLToPath(new URL('../../../platforms/a
 const METHODS: Record<keyof Required<ShellBridge>, readonly string[]> = {
   deviceInfo: [],
   television: [],
+  metrics: [],
   deviceId: [],
   keepScreenOn: ['on'],
   screenReader: [],
@@ -47,7 +48,7 @@ const METHODS: Record<keyof Required<ShellBridge>, readonly string[]> = {
 };
 
 /** Every event the adapter handles. */
-const EVENTS: Record<ShellEventName, true> = { keydown: true, keyup: true, relaunch: true, keyboard: true, player: true };
+const EVENTS: Record<ShellEventName, true> = { keydown: true, keyup: true, relaunch: true, keyboard: true, player: true, metrics: true };
 
 /** The player's event names, by their Kotlin constant (`PlayerRules.kt`), as `ExoEngine` reads them. */
 const PLAYER_EVENTS: Record<string, ExoEventName> = {

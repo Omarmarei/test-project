@@ -184,7 +184,7 @@ function closeSheet(): void {
 }
 
 /**
- * The touch kit's page (RELAY step 102e1): `pnpm dev` with `?ui=touch` (main.tsx, behind
+ * The touch kit's page (RELAY step 102e1): `pnpm dev` with `?ui=kit` (main.tsx, behind
  * `__PLATFORM__ === 'browser'`, so no TV build holds it). Look A's tabs (bottom; a side rail from
  * 800 px wide), header buttons, and a list of 5,000 made-up channels over a real `Screen`: a
  * scroll moves the zone's view, a tap selects. `?locale=ar-SA` lays it out right to left. The
