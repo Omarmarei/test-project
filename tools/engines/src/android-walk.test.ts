@@ -30,6 +30,7 @@ import {
   runRouteChecks,
   sampleConnections,
   setupRouteFailures,
+  setFieldValue,
   typeWhenReady,
   typedLink,
   valueDiff,
@@ -228,14 +229,17 @@ describe('the Android walk', () => {
 /** A field behind DevTools that loses the first `drop` characters typed while it is empty. */
 /**
  * A field that drops the first `drop` characters typed into it while empty, and loses its first
- * character `lose` times as the next one comes (PR #103's CI). Backspace deletes the last.
+ * character `lose` times as the next one comes (PR #103's CI). Backspace deletes the last. A text
+ * set by script (`setFieldValue`) goes in unless `script` is 'ignored'.
  */
-function fieldDropping(drop: number, lose = 0): { client: CdpClient; typed: string[]; value: () => string } {
+function fieldDropping(drop: number, lose = 0, script: 'works' | 'ignored' = 'works'): { client: CdpClient; typed: string[]; value: () => string } {
   let value = '';
   let dropped = 0;
   let lost = 0;
   const typed: string[] = [];
-  const send = (method: string, params?: { text?: string; key?: string; type?: string }): Promise<unknown> => {
+  const send = (method: string, params?: { text?: string; key?: string; type?: string; expression?: string }): Promise<unknown> => {
+    const set = /e\.value=("(?:[^"\\]|\\.)*");/.exec(params?.expression ?? '');
+    if (method === 'Runtime.evaluate' && set?.[1] !== undefined && script === 'works') value = JSON.parse(set[1]) as string;
     if (method === 'Input.dispatchKeyEvent') {
       if (params?.key === 'Backspace') {
         if (params.type === 'rawKeyDown') {
@@ -262,25 +266,80 @@ function fieldDropping(drop: number, lose = 0): { client: CdpClient; typed: stri
 describe('typing in the walk (PR #100: the first character lost on CI)', () => {
   it('types the first character again when the field never showed it, then the rest', async () => {
     const field = fieldDropping(1);
-    await typeWhenReady(field.client, '127.0.0.1', 50);
+    expect(await typeWhenReady(field.client, '127.0.0.1', 50)).toBe('');
     expect(field.value()).toBe('127.0.0.1');
     expect(field.typed.join('')).toBe('1127.0.0.1');
   });
 
   it('types each character once when the field takes the first', async () => {
     const field = fieldDropping(0);
-    await typeWhenReady(field.client, 'abc', 50);
+    expect(await typeWhenReady(field.client, 'abc', 50)).toBe('');
     expect(field.typed).toEqual(['a', 'b', 'c']);
     expect(field.value()).toBe('abc');
   });
 
-  it(`gives up after ${TYPE_TRIES} whole tries (the first with ${FIRST_CHAR_TRIES} first characters), and leaves the field for the step's check`, async () => {
-    const field = fieldDropping(99);
-    await typeWhenReady(field.client, 'xyz', 20);
+  it(`gives up after ${TYPE_TRIES} tries (the first with ${FIRST_CHAR_TRIES} first characters, the last by script), and leaves the field for the step's check`, async () => {
+    const field = fieldDropping(99, 0, 'ignored');
+    const said = await typeWhenReady(field.client, 'xyz', 20);
     const first = [...Array<string>(FIRST_CHAR_TRIES).fill('x'), 'y', 'z'];
-    // The retries go one character at a time: nothing to type first and wait for.
-    expect(field.typed).toEqual([...first, 'x', 'y', 'z', 'x', 'y', 'z']);
+    // The second goes one character at a time (nothing to type first and wait for); the last types nothing.
+    expect(field.typed).toEqual([...first, 'x', 'y', 'z']);
     expect(field.value()).toBe('');
+    const empty = 'the field differs from character 1: 0 characters for 3';
+    expect(said).toBe(`not in after ${TYPE_TRIES} tries (try 1: ${empty}; try 2: ${empty}; try 3: ${empty})`);
+  });
+
+  it('sets the text by script on the last try when the keys came out one character too long twice (PR #104’s second run)', async () => {
+    let value = '';
+    const typed: string[] = [];
+    const send = (method: string, params?: { text?: string; key?: string; type?: string; expression?: string }): Promise<unknown> => {
+      if (method === 'Input.dispatchKeyEvent') {
+        if (params?.key === 'Backspace') {
+          if (params.type === 'rawKeyDown') value = value.slice(0, -1);
+          return Promise.resolve({});
+        }
+        typed.push(params?.text ?? '');
+        value += params?.text ?? '';
+        // The whole text typed: the field takes its last character once more.
+        if (value === 'abc') value += 'c';
+        return Promise.resolve({});
+      }
+      const set = /e\.value=("(?:[^"\\]|\\.)*");/.exec(params?.expression ?? '');
+      if (set?.[1] !== undefined) value = JSON.parse(set[1]) as string;
+      return Promise.resolve({ result: { value: JSON.stringify(value) } });
+    };
+    const said = await typeWhenReady({ send } as unknown as CdpClient, 'abc', 30);
+    expect(value).toBe('abc');
+    expect(typed.join('')).toBe('abcabc');
+    const long = 'the field differs from character 4: 4 characters for 3';
+    expect(said).toBe(`set by script on try 3 (try 1: ${long}; try 2: ${long})`);
+  });
+
+  it('setFieldValue sets the focused field’s text, quotes and all, and sends the input event the app reads', () => {
+    const events: string[] = [];
+    const field = {
+      value: 'old',
+      dispatchEvent(event: { type: string; bubbles: boolean }): boolean {
+        events.push(`${event.type} ${String(event.bubbles)} ${this.value}`);
+        return true;
+      },
+    };
+    class FakeEvent {
+      readonly bubbles: boolean;
+      constructor(
+        readonly type: string,
+        init: { bubbles: boolean },
+      ) {
+        this.bubbles = init.bubbles;
+      }
+    }
+    const text = 'http://x/get.php?u="a"&p=\\b\'';
+    const run = (active: unknown): unknown => runInNewContext(setFieldValue(text), { document: { activeElement: active }, Event: FakeEvent, JSON });
+    expect(JSON.parse(run(field) as string)).toBe(text);
+    expect(field.value).toBe(text);
+    expect(events).toEqual([`input true ${text}`]);
+    expect(JSON.parse(run(null) as string)).toBeNull();
+    expect(JSON.parse(run({ checked: true }) as string)).toBeNull();
   });
 
   it('types a retry one character at a time once the field is empty, when fast typing lost one and a Backspace was lost too (PR #104)', async () => {
@@ -311,7 +370,9 @@ describe('typing in the walk (PR #100: the first character lost on CI)', () => {
       if (method === 'Runtime.evaluate') return Promise.resolve({ result: { value: JSON.stringify(value) } });
       return Promise.resolve({});
     };
-    await typeWhenReady({ send } as unknown as CdpClient, '127.0.0.1', 50);
+    expect(await typeWhenReady({ send } as unknown as CdpClient, '127.0.0.1', 50)).toBe(
+      'typed one character at a time on try 2 (try 1: the field differs from character 6: 8 characters for 9)',
+    );
     expect(value).toBe('127.0.0.1');
     // Fast: `127.0.0.1` lost its sixth; eight Backspaces, one lost; one more; then typed again, slowly.
     expect(typed.join('')).toBe(`127.0.0.1${'⌫'.repeat(8)}⌫127.0.0.1`);
@@ -335,12 +396,14 @@ describe('typing in the walk (PR #100: the first character lost on CI)', () => {
     expect(field.typed.join('')).toBe(`127.0.0.1${'⌫'.repeat(8)}127.0.0.1`);
   });
 
-  it(`stops typing again after ${TYPE_TRIES} tries when the field keeps losing a character`, async () => {
+  it(`types ${TYPE_TRIES - 1} times when the field keeps losing a character, then sets the text by script`, async () => {
     const field = fieldDropping(0, 99);
-    await typeWhenReady(field.client, 'abc', 20);
-    expect(field.typed.filter((char) => char === 'a')).toHaveLength(TYPE_TRIES);
-    // The last try's result stays for the step's check: this field keeps one character.
-    expect(field.value()).toBe('c');
+    const said = await typeWhenReady(field.client, 'abc', 20);
+    expect(field.typed.filter((char) => char === 'a')).toHaveLength(TYPE_TRIES - 1);
+    expect(field.value()).toBe('abc');
+    // This field keeps one character of each try by keys.
+    const one = 'the field differs from character 1: 1 characters for 3';
+    expect(said).toBe(`set by script on try ${TYPE_TRIES} (try 1: ${one}; try 2: ${one})`);
   });
 
   it("types nothing again when the focus isn't on a field", async () => {

@@ -171,8 +171,16 @@ export const FIELD_VALUE = 'JSON.stringify((function(){var e=document.activeElem
 export const FIRST_CHAR_WAIT_MS = 1_000;
 export const FIRST_CHAR_TRIES = 3;
 
-/** How many times the walk types a whole text when the field ended up holding something else. */
+/** How many times the walk puts a whole text in when the field ended up holding something else (the last by script). */
 export const TYPE_TRIES = 3;
+
+/**
+ * The last try's way in: the focused field's text set by script, then the `input` event the app
+ * reads (TextField's `onInput`), as JSON what the field then holds (null: the focus isn't on a field).
+ */
+export function setFieldValue(text: string): string {
+  return `JSON.stringify((function(){var e=document.activeElement;if(!e||typeof e.value!=="string")return null;e.value=${JSON.stringify(text)};e.dispatchEvent(new Event("input",{bubbles:true}));return e.value})())`;
+}
 
 /** A retry types each character alone, this long after the last, as a person's remote would. */
 export const PACED_CHAR_MS = 80;
@@ -220,16 +228,25 @@ async function typeFirstThenRest(client: CdpClient, text: string, waitMs: number
  * text, and when the field holds something else it empties it with Backspace and types it again, up to
  * `TYPE_TRIES` times. On PR #104's run all three tries at full speed still came out wrong: so a retry
  * waits for the field to be empty (a Backspace can be lost too) and types each character alone,
- * `PACED_CHAR_MS` apart. A field that never takes it is left for the step's own check to report.
+ * `PACED_CHAR_MS` apart. On its next run the paced tries came out one character too long, at the end
+ * (73 characters for 72), which only the emulator's input path can add: so the last try sets the text
+ * by script (`setFieldValue`). The walk types into the page's field, not with the app's own keyboard
+ * as a person would, so no check of the app rests on the keys. A field that never takes it is left
+ * for the step's own check to report. Returns how the text went in when the first try missed ('' when
+ * it didn't), for the walk's log.
  */
-export async function typeWhenReady(client: CdpClient, text: string, waitMs = FIRST_CHAR_WAIT_MS): Promise<void> {
-  if (text === '') return;
+export async function typeWhenReady(client: CdpClient, text: string, waitMs = FIRST_CHAR_WAIT_MS): Promise<string> {
+  if (text === '') return '';
+  const missed: string[] = [];
   for (let tries = 1; ; tries += 1) {
     if (tries === 1) await typeFirstThenRest(client, text, waitMs);
-    else await typePaced(client, text);
+    else if (tries < TYPE_TRIES) await typePaced(client, text);
+    else await readProbe<string | null>(client, setFieldValue(text));
     const typed = await waitForProbe<string | null>(client, FIELD_VALUE, (value) => value === text, waitMs);
-    // Typed whole, or the focus isn't on a field, or the last try: the step's own check says what the field holds.
-    if (typed.met || typed.state === null || tries >= TYPE_TRIES) return;
+    if (typed.met) return tries === 1 ? '' : `${tries < TYPE_TRIES ? 'typed one character at a time' : 'set by script'} on try ${tries} (${missed.join('; ')})`;
+    missed.push(`try ${tries}: ${typed.state === null ? 'no field has the focus' : valueDiff(text, typed.state).trim().slice(1, -1)}`);
+    // The focus isn't on a field, or the last try: the step's own check says what the field holds.
+    if (typed.state === null || tries >= TYPE_TRIES) return `not in after ${tries} tries (${missed.join('; ')})`;
     let left: string | null = typed.state;
     for (let round = 0; round < 2 && left !== null && left !== ''; round += 1) {
       for (let i = 0; i < left.length; i += 1) await pressKey(client, BACKSPACE);
@@ -265,7 +282,11 @@ export async function runAndroidWalk(client: CdpClient, url: string, link: strin
       }
       if (step.before !== undefined) await readProbe<unknown>(client, step.before);
       for (const key of step.keys ?? []) await pressKey(client, key);
-      if (step.type !== undefined) await typeWhenReady(client, step.type);
+      if (step.type !== undefined) {
+        // How the text went in when the first try missed: CI's log shows how often the keys came out wrong.
+        const typing = await typeWhenReady(client, step.type);
+        if (typing !== '') console.log(`android walk: ${step.label}: ${typing}`);
+      }
       const landed = await waitForProbe<WalkState>(
         client,
         WALK_EXPRESSION,
