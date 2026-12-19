@@ -457,6 +457,8 @@ export default defineConfig(
             { target: ['data'], allow: ['src/client.ts', 'src/query.worker.ts', 'src/ingest.worker.ts', 'src/epg.worker.ts', 'src/config.worker.ts', 'src/pair.worker.ts', 'src/backup.worker.ts', 'src/telemetry.worker.ts', 'src/extras.worker.ts', 'src/licence.worker.ts', 'src/relay.worker.ts', 'src/sync.worker.ts', 'src/check-backup.ts', 'src/viewers.ts'] },
             { target: ['core'], allow: ['src/check-qr.ts', 'src/qr.ts', 'src/prayer-times.ts', 'src/sync-merge.ts'] },
             { target: ['crypto'], allow: ['src/check-vectors.ts', 'src/backup-code.ts'] },
+            // The touch kit (step 102e): its own entry, so the TVs' index never pulls in its CSS.
+            { target: ['ui'], allow: ['src/touch.ts'] },
             // The backend's one entry for the admin panel (step 94a1): `@lablo/web/admin`, outside its src/.
             { target: ['app-web'], allow: ['admin/index.ts'] },
             // platform-tizen's Samsung Checkout (step 76a2), which only licence.js imports (main.js never holds it).
