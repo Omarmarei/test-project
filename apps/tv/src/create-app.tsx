@@ -892,12 +892,6 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
       channels: memory,
       screen: drawnOn,
     });
-    // A new screen (step 102d3): the live screen's zones made again with its sizes. (`subscribe` runs at once too, with the screen it started on.)
-    shape.screen?.subscribe((screen) => {
-      if (screen === drawnOn) return;
-      drawnOn = screen;
-      live.setScreen(screen);
-    });
     // The red key's favourites panel over the list (step 39b): the info bar's panel, on the live screen.
     const listFavourites = createFavouriteMenu({
       edit: (edit) => dataEngine().editProfile(edit),
@@ -935,6 +929,7 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
       progress,
       lockEntry: () => lockEntry(),
       openSearch: (from) => search.open(from),
+      screen: drawnOn,
     });
     // OK on a show (step 27b): its details over the series grid, its seasons and episodes read from its panel; Back returns to the grid.
     // OK on an episode (step 27c1): the player over the details, from where it was left; Back returns to the details on the show's last episode.
@@ -959,6 +954,7 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
       progress,
       lockEntry: () => lockEntry(),
       openSearch: (from) => search.open(from),
+      screen: drawnOn,
     });
     // The header's "Search" (step 28a): OK on a channel plays it from its group (the live list shows it), on a movie or a show opens its details; Back returns to the search.
     // A phone's pick from its search (step 78d) opens the same way, over the screen on show.
@@ -1082,6 +1078,13 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
       follow: detailsFollow,
       // "Guide density" (step 82e): read at each open.
       density: () => memory.guideDensity(),
+      screen: drawnOn,
+    });
+    // A new screen (step 102d3): the live, movies, series and guide screens take its sizes. (`subscribe` runs at once too, with the screen it started on.)
+    shape.screen?.subscribe((screen) => {
+      if (screen === drawnOn) return;
+      drawnOn = screen;
+      for (const view of [live, movies, series, guide]) view.setScreen(screen);
     });
     // The header's "Settings" (step 22b2): the guides screen changes the guide list, then reads it.
     // A guide's time offset (step 24b) needs no refresh: the screens ask their programmes again.

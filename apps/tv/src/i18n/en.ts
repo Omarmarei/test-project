@@ -1,3 +1,4 @@
+import type { FormsKey } from './en-forms';
 import type { GalleryKey } from './en-gallery';
 import type { LicenceKey } from './en-licence';
 import type { OnboardingKey } from './en-onboarding';
@@ -20,7 +21,8 @@ import type { ViewersKey } from './en-viewers';
  * ./en-prayer.ts (step 102d3), each added when its
  * file loads (./loaded.ts). Settings' words are a
  * lazy file of their own, en-settings.js (./en-settings.ts, step 82c1), which main asks for beside
- * settings.js. `MessageKey` has every part.
+ * settings.js; so are the source form's and the restore's, which setup and Settings both read
+ * (en-forms.js, ./en-forms.ts, step 102d3). `MessageKey` has every part.
  */
 export const EN = {
   // The component gallery (?screen=gallery): its words are in ./en-gallery.ts, added by the developer screens.
@@ -129,9 +131,6 @@ export const EN = {
   'keyboard.latin': 'English letters',
   'keyboard.accents': 'Accented letters',
   'keyboard.phone': 'Phone',
-  // Onboarding's form (step 13), which Settings › Sources shares.
-  'onboarding.typeHint': 'Press OK on a field to type, and OK again when you are done.',
-  'onboarding.add': 'Add source',
 
   // "Restore with a backup code" (RELAY step 32d3c): the field's hint, which licence.js's code fields read too.
   'restore.fieldHint': 'Upper or lower case, with or without spaces',
@@ -142,10 +141,6 @@ export const EN = {
   // Settings' backup page (RELAY step 32d2b).
   'backup.on': 'On',
   'backup.off': 'Off',
-  'backup.restoreConfirm': 'Restore',
-  'backup.restoreFailed': "Couldn't reach the server. Check your internet connection and try again.",
-  'backup.restoreNewer': 'This backup was made by a newer version of Lablo. Update Lablo, then restore it.',
-  'backup.restoreOther': "It couldn't be restored. Nothing on this TV was changed.",
 
   // The pairing screen (RELAY step 31c2a): a source sent from the phone page.
   'pair.title': 'Add a source from your phone',
@@ -173,21 +168,8 @@ export const EN = {
   'pair.mismatch': "That isn't the login of a source on this TV. Show a new code to send it again.",
   'pair.mismatchFile': "That isn't the file of a source on this TV. Show a new code to send it again.",
 
-  // The source form's fields.
-  'field.server': 'Server address',
-  // Step 96f1 (S2): an example address (an argument, so it is isolated in Arabic).
-  'field.serverHint': 'For example: {example}. {scheme} is added if you leave it out.',
-  'field.username': 'Username',
-  'field.password': 'Password',
-  'field.playlist': 'Playlist link',
-  'field.linkHint': 'Starts with {http} or {https}',
-  'field.epg': 'TV guide link (optional)',
-  'field.epgHint': 'If your provider gave you one',
+  // The source form's name field (the favourites panel's too; the other fields' words are in ./en-forms.ts).
   'field.name': 'Name (optional)',
-  'field.nameHint': 'Shown in your list of sources',
-  'field.required': 'Fill this in',
-  'field.url': 'Enter a link that starts with {http} or {https}',
-  'field.spaces': "A link can't contain spaces",
 
   // Adding a source.
   'loading.title': 'Adding {name}',
@@ -203,7 +185,6 @@ export const EN = {
   'loading.slow': 'Big lists can take a minute.',
   'loading.failed': "Couldn't add {name}",
   'loading.failedYours': "Couldn't add your source",
-  'loading.edit': 'Edit details',
   'loading.retry': 'Try again',
 
   // Why a source couldn't be added.
@@ -372,7 +353,6 @@ export const EN = {
   // The settings screen and the guides screen (RELAY step 22b2). Links are data; XMLTV is an argument.
   'settings.open': 'Settings',
   'settings.title': 'Settings',
-  'settings.backup': 'Backup',
   'settings.licence': 'Licence',
   // Switching viewer (RELAY step 81c3): Settings' row (its name and line) and the live header's button, with more than one viewer.
   'viewers.switch': "Who's watching?",
@@ -562,4 +542,4 @@ export const EN = {
 } as const;
 
 /** Every key of the app's catalogs: main's English, licence.js's (./en-licence.ts), remote.js's (./en-remote.ts), startup.js's (./en-viewers.ts), search.js's (./en-search.ts), tips.js's (./en-tips.ts) and Settings' (./en-settings.ts); type-only imports, so no words come with them. */
-export type MessageKey = keyof typeof EN | GalleryKey | LicenceKey | OnboardingKey | PrayerKey | RemoteKey | SearchKey | SettingsKey | TipsKey | ViewersKey;
+export type MessageKey = keyof typeof EN | FormsKey | GalleryKey | LicenceKey | OnboardingKey | PrayerKey | RemoteKey | SearchKey | SettingsKey | TipsKey | ViewersKey;

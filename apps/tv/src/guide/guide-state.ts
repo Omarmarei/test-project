@@ -2,7 +2,7 @@ import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
 import type { ContentKey, DeviceTier } from '@lablo/core';
 import type { GuideRequest, GuideRow } from '@lablo/data';
-import type { EpgZone, Focus, GuideChannel, GuideLayout, GuideSchedule, Navigator, Screen } from '@lablo/ui';
+import type { EpgZone, Focus, GuideChannel, GuideLayout, GuideSchedule, Navigator, Screen, Viewport } from '@lablo/ui';
 import { GUIDE_COMPACT, GUIDE_LAYOUT, SCREEN, guideCellAt, guideFits, guideZone } from '@lablo/ui';
 import type { Timers } from '../live/live-state';
 import type { Density } from '../player/appearance';
@@ -89,12 +89,6 @@ export const GUIDE = {
   slot: 30,
 } as const;
 
-/** The rows in view under the header (9). */
-export const GUIDE_VISIBLE = guideFits(SCREEN.height - 2 * SCREEN.safeY - GUIDE.headerHeight);
-/** "Guide density: Compact" (step 82e): 14 rows, and three hours in the same width (`guideWidth(180, GUIDE_COMPACT)`). */
-export const GUIDE_COMPACT_VISIBLE = guideFits(SCREEN.height - 2 * SCREEN.safeY - GUIDE.headerHeight, GUIDE_COMPACT);
-export const GUIDE_COMPACT_SPAN = 180;
-
 /** The grid's sizes, rows in view and minutes in view for a density. */
 export interface GuideShape {
   readonly layout: GuideLayout;
@@ -102,11 +96,22 @@ export interface GuideShape {
   readonly span: number;
 }
 
-export function guideShape(density: Density): GuideShape {
-  return density === 'compact'
-    ? { layout: GUIDE_COMPACT, visible: GUIDE_COMPACT_VISIBLE, span: GUIDE_COMPACT_SPAN }
-    : { layout: GUIDE_LAYOUT, visible: GUIDE_VISIBLE, span: GUIDE.span };
+/**
+ * The grid at `density` on `screen` (step 102d3; the TV's `SCREEN` when absent): the rows that fit
+ * under the header in the safe area, and the whole slots that fit across it after the channel
+ * column (at least one).
+ */
+export function guideShape(density: Density, screen: Viewport = SCREEN): GuideShape {
+  const layout = density === 'compact' ? GUIDE_COMPACT : GUIDE_LAYOUT;
+  const slots = Math.floor((screen.width - 2 * screen.safeX - layout.channelWidth - layout.channelGap) / (GUIDE.slot * layout.minuteWidth));
+  return { layout, visible: guideFits(screen.height - 2 * screen.safeY - GUIDE.headerHeight, layout), span: Math.max(1, slots) * GUIDE.slot };
 }
+
+/** The rows in view under the header on the TV (9; `GUIDE.span` across). */
+export const GUIDE_VISIBLE = guideShape('normal').visible;
+/** "Guide density: Compact" (step 82e): 14 rows, and three hours in the same width (`guideWidth(180, GUIDE_COMPACT)`). */
+export const GUIDE_COMPACT_VISIBLE = guideShape('compact').visible;
+export const GUIDE_COMPACT_SPAN = 180;
 
 /** How long the view must rest before its programmes are asked (scrolling asks nothing). */
 export const GUIDE_ASK_MS = 200;
@@ -244,6 +249,8 @@ export interface GuideOptions {
   readonly follow?: DetailsFollow | undefined;
   /** "Guide density" (step 82e, default normal): read at each open, for the grid's rows and minutes in view. */
   readonly density?: () => Density;
+  /** The screen drawn on at the start (step 102d3; absent: the TV's `SCREEN`). */
+  readonly screen?: Viewport;
   /** The wall clock in ms (the range, the cursor's start, what is on air). */
   readonly now?: () => number;
   readonly timers?: Timers;
@@ -282,6 +289,8 @@ export interface Guide {
   guidesChanged(): void;
   /** The live list is about to be replaced by a refreshed catalog. */
   listChanging(): void;
+  /** The screen changed (a touch screen turned, step 102d3): an open grid takes its rows and minutes in view there, its focus kept. */
+  setScreen(screen: Viewport): void;
   dispose(): void;
 }
 
@@ -322,8 +331,11 @@ export function createGuide(options: GuideOptions): Guide {
   /** Bumps when a guide swaps in: every day read before is stale. */
   let epoch = 0;
   let zone = EMPTY_RANGE;
-  /** The density's shape, read at each open (step 82e). */
-  let shape = guideShape('normal');
+  /** The screen drawn on (step 102d3), and the density read at the last open (step 82e). */
+  let drawnOn = options.screen ?? SCREEN;
+  let density: Density = 'normal';
+  /** The density's shape on that screen, made at each open and on a new screen. */
+  let shape = guideShape(density);
   /** The range's day boundaries (`guideDays`). */
   let bounds: number[] = [];
   /** Days read, by `row:day`, least recently wanted first (a Map keeps insertion order). */
@@ -666,7 +678,8 @@ export function createGuide(options: GuideOptions): Guide {
       if (disposed || screen.value !== null) return;
       const nowMs = clockNow();
       bounds = guideDays(nowMs, range());
-      shape = guideShape(options.density?.() ?? 'normal');
+      density = options.density?.() ?? 'normal';
+      shape = guideShape(density, drawnOn);
       zone = guideZone(
         { id: GUIDE_GRID, rows: list.count(), visibleRows: shape.visible, from: bounds[0]!, to: bounds[bounds.length - 1]!, span: shape.span, slot: GUIDE.slot, now: Math.floor(nowMs / MINUTE_MS) },
         schedule,
@@ -695,6 +708,17 @@ export function createGuide(options: GuideOptions): Guide {
       epoch += 1;
       // A new guide may keep more days back (or fewer).
       readPastDays();
+      scheduleAsk();
+    },
+    setScreen(viewport: Viewport): void {
+      drawnOn = viewport;
+      const shown = screen.value;
+      if (shown === null) return;
+      shape = guideShape(density, viewport);
+      zone = guideZone({ ...zone, visibleRows: shape.visible, span: shape.span }, schedule);
+      // (`update` keeps the cursor: the view's days are asked once it rests.)
+      shown.update(zone);
+      bump();
       scheduleAsk();
     },
     listChanging(): void {

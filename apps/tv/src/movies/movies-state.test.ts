@@ -4,7 +4,8 @@ import type { CategoryInfo, KeyItemsRequest, LoadedProfile, RecentItem, RecentRe
 import { KEY_ITEMS_MAX, MAX_WATCHED } from '@lablo/data';
 import type { LockState } from '@lablo/data/client';
 import type { Intent } from '@lablo/platform-api';
-import { LAYOUT, createNavigator, fits } from '@lablo/ui';
+import type { Viewport } from '@lablo/ui';
+import { LAYOUT, SCREEN, createNavigator, fits } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
 import type { Timers } from '../live/live-state';
 import { CHUNK_CACHE, LIVE, LIVE_BODY } from '../live/live-state';
@@ -24,6 +25,7 @@ import {
   WATCHED_MAX,
   createMovies,
   episodeLabel,
+  moviesSizes,
   selectSeries,
 } from './movies-state';
 import { POSTER_TIERS } from './posters';
@@ -187,7 +189,7 @@ const flush = async (): Promise<void> => {
 };
 
 async function setup(
-  options: { engine?: FakeEngine; tier?: DeviceTier; select?: (item: CatalogItem) => void; open?: boolean; progress?: MoviesOptions['progress']; kind?: PosterKind; lockEntry?: () => void; openSearch?: (from: SearchFrom) => void } = {},
+  options: { engine?: FakeEngine; tier?: DeviceTier; select?: (item: CatalogItem) => void; open?: boolean; progress?: MoviesOptions['progress']; kind?: PosterKind; lockEntry?: () => void; openSearch?: (from: SearchFrom) => void; screen?: Viewport } = {},
 ) {
   const engine = options.engine ?? new FakeEngine();
   const clock = manualTimers();
@@ -209,6 +211,7 @@ async function setup(
     ...(options.kind === undefined ? {} : { kind: options.kind }),
     ...(options.lockEntry === undefined ? {} : { lockEntry: options.lockEntry }),
     ...(options.openSearch === undefined ? {} : { openSearch: options.openSearch }),
+    ...(options.screen === undefined ? {} : { screen: options.screen }),
   });
   if (options.open !== false) {
     movies.open();
@@ -1917,5 +1920,54 @@ describe('parental control on the movies rail (RELAY step 38b)', () => {
     t.movies.lockChanged(true);
     await flush();
     expect(t.at()).toBe('movies · grid 1');
+  });
+});
+
+describe('the screen drawn on (RELAY step 102d3)', () => {
+  /** A tall touch screen: 1744 px of body, 680 px beside the rail. */
+  const TALL: Viewport = { width: 1200, height: 1920, safeX: 24, safeY: 48 };
+  type Zoned = { movies: { screen: { value: { zone(id: string): unknown } | null } } };
+  const zone = (t: Zoned, id: string): Record<string, unknown> => t.movies.screen.value!.zone(id) as Record<string, unknown>;
+
+  it("gives the TV's sizes for its screen, a tall screen's for its own, and one of each on a tiny one", () => {
+    expect(moviesSizes(SCREEN)).toEqual({ rail: 12, columns: MOVIES.columns, rows: MOVIES_ROWS });
+    // 680 px: 3 posters of 184 + 24; 1744 px: 5 rows of 276 + 24, 24 chips.
+    expect(moviesSizes(TALL)).toEqual({ rail: 24, columns: 3, rows: 5 });
+    expect(moviesSizes({ width: 400, height: 300, safeX: 0, safeY: 0 })).toMatchObject({ columns: 1, rows: 1 });
+  });
+
+  it('opens with the sizes of the screen it is given, and asks the posters of its rows in view', async () => {
+    const t = await setup({ screen: TALL });
+    expect(zone(t, MOVIES_GRID)).toMatchObject({ count: 744, columns: 3, visibleRows: 5 });
+    expect(zone(t, MOVIES_RAIL)).toMatchObject({ visible: 24 });
+    await t.rest();
+    t.loadAll(0, 40);
+    expect(t.withPosters(0, 40)).toEqual(t.range(0, 15));
+  });
+
+  it('a new screen makes the open rail and grid again around the focus, and asks the posters now in view', async () => {
+    const t = await setup();
+    await t.press('DOWN', 'RIGHT');
+    expect(t.at()).toBe('movies · grid 7');
+    await t.rest();
+    t.loadAll(0, 40);
+    expect(t.withPosters(0, 40)).toEqual(t.range(0, 18));
+    t.movies.setScreen(TALL);
+    await flush();
+    expect(zone(t, MOVIES_GRID)).toMatchObject({ count: 744, columns: 3, visibleRows: 5 });
+    expect(zone(t, MOVIES_RAIL)).toMatchObject({ count: 4, visible: 24 });
+    expect(t.at()).toBe('movies · grid 7');
+    await t.rest();
+    t.loadAll(0, 40);
+    // Rows 0 to 4 of 3 columns: the focus's row 2 in view.
+    expect(t.withPosters(0, 40)).toEqual(t.range(0, 15));
+  });
+
+  it('a new screen while closed is the next open’s', async () => {
+    const t = await setup({ open: false });
+    t.movies.setScreen(TALL);
+    t.movies.open();
+    await flush();
+    expect(zone(t, MOVIES_GRID)).toMatchObject({ columns: 3, visibleRows: 5 });
   });
 });

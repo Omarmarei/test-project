@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { EN } from '../i18n/en';
+import { EN_FORMS } from '../i18n/en-forms';
 import { EN_ONBOARDING } from '../i18n/en-onboarding';
 import type { ENGLISH } from '../i18n/english';
 import { LOADED } from '../i18n/loaded';
@@ -42,7 +43,8 @@ describe("main's loader of onboarding.js (RELAY step 96a)", () => {
     const file = await loadOnboarding({ load: TV_VIEWS.files.onboarding });
     expect(file.createOnboarding).toBe(createOnboarding);
     expect(file.OnboardingApp).toBe(OnboardingApp);
-    expect(LOADED.en).toEqual({ ...EN, ...EN_ONBOARDING });
+    // And the source form's (en-forms.js, step 102d3), which Settings reads too.
+    expect(LOADED.en).toEqual({ ...EN, ...EN_ONBOARDING, ...EN_FORMS });
   });
 
   it('asks once when the file loads', async () => {

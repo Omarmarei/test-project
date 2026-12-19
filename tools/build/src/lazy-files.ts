@@ -42,6 +42,9 @@ export interface LazyRule {
  *   words only settings.js reads). A file of its own, since settings.js has no room for them:
  *   main.tsx asks for it beside settings.js and adds the words before Settings paints. Settings ›
  *   "Help" in English (apps/tv/src/i18n/help-en.ts, step 84e1) rides it too.
+ * - en-forms.js holds the source form's and the backup restore's English words
+ *   (apps/tv/src/i18n/en-forms.ts, step 102d3): setup (onboarding.js) and Settings both read them,
+ *   so main asks for it beside each of the two.
  * - ar.js holds the Arabic catalog (step 61d): main.js keeps English, the fallback, and
  *   apps/tv/src/i18n/index.ts's `loadLanguage`. fr.js and es.js hold the French and Spanish
  *   catalogs the same way (steps 84c and 84d). Each also holds its language's "Help"
@@ -103,6 +106,7 @@ export const APP_LAZY: LazyRule = {
   files: [
     { file: 'settings.js', only: ['apps/tv/src/settings/', LEGAL_MODULE, 'packages/protocol/src/refunds.ts', 'apps/tv/src/legal/legal-text.ts', 'apps/tv/src/legal/doc-page.ts', 'apps/tv/src/legal/DocPage.tsx', 'apps/tv/src/backup/code-groups.settings.ts', 'apps/tv/src/prayer/day-times.settings.ts', 'packages/core/src/prayer-times.settings.ts'] },
     { file: 'en-settings.js', only: ['apps/tv/src/i18n/en-settings.ts', 'apps/tv/src/i18n/help-en.ts'] },
+    { file: 'en-forms.js', only: ['apps/tv/src/i18n/en-forms.ts'] },
     { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts', 'apps/tv/src/i18n/help-ar.ts'] },
     { file: 'fr.js', only: ['apps/tv/src/i18n/fr.ts', 'apps/tv/src/i18n/help-fr.ts'] },
     { file: 'es.js', only: ['apps/tv/src/i18n/es.ts', 'apps/tv/src/i18n/help-es.ts'] },

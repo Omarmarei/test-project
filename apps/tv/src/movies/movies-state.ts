@@ -3,12 +3,12 @@ import { signal } from '@preact/signals';
 import type { CatalogItem, ContentKind, DeviceTier } from '@lablo/core';
 import type { CategoryInfo, KeyItemsRequest, LoadedProfile, RecentItem, RecentRequest, StoredSource } from '@lablo/data';
 import type { GroupRef, LockState } from '@lablo/data/client';
-import type { Focus, Navigator, Screen, ZoneSpec } from '@lablo/ui';
-import { LAYOUT, fits } from '@lablo/ui';
+import type { Focus, Navigator, Screen, Viewport, ZoneSpec } from '@lablo/ui';
+import { LAYOUT, SCREEN, fits } from '@lablo/ui';
 import type { ChunkRef, ListPart } from '../live/channel-index';
 import { ChannelIndex, chunkId } from '../live/channel-index';
 import type { RailEntry, RailLocks, Timers } from '../live/live-state';
-import { CHUNK_CACHE, LIVE, LIVE_BODY, RAIL_VISIBLE, lockFocus, railEntries, readLocks, searchFrom } from '../live/live-state';
+import { CHUNK_CACHE, LIVE, LIVE_BODY, liveSizes, lockFocus, railEntries, readLocks, searchFrom } from '../live/live-state';
 import { storedSources } from '../onboarding/engine-loader';
 import type { SearchFrom } from '../search/search-state';
 import type { MovieShares } from './movie-progress';
@@ -88,11 +88,26 @@ export const MOVIES = {
   rowGap: 24,
 } as const;
 
-/** The grid's rows in view: the live screen's body over the poster rows. */
+/**
+ * The rail's rows, and the grid's columns and rows, in view on `screen` (RELAY step 102d3): the
+ * live screen's rail, the posters across the width beside it and down its body (at least one of
+ * each). The TV's are `MOVIES.columns` and `MOVIES_ROWS`.
+ */
+export function moviesSizes(screen: Viewport) {
+  const live = liveSizes(screen);
+  return {
+    rail: live.rail,
+    columns: Math.max(1, fits(screen.width - 2 * screen.safeX - LIVE.railWidth - LIVE.columnGap, LAYOUT.posterWidth, MOVIES.tileGap)),
+    rows: Math.max(1, fits(live.body, LAYOUT.posterHeight, MOVIES.rowGap)),
+  };
+}
+
+export type MoviesSizes = ReturnType<typeof moviesSizes>;
+
+/** The grid's rows in view on the TV: the live screen's body over the poster rows. */
 export const MOVIES_ROWS = fits(LIVE_BODY, LAYOUT.posterHeight, MOVIES.rowGap);
-/** The grid's width: it must fit beside the rail. */
+/** The grid's width on the TV, beside the rail. */
 export const MOVIES_GRID_WIDTH = MOVIES.columns * LAYOUT.posterWidth + (MOVIES.columns - 1) * MOVIES.tileGap;
-if (MOVIES_GRID_WIDTH > LIVE.width - LIVE.railWidth - LIVE.columnGap) throw new Error('The movies grid does not fit beside the rail');
 
 export type MoviesStatus = 'loading' | 'ready' | 'empty' | 'failed';
 
@@ -189,6 +204,8 @@ export interface MoviesOptions {
   readonly lockEntry?: () => void;
   /** OK on the header's "Search", or the blue key (step 92e): the search screen opens on `from`. */
   readonly openSearch?: (from: SearchFrom) => void;
+  /** The screen drawn on at the start (step 102d3; absent: the TV's `SCREEN`): the rail's and grid's sizes in view. */
+  readonly screen?: Viewport;
 }
 
 export interface Movies {
@@ -233,6 +250,8 @@ export interface Movies {
    * a catalog swap; a focus on its rail moves to the first group that came back, or to "Locked groups".
    */
   lockChanged(unlocked: boolean): void;
+  /** The screen changed (a touch screen turned, step 102d3): an open screen's rail and grid made again with its sizes, around the focus. */
+  setScreen(screen: Viewport): void;
   dispose(): void;
 }
 
@@ -241,12 +260,12 @@ const defaultTimers: Timers = {
   clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
-function railZone(count: number): ZoneSpec {
-  return { kind: 'list', id: MOVIES_RAIL, axis: 'vertical', count, visible: RAIL_VISIBLE, neighbours: { end: MOVIES_GRID, up: MOVIES_HEADER } };
+function railZone(count: number, sizes: MoviesSizes): ZoneSpec {
+  return { kind: 'list', id: MOVIES_RAIL, axis: 'vertical', count, visible: sizes.rail, neighbours: { end: MOVIES_GRID, up: MOVIES_HEADER } };
 }
 
-function gridZone(count: number): ZoneSpec {
-  return { kind: 'grid', id: MOVIES_GRID, columns: MOVIES.columns, count, visibleRows: MOVIES_ROWS, neighbours: { start: MOVIES_RAIL, up: MOVIES_HEADER } };
+function gridZone(count: number, sizes: MoviesSizes): ZoneSpec {
+  return { kind: 'grid', id: MOVIES_GRID, columns: sizes.columns, count, visibleRows: sizes.rows, neighbours: { start: MOVIES_RAIL, up: MOVIES_HEADER } };
 }
 
 function retryZone(count: number): ZoneSpec {
@@ -269,6 +288,8 @@ export function createMovies(options: MoviesOptions): Movies {
   const version = signal(0);
   const pending = signal(0);
 
+  /** The rail's and grid's sizes in view on the screen drawn on (step 102d3). */
+  let sizes = moviesSizes(options.screen ?? SCREEN);
   let disposed = false;
   /** Bumps on each (re)load: answers from before are dropped. */
   let seq = 0;
@@ -383,7 +404,8 @@ export function createMovies(options: MoviesOptions): Movies {
   const readView = (): void => {
     if (status.value !== 'ready' || screen.value === null) return;
     const top = topRow();
-    const needed = index.chunksFor((top - 1) * MOVIES.columns, (top + MOVIES_ROWS + 1) * MOVIES.columns);
+    const { columns, rows } = sizes;
+    const needed = index.chunksFor((top - 1) * columns, (top + rows + 1) * columns);
     keepChunks(needed);
     for (const ref of needed) {
       const id = chunkId(ref);
@@ -400,12 +422,13 @@ export function createMovies(options: MoviesOptions): Movies {
     }
     const top = topRow();
     const focused = screen.value.position(MOVIES_GRID).index;
-    const focusRow = focused < 0 ? top : Math.floor(focused / MOVIES.columns);
+    const { columns } = sizes;
+    const focusRow = focused < 0 ? top : Math.floor(focused / columns);
     // (The focused row comes again among the others: the loader asks a poster once.)
     const rows = [focusRow];
-    for (let r = top; r < top + MOVIES_ROWS; r += 1) rows.push(r);
+    for (let r = top; r < top + sizes.rows; r += 1) rows.push(r);
     const urls: (string | null)[] = [];
-    for (const r of rows) for (let i = r * MOVIES.columns; i < (r + 1) * MOVIES.columns; i += 1) urls.push(movieAt(i)?.logo ?? null);
+    for (const r of rows) for (let i = r * columns; i < (r + 1) * columns; i += 1) urls.push(movieAt(i)?.logo ?? null);
     posters.rest(urls);
     syncPending();
     bump();
@@ -436,7 +459,7 @@ export function createMovies(options: MoviesOptions): Movies {
     category.value = i;
     held = picked.kind === 'recent' ? recent : picked.kind === 'continue' ? continued : picked.kind === 'watched' ? seen : null;
     index = new ChannelIndex(picked.parts);
-    shown.update(gridZone(held === null ? index.count : held.length));
+    shown.update(gridZone(held === null ? index.count : held.length, sizes));
     shown.focus(MOVIES_GRID, place);
   };
 
@@ -519,10 +542,10 @@ export function createMovies(options: MoviesOptions): Movies {
         for (const r of records) if (r.type !== 'xtream') playlists.push(r.id);
         held = null;
         rail.value = entries;
-        shown.update(railZone(entries.length));
+        shown.update(railZone(entries.length, sizes));
         if (entries.length === 0) {
           status.value = 'empty';
-          shown.update(gridZone(0));
+          shown.update(gridZone(0, sizes));
           bump();
           return;
         }
@@ -594,11 +617,11 @@ export function createMovies(options: MoviesOptions): Movies {
     continued = left;
     seen = watched;
     rail.value = entries;
-    shown.update(railZone(entries.length));
+    shown.update(railZone(entries.length, sizes));
     if (entries.length === 0) {
       status.value = 'empty';
       held = null;
-      shown.update(gridZone(0));
+      shown.update(gridZone(0, sizes));
       bump();
       return;
     }
@@ -757,7 +780,7 @@ export function createMovies(options: MoviesOptions): Movies {
       lastBody = MOVIES_GRID;
       const shown = nav.push({
         id,
-        zones: [HEADER_ZONE, railZone(0), gridZone(0), retryZone(0)],
+        zones: [HEADER_ZONE, railZone(0, sizes), gridZone(0, sizes), retryZone(0)],
         initial: MOVIES_GRID,
         onIntent,
         onSelect,
@@ -782,6 +805,17 @@ export function createMovies(options: MoviesOptions): Movies {
         return;
       }
       load({ ref: shownRef(), place: shown.position(MOVIES_GRID).index }, unlocked);
+    },
+    setScreen(drawnOn: Viewport): void {
+      sizes = moviesSizes(drawnOn);
+      const shown = screen.value;
+      if (shown === null) return;
+      // (`update` keeps each zone's count and its focus: the new window is read, and its posters asked once it rests.)
+      shown.update(railZone((shown.zone(MOVIES_RAIL) as { count: number }).count, sizes));
+      shown.update(gridZone((shown.zone(MOVIES_GRID) as { count: number }).count, sizes));
+      bump();
+      readView();
+      scheduleRest();
     },
     dispose(): void {
       if (disposed) return;

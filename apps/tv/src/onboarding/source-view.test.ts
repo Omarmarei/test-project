@@ -4,7 +4,7 @@ import { appI18n } from '../i18n';
 import { AR } from '../i18n/ar';
 import { ES } from '../i18n/es';
 import { FR } from '../i18n/fr';
-import { EN } from '../i18n/en';
+import { EN_FORMS } from '../i18n/en-forms';
 import { SERVER_EXAMPLE } from './form';
 import { SourceView } from './OnboardingApp';
 import { sourceRows } from './onboarding-state';
@@ -76,7 +76,7 @@ describe('the source screen as drawn (step 96f1)', () => {
 
 describe("the server field's example (step 96f1, S2)", () => {
   it('is an argument in every language, so the Arabic isolates it', () => {
-    for (const catalog of [EN, AR, FR, ES]) {
+    for (const catalog of [EN_FORMS, AR, FR, ES]) {
       expect(catalog['field.serverHint']).toContain('{example}');
       expect(catalog['field.serverHint']).toContain('{scheme}');
     }
