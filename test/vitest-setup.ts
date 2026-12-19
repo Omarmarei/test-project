@@ -16,6 +16,7 @@ import { EN_REMOTE } from '../apps/tv/src/i18n/en-remote';
 import { EN_SEARCH } from '../apps/tv/src/i18n/en-search';
 import { EN_SETTINGS, englishHelp } from '../apps/tv/src/i18n/en-settings';
 import { EN_TIPS } from '../apps/tv/src/i18n/en-tips';
+import { EN_TOUCH } from '../apps/tv/src/i18n/en-touch';
 import { EN_VIEWERS } from '../apps/tv/src/i18n/en-viewers';
 import { HELP, LEGAL, LOADED, addEnglish } from '../apps/tv/src/i18n/loaded';
 import { FILE as ARABIC } from '../apps/tv/src/legal/legal-ar';
@@ -35,6 +36,7 @@ addEnglish(EN_FORMS);
 addEnglish(EN_ONBOARDING);
 addEnglish(EN_TIPS);
 addEnglish(EN_GALLERY);
+addEnglish(EN_TOUCH);
 HELP.en = englishHelp;
 
 // The build's `__PLATFORM__` (a literal in every build, apps/tv/src/env.d.ts): the desktop loop's,

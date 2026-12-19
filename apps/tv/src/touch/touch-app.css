@@ -326,3 +326,28 @@ html[data-ui='touch'] .pin .z-button.is-focused {
   background: var(--color-surface-raised);
   color: var(--color-text);
 }
+
+/*
+ * The live view's tab bar (step 103b1): held to the window's edge over the TV's screens, which stay
+ * 1920x1080 inside for now (103b2 on). Along the bottom on a phone, clear of the system bar; a rail
+ * down the start side from 800 px (postcss-rtlcss puts it on the right in Arabic).
+ */
+html[data-ui='touch'] #app > .tk-tabs {
+  position: fixed;
+  z-index: 2;
+}
+
+html[data-ui='touch'] #app > .tk-tabs--bottom {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding-bottom: var(--tk-safe-bottom, 0px);
+}
+
+html[data-ui='touch'] #app > .tk-tabs--side {
+  top: 0;
+  bottom: 0;
+  left: 0;
+  height: auto;
+  padding-top: var(--tk-safe-top, 0px);
+}

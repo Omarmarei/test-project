@@ -6,6 +6,7 @@ import type { TabsPlacement, TouchMetrics, TouchTab } from '@lablo/ui/touch';
 import { Sheet, TouchButton, TouchField, TouchList, TouchMenu, TouchTabs, applyTouchMetrics, fieldId, tabsPlacement } from '@lablo/ui/touch';
 import type { AppI18n } from '../i18n';
 import { appI18n, loadLanguage } from '../i18n';
+import { TOUCH_ICONS } from '../touch/touch-icons';
 import './touch-kit.css';
 
 /** The made-up channels on the kit's page: enough that only a window is ever drawn. */
@@ -34,21 +35,7 @@ export function kitMetrics(params: URLSearchParams): TouchMetrics {
   };
 }
 
-function icon(path: string) {
-  return (
-    <svg viewBox="0 0 24 24">
-      <path d={path} />
-    </svg>
-  );
-}
-
-const ICONS = {
-  home: icon('M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3z'),
-  live: icon('M3 6h18v12H3zm2 2v8h14V8z'),
-  guide: icon('M3 5h18v2H3zm0 6h18v2H3zm0 6h12v2H3z'),
-  movies: icon('M4 4h16v16H4zm2 2v2h2V6zm0 5v2h2v-2zm0 5v2h2v-2zm10-10v2h2V6zm0 5v2h2v-2zm0 5v2h2v-2z'),
-  search: icon('M10 3a7 7 0 015.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1110 3zm0 2a5 5 0 100 10 5 5 0 000-10z'),
-} as const;
+const ICONS = TOUCH_ICONS;
 
 interface Kit {
   readonly i18n: AppI18n;

@@ -1,7 +1,10 @@
 import type { Platform, PlatformOptions, ScreenMetrics } from '@lablo/platform-api';
 import type { StyleTarget } from '@lablo/ui/touch';
 import { applyTouchMetrics } from '@lablo/ui/touch';
+import { EN_TOUCH } from '../i18n/en-touch';
+import { addEnglish } from '../i18n/loaded';
 import type { OnboardingFile } from '../onboarding/onboarding';
+import { touchLive } from './touch-live';
 import './touch-app.css';
 
 /**
@@ -103,10 +106,13 @@ export function touchOnboarding(file: OnboardingFile): OnboardingFile {
 export interface TouchFile {
   readonly touchPlatform: typeof touchPlatform;
   readonly touchOnboarding: typeof touchOnboarding;
+  /** The live view with the tab bar (step 103b1), around the TV's. */
+  readonly touchLive: typeof touchLive;
 }
 
-/** touch.js's start: the page made as wide as the screen, before main draws anything. */
+/** touch.js's start: the page made as wide as the screen, before main draws anything, and touch.js's English words in (../i18n/en-touch.ts). */
 export function openTouch(): TouchFile {
   fitViewport<Element>(document);
-  return { touchPlatform, touchOnboarding };
+  addEnglish(EN_TOUCH);
+  return { touchPlatform, touchOnboarding, touchLive };
 }

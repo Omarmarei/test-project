@@ -390,6 +390,8 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'search.rowSeries': 'Series',
   'search.inCategory': 'En {name}',
   'search.everything': 'Buscar en todo',
+  // The touch app's tab bar (step 103b1).
+  'touch.library': 'Biblioteca',
 
   'show.reading': 'Leyendo los episodios de la serie',
   'show.failed': 'No se pudieron leer los episodios de esta serie.',
