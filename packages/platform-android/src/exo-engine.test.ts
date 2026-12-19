@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Clock, EngineEvent, EngineSource } from '@lablo/player';
+import type { Clock, EngineEvent, EngineSource, PictureFit } from '@lablo/player';
 import { NO_STATS, isDefinitive } from '@lablo/player';
 import type { ShellBridge } from './shell';
 import { ExoEngine, STOP_GUARD_MS, exoError, parseExoEvent, parseExoTracks } from './exo-engine';
@@ -42,6 +42,8 @@ function fakeShell(overrides: Partial<ShellBridge> = {}) {
     playerPause: () => void calls.push(['pause']),
     playerSeek: (ms) => void calls.push(['seek', ms]),
     playerRect: (...args) => void calls.push(['rect', ...args]),
+    playerFit: (fit) => void calls.push(['fit', fit]),
+    playerMute: (muted) => void calls.push(['mute', muted]),
     playerPosition: () => 12_345,
     playerDuration: () => 600_000,
     ...overrides,
@@ -324,6 +326,31 @@ describe('ExoEngine', () => {
     ]);
   });
 
+  it('hands the shell the fit and the mute with nothing loaded, an unknown fit as contain, and survives a throwing shell', () => {
+    const { engine, calls } = setup();
+    engine.setFit('cover');
+    engine.setFit('fill');
+    engine.setFit('contain');
+    engine.setFit('zoom' as PictureFit);
+    engine.setMuted(true);
+    engine.setMuted(false);
+    expect(calls).toEqual([['fit', 'cover'], ['fit', 'fill'], ['fit', 'contain'], ['fit', 'contain'], ['mute', true], ['mute', false]]);
+    const throwing = setup({
+      playerFit: () => {
+        throw new Error('bridge gone');
+      },
+      playerMute: () => {
+        throw new Error('bridge gone');
+      },
+    });
+    expect(() => throwing.engine.setFit('cover')).not.toThrow();
+    expect(() => throwing.engine.setMuted(true)).not.toThrow();
+    // An older shell without them: nothing to call.
+    const old = setup({ playerFit: undefined, playerMute: undefined });
+    expect(() => old.engine.setFit('cover')).not.toThrow();
+    expect(() => old.engine.setMuted(true)).not.toThrow();
+  });
+
   it("reads the shell's clock while a load is under way: 0 before, and for an answer that isn't a time", () => {
     expect(setup().engine.positionMs()).toBe(0);
     const { engine } = setup();
@@ -425,10 +452,10 @@ describe('ExoEngine', () => {
     ]);
   });
 
-  it('switches tracks reliably and hands the text to the app, with no stats or mute yet, and keeps the picture contained', () => {
+  it('switches tracks reliably and hands the text to the app, fits all three ways and mutes its own sound, with no stats yet', () => {
     const { engine } = setup();
     expect(engine.stats()).toBe(NO_STATS);
-    expect(engine.caps).toMatchObject({ fits: ['contain'], mute: 'none', trackSwitch: 'reliable', deliversSubtitleText: true });
+    expect(engine.caps).toMatchObject({ fits: ['contain', 'fill', 'cover'], mute: 'stream', trackSwitch: 'reliable', deliversSubtitleText: true });
   });
 
   it('stops listening when destroyed, and loads nothing more', async () => {

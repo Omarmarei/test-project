@@ -39,6 +39,10 @@ export interface ShellBridge {
   playerSeek?(ms: number): void;
   /** The picture's place on the page, in its CSS pixels (1920 × 1080); kept for every later load. */
   playerRect?(x: number, y: number, width: number, height: number): void;
+  /** How the picture fills its rect (step 101f): `contain`, `fill` or `cover`; kept for every later load. */
+  playerFit?(fit: string): void;
+  /** The stream's own sound off (true) or on again; kept for every later load. */
+  playerMute?(muted: boolean): void;
   /** The player's clock in ms, as the shell last read it. */
   playerPosition?(): number;
   /** The media's length in ms; 0 while unknown and for a live stream. */

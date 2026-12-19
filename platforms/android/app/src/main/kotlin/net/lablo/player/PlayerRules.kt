@@ -163,22 +163,51 @@ internal object PlayerRules {
      */
     fun mayRetry(live: Boolean, httpError: Boolean): Boolean = !live && !httpError
 
+    // How the picture fills the page's rect (`PictureFit` in `@lablo/player`; step 101f part 3).
+    /** Its shape kept, bars beside or above it. */
+    const val FIT_CONTAIN = "contain"
+    /** Stretched to the rect. */
+    const val FIT_FILL = "fill"
     /**
-     * Where the picture goes in the view's pixels, as `left, top, width, height`: the page's rect
-     * ([x], [y], [width], [height] in its CSS pixels) scaled by the view's width, and the picture
-     * inside it keeping its shape (`contain`: bars beside or above it). Before the picture's size
-     * is known, the whole rect.
+     * Its shape kept, the rect filled and what overflows cut off: the surface is larger than the rect
+     * and the frame around it, the rect's size, clips it. (Media3's `SCALE_TO_FIT_WITH_CROPPING`
+     * changed nothing on the API 28 emulator, leg 680.)
      */
-    fun place(x: Double, y: Double, width: Double, height: Double, viewWidth: Int, videoWidth: Int, videoHeight: Int, pixelRatio: Float): IntArray {
+    const val FIT_COVER = "cover"
+
+    /** The page's fit as the shell keeps it: an unknown one is `contain`, as `setFit`'s contract says. */
+    fun fitFor(fit: String): String = if (fit == FIT_FILL || fit == FIT_COVER) fit else FIT_CONTAIN
+
+    /** The page's rect ([x], [y], [width], [height] in its CSS pixels) in the view's pixels, as `left, top, width, height`. */
+    fun box(x: Double, y: Double, width: Double, height: Double, viewWidth: Int): IntArray {
         val scale = viewWidth / PAGE_WIDTH
-        val left = (x * scale).roundToInt()
-        val top = (y * scale).roundToInt()
-        val w = (width * scale).roundToInt()
-        val h = (height * scale).roundToInt()
-        if (videoWidth <= 0 || videoHeight <= 0 || w <= 0 || h <= 0) return intArrayOf(left, top, w, h)
+        return intArrayOf((x * scale).roundToInt(), (y * scale).roundToInt(), (width * scale).roundToInt(), (height * scale).roundToInt())
+    }
+
+    /**
+     * Where the picture's surface goes in the view's pixels, as `left, top, width, height`: in the
+     * page's rect ([box]) with [fit] `contain` keeping its shape (bars beside or above it), `fill`
+     * the whole rect, `cover` keeping its shape and overflowing the rect on two sides (the frame
+     * clips it). Before the picture's size is known, the whole rect.
+     */
+    fun place(
+        x: Double,
+        y: Double,
+        width: Double,
+        height: Double,
+        viewWidth: Int,
+        videoWidth: Int,
+        videoHeight: Int,
+        pixelRatio: Float,
+        fit: String = FIT_CONTAIN,
+    ): IntArray {
+        val (left, top, w, h) = box(x, y, width, height, viewWidth).toList()
+        if (fit == FIT_FILL || videoWidth <= 0 || videoHeight <= 0 || w <= 0 || h <= 0) return intArrayOf(left, top, w, h)
         val ratio = if (pixelRatio > 0f) pixelRatio else 1f
         val aspect = videoWidth * ratio / videoHeight.toDouble()
-        return if (w.toDouble() / h > aspect) {
+        // `contain` fits the picture's height to a rect wider than it, `cover` its width.
+        val byHeight = (w.toDouble() / h > aspect) == (fit != FIT_COVER)
+        return if (byHeight) {
             val inner = (h * aspect).roundToInt()
             intArrayOf(left + (w - inner) / 2, top, inner, h)
         } else {

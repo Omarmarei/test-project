@@ -54,8 +54,10 @@ import androidx.media3.common.util.Log as Media3Log
 @OptIn(UnstableApi::class)
 internal class ShellPlayer(
     private val context: Context,
+    /** The picture's box, the page's rect: it holds [surface] and [pictures] and cuts off what overflows it. */
+    private val frame: FrameLayout,
     private val surface: SurfaceView,
-    /** Picture subtitles (step 101f part 2), over [surface] in the same place. */
+    /** Picture subtitles (step 101f part 2), over [surface]. */
     private val pictures: PictureCueView,
     private val client: OkHttpClient,
     private val tracker: CallTracker,
@@ -100,6 +102,10 @@ internal class ShellPlayer(
     /** The picture cues on show (a debug build logs each change, for the walk). */
     private var pictureCount = 0
 
+    // The page's fit and mute (step 101f part 3), kept for every later load as the rect is.
+    private var fit = PlayerRules.FIT_CONTAIN
+    private var muted = false
+
     init {
         if (!debuggable) Media3Log.setLogLevel(Media3Log.LOG_LEVEL_OFF)
     }
@@ -125,6 +131,7 @@ internal class ShellPlayer(
         layout()
         val exo = build(live)
         player = exo
+        exo.volume = if (muted) 0f else 1f
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
         exo.addListener(Watch(load))
         exo.setVideoSurfaceView(surface)
@@ -194,6 +201,20 @@ internal class ShellPlayer(
     fun rect(x: Double, y: Double, width: Double, height: Double) {
         rect = doubleArrayOf(x, y, width, height)
         layout()
+    }
+
+    /** How the picture fills the page's rect (`contain`, `fill`, `cover`; another is `contain`); kept for every later load. */
+    fun fit(name: String) {
+        fit = PlayerRules.fitFor(name)
+        layout()
+        log("fit $fit")
+    }
+
+    /** The stream's own sound off or on again; kept for every later load. */
+    fun mute(on: Boolean) {
+        muted = on
+        player?.volume = if (on) 0f else 1f
+        log("mute $on")
     }
 
     /** The activity ends: the player goes, with no answer to anyone. */
@@ -267,18 +288,28 @@ internal class ShellPlayer(
         }
     }
 
+    /**
+     * The frame takes the page's rect; the picture goes inside it as [fit] says, and the frame cuts
+     * off what overflows (`cover`). The picture subtitles' fractions are the picture's, so they take
+     * its place, or the frame's when part of the picture is cut off.
+     */
+    private fun layout() {
+        val parentWidth = (frame.parent as? View)?.width ?: 0
+        val viewWidth = if (parentWidth > 0) parentWidth else context.resources.displayMetrics.widthPixels
+        val box = PlayerRules.box(rect[0], rect[1], rect[2], rect[3], viewWidth)
+        val at = PlayerRules.place(rect[0], rect[1], rect[2], rect[3], viewWidth, video.width, video.height, video.pixelWidthHeightRatio, fit)
+        frame.layoutParams = placed(box[0], box[1], box[2], box[3])
+        surface.layoutParams = placed(at[0] - box[0], at[1] - box[1], at[2], at[3])
+        pictures.layoutParams = if (fit == PlayerRules.FIT_COVER) placed(0, 0, box[2], box[3]) else placed(at[0] - box[0], at[1] - box[1], at[2], at[3])
+    }
+
     // The page's rect is physical: its x counts from the left in Arabic too (the page mirrors itself).
     @SuppressLint("RtlHardcoded")
-    private fun layout() {
-        val parentWidth = (surface.parent as? View)?.width ?: 0
-        val viewWidth = if (parentWidth > 0) parentWidth else context.resources.displayMetrics.widthPixels
-        val (left, top, width, height) = PlayerRules.place(rect[0], rect[1], rect[2], rect[3], viewWidth, video.width, video.height, video.pixelWidthHeightRatio).toList()
+    private fun placed(left: Int, top: Int, width: Int, height: Int): FrameLayout.LayoutParams {
         val params = FrameLayout.LayoutParams(width, height, Gravity.TOP or Gravity.LEFT)
         params.leftMargin = left
         params.topMargin = top
-        surface.layoutParams = params
-        // The picture subtitles' fractions are the picture's: the same box.
-        pictures.layoutParams = FrameLayout.LayoutParams(params)
+        return params
     }
 
     private fun event(load: Load, name: String) = send(PlayerRules.eventJson(load.token, name))

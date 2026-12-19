@@ -36,6 +36,8 @@ const METHODS: Record<keyof Required<ShellBridge>, readonly string[]> = {
   playerPause: [],
   playerSeek: ['ms'],
   playerRect: ['x', 'y', 'width', 'height'],
+  playerFit: ['fit'],
+  playerMute: ['muted'],
   playerPosition: [],
   playerDuration: [],
   playerTracks: [],

@@ -21,7 +21,8 @@
  *   (`deliversSubtitleText`); text is off at each load until the page picks a track.
  * - Picture subtitles (DVB, PGS) never reach the page: the shell draws them over the picture, and a
  *   picture track's `cues` events carry no text (step 101f part 2).
- * - Fits beyond `contain`, stats, mute and buffers come later in step 101f.
+ * - Fits (`contain`, `fill`, `cover`) and mute (the player's own volume) are the shell's, kept for
+ *   every later load (step 101f part 3). Stats and buffers come later in step 101f.
  */
 import type { Clock, EngineCaps, EngineEvent, EngineSource, EngineStats, LoadOptions, PictureFit, PlaybackError, PlayerEngine, Rect, Track } from '@lablo/player';
 import { NO_STATS, SYSTEM_CLOCK } from '@lablo/player';
@@ -182,7 +183,7 @@ export function parseExoTracks(value: unknown): { audio: Track[]; text: Track[] 
 
 export class ExoEngine implements PlayerEngine {
   readonly kind = 'exo' as const;
-  readonly caps: EngineCaps = { maxHeight: 2160, trackSwitch: 'reliable', deliversSubtitleText: true, preloadSlots: 0, rates: [1], fits: ['contain'], mute: 'none' };
+  readonly caps: EngineCaps = { maxHeight: 2160, trackSwitch: 'reliable', deliversSubtitleText: true, preloadSlots: 0, rates: [1], fits: ['contain', 'fill', 'cover'], mute: 'stream' };
   private readonly clock: Clock;
   private readonly stopGuardMs: number;
   private listeners: ((e: EngineEvent & { readonly token: number }) => void)[] = [];
@@ -262,14 +263,15 @@ export class ExoEngine implements PlayerEngine {
     attempt(() => this.shell.playerRect?.(box.x, box.y, box.width, box.height));
   }
 
-  /** `contain` only until step 101f. */
-  setFit(_fit: PictureFit): void {
-    // The shell keeps the picture's shape inside the rect.
+  /** The shell keeps it for every later load: `cover`'s decoder crops the picture to the rect. */
+  setFit(fit: PictureFit): void {
+    const kept = this.caps.fits.indexOf(fit) === -1 ? 'contain' : fit;
+    attempt(() => this.shell.playerFit?.(kept));
   }
 
-  /** Step 101f (`caps.mute` is `none`). */
-  setMuted(_muted: boolean): void {
-    // Nothing to silence yet.
+  /** The player's own volume (`stream`); the shell keeps it for every later load. */
+  setMuted(muted: boolean): void {
+    attempt(() => this.shell.playerMute?.(muted));
   }
 
   getTracks(): { audio: Track[]; text: Track[] } {

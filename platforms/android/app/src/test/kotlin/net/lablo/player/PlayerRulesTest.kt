@@ -105,6 +105,31 @@ class PlayerRulesTest {
         assertArrayEquals(intArrayOf(285, 0, 1350, 1080), PlayerRules.place(0.0, 0.0, 1920.0, 1080.0, 1920, 720, 576, 0f))
     }
 
+    @Test
+    fun fillStretchesToTheRectAndCoverOverflowsIt() {
+        // 4:3 in a 16:9 rect: contain has bars; fill takes the rect; cover its width, overflowing above and below.
+        assertArrayEquals(intArrayOf(240, 0, 1440, 1080), PlayerRules.place(0.0, 0.0, 1920.0, 1080.0, 1920, 640, 480, 1f, PlayerRules.FIT_CONTAIN))
+        assertArrayEquals(intArrayOf(0, 0, 1920, 1080), PlayerRules.place(0.0, 0.0, 1920.0, 1080.0, 1920, 640, 480, 1f, PlayerRules.FIT_FILL))
+        assertArrayEquals(intArrayOf(0, -180, 1920, 1440), PlayerRules.place(0.0, 0.0, 1920.0, 1080.0, 1920, 640, 480, 1f, PlayerRules.FIT_COVER))
+        // 16:9 in a wide rect (32:9) on a 960 view: cover takes its width, contain its height.
+        // (The frame is 0, 135, 960, 270: cover overflows it by 135 above and below.)
+        assertArrayEquals(intArrayOf(0, 0, 960, 540), PlayerRules.place(0.0, 270.0, 1920.0, 540.0, 960, 1280, 720, 1f, PlayerRules.FIT_COVER))
+        assertArrayEquals(intArrayOf(240, 135, 480, 270), PlayerRules.place(0.0, 270.0, 1920.0, 540.0, 960, 1280, 720, 1f, PlayerRules.FIT_CONTAIN))
+        // A tall rect: cover takes its height, overflowing at the sides.
+        assertArrayEquals(intArrayOf(-80, 0, 480, 270), PlayerRules.place(0.0, 0.0, 640.0, 540.0, 960, 1280, 720, 1f, PlayerRules.FIT_COVER))
+        // The frame: the rect scaled to the view.
+        assertArrayEquals(intArrayOf(50, 100, 320, 180), PlayerRules.box(100.0, 200.0, 640.0, 360.0, 960))
+    }
+
+    @Test
+    fun anUnknownFitIsContain() {
+        assertEquals(PlayerRules.FIT_FILL, PlayerRules.fitFor("fill"))
+        assertEquals(PlayerRules.FIT_COVER, PlayerRules.fitFor("cover"))
+        assertEquals(PlayerRules.FIT_CONTAIN, PlayerRules.fitFor("contain"))
+        assertEquals(PlayerRules.FIT_CONTAIN, PlayerRules.fitFor("zoom"))
+        assertEquals(PlayerRules.FIT_CONTAIN, PlayerRules.fitFor(""))
+    }
+
     // A picture cue as Media3's PGS parser makes it: its place and size as fractions of a 1920 × 1080 plane.
     private fun pgs(x: Int, y: Int, w: Int, h: Int, bitmapW: Int, bitmapH: Int, boxW: Int, boxH: Int) = PlayerRules.pictureCueRect(
         x / 1920f, PlayerRules.ANCHOR_START, y / 1080f, PlayerRules.ANCHOR_START, w / 1920f, h / 1080f, bitmapW, bitmapH, boxW, boxH,

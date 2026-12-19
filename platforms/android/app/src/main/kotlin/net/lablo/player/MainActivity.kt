@@ -93,6 +93,10 @@ class MainActivity : Activity() {
         video.visibility = View.INVISIBLE
         // Picture subtitles (DVB, PGS; step 101f part 2): over the picture, under the page.
         val pictures = PictureCueView(this)
+        // The picture's box (step 101f part 3): the page's rect, cutting off a `cover` picture's overflow.
+        val frame = FrameLayout(this)
+        frame.addView(video, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        frame.addView(pictures, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         web = WebView(this)
         web.setBackgroundColor(Color.TRANSPARENT)
@@ -108,7 +112,7 @@ class MainActivity : Activity() {
         // test copy reaches the local API. A store build keeps the default, MIXED_CONTENT_NEVER_ALLOW.
         if (debuggable) settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         route = NetRoute(netClient, settings.userAgentString)
-        player = ShellPlayer(this, video, pictures, playerClient, playerCalls, settings.userAgentString, debuggable) { sendEvent("player", it) }
+        player = ShellPlayer(this, frame, video, pictures, playerClient, playerCalls, settings.userAgentString, debuggable) { sendEvent("player", it) }
 
         val assets = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -138,8 +142,7 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(Bridge(), "LabloShell")
 
         val root = FrameLayout(this)
-        root.addView(video, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        root.addView(pictures, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        root.addView(frame, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(web, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         setContentView(root)
 
@@ -311,6 +314,14 @@ class MainActivity : Activity() {
         /** The picture's place on the page, in its CSS pixels (1920 wide). */
         @JavascriptInterface
         fun playerRect(x: Double, y: Double, width: Double, height: Double) = onPlayer { it.rect(x, y, width, height) }
+
+        /** How the picture fills its rect: `contain`, `fill` or `cover` (another is `contain`). */
+        @JavascriptInterface
+        fun playerFit(fit: String) = onPlayer { it.fit(fit) }
+
+        /** The stream's own sound off (true) or on again. */
+        @JavascriptInterface
+        fun playerMute(muted: Boolean) = onPlayer { it.mute(muted) }
 
         /** The player's clock in ms, as the main thread last read it. */
         @JavascriptInterface
