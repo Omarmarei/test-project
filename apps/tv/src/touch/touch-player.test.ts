@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayerAction } from '../player/player-state';
-import { boxRect, leavePlayer, onAirShare, pressButton, touchPlayerButtons, touchPlayerShown } from './touch-player';
+import { boxRect, leavePlayer, onAirShare, pickChannel, pressButton, touchPlayerButtons, touchPlayerShown } from './touch-player';
 
 describe("the portrait player's lines and buttons (RELAY step 103c2a)", () => {
   const MIN = 60_000;
@@ -98,5 +98,16 @@ describe('the portrait player (RELAY step 103c1)', () => {
     let presses = 0;
     leavePlayer({ top: { id: 'player' }, handle: () => void (presses += 1) } as never);
     expect(presses).toBe(3);
+  });
+});
+
+describe("the portrait player's channels (RELAY step 103c2b)", () => {
+  it('zaps from the channel on show to the tapped row, either way, and not to itself', () => {
+    const zaps: number[] = [];
+    const player = { target: { value: 5 }, zap: (delta: number) => void zaps.push(delta) };
+    pickChannel(player as never, 9);
+    pickChannel(player as never, 2);
+    pickChannel(player as never, 5);
+    expect(zaps).toEqual([4, -3]);
   });
 });

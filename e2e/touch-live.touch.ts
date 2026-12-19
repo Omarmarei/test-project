@@ -59,6 +59,48 @@ async function finger(page: Page) {
   };
 }
 
+/**
+ * Hides the `items` (a selector) cut at their scroller's edge, for a text-fit check: chips and rows
+ * scroll under the finger, so the one at the edge is cut by its scroller, which a TV's list never
+ * shows (each shows whole once scrolled to). How many it hid; `showEdges` brings them back.
+ */
+const hideEdges = (page: Page, items: string): Promise<number> =>
+  page.evaluate((selector) => {
+    const hidden: HTMLElement[] = [];
+    for (const item of document.querySelectorAll<HTMLElement>(selector)) {
+      let scroller = item.parentElement;
+      while (scroller !== null && getComputedStyle(scroller).overflowX === 'visible' && getComputedStyle(scroller).overflowY === 'visible') scroller = scroller.parentElement;
+      if (scroller === null) continue;
+      const a = item.getBoundingClientRect();
+      const b = scroller.getBoundingClientRect();
+      if (a.left < b.left - 1 || a.right > b.right + 1 || a.top < b.top - 1 || a.bottom > b.bottom + 1) {
+        item.setAttribute('data-fit-edge', '');
+        hidden.push(item);
+      }
+    }
+    const style = document.createElement('style');
+    style.id = 'fit-edge';
+    style.textContent = '[data-fit-edge] { visibility: hidden !important; }';
+    document.head.append(style);
+    return hidden.length;
+  }, items);
+
+const showEdges = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    document.getElementById('fit-edge')?.remove();
+    for (const item of document.querySelectorAll('[data-fit-edge]')) item.removeAttribute('data-fit-edge');
+  });
+
+/** The player's text-fit, the list's rows at its scroll edges hidden (at most the two half-shown, and those past them). */
+async function playerMisfits(page: Page) {
+  // After a resize the list draws its new window a frame later (its ResizeObserver): measure that one.
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await hideEdges(page, '[data-testid=touch-player-list] .tk-list__row');
+  const found = await misfits(page, '[data-testid=touch-player]');
+  await showEdges(page);
+  return found;
+}
+
 /** The groups' layout: a pane beside the channels from 800 px (the tab bar a rail), a row of chips above them below. */
 async function expectLayout(page: Page, placement: 'bottom' | 'side', dir: 'ltr' | 'rtl'): Promise<void> {
   const tab = page.getByTestId('touch-live');
@@ -107,34 +149,11 @@ for (const locale of ['en-US', 'ar-SA', 'fr-CA', 'es-US'] as const) {
       }
       await expect(page.getByTestId('touch-live')).toBeVisible({ timeout: 20_000 });
       await expectLayout(page, size.placement, locale === 'ar-SA' ? 'rtl' : 'ltr');
-      // The chips and the rows scroll under the finger, so the one at a scroller's edge is cut by its
-      // scroller, which a TV's list never shows: hide those for the check (each shows whole once scrolled to).
-      const edge = await page.evaluate(() => {
-        const hidden: HTMLElement[] = [];
-        for (const item of document.querySelectorAll<HTMLElement>('[data-testid=touch-live] .tk-live__group-item, [data-testid=touch-live] .tk-list__row')) {
-          let scroller = item.parentElement;
-          while (scroller !== null && getComputedStyle(scroller).overflowX === 'visible' && getComputedStyle(scroller).overflowY === 'visible') scroller = scroller.parentElement;
-          if (scroller === null) continue;
-          const a = item.getBoundingClientRect();
-          const b = scroller.getBoundingClientRect();
-          if (a.left < b.left - 1 || a.right > b.right + 1 || a.top < b.top - 1 || a.bottom > b.bottom + 1) {
-            item.setAttribute('data-fit-edge', '');
-            hidden.push(item);
-          }
-        }
-        const style = document.createElement('style');
-        style.id = 'fit-edge';
-        style.textContent = '[data-fit-edge] { visibility: hidden !important; }';
-        document.head.append(style);
-        return hidden.length;
-      });
+      const edge = await hideEdges(page, '[data-testid=touch-live] .tk-live__group-item, [data-testid=touch-live] .tk-list__row');
       // At most the chips past the first scroller's end and the last row: the rest are measured.
       expect(edge, 'items cut at a scroller edge').toBeLessThan(20);
       expect(await misfits(page, '[data-testid=touch-live]'), `the Live tab at ${size.width}x${size.height}`).toEqual([]);
-      await page.evaluate(() => {
-        document.getElementById('fit-edge')?.remove();
-        for (const item of document.querySelectorAll('[data-fit-edge]')) item.removeAttribute('data-fit-edge');
-      });
+      await showEdges(page);
       expect(await misfits(page, '[data-testid=touch-tabs]'), `the tab bar at ${size.width}x${size.height}`).toEqual([]);
       // Each tab's label in bold too, as it draws when its tab is the current one.
       await page.addStyleTag({ content: '.tk-tabs__tab { font-weight: 700 !important; }' });
@@ -414,12 +433,12 @@ for (const locale of ['en-US', 'ar-SA', 'fr-CA', 'es-US'] as const) {
     expect(xs).toEqual([...xs].sort((a, b) => (locale === 'ar-SA' ? b - a : a - b)));
 
     // Every word fits, on a phone and a tablet held upright.
-    expect(await misfits(page, '[data-testid=touch-player]'), 'the player at 360x800').toEqual([]);
+    expect(await playerMisfits(page), 'the player at 360x800').toEqual([]);
     expect(await wordsOutOfButtons(page), 'the buttons at 360x800').toEqual([]);
     await page.screenshot({ path: path.join(SHOTS, `touch-player-lines-${locale}-360x800.png`), animations: 'disabled' });
     await page.setViewportSize({ width: 800, height: 1280 });
     await expect(view).toBeVisible();
-    expect(await misfits(page, '[data-testid=touch-player]'), 'the player at 800x1280').toEqual([]);
+    expect(await playerMisfits(page), 'the player at 800x1280').toEqual([]);
     await page.screenshot({ path: path.join(SHOTS, `touch-player-lines-${locale}-800x1280.png`), animations: 'disabled' });
     await page.setViewportSize({ width: 360, height: 800 });
 
@@ -452,7 +471,7 @@ for (const locale of ['en-US', 'ar-SA', 'fr-CA', 'es-US'] as const) {
       await expect(page.getByTestId('touch-player-next')).toHaveCount(0);
       await expect(page.getByTestId('touch-player-startOver')).toHaveCount(0);
       await expect(page.getByTestId('touch-player-goLive')).toHaveText(words['player.goLive']);
-      expect(await misfits(page, '[data-testid=touch-player]'), 'the player in a catch-up').toEqual([]);
+      expect(await playerMisfits(page), 'the player in a catch-up').toEqual([]);
       expect(await wordsOutOfButtons(page), 'the buttons in a catch-up').toEqual([]);
       await page.screenshot({ path: path.join(SHOTS, `touch-player-catchup-${locale}.png`), animations: 'disabled' });
       // Go live: the channel live again.
@@ -460,6 +479,86 @@ for (const locale of ['en-US', 'ar-SA', 'fr-CA', 'es-US'] as const) {
       await expect(page.getByTestId('touch-player-badge')).toHaveText(words['badge.live']);
       await expect(page.getByTestId('touch-player-startOver')).toBeVisible();
     }
+    expect(errors).toEqual([]);
+  });
+}
+
+// Step 103c2b: "Channels" and the list under the buttons; a tap zaps there.
+for (const locale of ['en-US', 'ar-SA'] as const) {
+  test(`the player held upright, its channels, ${locale} (RELAY step 103c2b)`, async ({ page }) => {
+    test.setTimeout(150_000);
+    const errors = trackErrors(page);
+    const words = CATALOGS[locale];
+    const remote = new RemoteDriver(page);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`));
+    await appIdle(page);
+    await page.setViewportSize({ width: 360, height: 800 });
+    await restartWith(page, { prayerOff: true }, `/?ui=touch&locale=${locale}`);
+    await expect.poll(() => focusId(page), { timeout: 20_000 }).toMatch(/^(live|player)\//);
+    if ((await focusId(page)).startsWith('player/')) {
+      await page.getByTestId('touch-player-back').tap();
+      await expect.poll(() => focusId(page)).toMatch(/^live\//);
+    }
+    const liveRows = page.getByTestId('touch-live').locator('.tk-list__row');
+    const names = await page.getByTestId('touch-live').locator('.tk-live__name').allTextContents();
+    await liveRows.nth(1).tap();
+    await expect.poll(() => focusId(page)).toMatch(/^player\//);
+    const view = page.getByTestId('touch-player');
+    await expect(view).toBeVisible();
+
+    // "Channels" under the buttons, the list filling the rest of the window, opened on the channel playing.
+    const channels = page.getByTestId('touch-player-channels');
+    await expect(channels.locator('h3')).toHaveText(words['player.channels']);
+    const buttons = (await page.getByTestId('touch-player-buttons').boundingBox())!;
+    const list = page.getByTestId('touch-player-list');
+    const box = (await list.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(buttons.y + buttons.height);
+    expect(Math.round(box.y + box.height)).toBe(800);
+    await expect(list).toHaveAttribute('data-count', String(names.length));
+    const current = list.locator('.tk-list__row[aria-current=true]');
+    await expect(current).toHaveCount(1);
+    await expect(current).toHaveAttribute('data-index', '1');
+    await expect(current).toBeInViewport();
+    // Scrolled to it: the channel playing is the list's top row.
+    await expect(list).toHaveAttribute('data-top', '1');
+    // The rows are the Live tab's: number, name, what's on.
+    expect(stripIsolates((await current.locator('.tk-live__name').textContent()) ?? '')).toBe(stripIsolates(names[1]!));
+    expect(await playerMisfits(page), 'the player with its channels').toEqual([]);
+    await page.screenshot({ path: path.join(SHOTS, `touch-player-channels-${locale}.png`), animations: 'disabled' });
+
+    // A tap on another row: the line under the picture moves to it at once, its stream follows.
+    const video = page.getByTestId('player-video');
+    const before = await video.evaluate((v: HTMLVideoElement) => v.currentSrc);
+    await list.locator('.tk-list__row[data-index="3"]').tap();
+    await expect(list.locator('.tk-list__row[aria-current=true]')).toHaveAttribute('data-index', '3');
+    expect(stripIsolates((await page.getByTestId('touch-player-channel').locator('.tk-player__name').textContent()) ?? '')).toBe(stripIsolates(names[3]!));
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentSrc)).not.toBe(before);
+    await expect(view).toBeVisible();
+    // The channel on show again: nothing (no zap, the same stream).
+    const playing = await video.evaluate((v: HTMLVideoElement) => v.currentSrc);
+    await list.locator('.tk-list__row[data-index="3"]').tap();
+    await page.waitForTimeout(600);
+    expect(await video.evaluate((v: HTMLVideoElement) => v.currentSrc)).toBe(playing);
+
+    // Scrolled to its end: the last row drawn and tappable.
+    await list.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    const last = list.locator(`.tk-list__row[data-index="${names.length - 1}"]`);
+    await expect(last).toBeInViewport();
+
+    // Back: the Live tab on the channel the list played, and the stream's preview box hidden under it.
+    await page.getByTestId('touch-player-back').tap();
+    await expect.poll(() => focusId(page)).toBe('live/channels/3');
+    await expect(view).toHaveCount(0);
+    const covered = await video.evaluate((v: HTMLVideoElement) => {
+      const r = v.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return true;
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return top !== v;
+    });
+    expect(covered, 'the TV preview box under the touch Live tab').toBe(true);
     expect(errors).toEqual([]);
   });
 }

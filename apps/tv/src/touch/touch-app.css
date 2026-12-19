@@ -617,12 +617,29 @@ html[dir='rtl'] .tk-player__back svg {
   background: var(--color-bg);
 }
 
-/* Below the buttons, the rest of the window is the page's (the channels come there: step 103c2b). */
-.tk-player::after {
-  content: '';
-  display: block;
-  flex: 1;
+/* Below the buttons, the rest of the window: "Channels" and the list (step 103c2b). */
+.tk-player__channels {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
   background: var(--color-bg);
+}
+
+.tk-player__heading {
+  flex: none;
+  margin: 0;
+  padding: 12px 20px 8px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-label);
+  font-weight: 700;
+  line-height: var(--line-height-label);
+}
+
+/* A scroller: a flex item that scrolls has no content minimum, so it shrinks to the room left. */
+.tk-player__list {
+  flex: 1 1 auto;
+  height: auto;
 }
 
 .tk-player__channel {
