@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Clock, EngineEvent, EngineSource, PictureFit } from '@lablo/player';
 import { NO_STATS, isDefinitive } from '@lablo/player';
 import type { ShellBridge } from './shell';
-import { ExoEngine, STOP_GUARD_MS, exoError, parseExoEvent, parseExoStats, parseExoTracks } from './exo-engine';
+import { ExoEngine, STOP_GUARD_MS, exoError, parseExoEvent, parseExoStats, parseExoTracks, shellRect } from './exo-engine';
 
 /** A clock whose timers run when the test says. */
 class TestClock implements Clock {
@@ -376,6 +376,31 @@ describe('ExoEngine', () => {
       ['rect', 0, 0, 1920, 1080],
       ['rect', 100, 200, 640, 360],
     ]);
+  });
+
+  it("scales a phone's page into the shell's 1920-wide space: a rect by 1920 over its width, the whole page at its own size", () => {
+    const fake = fakeShell();
+    const page = { width: 360, height: 720 };
+    const engine = new ExoEngine(fake.shell, fake.events, { clock: new TestClock(), page: () => page });
+    engine.setRect('full');
+    engine.setRect({ x: 0, y: 0, width: 360, height: 202.5 });
+    page.width = 1920;
+    page.height = 1080;
+    engine.setRect('full');
+    engine.setRect({ x: 10, y: 20, width: 30, height: 40 });
+    expect(fake.calls).toEqual([
+      ['rect', 0, 0, 1920, 3840],
+      ['rect', 0, 0, 1920, 1080],
+      ['rect', 0, 0, 1920, 1080],
+      ['rect', 10, 20, 30, 40],
+    ]);
+  });
+
+  it('keeps a TV page, and a page with no width yet, in the 1920 × 1080 space', () => {
+    expect(shellRect('full', { width: 0, height: 0 })).toEqual({ x: 0, y: 0, width: 1920, height: 1080 });
+    expect(shellRect({ x: 5, y: 6, width: 7, height: 8 }, { width: 1920, height: 1200 })).toEqual({ x: 5, y: 6, width: 7, height: 8 });
+    expect(shellRect('full', { width: 1920, height: 1200 })).toEqual({ x: 0, y: 0, width: 1920, height: 1080 });
+    expect(shellRect({ x: 40, y: 80, width: 400, height: 225 }, { width: 800, height: 1280 })).toEqual({ x: 96, y: 192, width: 960, height: 540 });
   });
 
   it('hands the shell the fit and the mute with nothing loaded, an unknown fit as contain, and survives a throwing shell', () => {

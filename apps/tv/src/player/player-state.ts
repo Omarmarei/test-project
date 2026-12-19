@@ -697,6 +697,12 @@ export interface Player {
   seek(time: number): boolean;
   /** AUDIO and SUBTITLES: the track menu open at `section` (never over a card). */
   openMenu(section: TrackSection): void;
+  /**
+   * While the player is open, its stream draws inside `box` (RELAY step 103c1: a phone's portrait
+   * player, the picture across the top), a place in the page's CSS pixels; `null`: the whole
+   * screen again. The stream plays on. Nothing while the player is closed; its close clears it.
+   */
+  frame(box: Rect | null): void;
   close(): void;
   dispose(): void;
 }
@@ -898,6 +904,8 @@ export function createPlayer(options: PlayerOptions): Player {
   let hidden = false;
   /** The preview's box (step 67b), and whether its stream opened (its hole is open, the controller has the box). */
   let previewIn: Rect | null = null;
+  /** The player's stream draws in a box of the page's (step 103c1: `frame`), not the whole screen. */
+  let inFrame = false;
   let previewOpened = false;
   /** The request the preview's stream opened with (step 67c: OK takes it over while the row's request is the same). */
   let previewAsk: PlayRequest | null = null;
@@ -2132,6 +2140,11 @@ export function createPlayer(options: PlayerOptions): Player {
   const close = (back = false): void => {
     if (!open.value) return;
     const kept = back ? keptRow() : null;
+    // The portrait player's box (step 103c1) goes with it: the next stream fills the screen, or the list's box below.
+    if (inFrame) {
+      inFrame = false;
+      ctrl().setPreview(null);
+    }
     // A movie left (step 26d): where it was, before the stream stops.
     keepFilm();
     // The menus' screens are on top of the player's: they go first.
@@ -2610,6 +2623,11 @@ export function createPlayer(options: PlayerOptions): Player {
     seek: (time) => may() && seekPoint(time),
     openMenu(section: TrackSection): void {
       if (may()) openMenu(section);
+    },
+    frame(box: Rect | null): void {
+      if (!open.value) return;
+      inFrame = box !== null;
+      ctrl().setPreview(box);
     },
     close: () => close(),
     dispose(): void {

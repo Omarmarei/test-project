@@ -23,6 +23,7 @@ import { MOVIE_SCREEN } from '../movies/movie-details';
 import { SHOW_SCREEN } from '../shows/show-details';
 import { TOUCH_ICONS } from './touch-icons';
 import { TouchLiveTab, liveLayout, touchLiveShown } from './touch-live-tab';
+import { TouchPlayer, touchPlayerShown } from './touch-player';
 
 /**
  * The touch app's live view (RELAY step 103b1): the TV's (`LiveApp`, handed in by main) with the
@@ -130,13 +131,15 @@ function useTabsInset(side: boolean): void {
 /** The touch app's live view around the TV's `Live`. */
 export function touchLive(Live: ComponentType<LiveAppProps>): ComponentType<LiveAppProps> {
   return function TouchLive(props: LiveAppProps) {
-    const { live, home = null, movies = null, searchPage = null, favourites = null, onLanguage } = props;
+    const { live, player = null, home = null, movies = null, searchPage = null, favourites = null, onLanguage } = props;
     // The tabs' words: the page's language once the live view has set it (`LiveApp`'s `onLanguage`).
     const words = useSignal<AppI18n | null>(null);
     const width = useSignal(window.innerWidth);
+    const height = useSignal(window.innerHeight);
     useEffect(() => {
       const resized = (): void => {
         width.value = window.innerWidth;
+        height.value = window.innerHeight;
       };
       window.addEventListener('resize', resized);
       return () => window.removeEventListener('resize', resized);
@@ -146,6 +149,8 @@ export function touchLive(Live: ComponentType<LiveAppProps>): ComponentType<Live
     const placement = tabsPlacement(width.value);
     useTabsInset(placement === 'side');
     const shown = words.value !== null && touchLiveShown(screen, live.status.value, live.home.zone('channels'));
+    // The player held upright (step 103c1): over the TV's, with no tab bar.
+    const playing = words.value !== null && player !== null && touchPlayerShown(screen, width.value, height.value);
     const languageIn = (): void => {
       words.value = appI18n(document.documentElement.lang);
       onLanguage?.();
@@ -154,7 +159,8 @@ export function touchLive(Live: ComponentType<LiveAppProps>): ComponentType<Live
       <>
         <Live {...props} onLanguage={languageIn} />
         {shown && words.value !== null && <TouchLiveTab live={live} i18n={words.value} favourites={favourites} layout={liveLayout(placement)} />}
-        {words.value !== null && (
+        {playing && player !== null && words.value !== null && <TouchPlayer live={live} player={player} i18n={words.value} />}
+        {words.value !== null && !playing && (
           <TouchTabs
             tabs={touchTabs(words.value)}
             current={current}

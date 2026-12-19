@@ -17,4 +17,6 @@ export const TOUCH_ICONS = {
   guide: icon('M3 5h18v2H3zm0 6h18v2H3zm0 6h12v2H3z'),
   movies: icon('M4 4h16v16H4zm2 2v2h2V6zm0 5v2h2v-2zm0 5v2h2v-2zm10-10v2h2V6zm0 5v2h2v-2zm0 5v2h2v-2z'),
   search: icon('M10 3a7 7 0 015.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1110 3zm0 2a5 5 0 100 10 5 5 0 000-10z'),
+  // The portrait player's Back (step 103c1): points to the start side, mirrored in Arabic by touch-app.css.
+  back: icon('M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z'),
 } as const;
