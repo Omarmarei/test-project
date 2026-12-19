@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayerAction } from '../player/player-state';
-import { boxRect, leavePlayer, onAirShare, pickChannel, pressButton, touchPlayerButtons, touchPlayerShown } from './touch-player';
+import { boxRect, leavePlayer, onAirShare, pickChannel, playerWide, pressButton, touchPlayerButtons, touchPlayerShown } from './touch-player';
 
 describe("the portrait player's lines and buttons (RELAY step 103c2a)", () => {
   const MIN = 60_000;
@@ -56,14 +56,18 @@ describe("the portrait player's lines and buttons (RELAY step 103c2a)", () => {
 });
 
 describe('the portrait player (RELAY step 103c1)', () => {
-  it('draws for touch over the player\'s own screen in a window taller than wide only', () => {
-    expect(touchPlayerShown('player', 360, 800)).toBe(true);
-    expect(touchPlayerShown('player', 800, 1280)).toBe(true);
-    // Sideways, square, or another screen over the player: the TV's drawing.
-    expect(touchPlayerShown('player', 800, 360)).toBe(false);
-    expect(touchPlayerShown('player', 600, 600)).toBe(false);
-    expect(touchPlayerShown('tracks', 360, 800)).toBe(false);
-    expect(touchPlayerShown('live', 360, 800)).toBe(false);
+  it("draws for touch over the player's own screen only", () => {
+    expect(touchPlayerShown('player')).toBe(true);
+    // Another screen over the player (its track menu): the TV's drawing.
+    expect(touchPlayerShown('tracks')).toBe(false);
+    expect(touchPlayerShown('live')).toBe(false);
+  });
+
+  it('is wide (held sideways, step 103d1) in a window wider than tall only', () => {
+    expect(playerWide(800, 360)).toBe(true);
+    expect(playerWide(1280, 800)).toBe(true);
+    expect(playerWide(360, 800)).toBe(false);
+    expect(playerWide(600, 600)).toBe(false);
   });
 
   it("hands the player the box's place in the page's CSS pixels", () => {

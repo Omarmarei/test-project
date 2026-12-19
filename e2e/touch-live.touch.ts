@@ -326,15 +326,6 @@ for (const words of LOCALES) {
     else expect(title.x).toBeLessThan(40);
     await page.screenshot({ path: path.join(SHOTS, `touch-player-portrait-${words.locale}.png`), animations: 'disabled' });
 
-    // Turned sideways: the TV's player for now (step 103d), the picture the whole screen again.
-    await page.setViewportSize({ width: 800, height: 360 });
-    await expect(view).toHaveCount(0);
-    await expect(page.locator('html')).not.toHaveAttribute('data-touch-player', 'on');
-    await expect.poll(async () => (await video.boundingBox())?.width ?? 0).toBeGreaterThan(360);
-    await page.setViewportSize({ width: 360, height: 800 });
-    await expect(view).toBeVisible();
-    await expect.poll(async () => near(await video.boundingBox(), picture)).toBe(true);
-
     // Back: the list on the channel that played, the tab bar again.
     await page.getByTestId('touch-player-back').tap();
     await expect.poll(() => focusId(page)).toBe('live/channels/1');
@@ -342,6 +333,103 @@ for (const words of LOCALES) {
     await expect(page.locator('html')).not.toHaveAttribute('data-touch-player', 'on');
     await expect(tab).toBeVisible();
     await expect(page.getByTestId('touch-tabs')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
+
+/** The player's stored choices with 4:3 (no channel played last: the start stays on the live screen). */
+const FOUR_THREE = { last: null, containers: {}, redirects: {}, tracks: {}, picture: '4:3', options: {} };
+
+for (const words of LOCALES) {
+  test(`the player held sideways, ${words.locale}: the picture fills the window, the rest over it on a tap (RELAY step 103d1)`, async ({ page }) => {
+    test.setTimeout(150_000);
+    const errors = trackErrors(page);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await addM3uAndWatch(new RemoteDriver(page), `${host}/get.php?username=${U}&password=${P}&type=m3u_plus`, `locale=${words.locale}`);
+    await appIdle(page);
+    await page.setViewportSize({ width: 360, height: 800 });
+    await restartWith(page, { prayerOff: true, player: FOUR_THREE }, `/?ui=touch&locale=${words.locale}`);
+    await expect.poll(() => focusId(page), { timeout: 20_000 }).toMatch(/^live\//);
+    await page.getByTestId('touch-live').locator('.tk-list__row').nth(1).tap();
+    await expect.poll(() => focusId(page)).toMatch(/^player\//);
+    const view = page.getByTestId('touch-player');
+    await expect(view).toHaveAttribute('data-shape', 'upright');
+    await expect(page.getByTestId('player')).toHaveAttribute('data-picture', '4:3');
+    // Upright, 4:3's window is its share of the picture's box (360 x 202.5).
+    const video = page.getByTestId('player-video');
+    await expect.poll(async () => near(await video.boundingBox(), { x: 45, y: 0, width: 270, height: 203 })).toBe(true);
+
+    // Turned sideways: the same view, wide; the picture's box the whole window, 4:3 its share of the
+    // phone's screen (not of a TV's 1920), no channels, no Next, no tab bar.
+    await page.setViewportSize({ width: 800, height: 360 });
+    await expect(view).toHaveAttribute('data-shape', 'wide');
+    await expect(view).toHaveAttribute('data-quiet', 'false');
+    expect(await page.getByTestId('touch-picture').boundingBox()).toMatchObject({ x: 0, y: 0, width: 800, height: 360 });
+    await expect.poll(async () => near(await video.boundingBox(), { x: 100, y: 0, width: 600, height: 360 })).toBe(true);
+    await expect(page.getByTestId('touch-player-channels')).toHaveCount(0);
+    await expect(page.getByTestId('touch-player-next')).toHaveCount(0);
+    await expect(page.getByTestId('touch-tabs')).toHaveCount(0);
+    await expect(page.getByTestId('player')).toBeHidden();
+
+    // The lines at the top and the buttons at the bottom, over the picture on the scrim; Back on the
+    // start side above the lines, a 48 px target.
+    const info = (await view.locator('.tk-player__info').boundingBox())!;
+    const buttons = (await page.getByTestId('touch-player-buttons').boundingBox())!;
+    expect(info.y).toBe(0);
+    expect(info.width).toBe(800);
+    expect(buttons.y + buttons.height).toBe(360);
+    expect(buttons.width).toBe(800);
+    expect(info.y + info.height).toBeLessThan(buttons.y);
+    const scrim = await page.evaluate(() => {
+      const bg = (selector: string) => getComputedStyle(document.querySelector(selector)!).backgroundColor;
+      return { info: bg('.tk-player__info'), buttons: bg('[data-testid=touch-player-buttons]'), html: getComputedStyle(document.documentElement).backgroundColor };
+    });
+    expect(scrim).toEqual({ info: 'rgba(5, 8, 12, 0.78)', buttons: 'rgba(5, 8, 12, 0.78)', html: 'rgba(0, 0, 0, 0)' });
+    const back = page.getByTestId('touch-player-back');
+    const backBox = (await back.boundingBox())!;
+    expect(backBox.width).toBeGreaterThanOrEqual(48);
+    expect(backBox.y).toBeLessThan(info.height);
+    if (words.dir === 'rtl') expect(backBox.x).toBeGreaterThan(800 - 80);
+    else expect(backBox.x).toBeLessThan(80);
+    // Back is on top of the lines: a tap there reaches it (checked below), and the channel's name
+    // starts past it.
+    const line = (await page.getByTestId('touch-player-channel').boundingBox())!;
+    if (words.dir === 'rtl') expect(line.x + line.width).toBeLessThanOrEqual(backBox.x);
+    else expect(line.x).toBeGreaterThanOrEqual(backBox.x + backBox.width);
+    expect(await playerMisfits(page)).toEqual([]);
+    await page.screenshot({ path: path.join(SHOTS, `touch-player-wide-${words.locale}.png`), animations: 'disabled' });
+
+    // A tap on the picture hides them, another shows them again.
+    const middle = { x: 400, y: 180 };
+    await page.touchscreen.tap(middle.x, middle.y);
+    await expect(view).toHaveAttribute('data-quiet', 'true');
+    await expect(back).toBeHidden();
+    await expect(page.getByTestId('touch-player-buttons')).toBeHidden();
+    await page.touchscreen.tap(middle.x, middle.y);
+    await expect(view).toHaveAttribute('data-quiet', 'false');
+    await expect(back).toBeVisible();
+    // Left alone, they hide by themselves (CONTROLS_MS, 5 s); a touch first starts the wait again.
+    await page.waitForTimeout(3_500);
+    await page.getByTestId('touch-player-buttons').dispatchEvent('pointerdown');
+    await page.waitForTimeout(3_000);
+    await expect(view).toHaveAttribute('data-quiet', 'false');
+    await expect(view).toHaveAttribute('data-quiet', 'true', { timeout: 4_000 });
+
+    // Held upright again: everything shows, the picture back in its box.
+    await page.setViewportSize({ width: 360, height: 800 });
+    await expect(view).toHaveAttribute('data-shape', 'upright');
+    await expect(view).toHaveAttribute('data-quiet', 'false');
+    await expect(page.getByTestId('touch-player-channels')).toBeVisible();
+    await expect.poll(async () => near(await video.boundingBox(), { x: 45, y: 0, width: 270, height: 203 })).toBe(true);
+
+    // Sideways again: they show (hidden before the turn); Back leaves the player for the list.
+    await page.setViewportSize({ width: 800, height: 360 });
+    await expect(view).toHaveAttribute('data-shape', 'wide');
+    await expect(view).toHaveAttribute('data-quiet', 'false');
+    await expect(back).toBeVisible();
+    await back.tap();
+    await expect.poll(() => focusId(page)).toBe('live/channels/1');
+    await expect(view).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 }

@@ -13,7 +13,8 @@ import { LIVE_ROW_REM, channelRow } from './touch-live-tab';
  * the top, the channel and what's on under it. Drawn for touch over the TV's player screen, which
  * stays under it (hidden: `html[data-touch-player]`, ./touch-app.css) for its keys and its ids, as
  * the Live tab does over the live screen. The picture plays in the box the view leaves clear
- * (`player.frame`, the page there transparent); Back is the remote's Back.
+ * (`player.frame`, the page there transparent); Back is the remote's Back. Held sideways (step
+ * 103d1) the picture fills the window and the rest comes over it on a tap.
  */
 
 /** The player's screen id on the live navigator. */
@@ -27,15 +28,48 @@ export const PICTURE_RATIO = 9 / 16;
 
 /**
  * Whether the player draws for touch: its own screen on top (its track menu, the favourites panel
- * and the rest over it stay the TV's for now), in a window taller than wide (landscape: step 103d).
+ * and the rest over it stay the TV's for now), held upright or sideways.
  */
-export function touchPlayerShown(screen: string, width: number, height: number): boolean {
-  return screen === PLAYER_SCREEN && height > width;
+export function touchPlayerShown(screen: string): boolean {
+  return screen === PLAYER_SCREEN;
+}
+
+/**
+ * Held sideways (step 103d1): a window wider than tall. The picture fills it, and the lines and
+ * buttons come over it on a tap.
+ */
+export function playerWide(width: number, height: number): boolean {
+  return width > height;
 }
 
 /** `box`'s place on the page, as the player's rects are: its CSS pixels from the page's corner. */
 export function boxRect(box: { readonly left: number; readonly top: number; readonly width: number; readonly height: number }): Rect {
   return { x: box.left, y: box.top, width: box.width, height: box.height };
+}
+
+/** Held sideways, the lines and buttons hide after this long without a touch. */
+export const CONTROLS_MS = 5000;
+
+/**
+ * Held sideways: whether the lines and buttons are hidden (`quiet`), and the view's two hands on it.
+ * A touch anywhere on the view starts the wait again; a tap on the picture shows or hides them.
+ * Upright they always show.
+ */
+function useQuiet(wide: boolean): { readonly quiet: boolean; readonly touched: () => void; readonly toggle: () => void } {
+  const [quiet, setQuiet] = useState(false);
+  const [touches, setTouches] = useState(0);
+  // Turned either way: they show again.
+  useEffect(() => setQuiet(false), [wide]);
+  useEffect(() => {
+    if (!wide || quiet) return undefined;
+    const wait = setTimeout(() => setQuiet(true), CONTROLS_MS);
+    return () => clearTimeout(wait);
+  }, [wide, quiet, touches]);
+  return {
+    quiet: wide && quiet,
+    touched: () => setTouches((n) => n + 1),
+    toggle: () => setQuiet((q) => !q),
+  };
 }
 
 /** At most this many Backs to leave the player: the first may only hide its bar (step 96n1). */
@@ -222,13 +256,21 @@ export interface TouchPlayerProps {
   readonly live: Pick<Live, 'guide' | 'version' | 'nav' | 'clock' | 'lists' | 'list'>;
   readonly player: Pick<Player, 'frame' | 'row' | 'target' | 'archive' | 'actions' | 'screen' | 'openMenu' | 'zap' | 'movie'>;
   readonly i18n: AppI18n;
+  /** Held sideways (step 103d1, `playerWide`): the picture fills the window, the rest over it on a tap. */
+  readonly wide?: boolean;
 }
 
-/** The portrait player's view: the picture's box with Back over it, the channel and what's on, the buttons. */
-export function TouchPlayer({ live, player, i18n }: TouchPlayerProps) {
+/**
+ * The touch player's view: the picture's box with Back over it, the channel and what's on, the
+ * buttons, the channels. Held sideways the box is the whole window (so a mode with its own window,
+ * 4:3, takes its share of the phone's screen: `placeIn`), and the lines and buttons lie over the
+ * picture until they go quiet; no channels and no Next there.
+ */
+export function TouchPlayer({ live, player, i18n, wide = false }: TouchPlayerProps) {
   useShownMark();
   const picture = useRef<HTMLDivElement>(null);
   usePictureBox(picture, player);
+  const { quiet, touched, toggle } = useQuiet(wide);
   const { t } = i18n;
   // Read so the view draws again when now/next arrive.
   const version = live.version.value;
@@ -241,9 +283,27 @@ export function TouchPlayer({ live, player, i18n }: TouchPlayerProps) {
   const next = archive === null ? (guide?.next ?? null) : null;
   const starred = row !== null && live.lists.value.some((list) => list.keys.indexOf(row.item.key) !== -1);
   return (
-    <section class="tk-player" data-testid="touch-player" data-version={version}>
-      <div class="tk-player__picture" ref={picture} data-testid="touch-picture">
-        <button type="button" class="tk-player__back" aria-label={t('movie.back')} data-testid="touch-player-back" onClick={() => leavePlayer(live.nav)}>
+    <section
+      class={`tk-player${wide ? ' tk-player--wide' : ''}${quiet ? ' is-quiet' : ''}`}
+      data-testid="touch-player"
+      data-version={version}
+      data-shape={wide ? 'wide' : 'upright'}
+      data-quiet={quiet ? 'true' : 'false'}
+      onPointerDown={touched}
+    >
+      {/* Held sideways, a tap on the picture shows or hides what lies over it. */}
+      <div class="tk-player__picture" ref={picture} data-testid="touch-picture" onClick={wide ? toggle : undefined}>
+        <button
+          type="button"
+          class="tk-player__back"
+          aria-label={t('movie.back')}
+          data-testid="touch-player-back"
+          onClick={(event) => {
+            // Not a tap on the picture as well.
+            event.stopPropagation();
+            leavePlayer(live.nav);
+          }}
+        >
           {TOUCH_ICONS.back}
         </button>
       </div>
@@ -279,7 +339,7 @@ export function TouchPlayer({ live, player, i18n }: TouchPlayerProps) {
             <div class="z-progress__fill" style={{ width: `${onAirShare(now, clock) * 100}%` }} />
           </div>
         )}
-        {next !== null && (
+        {next !== null && !wide && (
           <p class="tk-player__next" data-testid="touch-player-next">
             {t('guide.next')} · {i18n.time(new Date(next.start * MINUTE_MS))}{' '}
             <span dir="auto" translate={false}>
@@ -303,8 +363,8 @@ export function TouchPlayer({ live, player, i18n }: TouchPlayerProps) {
           </button>
         ))}
       </div>
-      {/* A movie has no channels to zap through. */}
-      {player.movie.value === null && <PlayerChannels live={live} player={player} i18n={i18n} />}
+      {/* A movie has no channels to zap through; held sideways the picture has the window. */}
+      {player.movie.value === null && !wide && <PlayerChannels live={live} player={player} i18n={i18n} />}
     </section>
   );
 }
