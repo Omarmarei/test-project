@@ -3,7 +3,8 @@ import type { EpgProgramme, CatalogItem, DeviceTier } from '@lablo/core';
 import type { KeyItemsRequest, LastChannel, LoadedProfile, ProgrammeRequest, RecentItem, RecentRequest, SourceRecord } from '@lablo/data';
 import type { Reminder } from '@lablo/data/client';
 import type { Intent } from '@lablo/platform-api';
-import { LAYOUT, createNavigator, fits } from '@lablo/ui';
+import type { Viewport } from '@lablo/ui';
+import { LAYOUT, SCREEN, createNavigator, fits } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
 import type { DetailsFollow, DetailsTarget } from '../guide/programme-details';
 import { DETAILS_SCREEN } from '../guide/programme-details';
@@ -34,7 +35,9 @@ import {
   HOME_TILES,
   SHELF_HEIGHT,
   SHELF_ORDER,
+  TV_HOME,
   createHome,
+  homeSizes,
   landscapeShelf,
   mergeByKeys,
   tilesInView,
@@ -241,6 +244,8 @@ async function setup(
     header?: { who?: boolean; kids?: boolean } | true;
     /** "Get more from Lablo"'s tiles (step 96q1); absent: no such shelf. */
     more?: readonly MoreTile[];
+    /** The screen drawn on at the start (step 102d3); absent: the TV's. */
+    screen?: Viewport;
   } = {},
 ) {
   const engine = options.engine ?? new FakeEngine();
@@ -334,6 +339,7 @@ async function setup(
     ...(options.tier === undefined ? {} : { tier: () => options.tier! }),
     ...(progress === undefined ? {} : { progress }),
     ...(header === undefined ? {} : { header }),
+    ...(options.screen === undefined ? {} : { screen: options.screen }),
   });
   if (options.open !== false) {
     home.open();
@@ -459,11 +465,71 @@ describe('Home (RELAY step 28b1): the layout', () => {
     expect(CHANNEL_TILES).toBe(6);
     expect(CHANNEL_TILES).toBe(fits(LIVE.width, LAYOUT.tileWidth, HOME.tileGap));
     expect(6 * LAYOUT.tileWidth + 5 * HOME.tileGap).toBeLessThanOrEqual(LIVE.width);
-    expect(SHELF_ORDER.map(tilesInView)).toEqual([6, 8, 6, 8, 8, 6]);
+    expect(SHELF_ORDER.map((id) => tilesInView(id))).toEqual([6, 8, 6, 8, 8, 6]);
     expect(SHELF_ORDER.filter(landscapeShelf)).toEqual([HOME_COMING, HOME_CHANNELS, HOME_MORE]);
     // The poster shelves are the tallest: two of anything fit, three of the shortest don't.
     expect(CHANNEL_SHELF_HEIGHT).toBeLessThan(SHELF_HEIGHT);
     expect(HOME_BODY - (CHANNEL_SHELF_HEIGHT + 2 * SHELF_HEIGHT + 2 * HOME.shelfGap)).toBeLessThan(0);
+  });
+});
+
+describe('Home (RELAY step 102d3c): the screen drawn on', () => {
+  /** 1280x1000 with 5% margins: 5 posters or 4 channel tiles across, still two shelves down. */
+  const NARROW: Viewport = { width: 1280, height: 1000, safeX: 64, safeY: 50 };
+  /** 1920x720: one shelf down. */
+  const SHORT: Viewport = { width: 1920, height: 720, safeX: 96, safeY: 36 };
+
+  it('gives the shelves and tiles in view on a screen: the TV’s are the constants, at least one of each', () => {
+    expect(homeSizes(SCREEN)).toEqual({ shelves: 2, tiles: 8, channelTiles: 6 });
+    expect(TV_HOME).toEqual({ shelves: HOME_SHELVES, tiles: HOME_TILES, channelTiles: CHANNEL_TILES });
+    expect(homeSizes(NARROW)).toEqual({ shelves: 2, tiles: 5, channelTiles: 4 });
+    expect(homeSizes(SHORT)).toEqual({ shelves: 1, tiles: 8, channelTiles: 6 });
+    expect(homeSizes({ width: 200, height: 200, safeX: 10, safeY: 10 })).toEqual({ shelves: 1, tiles: 1, channelTiles: 1 });
+    expect(SHELF_ORDER.map((id) => tilesInView(id, homeSizes(NARROW)))).toEqual([4, 5, 4, 5, 5, 4]);
+  });
+
+  it('opens with the screen it is given: its shelves’ zones and the shelves in view', async () => {
+    const t = await setup({ screen: SHORT });
+    const shown = t.home.screen.value!;
+    expect(t.home.sizes.value).toEqual(homeSizes(SHORT));
+    expect(shown.zone(HOME_MOVIES)).toMatchObject({ visible: 8 });
+    // One shelf in view: DOWN moves the shelves with the focus.
+    await t.press('DOWN');
+    expect([t.at(), t.home.top.value]).toEqual(['home · movies 0', 1]);
+  });
+
+  it('takes a new screen while open: the zones made again around the focus, the shelves in view kept on it; closed, at the next open', async () => {
+    const t = await setup();
+    await t.press('DOWN');
+    expect([t.at(), t.home.top.value]).toEqual(['home · movies 0', 0]);
+    t.home.setScreen(SHORT);
+    const shown = t.home.screen.value!;
+    expect(t.home.sizes.value).toEqual(homeSizes(SHORT));
+    expect([t.at(), t.home.top.value]).toEqual(['home · movies 0', 1]);
+    // The view rested: a new screen waits for the next rest (the posters of the new view).
+    await t.rest();
+    const waiting = t.clock.pending();
+    t.home.setScreen(NARROW);
+    expect(t.clock.pending()).toBe(waiting + 1);
+    expect(shown.zone(HOME_MOVIES)).toMatchObject({ visible: 5 });
+    expect(shown.zone(HOME_CONTINUE)).toMatchObject({ visible: 5, count: 3 });
+    expect(t.at()).toBe('home · movies 0');
+    // Back on the TV: two shelves, the last two (no gap under the last); UP shows the first again.
+    t.home.setScreen(SCREEN);
+    expect([t.at(), t.home.top.value, shown.zone(HOME_MOVIES)]).toMatchObject(['home · movies 0', 1, { visible: 8 }]);
+    await t.press('UP');
+    expect([t.at(), t.home.top.value]).toEqual(['home · continue 0', 0]);
+  });
+
+  it('takes a screen while closed at its next open', async () => {
+    const t = await setup({ open: false });
+    t.home.setScreen(SHORT);
+    expect(t.home.screen.value).toBeNull();
+    t.home.open();
+    await flush();
+    expect(t.home.screen.value!.zone(HOME_MOVIES)).toMatchObject({ visible: 8 });
+    await t.press('DOWN');
+    expect(t.home.top.value).toBe(1);
   });
 });
 

@@ -4,6 +4,7 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { ordered, rows } from './live-rows';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
+import { chooseAll } from './search-steps';
 
 /**
  * The screen the views are sized for (RELAY step 102d3), through createApp's `shape.screen`: the
@@ -100,6 +101,61 @@ test('sizes the movies grid for the screen it starts on, and again when the scre
   await expect(grid).toHaveAttribute('data-columns', '6');
   await expect.poll(drawnRows).toBe(Math.min(3, Math.ceil(count / 6)));
   await expect(page.getByTestId('movies-screen')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('sizes Home for the screen it starts on, and again when the screen changes while it is open', async ({ page }) => {
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  // 1280x720: 568 px of body, one shelf of 332 (`homeSizes`); 1152 px across, 5 posters of 184 + 24.
+  const root = await addXtreamAndWatch(remote, { host, username: U, password: P }, 'locale=en-US&viewport=1280x720');
+  await settled(root);
+  await remote.go('UP', 'live/header/0');
+  for (let i = 1; i <= 3; i += 1) await remote.go('RIGHT', `live/header/${i}`);
+  await remote.press('OK');
+  const home = page.getByTestId('home-screen');
+  await settled(home);
+  const shelvesDrawn = (): Promise<number> => home.locator('.home__shelf').count();
+  // (The mock fills more than one shelf.)
+  expect((await home.getAttribute('data-shelves'))!.split(' ').length).toBeGreaterThan(1);
+  await expect.poll(shelvesDrawn).toBe(1);
+  // The TV's screen: two shelves.
+  await turn(page, 1920, 1080);
+  await expect.poll(shelvesDrawn).toBe(2);
+  // And back: one again, the focus where it was.
+  const focused = await home.getAttribute('data-zone');
+  await turn(page, 1280, 720);
+  await expect.poll(shelvesDrawn).toBe(1);
+  await expect(home).toHaveAttribute('data-zone', focused!);
+  await expect(home.locator(`[data-testid="home-shelf-${focused}"]`)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('sizes Search for the screen it starts on, and again when the screen changes while it is open', async ({ page }) => {
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  // 1280x720: 402 px under the field, one row of "All" (`rowsShown`); 1152 px across, 4 logos of 264 + 24.
+  const root = await addXtreamAndWatch(remote, { host, username: U, password: P }, 'locale=en-US&viewport=1280x720');
+  await settled(root);
+  await remote.go('UP', 'live/header/0');
+  for (let i = 1; i <= 4; i += 1) await remote.go('RIGHT', `live/header/${i}`);
+  await remote.go('OK', 'search/field/0');
+  const search = page.getByTestId('search-screen');
+  await chooseAll(remote, false);
+  await remote.go('OK', 'search/field/0');
+  await expect(search).toHaveAttribute('data-editing', 'search-field');
+  await page.keyboard.type('lablo test');
+  await expect(search).toHaveAttribute('data-answered', 'lablo test');
+  await settled(search);
+  await expect(search).toHaveAttribute('data-rows', 'live movie series');
+  const rowsDrawn = (): Promise<number> => search.locator('.search__shelf').count();
+  const logos = (): Promise<number> => page.getByTestId('search-row-live').locator('.z-tile').count();
+  await expect.poll(rowsDrawn).toBe(1);
+  await expect.poll(logos).toBe(4);
+  // The TV's screen: two rows, six logos (the mock's 8 channels fill both).
+  await turn(page, 1920, 1080);
+  await expect.poll(rowsDrawn).toBe(2);
+  await expect.poll(logos).toBe(6);
   expect(errors).toEqual([]);
 });
 

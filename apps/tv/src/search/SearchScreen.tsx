@@ -4,7 +4,7 @@ import { Chip, ListRow, Spinner, TextField, Tile, VirtualGrid, VirtualList, useZ
 import type { AppI18n, MessageKey } from '../i18n';
 import { episodeLabel } from '../movies/movies-state';
 import type { Search, SearchCategoryOnShow, SearchFilter } from './search-state';
-import { SEARCH, SEARCH_FIELD, SEARCH_FIELD_ID, SEARCH_FILTERS, SEARCH_FILTER_ORDER, SEARCH_RECENT, SEARCH_RESULTS, SEARCH_ROWS_SHOWN, SEARCH_SCOPE, tileSize } from './search-state';
+import { SEARCH, SEARCH_FIELD, SEARCH_FIELD_ID, SEARCH_FILTERS, SEARCH_FILTER_ORDER, SEARCH_RECENT, SEARCH_RESULTS, SEARCH_SCOPE, rowsShown, tileSize } from './search-state';
 import './search.css';
 
 /**
@@ -194,7 +194,7 @@ export function SearchScreen({ search, i18n, binding, focus }: Props) {
       )}
       {count > 0 && layout === 'all' && (
         <div class="search__body">
-          {rows.slice(top, top + SEARCH_ROWS_SHOWN).map((kind) => (
+          {rows.slice(top, top + rowsShown(search.drawnOn.value)).map((kind) => (
             <section key={kind} class={`search__shelf search__shelf--${kind}`} data-testid={`search-row-${kind}`}>
               <h2 class="search__shelf-title">
                 <span class="search__shelf-name">{t(ROW_WORDS[kind])}</span>

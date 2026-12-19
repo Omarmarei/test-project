@@ -2,7 +2,9 @@ import type { CatalogItem, ContentKey, ContentKind, DeviceTier, SearchHit, Searc
 import type { CancelToken, EpgNowNext, ItemRef, LoadedProfile, ProfileDoc, ProfileEdit, SearchRequest, SourceRecord } from '@lablo/data';
 import { CancelError, applyProfileEdit, emptyProfile } from '@lablo/data';
 import type { Intent, KeyLike, TextKey } from '@lablo/platform-api';
-import type { EditableLike } from '@lablo/ui';
+import type { ReadonlySignal } from '@preact/signals';
+import { signal } from '@preact/signals';
+import type { EditableLike, Viewport } from '@lablo/ui';
 import { LAYOUT, SCREEN, createNavigator } from '@lablo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Timers } from '../live/live-state';
@@ -24,6 +26,8 @@ import {
   SEARCH_SCREEN,
   createSearch,
   gridRowsShown,
+  rowsShown,
+  searchBody,
   tilesAcross,
 } from './search-state';
 
@@ -220,7 +224,7 @@ const flush = async (): Promise<void> => {
   for (let i = 0; i < 20; i += 1) await Promise.resolve();
 };
 
-function setup(engine = new FakeEngine(), tier: DeviceTier = 'full') {
+function setup(engine = new FakeEngine(), tier: DeviceTier = 'full', screen?: ReadonlySignal<Viewport>) {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'header', axis: 'horizontal', count: 5 }] },
     rootBack: 'exit-dialog',
@@ -256,7 +260,7 @@ function setup(engine = new FakeEngine(), tier: DeviceTier = 'full') {
     onSoftKeyboard: () => () => undefined,
   };
   const timers = new FakeTimers();
-  const search = createSearch({ nav, engine, select, platform, find, now: () => 10_000, tier: () => tier, timers });
+  const search = createSearch({ nav, engine, select, platform, find, now: () => 10_000, tier: () => tier, timers, ...(screen === undefined ? {} : { screen }) });
   const at = (): string => {
     const f = nav.snapshot();
     return `${f.screen} · ${f.zone} ${f.index}`;
@@ -287,8 +291,8 @@ function setup(engine = new FakeEngine(), tier: DeviceTier = 'full') {
 }
 
 /** Opens the screen and lets the profile's read land. */
-async function opened(engine = new FakeEngine(), tier: DeviceTier = 'full') {
-  const t = setup(engine, tier);
+async function opened(engine = new FakeEngine(), tier: DeviceTier = 'full', screen?: ReadonlySignal<Viewport>) {
+  const t = setup(engine, tier, screen);
   t.search.open();
   await flush();
   return t;
@@ -603,6 +607,52 @@ describe('the search screen', () => {
     expect([t.at(), t.search.top.value]).toEqual(['search · live 2', 0]);
     await t.press('UP');
     expect(t.at()).toBe('search · field 0');
+  });
+
+  it('follows the screen drawn on (step 102d3c): rows, tiles and grid rows from it, an open search laid out again at its places', async () => {
+    const short: Viewport = { width: 1920, height: 720, safeX: 96, safeY: 36 };
+    const narrow: Viewport = { width: 1280, height: 1080, safeX: 64, safeY: 54 };
+    // The sizes: the TV's are the constants; at least one of each.
+    expect(searchBody(SCREEN)).toBe(SEARCH_BODY);
+    expect([rowsShown(), rowsShown(short), rowsShown(narrow)]).toEqual([SEARCH_ROWS_SHOWN, 1, 2]);
+    expect(SEARCH_KINDS.map((kind) => [tilesAcross(kind, narrow), gridRowsShown(kind, false, short), gridRowsShown(kind, false, narrow), gridRowsShown(kind, true, narrow)])).toEqual([
+      [4, 2, 4, 3],
+      [5, 1, 2, 2],
+      [5, 1, 2, 2],
+    ]);
+    const tiny = { width: 200, height: 200, safeX: 10, safeY: 10 };
+    expect([rowsShown(tiny), tilesAcross('movie', tiny), gridRowsShown('live', true, tiny)]).toEqual([1, 1, 1]);
+
+    const drawnOn = signal<Viewport>(short);
+    const t = await opened(new FakeEngine(), 'full', drawnOn);
+    expect(t.search.drawnOn.value).toBe(short);
+    t.search.setQuery('lablo');
+    await flush();
+    await t.press('DOWN');
+    const shown = t.search.screen.value!;
+    expect(shown.zone('movie')).toMatchObject({ visible: 8 });
+    // One row of "All" in view: DOWN moves the rows with the focus.
+    await t.press('DOWN');
+    expect([t.at(), t.search.top.value]).toEqual(['search · movie 0', 1]);
+    await t.press('RIGHT', 'RIGHT');
+    // A new screen: the rows' tiles from it, the focus kept on its tile; two rows in view, the last two (no gap under the last).
+    drawnOn.value = narrow;
+    expect(t.search.drawnOn.value).toBe(narrow);
+    expect([shown.zone('live'), shown.zone('movie')]).toMatchObject([{ visible: 4 }, { visible: 5 }]);
+    expect([t.at(), t.search.top.value]).toEqual(['search · movie 2', 1]);
+    // Back up to the channels: both rows' tiles in view from the first.
+    await t.press('UP');
+    expect([t.at(), t.search.top.value]).toEqual(['search · live 0', 0]);
+    // A kind's grid: its columns and rows from the screen.
+    t.search.setFilter('movie');
+    await flush();
+    expect(shown.zone(SEARCH_RESULTS)).toMatchObject({ columns: 5, visibleRows: 2 });
+    drawnOn.value = short;
+    expect(shown.zone(SEARCH_RESULTS)).toMatchObject({ columns: 8, visibleRows: 1 });
+    // Disposed: a new screen changes nothing.
+    t.search.dispose();
+    drawnOn.value = narrow;
+    expect(t.search.drawnOn.value).toBe(short);
   });
 
   it('follows a touch list scroll (step 102d): "All"\'s rows and a kind\'s grid move, the focus stays until it moves', async () => {

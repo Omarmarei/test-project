@@ -3,12 +3,12 @@ import { signal } from '@preact/signals';
 import type { CatalogItem, ContentKey, DeviceTier } from '@lablo/core';
 import type { KeyItemsRequest, LastChannel, LoadedProfile, RecentItem, RecentRequest } from '@lablo/data';
 import type { Reminder } from '@lablo/data/client';
-import type { Focus, Navigator, Screen, ZoneSpec } from '@lablo/ui';
+import type { Focus, Navigator, Screen, Viewport, ZoneSpec } from '@lablo/ui';
 import { LAYOUT, SCREEN, fits } from '@lablo/ui';
 import type { Details, DetailsEngine, DetailsFollow, DetailsReminders } from '../guide/programme-details';
 import { createDetails } from '../guide/programme-details';
 import type { Timers } from '../live/live-state';
-import { HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, KEY_BATCH, LIVE, whoAt } from '../live/live-state';
+import { HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, KEY_BATCH, liveSizes, whoAt } from '../live/live-state';
 import type { ViewerBadge } from '../live/viewer-badge';
 import type { MovieShares } from '../movies/movie-progress';
 import { CONTINUE_MAX } from '../movies/movies-state';
@@ -67,7 +67,7 @@ import type { HomeMore, MoreTile } from './home-more';
  *   keys) closes Home, then the guide opens on the live list's row (the guide belongs to the
  *   list); Movies, Series, Search (and the blue key), Settings and "Who's watching?" open over
  *   Home, so Back returns to it.
- * - **The shelves in view:** `HOME_SHELVES` at a time from `top`, which moves as little as it
+ * - **The shelves in view:** `sizes`' (`homeSizes`: `HOME_SHELVES` on the TV) at a time from `top`, which moves as little as it
  *   can to keep the focused shelf in view.
  * - **Read again:** "Continue watching" alone when Home is back on top after a save changed the
  *   places (`progress.version`, as the poster screens' `refreshContinued`), "Recent channels"
@@ -123,21 +123,40 @@ export const SHELF_HEIGHT = HOME.titleHeight + HOME.titleGap + LAYOUT.posterHeig
 export const CHANNEL_SHELF_HEIGHT = HOME.titleHeight + HOME.titleGap + LAYOUT.tileHeight;
 /** Under the header: the shelves. */
 export const HOME_BODY = SCREEN.height - 2 * SCREEN.safeY - HOME.headerHeight - HOME.headerGap;
-/** The shelves in view at once. */
-export const HOME_SHELVES = fits(HOME_BODY, SHELF_HEIGHT, HOME.shelfGap);
-/** A shelf's tiles in view at once, across the content box. */
-export const HOME_TILES = fits(LIVE.width, LAYOUT.posterWidth, HOME.tileGap);
-/** "Recent channels"' tiles in view at once (landscape channel tiles, step 28b2). */
-export const CHANNEL_TILES = fits(LIVE.width, LAYOUT.tileWidth, HOME.tileGap);
+
+/**
+ * The shelves and tiles in view on `screen` (step 102d3): `shelves` under the header (the live
+ * screen's body: the same header), `tiles` (posters) and `channelTiles` (landscape tiles, step
+ * 28b2) across the safe width. At least one of each: a small screen scrolls them.
+ */
+export function homeSizes(screen: Viewport) {
+  const across = screen.width - 2 * screen.safeX;
+  return {
+    shelves: Math.max(1, fits(liveSizes(screen).body, SHELF_HEIGHT, HOME.shelfGap)),
+    tiles: Math.max(1, fits(across, LAYOUT.posterWidth, HOME.tileGap)),
+    channelTiles: Math.max(1, fits(across, LAYOUT.tileWidth, HOME.tileGap)),
+  };
+}
+
+export type HomeSizes = ReturnType<typeof homeSizes>;
+
+/** The TV's sizes (1920x1080). */
+export const TV_HOME = homeSizes(SCREEN);
+/** The shelves in view at once on the TV. */
+export const HOME_SHELVES = TV_HOME.shelves;
+/** A shelf's tiles in view at once on the TV, across the content box. */
+export const HOME_TILES = TV_HOME.tiles;
+/** "Recent channels"' tiles in view at once on the TV (landscape channel tiles, step 28b2). */
+export const CHANNEL_TILES = TV_HOME.channelTiles;
 
 /** Whether shelf `id` has landscape tiles: "Recent channels", "Coming up for you" and "Get more from Lablo". */
 export function landscapeShelf(id: ShelfId): boolean {
   return id === HOME_CHANNELS || id === HOME_COMING || id === HOME_MORE;
 }
 
-/** Shelf `id`'s tiles in view at once. */
-export function tilesInView(id: ShelfId): number {
-  return landscapeShelf(id) ? CHANNEL_TILES : HOME_TILES;
+/** Shelf `id`'s tiles in view at once, on the screen `sizes` are for. */
+export function tilesInView(id: ShelfId, sizes: HomeSizes = TV_HOME): number {
+  return landscapeShelf(id) ? sizes.channelTiles : sizes.tiles;
 }
 
 const MINUTE_MS = 60_000;
@@ -176,6 +195,8 @@ export interface HomeOptions {
   readonly header?: HomeHeader;
   /** "Get more from Lablo" (step 96q1). Absent (a kids viewer): no such shelf. */
   readonly more?: HomeMore;
+  /** The screen drawn on at the start (step 102d3; absent: the TV's `SCREEN`): the shelves and tiles in view. */
+  readonly screen?: Viewport;
 }
 
 /** What Home's header buttons open (step 96p1), as the live header's (`LiveOptions`). */
@@ -256,6 +277,10 @@ export interface Home {
    * shelves keep that view until the focus moves. The TVs never call it.
    */
   scrollTo(first: number): void;
+  /** The shelves and tiles in view on the screen drawn on (step 102d3, `homeSizes`). */
+  readonly sizes: ReadonlySignal<HomeSizes>;
+  /** The screen changed (a touch screen turned, step 102d3): an open Home's shelves made again with its sizes, around the focus. */
+  setScreen(screen: Viewport): void;
   /** Opens Home (nothing when it is open). */
   open(): void;
   /** A catalog swapped in: an open Home reads its shelves again. */
@@ -289,11 +314,11 @@ const defaultTimers: Timers = {
  * again": the navigator skips the empty ones on the way, so UP from the first shelf shown reaches
  * the header, and DOWN from the header the first shelf shown, else "Try again".
  */
-function shelfZone(id: ShelfId, count: number): ZoneSpec {
+function shelfZone(id: ShelfId, count: number, sizes: HomeSizes): ZoneSpec {
   const at = SHELF_ORDER.indexOf(id);
   const up = SHELF_ORDER[at - 1] ?? HOME_HEADER;
   const down = SHELF_ORDER[at + 1] ?? HOME_RETRY;
-  return { kind: 'list', id, axis: 'horizontal', count, visible: tilesInView(id), neighbours: { up, down } };
+  return { kind: 'list', id, axis: 'horizontal', count, visible: tilesInView(id, sizes), neighbours: { up, down } };
 }
 
 function retryZone(count: number): ZoneSpec {
@@ -327,6 +352,8 @@ export function createHome(options: HomeOptions): Home {
   const clock = options.clock ?? Date.now;
 
   const screen = signal<Screen | null>(null);
+  /** The shelves and tiles in view on the screen drawn on (step 102d3). */
+  const sizes = signal(homeSizes(options.screen ?? SCREEN));
   const status = signal<HomeStatus>('loading');
   const shelves = signal<readonly ShelfId[]>([]);
   const top = signal(0);
@@ -407,14 +434,15 @@ export function createHome(options: HomeOptions): Home {
   const syncTop = (shown: Screen): void => {
     const order = shelves.value;
     let first = top.value;
+    const shelvesShown = sizes.peek().shelves;
     // (A touch list's scroll holds until the focus moves: step 102d2.)
     if (scrolledAt !== focusAt(shown)) {
       scrolledAt = null;
       const at = order.indexOf(shown.active as ShelfId);
       if (at !== -1 && at < first) first = at;
-      else if (at >= first + HOME_SHELVES) first = at - HOME_SHELVES + 1;
+      else if (at >= first + shelvesShown) first = at - shelvesShown + 1;
     }
-    top.value = Math.max(0, Math.min(first, order.length - HOME_SHELVES));
+    top.value = Math.max(0, Math.min(first, order.length - shelvesShown));
   };
 
   /**
@@ -424,14 +452,15 @@ export function createHome(options: HomeOptions): Home {
   const rest = (): void => {
     restTimer = null;
     const shown = screen.value!;
-    const inView = shelves.value.slice(top.value, top.value + HOME_SHELVES);
+    const now = sizes.peek();
+    const inView = shelves.value.slice(top.value, top.value + now.shelves);
     const active = shown.active as ShelfId;
     const first = inView.indexOf(active) !== -1 ? [active] : [];
     const urls: (string | null)[] = [];
     // (The focused shelf comes again among the others: the loader asks a poster once.)
     for (const shelf of first.concat(inView)) {
       const from = Math.max(0, shown.position(shelf).top);
-      for (let i = from; i < from + tilesInView(shelf); i += 1) urls.push(itemAt(shelf, i)?.logo ?? null);
+      for (let i = from; i < from + tilesInView(shelf, now); i += 1) urls.push(itemAt(shelf, i)?.logo ?? null);
     }
     posters.rest(urls);
     syncPending();
@@ -468,7 +497,7 @@ export function createHome(options: HomeOptions): Home {
     const order: ShelfId[] = [];
     for (const id of SHELF_ORDER) {
       if (next[id].length > 0) order.push(id);
-      shown.update(shelfZone(id, next[id].length));
+      shown.update(shelfZone(id, next[id].length, sizes.peek()));
     }
     // (A new list: the screen draws again.)
     shelves.value = order;
@@ -628,7 +657,7 @@ export function createHome(options: HomeOptions): Home {
         status.value = 'failed';
         lists = noLists();
         shelves.value = [];
-        for (const id of SHELF_ORDER) shown.update(shelfZone(id, 0));
+        for (const id of SHELF_ORDER) shown.update(shelfZone(id, 0, sizes.peek()));
         shown.update(retryZone(1));
         if (shown.active !== HOME_HEADER) shown.focus(HOME_RETRY, 0);
       },
@@ -870,13 +899,23 @@ export function createHome(options: HomeOptions): Home {
       syncTop(shown);
       scheduleRest();
     },
+    sizes,
+    setScreen(drawnOn: Viewport): void {
+      sizes.value = homeSizes(drawnOn);
+      const shown = screen.value;
+      if (shown === null) return;
+      // (`update` keeps each shelf's count and its focus; `top` keeps the focused shelf in view.)
+      for (const id of SHELF_ORDER) shown.update(shelfZone(id, (shown.zone(id) as { count: number }).count, sizes.peek()));
+      syncTop(shown);
+      scheduleRest();
+    },
     open(): void {
       if (disposed || screen.value !== null) return;
       scrolledAt = null;
       // (The tier can change from one opening to the next.)
       posters = new PosterLoader(POSTER_TIERS[tier()].parallel);
       const zones: ZoneSpec[] = [];
-      for (const id of SHELF_ORDER) zones.push(shelfZone(id, 0));
+      for (const id of SHELF_ORDER) zones.push(shelfZone(id, 0, sizes.peek()));
       zones.push(retryZone(0), headerZone(header));
       screen.value = nav.push({ id: HOME_SCREEN, zones, initial: HOME_CONTINUE, onIntent, onSelect });
       load();
