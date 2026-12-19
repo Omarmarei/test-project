@@ -2,7 +2,7 @@ import type { CatalogItem, ContentKey, EpgProgramme } from '@lablo/core';
 import { EPG_WINDOWS } from '@lablo/core';
 import type { GuideRequest, GuideRow, ProgrammeRequest } from '@lablo/data';
 import type { Intent } from '@lablo/platform-api';
-import type { EpgZone } from '@lablo/ui';
+import type { EpgZone, Viewport } from '@lablo/ui';
 import { GUIDE_COMPACT, GUIDE_LAYOUT, SCREEN, createNavigator, guideCellAt, guideHeight, guideWidth } from '@lablo/ui';
 import type { Density } from '../player/appearance';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -236,7 +236,7 @@ const flush = async (): Promise<void> => {
   for (let i = 0; i < 10; i += 1) await Promise.resolve();
 };
 
-function setupGuide(options: { count?: number; chunks?: number[]; start?: number; engine?: FakeEngine; list?: FakeList; tier?: 'full' | 'low'; follow?: DetailsFollow; reminders?: DetailsReminders; density?: () => Density } = {}) {
+function setupGuide(options: { count?: number; chunks?: number[]; start?: number; engine?: FakeEngine; list?: FakeList; tier?: 'full' | 'low'; follow?: DetailsFollow; reminders?: DetailsReminders; density?: () => Density; screen?: Viewport } = {}) {
   const engine = options.engine ?? new FakeEngine();
   const count = options.count ?? 1000;
   const list = options.list ?? new FakeList(count, options.chunks ?? range(0, Math.ceil(count / 100)));
@@ -252,7 +252,7 @@ function setupGuide(options: { count?: number; chunks?: number[]; start?: number
   const closed = vi.fn();
   const map = vi.fn();
   const catchup = vi.fn();
-  const guide = createGuide({ nav, engine, list, play, closed, map, catchup, now: clock.now, timers: clock.timers, tier: () => options.tier ?? 'full', ...(options.reminders === undefined ? {} : { reminders: options.reminders }), follow: options.follow, ...(options.density === undefined ? {} : { density: options.density }) });
+  const guide = createGuide({ nav, engine, list, play, closed, map, catchup, now: clock.now, timers: clock.timers, tier: () => options.tier ?? 'full', ...(options.reminders === undefined ? {} : { reminders: options.reminders }), follow: options.follow, ...(options.density === undefined ? {} : { density: options.density }), ...(options.screen === undefined ? {} : { screen: options.screen }) });
   const at = (): string => {
     const f = nav.snapshot();
     return `${f.screen} · ${f.zone} ${f.index}${f.time === null ? '' : ` @${f.time - midnight(0)}`}`;
@@ -1715,5 +1715,56 @@ describe('the catch-up days and the archive marks (RELAY step 25c)', () => {
     await t.press('OK');
     expect(t.guide.details.shown.value!.target.archive).toBe(false);
     expect(t.guide.details.shown.value!.target).not.toHaveProperty('daysLeft');
+  });
+});
+
+describe('the screen drawn on (RELAY step 102d3)', () => {
+  /** A tall touch screen: 1152 px across the safe area, 1714 px under the header. */
+  const TALL: Viewport = { width: 1200, height: 1920, safeX: 24, safeY: 48 };
+  const sizes = (zone: EpgZone): number[] => [zone.visibleRows!, zone.span];
+
+  it("gives the TV's rows and minutes for its screen, whole slots across a tall one, and one row and slot on a tiny one", () => {
+    expect(guideShape('normal', SCREEN)).toEqual(guideShape('normal'));
+    // 1152 - 408 = 744 px: 2 slots of 330; 1714 px: 18 rows of 80 + 8 under the 56 px time header.
+    expect(guideShape('normal', TALL)).toEqual({ layout: GUIDE_LAYOUT, visible: 18, span: 60 });
+    // 1152 - 468 = 684 px: 3 slots of 210; 29 rows of 52 + 4.
+    expect(guideShape('compact', TALL)).toEqual({ layout: GUIDE_COMPACT, visible: 29, span: 90 });
+    expect(guideShape('normal', { width: 400, height: 300, safeX: 0, safeY: 0 })).toEqual({ layout: GUIDE_LAYOUT, visible: 1, span: 30 });
+  });
+
+  it('opens with the sizes of the screen it is given, and asks those rows', () => {
+    const t = setup({ screen: TALL });
+    t.open(42);
+    expect(sizes(t.guide.zone())).toEqual([18, 60]);
+    // Row 42 the last in view: rows 25-42, and a page of 18 either side.
+    expect(t.position()).toMatchObject({ index: 42, top: 25 });
+    expect(t.engine.asked()[0]).toBe(`d0:${asked(7, 61)}`);
+  });
+
+  it('a new screen gives the open grid its rows and minutes, the cursor kept, and asks the rows now in view; the density read at the open stays', async () => {
+    const t = setup({ density: () => 'compact' });
+    t.open(42);
+    await flush();
+    const before = t.engine.asked().length;
+    const { time } = t.position();
+    t.guide.setScreen(TALL);
+    expect(sizes(t.guide.zone())).toEqual([29, 90]);
+    expect(t.guide.layout()).toBe(GUIDE_COMPACT);
+    expect(t.guide.screen.value!.zone(GUIDE_GRID)).toBe(t.guide.zone());
+    // The top kept (row 29, as Compact opened), now 29 rows down to 57.
+    expect(t.position()).toMatchObject({ index: 42, top: 29, time });
+    t.clock.advance(GUIDE_ASK_MS);
+    // Rows 0-86 (a page of 29 either side), less 15-56, read at the open.
+    expect(t.engine.asked().slice(before)).toEqual([`d0:${[...range(0, 15), ...range(57, 87)].join(',')}`]);
+    // CH_DOWN pages by its 29 rows.
+    await t.press('CH_DOWN');
+    expect(t.position().index).toBe(71);
+  });
+
+  it('a new screen while closed is the next open’s', () => {
+    const t = setup();
+    t.guide.setScreen(TALL);
+    t.open(42);
+    expect(sizes(t.guide.zone())).toEqual([18, 60]);
   });
 });

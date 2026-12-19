@@ -23,16 +23,22 @@ export const TV_VIEWS: AppViews = {
   Gate: GateApp,
   PairPage,
   files: {
-    onboarding: () => import('./onboarding/onboarding').then((file) => file.openOnboarding()),
+    // onboarding.js with the source form's English words (en-forms.js, step 102d3; settings.js reads them too).
+    onboarding: () =>
+      Promise.all([import('./onboarding/onboarding'), import('./i18n/en-forms')]).then(([file, words]) => {
+        addEnglish(words.EN_FORMS);
+        return file.openOnboarding();
+      }),
     startup: () => import('./startup/startup').then((file) => file.openStartup()),
     viewers: (options) => import('./startup/startup').then((file) => file.openViewers(options)),
     search: (options) => import('./search/search').then((file) => file.openSearch(options)),
     licence: (options) => import('./licence/screens/licence').then((file) => file.openLicence(options)),
     remote: (options) => import('./remote/remote').then((file) => file.openRemote(options)),
-    // settings.js with its English words (en-settings.js, step 82c1), and the English "Help" (step 84e1; the other languages' come with their catalogs).
+    // settings.js with its English words (en-settings.js, step 82c1; the source form's, en-forms.js, step 102d3), and the English "Help" (step 84e1; the other languages' come with their catalogs).
     settings: () =>
-      Promise.all([import('./settings/settings'), import('./i18n/en-settings')]).then(([file, words]) => {
+      Promise.all([import('./settings/settings'), import('./i18n/en-settings'), import('./i18n/en-forms')]).then(([file, words, forms]) => {
         addEnglish(words.EN_SETTINGS);
+        addEnglish(forms.EN_FORMS);
         HELP.en = words.englishHelp;
         return file;
       }),

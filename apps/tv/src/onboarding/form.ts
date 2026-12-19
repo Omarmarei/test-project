@@ -45,7 +45,7 @@ export const FIRST_START_FIELDS: Readonly<Record<SourceType, readonly FieldSpec[
 };
 
 /**
- * The server field's example (step 96f1, S2: `field.serverHint`'s `{example}`, an argument so the
+ * The server field's example (step 96f1, S2: the field's hint's `{example}`, an argument so the
  * Arabic isolates it). `example.com` is reserved (RFC 2606) and names no provider.
  */
 export const SERVER_EXAMPLE = 'tv.example.com:8080';

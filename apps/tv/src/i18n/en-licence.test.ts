@@ -1,13 +1,15 @@
 // RELAY step 74a1: licence.js's English words live in licence.js (./en-licence.ts), not in main.js;
 // step 78a1: remote.js's in remote.js (./en-remote.ts); step 81c2: startup.js's in startup.js (./en-viewers.ts);
 // step 82c1: settings.js's in a file of their own, en-settings.js (./en-settings.ts);
-// step 96a: onboarding.js's in onboarding.js (./en-onboarding.ts); step 96i2: tips.js's in tips.js (./en-tips.ts).
+// step 96a: onboarding.js's in onboarding.js (./en-onboarding.ts); step 96i2: tips.js's in tips.js (./en-tips.ts);
+// step 102d3: the words onboarding.js and settings.js share in a file of their own, en-forms.js (./en-forms.ts).
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { pseudoLocalize } from '@lablo/ui';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AR } from './ar';
 import { EN } from './en';
+import { EN_FORMS } from './en-forms';
 import { EN_GALLERY } from './en-gallery';
 import { EN_LICENCE } from './en-licence';
 import { EN_ONBOARDING } from './en-onboarding';
@@ -152,7 +154,7 @@ describe("remote.js's English words (step 78a1)", () => {
   it("share no key with main's English or licence.js's, and Arabic has every one", () => {
     expect(Object.keys(EN_REMOTE).filter((key) => key in EN || key in EN_LICENCE)).toEqual([]);
     expect(Object.keys(ENGLISH).sort()).toEqual(
-      [...Object.keys(EN), ...Object.keys(EN_GALLERY), ...Object.keys(EN_LICENCE), ...Object.keys(EN_REMOTE), ...Object.keys(EN_VIEWERS), ...Object.keys(EN_SETTINGS), ...Object.keys(EN_ONBOARDING), ...Object.keys(EN_TIPS), ...Object.keys(EN_SEARCH), ...Object.keys(EN_PRAYER)].sort(),
+      [...Object.keys(EN), ...Object.keys(EN_GALLERY), ...Object.keys(EN_LICENCE), ...Object.keys(EN_REMOTE), ...Object.keys(EN_VIEWERS), ...Object.keys(EN_SETTINGS), ...Object.keys(EN_ONBOARDING), ...Object.keys(EN_TIPS), ...Object.keys(EN_SEARCH), ...Object.keys(EN_PRAYER), ...Object.keys(EN_FORMS)].sort(),
     );
     expect(Object.keys(EN_REMOTE).filter((key) => !(key in AR))).toEqual([]);
   });
@@ -291,9 +293,9 @@ describe("onboarding.js's words (step 96a)", () => {
   it("finds onboarding's screens, and the form's words that Settings shares", () => {
     expect(read.get('agree.yes')).toEqual(['onboarding/AgreePage.tsx']);
     expect(holder('onboarding/AgreePage.tsx')).toBe('onboarding.js');
-    // The form's hint: onboarding and Settings › Sources, so main's.
+    // The form's hint: onboarding and Settings › Sources, so en-forms.js's (step 102d3).
     expect(holder('onboarding/form.ts')).toBe('elsewhere');
-    expect('onboarding.typeHint' in EN).toBe(true);
+    expect('onboarding.typeHint' in EN_FORMS).toBe(true);
   });
 
   it('are read by onboarding.js alone, every one of them', () => {
@@ -314,6 +316,40 @@ describe("onboarding.js's words (step 96a)", () => {
   it('share no key with the other parts, and Arabic has every one', () => {
     expect(Object.keys(EN_ONBOARDING).filter((key) => key in EN || key in EN_LICENCE || key in EN_REMOTE || key in EN_VIEWERS || key in EN_SETTINGS)).toEqual([]);
     expect(Object.keys(EN_ONBOARDING).filter((key) => !(key in AR))).toEqual([]);
+  });
+});
+
+describe("the source form's words, en-forms.js (step 102d3)", () => {
+  const read = readers(Object.keys(ENGLISH));
+  /** Setup's and Settings' files, the two that load en-forms.js. */
+  const loads = (file: string): boolean => holder(file) === 'onboarding.js' || holder(file) === 'settings.js';
+
+  it('finds the form in setup and in Settings', () => {
+    expect(read.get('field.server')).toEqual(['onboarding/OnboardingApp.tsx', 'settings/SettingsScreen.tsx', 'settings/SourceDialogs.tsx']);
+    expect(read.get('onboarding.typeHint')).toEqual(['onboarding/OnboardingApp.tsx', 'settings/SourceDialogs.tsx']);
+    expect(read.get('backup.restoreNewer')).toEqual(['onboarding/RestoreCodePage.tsx', 'settings/BackupPage.tsx']);
+  });
+
+  it('are read by onboarding.js and settings.js alone, every one of them', () => {
+    const elsewhere = Object.keys(EN_FORMS).filter((key) => !read.get(key)!.every(loads));
+    expect(elsewhere).toEqual([]);
+    const unread = Object.keys(EN_FORMS).filter((key) => read.get(key)!.length === 0);
+    expect(unread).toEqual([]);
+  });
+
+  it('take every word only those two read: main.js keeps none of them', () => {
+    const onlyThem = Object.keys(EN).filter((key) => {
+      const files = read.get(key)!;
+      return files.length > 0 && files.every(loads);
+    });
+    expect(onlyThem).toEqual([]);
+    // The name field's label: the favourites panel's too, so main's.
+    expect('field.name' in EN).toBe(true);
+  });
+
+  it('share no key with the other parts, and Arabic has every one', () => {
+    expect(Object.keys(EN_FORMS).filter((key) => key in EN || key in EN_SETTINGS || key in EN_ONBOARDING)).toEqual([]);
+    expect(Object.keys(EN_FORMS).filter((key) => !(key in AR))).toEqual([]);
   });
 });
 
@@ -412,6 +448,10 @@ describe('addEnglish', () => {
     expect(appI18n('en-US').t('prayerAlert.resume')).toBe('prayerAlert.resume');
     addEnglish(EN_PRAYER);
     expect(before.t('prayerAlert.resume')).toBe('Resume now');
+    // And en-forms.js's (step 102d3).
+    expect(appI18n('en-US').t('field.server')).toBe('field.server');
+    addEnglish(EN_FORMS);
+    expect(before.t('field.server')).toBe('Server address');
     // And the developer gallery's (legal Task 13: out of main.js).
     expect(appI18n('en-US').t('gallery.title')).toBe('gallery.title');
     addEnglish(EN_GALLERY);

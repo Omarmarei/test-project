@@ -236,7 +236,7 @@ describe('the grid guide of the old-engine harness (RELAY step 23e)', () => {
     expect(HARNESS_LAYOUT).toEqual(GUIDE_LAYOUT);
     for (const span of [60, GUIDE_SPAN, 180]) expect(harnessWidth(span)).toBe(guideWidth(span));
     const state = read('apps/tv/src/guide/guide-state.ts');
-    for (const mark of [`headerHeight: ${GUIDE_HEADER},`, `span: ${GUIDE_SPAN},`, `slot: ${GUIDE_SLOT},`, 'export const GUIDE_VISIBLE = guideFits(SCREEN.height - 2 * SCREEN.safeY - GUIDE.headerHeight);']) {
+    for (const mark of [`headerHeight: ${GUIDE_HEADER},`, `span: ${GUIDE_SPAN},`, `slot: ${GUIDE_SLOT},`, 'visible: guideFits(screen.height - 2 * screen.safeY - GUIDE.headerHeight, layout)', "export const GUIDE_VISIBLE = guideShape('normal').visible;"]) {
       expect(state, mark).toContain(mark);
     }
     expect(guideFits(VIEWPORT.height - 2 * SAFE_AREA.top - GUIDE_HEADER)).toBe(GUIDE_ROWS);

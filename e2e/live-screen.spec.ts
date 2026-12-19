@@ -9,7 +9,8 @@ import { RemoteDriver } from './remote-driver';
  * The screen the views are sized for (RELAY step 102d3), through createApp's `shape.screen`: the
  * desktop loop's `?viewport=` (apps/tv/src/dev/dev-screen.ts) stands in for a touch screen, and
  * `window.labloScreen` for its turning. The live list draws the rows its zone has in view, so the
- * rows drawn show the sizes reached the screen's state. The CSS stays the TV's: only counts are
+ * rows drawn show the sizes reached the screen's state; the guide's and the movies grid's too
+ * (their `data-span` and `data-columns`). The CSS stays the TV's: only counts are
  * checked here; the touch project (step 102e) sees the screens as drawn.
  */
 let app: MockServer;
@@ -46,6 +47,59 @@ test('sizes the live list for the screen it starts on, and again when the screen
   // And back.
   await page.evaluate(() => (window as unknown as { labloScreen(width: number, height: number): void }).labloScreen(1920, 720));
   await expect.poll(() => drawn(page)).toEqual(Array.from({ length: SHORT }, (_v, i) => i));
+  expect(errors).toEqual([]);
+});
+
+/** Turns the screen to `width` x `height` (the TV's 5% margins). */
+async function turn(page: Parameters<typeof rows>[0], width: number, height: number): Promise<void> {
+  await page.evaluate(([w, h]) => (window as unknown as { labloScreen(width: number, height: number): void }).labloScreen(w!, h!), [width, height]);
+}
+
+test('sizes the guide for the screen it starts on, and again when the screen changes while it is open', async ({ page }) => {
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  // 1280x720: 538 px under the header, 5 rows of 80 + 8; 1152 - 408 = 744 px across, 2 slots of 330 (`guideShape`).
+  const root = await addXtreamAndWatch(remote, { host, username: U, password: P }, 'locale=en-US&viewport=1280x720');
+  await settled(root);
+  await remote.go('UP', 'live/header/0');
+  await remote.go('OK', 'guide/grid/0');
+  const grid = page.getByTestId('guide-screen').getByTestId('guide');
+  const drawnRows = (): Promise<number> => grid.locator('.z-guide__row').count();
+  await expect(grid).toHaveAttribute('data-span', '60');
+  await expect.poll(drawnRows).toBe(5);
+  // The TV's screen: two hours, 9 rows.
+  await turn(page, 1920, 1080);
+  await expect(grid).toHaveAttribute('data-span', '120');
+  await expect.poll(drawnRows).toBe(TV);
+  await expect(page.getByTestId('guide-screen')).toHaveAttribute('data-index', '0');
+  expect(errors).toEqual([]);
+});
+
+test('sizes the movies grid for the screen it starts on, and again when the screen changes while it is open', async ({ page }) => {
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  // 1280x720: 680 px beside the rail, 3 posters of 184 + 24; 568 px of body, 1 row of 276 + 24 (`moviesSizes`).
+  const root = await addXtreamAndWatch(remote, { host, username: U, password: P }, 'locale=en-US&viewport=1280x720');
+  await settled(root);
+  await remote.go('UP', 'live/header/0');
+  await remote.go('RIGHT', 'live/header/1');
+  await remote.go('OK', 'movies/grid/0');
+  const grid = page.getByTestId('movies-grid');
+  await settled(page.getByTestId('movies-screen'));
+  const drawnRows = (): Promise<number> => grid.locator('.z-vgrid__row').count();
+  await expect(grid).toHaveAttribute('data-columns', '3');
+  // (The mock's movies fill more than a row of 3.)
+  const count = Number(await grid.getAttribute('data-count'));
+  expect(count).toBeGreaterThan(3);
+  await expect.poll(drawnRows).toBe(1);
+  // Taller, 1280x1080: 3 rows in view, as many as the movies fill.
+  await turn(page, 1280, 1080);
+  await expect.poll(drawnRows).toBe(Math.min(3, Math.ceil(count / 3)));
+  // The TV's screen: 6 across.
+  await turn(page, 1920, 1080);
+  await expect(grid).toHaveAttribute('data-columns', '6');
+  await expect.poll(drawnRows).toBe(Math.min(3, Math.ceil(count / 6)));
+  await expect(page.getByTestId('movies-screen')).toBeVisible();
   expect(errors).toEqual([]);
 });
 

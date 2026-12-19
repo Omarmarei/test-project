@@ -3,6 +3,7 @@
 // these; settings and "Your data" have no host of their own, so they are checked here.
 import { afterEach, describe, expect, it } from 'vitest';
 import { EN } from './i18n/en';
+import { EN_FORMS } from './i18n/en-forms';
 import { EN_SETTINGS, englishHelp } from './i18n/en-settings';
 import type { ENGLISH } from './i18n/english';
 import { HELP, LOADED } from './i18n/loaded';
@@ -25,7 +26,8 @@ describe("the TV's lazy files (tv-views.tsx)", () => {
     const file = await TV_VIEWS.files.settings();
     expect(file.loadSettings).toBe(loadSettings);
     expect(file.openPinCheck).toBe(openPinCheck);
-    expect(LOADED.en).toEqual({ ...EN, ...EN_SETTINGS });
+    // And the source form's (en-forms.js, step 102d3), which setup reads too.
+    expect(LOADED.en).toEqual({ ...EN, ...EN_SETTINGS, ...EN_FORMS });
     expect(HELP.en).toBe(englishHelp);
   });
 
