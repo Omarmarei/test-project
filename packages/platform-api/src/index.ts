@@ -328,8 +328,21 @@ export interface ScreenMetrics {
   readonly insets: { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number };
 }
 
+/** Android's line between a phone and a tablet (`sw600dp`), in CSS px on the screen's short side. */
+export const TABLET_MIN_WIDTH = 600;
+
+/** Whether a touch screen `width` by `height` CSS px is a phone's (step 103a2a): its short side under `TABLET_MIN_WIDTH`. */
+export function phoneScreen(width: number, height: number): boolean {
+  return Math.min(width, height) < TABLET_MIN_WIDTH;
+}
+
 /** A touch screen's facts as they are now, and their changes (a rotation, a new font size). */
 export interface TouchScreen {
+  /**
+   * A phone (true) or a tablet (step 103a2a), by `phoneScreen` on the whole screen, so a rotation or
+   * the keyboard never changes it. A phone has no "Add it from your phone": it is the phone.
+   */
+  readonly phone: boolean;
   metrics(): ScreenMetrics;
   /** Calls `listener` with each change; returns an unsubscribe function. */
   onMetrics(listener: (metrics: ScreenMetrics) => void): () => void;

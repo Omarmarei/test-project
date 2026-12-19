@@ -2119,8 +2119,9 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
       ...(before ? {} : { closed: offered.notOffered }),
       // The config's block-new-sources (step 30c2b), read at "Add source".
       refusal: addRefusal,
-      // "Use your phone" (step 31c2a): the pairing screen, its source added by the same loader.
-      pairing: (nav, added) => pairingOn(nav, added, loader),
+      // "Use your phone" (step 31c2a): the pairing screen, its source added by the same loader. Not on
+      // a phone (step 103a2a): it is the phone. A tablet keeps it.
+      ...(platform.touch?.phone === true ? {} : { pairing: (nav: Navigator, added: (draft: SourceDraft, result: LoadResult) => void) => pairingOn(nav, added, loader) }),
       // "Restore with a backup code" (step 32d3c): the backup worker restores over no profile or a
       // sourceless one, after the refresh slot is free; the app then starts again on the profile.
       restoreCode: {

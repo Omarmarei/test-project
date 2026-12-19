@@ -191,3 +191,40 @@ html[data-ui='touch'] body {
 .onboarding--touch .agree__print {
   display: none;
 }
+
+/* The form's "Press OK on a field" and done's key tips (OK, the coloured keys) are the remote's. */
+.onboarding--touch .onboarding__note--keys,
+.onboarding--touch .onboarding__tips {
+  display: none;
+}
+
+/* The form (step 103a2a): each label over its box, the box and its note the screen's width, the
+   button under them, never the TV's 360 px label column. The rules beat onboarding.css's own, whose
+   sides postcss-rtlcss doubles under `[dir]`, by `.onboarding.onboarding--touch`. */
+.onboarding.onboarding--touch .onboarding__fields .z-field {
+  display: block;
+}
+
+.onboarding.onboarding--touch .onboarding__fields .z-field__label {
+  width: auto;
+  margin-bottom: var(--space-2);
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.onboarding.onboarding--touch .onboarding__fields .z-field__box,
+.onboarding.onboarding--touch .onboarding__fields .z-field__note {
+  width: 100%;
+  margin-left: 0;
+  margin-right: 0;
+}
+
+.onboarding.onboarding--touch .onboarding__fields .z-field__box {
+  height: 3rem;
+}
+
+.onboarding.onboarding--touch .onboarding__actions--form,
+.onboarding.onboarding--touch .onboarding__notice {
+  padding-left: 0;
+  padding-right: 0;
+}
