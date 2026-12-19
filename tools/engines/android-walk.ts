@@ -34,6 +34,7 @@ import {
   evaluateAndroidRun,
   firstFrames,
   forwardedPort,
+  isTv,
   openStreams,
   pidOf,
   playerFailures,
@@ -145,7 +146,7 @@ async function main(): Promise<number> {
     const level = Number(adb(serial, ['shell', 'getprop', 'ro.build.version.sdk']).out.trim());
     if (Number.isInteger(level) && level > 0) sdk = level;
     // A TV is held to the TV's canvas; a phone shows the TV's layout until its own screens (step 103).
-    tv = /\btv\b/.test(adb(serial, ['shell', 'getprop', 'ro.build.characteristics']).out);
+    tv = isTv(adb(serial, ['shell', 'pm', 'list', 'features']).out);
     console.log(`device: API ${sdk}, ${tv ? 'a TV' : 'not a TV'}`);
     must(serial, "clearing the app's data", ['shell', 'pm', 'clear', TEST_APP_ID]);
     must(serial, 'adb reverse to the mock', ['reverse', `tcp:${mockPort}`, `tcp:${mockPort}`]);

@@ -102,10 +102,18 @@ export interface AndroidRun {
 }
 
 /**
+ * Whether the device is a TV: `pm list features` holds the TV launcher's feature (the API 28 TV
+ * image's `ro.build.characteristics` says only `emulator`).
+ */
+export function isTv(features: string): boolean {
+  return features.split('\n').some((line) => line.trim() === 'feature:android.software.leanback');
+}
+
+/**
  * Why the run failed (empty: it passed); `sdk` is the device's API level (`ro.build.version.sdk`).
  * The TV's canvas checks (`screenFailures`: 1920x1080, no scroll, the safe area, no label cut) hold a
- * TV only (`tv`: `ro.build.characteristics` names one): a phone shows the TV's layout until its own
- * screens (step 103), and no phone is 16:9 (PR #107's API 36 phone ran portrait, 1648x3660).
+ * TV only (`tv`: `isTv`): a phone shows the TV's layout until its own screens (step 103), and no
+ * phone is 16:9 (PR #107's API 36 phone ran portrait, 1648x3660).
  */
 export function evaluateAndroidRun(run: AndroidRun, source: Pick<MockSource, 'live' | 'items'>, sdk = OLDEST_SDK, tv = true): string[] {
   const failures: string[] = [];
