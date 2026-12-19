@@ -458,6 +458,7 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'search.everything': 'ابحث في كل شيء',
   // The touch app's tab bar (step 103b1).
   'touch.library': 'المكتبة',
+  'touch.search': 'البحث',
 
   'show.reading': 'جارٍ قراءة حلقات المسلسل',
   'show.failed': 'تعذّرت قراءة حلقات هذا المسلسل.',

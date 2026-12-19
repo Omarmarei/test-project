@@ -6,6 +6,7 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { addM3uAndWatch, trackErrors } from './onboard';
 import { appIdle, restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
+import { misfits } from './text-fit';
 
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 
@@ -53,6 +54,92 @@ async function finger(page: Page) {
   };
 }
 
+/** The groups' layout: a pane beside the channels from 800 px (the tab bar a rail), a row of chips above them below. */
+async function expectLayout(page: Page, placement: 'bottom' | 'side', dir: 'ltr' | 'rtl'): Promise<void> {
+  const tab = page.getByTestId('touch-live');
+  const groups = (await page.getByTestId('touch-groups').boundingBox())!;
+  const channels = (await page.getByTestId('touch-channels').boundingBox())!;
+  const chips = await tab.locator('.tk-live__group').evaluateAll((els) => els.slice(0, 2).map((el) => el.getBoundingClientRect().toJSON() as DOMRect));
+  const [a, b] = [chips[0]!, chips[1]!];
+  if (placement === 'side') {
+    await expect(tab).toHaveAttribute('data-layout', 'panes');
+    // Side by side, as tall as each other, the groups on the start side (the right in Arabic).
+    expect(Math.round(groups.y)).toBe(Math.round(channels.y));
+    expect(Math.abs(groups.height - channels.height)).toBeLessThanOrEqual(1);
+    if (dir === 'ltr') expect(Math.round(groups.x + groups.width)).toBeLessThanOrEqual(Math.round(channels.x));
+    else expect(Math.round(channels.x + channels.width)).toBeLessThanOrEqual(Math.round(groups.x));
+    // The channels keep most of the room; each group is a row of the pane, one under the other.
+    expect(channels.width).toBeGreaterThan(groups.width);
+    expect(Math.round(b.x)).toBe(Math.round(a.x));
+    expect(b.y).toBeGreaterThanOrEqual(a.y + a.height);
+    expect(a.width).toBeGreaterThan(groups.width * 0.7);
+  } else {
+    await expect(tab).toHaveAttribute('data-layout', 'chips');
+    // The chips above the channels, one beside the other.
+    expect(Math.round(groups.y + groups.height)).toBeLessThanOrEqual(Math.round(channels.y));
+    expect(Math.round(groups.width)).toBe(Math.round(channels.width));
+    expect(Math.round(b.y)).toBe(Math.round(a.y));
+    if (dir === 'ltr') expect(b.x).toBeGreaterThanOrEqual(a.x + a.width);
+    else expect(b.x + b.width).toBeLessThanOrEqual(a.x);
+  }
+}
+
+// Step 103b3: the tab bar's and the Live tab's words fit in all four languages, on a phone and a tablet.
+for (const locale of ['en-US', 'ar-SA', 'fr-CA', 'es-US'] as const) {
+  test(`the tab bar and the Live tab fit, ${locale}`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const errors = trackErrors(page);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await addM3uAndWatch(new RemoteDriver(page), `${host}/get.php?username=${U}&password=${P}&type=m3u_plus`, `locale=${locale}`);
+    await appIdle(page);
+    for (const size of [...SIZES, { width: 1280, height: 800, placement: 'side' } as const]) {
+      await page.setViewportSize({ width: size.width, height: size.height });
+      await restartWith(page, { prayerOff: true }, `/?ui=touch&locale=${locale}`);
+      await expect.poll(() => focusId(page), { timeout: 20_000 }).toMatch(/^(live|player)\//);
+      if ((await focusId(page)).startsWith('player/')) {
+        await page.keyboard.press('Escape');
+        await expect.poll(() => focusId(page)).toMatch(/^live\//);
+      }
+      await expect(page.getByTestId('touch-live')).toBeVisible({ timeout: 20_000 });
+      await expectLayout(page, size.placement, locale === 'ar-SA' ? 'rtl' : 'ltr');
+      // The chips and the rows scroll under the finger, so the one at a scroller's edge is cut by its
+      // scroller, which a TV's list never shows: hide those for the check (each shows whole once scrolled to).
+      const edge = await page.evaluate(() => {
+        const hidden: HTMLElement[] = [];
+        for (const item of document.querySelectorAll<HTMLElement>('[data-testid=touch-live] .tk-live__group-item, [data-testid=touch-live] .tk-list__row')) {
+          let scroller = item.parentElement;
+          while (scroller !== null && getComputedStyle(scroller).overflowX === 'visible' && getComputedStyle(scroller).overflowY === 'visible') scroller = scroller.parentElement;
+          if (scroller === null) continue;
+          const a = item.getBoundingClientRect();
+          const b = scroller.getBoundingClientRect();
+          if (a.left < b.left - 1 || a.right > b.right + 1 || a.top < b.top - 1 || a.bottom > b.bottom + 1) {
+            item.setAttribute('data-fit-edge', '');
+            hidden.push(item);
+          }
+        }
+        const style = document.createElement('style');
+        style.id = 'fit-edge';
+        style.textContent = '[data-fit-edge] { visibility: hidden !important; }';
+        document.head.append(style);
+        return hidden.length;
+      });
+      // At most the chips past the first scroller's end and the last row: the rest are measured.
+      expect(edge, 'items cut at a scroller edge').toBeLessThan(20);
+      expect(await misfits(page, '[data-testid=touch-live]'), `the Live tab at ${size.width}x${size.height}`).toEqual([]);
+      await page.evaluate(() => {
+        document.getElementById('fit-edge')?.remove();
+        for (const item of document.querySelectorAll('[data-fit-edge]')) item.removeAttribute('data-fit-edge');
+      });
+      expect(await misfits(page, '[data-testid=touch-tabs]'), `the tab bar at ${size.width}x${size.height}`).toEqual([]);
+      // Each tab's label in bold too, as it draws when its tab is the current one.
+      await page.addStyleTag({ content: '.tk-tabs__tab { font-weight: 700 !important; }' });
+      expect(await misfits(page, '[data-testid=touch-tabs]'), `the tab bar in bold at ${size.width}x${size.height}`).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `touch-live-fit-${locale}-${size.width}x${size.height}.png`), animations: 'disabled' });
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
 for (const words of LOCALES) {
   test(`the Live tab, ${words.locale}: groups as chips, channels to tap, a long press's menu`, async ({ page }) => {
     test.setTimeout(150_000);
@@ -92,6 +179,9 @@ for (const words of LOCALES) {
         if (words.dir === 'rtl') expect(Math.round(box.x)).toBe(0);
         else expect(Math.round(box.x)).toBe(Math.round(bar.width));
       }
+
+      // Step 103b3: on a tablet the groups are a pane beside the channels (on the start side), on a phone chips above them.
+      await expectLayout(page, size.placement, words.dir);
 
       // Rows and chips are touch targets; the list holds the rows its box shows.
       const rows = tab.locator('.tk-list__row');

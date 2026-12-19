@@ -10,6 +10,8 @@
 export const EN_TOUCH = {
   // The tab bar's tab for movies and series (step 103b1).
   'touch.library': 'Library',
+  // The tab bar's tab for search (step 103b3): its own word, since French's "Rechercher" (the TV's button) was cut in a phone's tab.
+  'touch.search': 'Search',
 } as const;
 
 /** The keys of touch.js's words: part of the app's `MessageKey` (./en.ts). */

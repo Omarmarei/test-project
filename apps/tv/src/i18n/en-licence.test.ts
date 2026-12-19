@@ -265,6 +265,7 @@ describe("touch.js's words (step 103b1)", () => {
 
   it("finds the tab bar in touch.js, and its other tabs' words in main", () => {
     expect(read.get('touch.library')).toEqual(['touch/touch-live.tsx']);
+    expect(read.get('touch.search')).toEqual(['touch/touch-live.tsx']);
     expect(holder('touch/touch-live.tsx')).toBe('touch.js');
     expect(read.get('guide.title')!.every((file) => holder(file) === 'touch.js')).toBe(false);
   });

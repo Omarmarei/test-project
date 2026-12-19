@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CatalogItem } from '@lablo/core';
 import type { LiveRow } from '../live/live-state';
-import { MENU_FAVOURITE, MENU_PLAY, pickMenu, touchLiveShown } from './touch-live-tab';
+import { MENU_FAVOURITE, MENU_PLAY, liveLayout, pickMenu, touchLiveShown } from './touch-live-tab';
 import { tabsInset } from './touch-live';
 
 const LIST = { kind: 'list', axis: 'vertical' } as const;
@@ -14,6 +14,11 @@ describe('the Live tab on a phone (step 103b2)', () => {
   it("leaves every other screen, and the list's other states, to the TV's drawing", () => {
     for (const screen of ['player', 'favourites', 'exit', 'guide', 'home']) expect(touchLiveShown(screen, 'ready', LIST)).toBe(false);
     for (const status of ['loading', 'empty', 'failed']) expect(touchLiveShown('live', status, LIST)).toBe(false);
+  });
+
+  it('lays the groups out as a pane beside the channels on a tablet, as chips above them on a phone (step 103b3)', () => {
+    expect(liveLayout('side')).toBe('panes');
+    expect(liveLayout('bottom')).toBe('chips');
   });
 
   it('keeps the TV\'s drawing for the "Grid" channel view', () => {
