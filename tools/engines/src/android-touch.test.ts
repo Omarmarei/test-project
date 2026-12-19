@@ -84,29 +84,57 @@ describe("the device's screen (uiautomator) and the page's boxes", () => {
   });
 
   it("puts a page's box on the device's screen: scaled to the WebView's width, from its corner", () => {
-    const box: PageBox = { x: 100, y: 50, width: 800, height: 400, dpr: 2.625 };
+    const box: PageBox = { x: 100, y: 50, width: 800, height: 400, dpr: 2.625, scale: 1 };
     expect(screenPoint(box, { left: 132, top: 0, right: 2268, bottom: 1080 })).toEqual([132 + 267, 134]);
-    // No WebView in the dump: the page from the screen's corner at its pixel ratio.
+    // No WebView in the dump: the page from the screen's corner at its pixel ratio, times its zoom.
     expect(screenPoint(box, null)).toEqual([263, 131]);
+    expect(screenPoint({ ...box, scale: 0.25 }, null)).toEqual([66, 33]);
   });
 
-  it('reads a box by its test id, scrolled into the page first', () => {
+  /** A page as `tapProbe` reads it: the box `action-0` at `rect` in the layout, and `window`. */
+  const probePage = (rect: { left: number; top: number; width: number; height: number }, window: Record<string, unknown>) => {
     const scrolled: unknown[] = [];
-    const el = {
-      scrollIntoView: (options: unknown) => scrolled.push(options),
-      getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 48 }),
-    };
     const seen: string[] = [];
+    const el = { scrollIntoView: (options: unknown) => scrolled.push(options), getBoundingClientRect: () => rect };
     const document = { querySelector: (selector: string) => (seen.push(selector), selector === '[data-testid="action-0"]' ? el : null) };
-    const window = { innerWidth: 915, innerHeight: 412, devicePixelRatio: 2.625 };
-    const read = (id: string) => JSON.parse(runInNewContext(tapProbe(id), { document, window }) as string) as unknown;
-    expect(read('action-0')).toEqual({ x: 60, y: 44, width: 915, height: 412, dpr: 2.625 });
-    expect(scrolled).toEqual([{ block: 'nearest', inline: 'nearest' }]);
-    expect(read('type-file')).toBeNull();
-    expect(seen).toEqual(['[data-testid="action-0"]', '[data-testid="type-file"]']);
+    const read = (id: string) => JSON.parse(runInNewContext(tapProbe(id), { document, window }) as string) as PageBox | null;
+    return { el, scrolled, seen, read };
+  };
+
+  it('reads a box by its test id, scrolled into the page first', () => {
+    // An engine with no visualViewport: the window's size, no zoom.
+    const page = probePage({ left: 10, top: 20, width: 100, height: 48 }, { innerWidth: 915, innerHeight: 412, devicePixelRatio: 2.625 });
+    expect(page.read('action-0')).toEqual({ x: 60, y: 44, width: 915, height: 412, dpr: 2.625, scale: 1 });
+    expect(page.scrolled).toEqual([{ block: 'nearest', inline: 'nearest' }]);
+    expect(page.read('type-file')).toBeNull();
+    expect(page.seen).toEqual(['[data-testid="action-0"]', '[data-testid="type-file"]']);
     // A box with no size (not drawn) is no box to tap.
-    el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0 });
-    expect(read('action-0')).toBeNull();
+    page.el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0 });
+    expect(page.read('action-0')).toBeNull();
+  });
+
+  // PR #125's first CI run: after the playlist field's edit the browser stayed zoomed in on the
+  // field (the page 1920 px wide, 1648 shown at first). "Add source" is at (944, 469) in the
+  // page's layout, but the screen shows only the part from x 671, at x2.88 the first zoom.
+  const zoomed = { innerWidth: 1648, innerHeight: 3660, devicePixelRatio: 2.625, visualViewport: { offsetLeft: 671, offsetTop: 0, width: 573, height: 1273, scale: 0.72 } };
+  const addSource = { left: -16, top: 446, width: 1920, height: 46 };
+
+  it('measures the box in the part of the page the screen shows, the zoom taken in', () => {
+    expect(probePage(addSource, zoomed).read('action-0')).toEqual({ x: 273, y: 469, width: 573, height: 1273, dpr: 2.625, scale: 0.72 });
+    // The shown part moved down the page.
+    const lower = { ...zoomed, visualViewport: { ...zoomed.visualViewport, offsetTop: 100 } };
+    expect(probePage(addSource, lower).read('action-0')).toMatchObject({ x: 273, y: 369 });
+    // Not zoomed: the same box where the layout has it.
+    const shown = { ...zoomed, visualViewport: { offsetLeft: 0, offsetTop: 0, width: 1648, height: 3660, scale: 0.25 } };
+    expect(probePage(addSource, shown).read('action-0')).toEqual({ x: 944, y: 469, width: 1648, height: 3660, dpr: 2.625, scale: 0.25 });
+  });
+
+  it('taps "Add source" where the zoomed screen shows it, not on the field above it', async () => {
+    const box = probePage(addSource, zoomed).read('action-0')!;
+    const device = fakeDevice([dump(node({ cls: 'android.webkit.WebView', bounds: '[0,0][1080,2400]' }))]);
+    await phoneTouch(pageAnswering(box), device, QUICK).tap('action-0');
+    // The screenshot of that run has the button from y 848 to 935; the run tapped (619, 307), the field's label.
+    expect(device.taps).toEqual([[515, 884]]);
   });
 
   it("knows the file's name on the done screen", () => {
@@ -138,21 +166,58 @@ function fakeDevice(screens: string[]): PhoneDevice & { taps: Array<[number, num
   };
 }
 
-/** A page whose every probe answers `value` (as JSON), listening to nothing. */
-const pageAnswering = (value: unknown): CdpClient =>
-  ({ send: () => Promise.resolve({ result: { value: JSON.stringify(value) } }), on: () => undefined, off: () => undefined }) as unknown as CdpClient;
+/** A page whose probes answer `values` one after another (as JSON; the last one from then on), listening to nothing. */
+const pageAnswers = (...values: unknown[]): CdpClient & { probes: () => number } => {
+  let at = 0;
+  return {
+    probes: () => at,
+    send: () => Promise.resolve({ result: { value: JSON.stringify(values[Math.min(at++, values.length - 1)]) } }),
+    on: () => undefined,
+    off: () => undefined,
+  } as unknown as CdpClient & { probes: () => number };
+};
+/** A page whose every probe answers `value`. */
+const pageAnswering = (value: unknown): CdpClient => pageAnswers(value);
 
-const QUICK = { settleMs: 0, roundMs: 0, rounds: 4 };
+const QUICK = { settleMs: 0, reads: 8, roundMs: 0, rounds: 4 };
 
 describe("the phone's touch on the device", () => {
+  const view = node({ cls: 'android.webkit.WebView', bounds: '[0,0][1830,824]' });
+  const box: PageBox = { x: 100, y: 200, width: 915, height: 412, dpr: 2, scale: 1 };
+
   it("taps a box at its place on the device's screen", async () => {
-    const view = node({ cls: 'android.webkit.WebView', bounds: '[0,0][1830,824]' });
     const device = fakeDevice([dump(view)]);
-    const touch = phoneTouch(pageAnswering({ x: 100, y: 200, width: 915, height: 412, dpr: 2 }), device, QUICK);
+    const touch = phoneTouch(pageAnswering(box), device, QUICK);
     await touch.tap('action-0');
     expect(device.taps).toEqual([[200, 400]]);
-    expect(touch.log).toEqual(['action-0: (100, 200) of 915x412 CSS px at (200, 400) on the screen']);
+    expect(touch.log).toEqual(['action-0: (100, 200) of 915x412 CSS px shown at x1, at (200, 400) on the screen']);
     await expect(phoneTouch(pageAnswering(null), device, QUICK).tap('type-file')).rejects.toThrow('no box [data-testid=type-file] to tap on the page');
+  });
+
+  it('waits for the box to stop moving before it taps (a zoom, the keyboard going)', async () => {
+    const device = fakeDevice([dump(view)]);
+    // Moved, then zoomed in place, then still.
+    const page = pageAnswers(box, { ...box, y: 300 }, { ...box, y: 300, scale: 1.5 }, { ...box, y: 300, scale: 1.5 }, { ...box, y: 999 });
+    const touch = phoneTouch(page, device, QUICK);
+    await touch.tap('action-0');
+    expect(page.probes()).toBe(4);
+    expect(device.taps).toEqual([[200, 600]]);
+    expect(touch.log).toEqual(['action-0: (100, 300) of 915x412 CSS px shown at x1.5, at (200, 600) on the screen']);
+    // A page that never stops: the walk taps at the last read and says so.
+    const moving = pageAnswers(box, { ...box, y: 201 }, { ...box, y: 202 }, { ...box, y: 203 });
+    const restless = phoneTouch(moving, fakeDevice([dump(view)]), { ...QUICK, reads: 3 });
+    await restless.tap('action-0');
+    expect(moving.probes()).toBe(3);
+    expect(restless.log).toEqual(['action-0: (100, 202) of 915x412 CSS px shown at x1, still moving, at (200, 404) on the screen']);
+  });
+
+  it('refuses a box whose middle the screen does not show, and taps nothing', async () => {
+    const device = fakeDevice([dump(view)]);
+    await expect(phoneTouch(pageAnswering({ ...box, x: -4 }), device, QUICK).tap('action-0')).rejects.toThrow(
+      'the box [data-testid=action-0] is off the screen: (-4, 200) of 915x412 CSS px shown at x1',
+    );
+    await expect(phoneTouch(pageAnswering({ ...box, y: 413 }), device, QUICK).tap('action-0')).rejects.toThrow('is off the screen');
+    expect(device.taps).toEqual([]);
   });
 
   it('opens the roots, then Downloads, then taps the file', async () => {

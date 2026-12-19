@@ -99,23 +99,44 @@ export function fileSteps(tvSteps: readonly WalkStep[]): TouchStep[] {
   ];
 }
 
-/** A box of the page as `tapProbe` reads it: its middle and the page's size, in CSS px. */
+/**
+ * A box of the page as `tapProbe` reads it, in CSS px: its middle in the part of the page the
+ * screen shows (the visual viewport), that part's size, and its zoom.
+ */
 export interface PageBox {
   readonly x: number;
   readonly y: number;
   readonly width: number;
   readonly height: number;
   readonly dpr: number;
+  /** The page's zoom (`visualViewport.scale`; 1 where the engine has no `visualViewport`). */
+  readonly scale: number;
 }
 
 /**
  * The box with `data-testid` `testId`, scrolled into the page first where it is out of it (a long
- * screen scrolls on a phone; never further, where the system keyboard may cover the page): its middle and the page's size, as JSON (null: no such box, or it has no size).
+ * screen scrolls on a phone; never further, where the system keyboard may cover the page): its
+ * middle and the page's size, as JSON (null: no such box, or it has no size).
+ *
+ * Measured in the part of the page the screen shows (`window.visualViewport`), not the page's
+ * layout: a phone's browser zooms in on a field while it is edited (Android's page is 1920 px wide,
+ * shown at a quarter), and the zoom stays after the edit. The box's place in the layout
+ * (`getBoundingClientRect`) is then not where the screen shows it (PR #125's first CI run: the
+ * "Add source" tap after the field's edit hit the field's label).
  */
 export function tapProbe(testId: string): string {
   const selector = JSON.stringify(`[data-testid="${testId}"]`);
-  return `JSON.stringify((function(){var e=document.querySelector(${selector});if(e===null)return null;if(e.scrollIntoView)e.scrollIntoView({block:'nearest',inline:'nearest'});var r=e.getBoundingClientRect();if(r.width===0||r.height===0)return null;return{x:r.left+r.width/2,y:r.top+r.height/2,width:window.innerWidth,height:window.innerHeight,dpr:window.devicePixelRatio||1}})())`;
+  return `JSON.stringify((function(){var e=document.querySelector(${selector});if(e===null)return null;if(e.scrollIntoView)e.scrollIntoView({block:'nearest',inline:'nearest'});var r=e.getBoundingClientRect();if(r.width===0||r.height===0)return null;var v=window.visualViewport;var s=v?{l:v.offsetLeft,t:v.offsetTop,w:v.width,h:v.height,z:v.scale}:{l:0,t:0,w:window.innerWidth,h:window.innerHeight,z:1};return{x:r.left+r.width/2-s.l,y:r.top+r.height/2-s.t,width:s.w,height:s.h,dpr:window.devicePixelRatio||1,scale:s.z}})())`;
 }
+
+/** Whether two reads of a box agree to the pixel (the page has stopped moving under it). */
+export function sameBox(a: PageBox, b: PageBox): boolean {
+  const near = (p: number, q: number): boolean => Math.abs(p - q) < 1;
+  return near(a.x, b.x) && near(a.y, b.y) && near(a.width, b.width) && near(a.height, b.height) && a.scale === b.scale;
+}
+
+/** Whether the box's middle is in the part of the page the screen shows. */
+export const onScreen = (box: PageBox): boolean => box.x >= 0 && box.y >= 0 && box.x <= box.width && box.y <= box.height;
 
 /** Whether the page shows the file's name (the done screen names the source by it). */
 export const NAMED_PROBE = `JSON.stringify((document.body.textContent||'').indexOf(${JSON.stringify(FILE_SOURCE_NAME)})!==-1)`;
@@ -166,12 +187,13 @@ export function webViewBounds(xml: string): Bounds | null {
 }
 
 /**
- * Where a page's box is on the device's screen: the page's CSS px scaled to the WebView's width on
- * the screen. Without a WebView in the dump (a dump can fail while the page animates), the page
- * fills the screen from its top left (the shell draws it edge to edge) at the page's pixel ratio.
+ * Where a page's box is on the device's screen: the shown part's CSS px scaled to the WebView's
+ * width on the screen. Without a WebView in the dump (a dump can fail while the page animates), the
+ * page fills the screen from its top left (the shell draws it edge to edge) at the page's pixel
+ * ratio times its zoom.
  */
 export function screenPoint(box: PageBox, view: Bounds | null): [number, number] {
-  if (view === null) return [Math.round(box.x * box.dpr), Math.round(box.y * box.dpr)];
+  if (view === null) return [Math.round(box.x * box.dpr * box.scale), Math.round(box.y * box.dpr * box.scale)];
   const scale = (view.right - view.left) / box.width;
   return [Math.round(view.left + box.x * scale), Math.round(view.top + box.y * scale)];
 }
@@ -215,24 +237,42 @@ export interface TouchIo {
   readonly log: string[];
 }
 
-/** Before a tap, the last screen's change and the keyboard's coming or going end. */
+/** Before a tap, the last screen's change and the keyboard's coming or going end; then between two reads of the box. */
 export const TAP_SETTLE_MS = 400;
+/** The most reads of a box before the walk taps it, waiting for two that agree (a zoom or the keyboard moving the page). */
+export const TAP_READS = 8;
 /** How often the picker walk looks at the screen, and how many times before it gives up. */
 export const PICKER_ROUND_MS = 1_500;
 export const PICKER_ROUNDS = 16;
 
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+
 /** The phone's taps and file pick on `device`, the page's boxes read through `client`. */
-export function phoneTouch(client: CdpClient, device: PhoneDevice, timing = { settleMs: TAP_SETTLE_MS, roundMs: PICKER_ROUND_MS, rounds: PICKER_ROUNDS }): TouchIo {
+export function phoneTouch(client: CdpClient, device: PhoneDevice, timing = { settleMs: TAP_SETTLE_MS, reads: TAP_READS, roundMs: PICKER_ROUND_MS, rounds: PICKER_ROUNDS }): TouchIo {
   const log: string[] = [];
+  const read = async (testId: string): Promise<PageBox> => {
+    await delay(timing.settleMs);
+    const box = await readProbe<PageBox | null>(client, tapProbe(testId));
+    if (box === null) throw new Error(`no box [data-testid=${testId}] to tap on the page`);
+    return box;
+  };
   return {
     log,
     async tap(testId) {
-      await delay(timing.settleMs);
-      const box = await readProbe<PageBox | null>(client, tapProbe(testId));
-      if (box === null) throw new Error(`no box [data-testid=${testId}] to tap on the page`);
+      // The page may still be moving (the browser's zoom on a field, the keyboard going): read the
+      // box until two reads agree.
+      let box = await read(testId);
+      let steady = false;
+      for (let reads = 1; reads < timing.reads && !steady; reads += 1) {
+        const again = await read(testId);
+        steady = sameBox(box, again);
+        box = again;
+      }
+      const at = `(${Math.round(box.x)}, ${Math.round(box.y)}) of ${Math.round(box.width)}x${Math.round(box.height)} CSS px shown at x${round2(box.scale)}${steady ? '' : ', still moving'}`;
+      if (!onScreen(box)) throw new Error(`the box [data-testid=${testId}] is off the screen: ${at}`);
       const view = webViewBounds(device.dump());
       const [x, y] = screenPoint(box, view);
-      log.push(`${testId}: (${Math.round(box.x)}, ${Math.round(box.y)}) of ${box.width}x${box.height} CSS px at (${x}, ${y}) on the screen${view === null ? ', no WebView in the dump' : ''}`);
+      log.push(`${testId}: ${at}, at (${x}, ${y}) on the screen${view === null ? ', no WebView in the dump' : ''}`);
       device.tapAt(x, y);
     },
     async pick() {
