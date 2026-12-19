@@ -1,23 +1,18 @@
-# Lablo IPTV: relay leg 703, fix PR #125 (step 103a3c, the phone walk by taps)
+# Lablo IPTV: relay leg 704, PR #126 (step 103b0) open, then 103b1 (the touch tab bar)
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. All work happens there, never in the main checkout.
 
 ## State
-- **PR #125 (step 103a3c) failed CI** at `88b3c0c9`: only `android-emulator (phone 36)` (and `gate`). The repo is private again. Body: `<rd>/pr-103a3c.md`. Failed log saved: `<rd>/pr125-fail.log` (run 50500918739; the artifact `android-emulator-report-pixel_6` has `report.json` with `taps`/`fileTaps` and the screenshots).
-- PR #124 (103a3b) merged as `46ef9721`, live check done (health 200 after a 503 during the deploy, both Vercel green, repo private, repo watch nothing new); RELAY.md has its Merged line and row (in `88b3c0c9`).
-- Local, not pushed: this handover commit (HANDOVER.md). **Uncommitted:** RELAY.md, the 103b split (sub-steps 103b1–103b3 with code locations). It is plan text, finished; commit it once #125 merges (or put it in the fix commit).
+- **PR #125 (103a3c) merged** as `b3277a08` after leg 703's fix `c018052f` (taps measured in `window.visualViewport`, read until steady, refused off screen). Live check done: health 200, both Vercel green, repo private, repo watch nothing new.
+- **PR #126 (step 103b0, new) is armed** at `53c706ce` with `--min-checks 24` (21 listed at the start + 2 android-emulator legs + gate). Body: `<rd>/pr-103b0.md`. The repo is public while its CI runs; the watcher makes it private after the merge.
+  - 103b0: the touch app's page as wide as the phone. PR #125's unzoomed phone screenshot showed the touch app at a quarter of its size (Android's `width=1920` TV page, 1648 CSS px wide on the phone). `touch.tsx` `fitViewport` now sets `width=device-width, initial-scale=1` in `openTouch`; the phone walk fails a phone page wider than `TOUCH_PAGE_MAX` (1280).
+- Local, not pushed: this handover commit (HANDOVER.md + RELAY.md's 103b1 notes). Push it with the next PR.
 
-## The failure
-Every step passed up to "a tap on the title, off the field" (landed: editing '', DOM focus on BODY). Then **"a tap on "Add source"" did not land**: after 183 s it saw `form · fields 0, editing onboarding-playlist, DOM focus on onboarding-playlist`. So the Add tap hit the playlist field, or put the focus back on it. **The whole file walk passed** (DocumentsUI, the done screen, counts, the name), so the taps, the dump and the scaling work.
-Likely cause: the system keyboard was still closing when the walk read Add's box (`tapProbe`, 400 ms settle), so the page or the WebView moved under the tap. Or the title tap's blur and the keyboard's `hidden` event ran the TV's focus engine back to fields 0. Read `report.json`'s `taps` (Add's CSS point vs its screen point, the WebView bounds) and the `android-*.png` screenshots first. Fix ideas:
-- wait until the IME is gone (the dump has no IME window, or `dumpsys input_method` says so) and the box stops moving (read it twice);
-- or end the edit with `Escape`/`blur()`.
+## When PR #126's notice arrives
+- **Merged:** fetch, merge `origin/main`, live check (health, Vercel statuses on the merge commit, `python -I "<rd>/repo_watch.py"`), a Merged line under 103b0 and a progress row. If you can, read the phone job's state: the walk now fails by itself if the page is wider than 1280.
+- **Failed:** read the failed job's log (`gh run view <id> --log-failed`). If it's `android-emulator (phone 36)`: the touch app is now about 411 CSS px wide on the phone, so setup's taps and the later key checks (live, guide, Settings, player on the TV's 1920x1080 Live view) run in a narrow page. The artifact `android-emulator-report-pixel_6` (uploaded only on a failure) has `report.json` (`taps`, each step's `state.viewport`) and screenshots. Fix it on the PR head. The local handover commit sits on top, so use `<rd>/fix-on-head.sh` (memory `relay-fix-under-local-handover`). Then scan, flip, push and arm again with the same command, `--min-checks 24`.
 
-Fix in `tools/engines/src/android-touch.ts` (`phoneTouch.tap`, `phoneSteps`' end-edit) with a unit test, then the whole `pnpm test`, typecheck and lint.
-
-## Do next
-1. Fix PR #125 as above. Commit on the head (the local handover commit is on top: `<rd>/fix-on-head.sh`; memory `relay-fix-under-local-handover`). Then the secrets scan (range form), the flip to public, the push, and re-arm: `RELAY pr --run iptv-20261101-214120 --number 125 --feature "The phone's emulator walk sets the app up by taps and picks a file (step 103a3c)" --min-checks 23 --private-after --deploy-status --health-url https://lablo.net/v1/health`. The 23 checks are the 20 listed plus 2 android-emulator legs and gate.
-2. When it merges: fetch, merge `origin/main`, live check, `python -I "<rd>/repo_watch.py"`, the Merged line under 103a3c, a progress row. Commit the 103b split.
-3. Then 103b1 (RELAY.md: grep `103b1.`). **The phone walk's later checks (live, guide, Settings, player by keys) depend on the TV's Live view on a phone.** Each 103b sub-step changes the walk with it (memory `iptv-phone-walk-taps-103a3c`).
+## Next: 103b1 (RELAY.md: grep `103b1.`, read its "Mapped in leg 703" notes, about 10 lines)
+They give the wrap (a Fragment of `LiveApp` + `TouchTabs`, so `#app > [data-screen]` stays), each tab's opening (`nav.handle('BACK')` back to `live`, never `pop()`), the tab shown, the words ("Library" needs a touch words part `en-touch.ts`), the icons and the sizes. Playwright `touch` at 360 and 800, en and ar. A new spec goes into `e2e-parts.mjs`'s `touch` list.
 
 ## For Omar (nothing blocks)
-- Unchanged: `next-670.md` and `Lablo-docs/omar-checklist.md` §2 (the look question, §2 Android 3). About 2.5 GB freed on D: would let the phone emulator start locally.
+- Unchanged: `next-670.md` and `Lablo-docs/omar-checklist.md` §2 (the look question, §2 Android 3).
