@@ -160,6 +160,7 @@ export const PARTS = {
   },
   'e2e 4/4': {
     config: 'tv',
+    touch: ['e2e/touch-library.touch.ts'],
     files: [
       'e2e/accessibility.spec.ts',
       'e2e/backup.spec.ts',

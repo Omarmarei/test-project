@@ -4,7 +4,7 @@ import { appI18n } from '../i18n';
 import { SEARCH_LOADING } from '../lazy/search-file';
 import type { RailEntry } from '../live/live-state';
 import type { TabHosts, TouchTabId } from './touch-live';
-import { TOUCH_TABS, backToLive, pickTab, tabOf, touchTabs } from './touch-live';
+import { TOUCH_TABS, backToLive, libraryKindOf, openLibrary, pickTab, tabOf, touchTabs } from './touch-live';
 
 /**
  * A live navigator's stack: `BACK` closes the top screen as its own close would, except a screen in
@@ -40,9 +40,10 @@ function hosts(ids: string[], stuck: readonly string[] = []) {
   const live = { nav: fake.nav as never, openGuide: vi.fn(), rail: signal([{ kind: 'all' } as unknown as RailEntry, ENTRY]), category: signal(1) };
   const home = { open: vi.fn() };
   const movies = { open: vi.fn() };
+  const series = { open: vi.fn() };
   const searchPage = { open: vi.fn() };
-  const all: TabHosts = { live, home, movies, searchPage };
-  return { fake, live, home, movies, searchPage, all };
+  const all: TabHosts = { live, home, movies, series, searchPage };
+  return { fake, live, home, movies, series, searchPage, all };
 }
 
 describe('the touch tab bar (step 103b1)', () => {
@@ -105,6 +106,34 @@ describe('the touch tab bar (step 103b1)', () => {
     expect(h.movies.open).toHaveBeenCalledTimes(1);
     // Search starts in the group on show, as the header's button does.
     expect(h.searchPage.open).toHaveBeenCalledWith({ kind: 'live', category: { name: 'News', parts: [{ src: 2, catIdx: 7 }] } });
+  });
+
+  it('opens the Library on the poster screen last shown: series when it was (step 103f2)', () => {
+    const h = hosts(['live']);
+    pickTab('library', 'live', { ...h.all, library: 'series' });
+    expect(h.series.open).toHaveBeenCalledTimes(1);
+    expect(h.movies.open).not.toHaveBeenCalled();
+    pickTab('library', 'live', { ...h.all, library: 'movie' });
+    expect(h.movies.open).toHaveBeenCalledTimes(1);
+  });
+
+  it("swaps the Library's poster screen from its chips: the one shown closed first (step 103f2)", () => {
+    const h = hosts(['live', 'movies']);
+    openLibrary('series', h.all);
+    expect(h.fake.ids()).toEqual(['live']);
+    expect(h.series.open).toHaveBeenCalledTimes(1);
+    const back = hosts(['live', 'series']);
+    openLibrary('movie', { ...back.all, library: 'series' });
+    expect(back.fake.ids()).toEqual(['live']);
+    expect(back.movies.open).toHaveBeenCalledTimes(1);
+    expect(back.series.open).not.toHaveBeenCalled();
+  });
+
+  it("knows the Library's poster screens by their kind (step 103f2)", () => {
+    expect(libraryKindOf('movies')).toBe('movie');
+    expect(libraryKindOf('series')).toBe('series');
+    expect(libraryKindOf('movie')).toBeNull();
+    expect(libraryKindOf('live')).toBeNull();
   });
 
   it('closes the screen shown before it opens another tab', () => {
