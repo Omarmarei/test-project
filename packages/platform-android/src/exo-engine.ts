@@ -15,7 +15,11 @@
  * - **Retries** belong to the controller: the shell turns Media3's own off for live streams.
  * - **Errors:** Media3's error code names sorted into `PlaybackErrorKind`s (`exoError`), the HTTP
  *   status included.
- * - Tracks, subtitles, fits beyond `contain`, stats, mute and buffers come in step 101f.
+ * - **Tracks** (step 101f): the shell lists Media3's audio and text tracks (`playerTracks`, JSON) and
+ *   says `tracks` when they change; a selection is an override on the shell's side. Text subtitles come
+ *   up as `cues` events, the cues on screen at each change, which the app's overlay draws
+ *   (`deliversSubtitleText`); text is off at each load until the page picks a track.
+ * - Picture subtitles, fits beyond `contain`, stats, mute and buffers come later in step 101f.
  */
 import type { Clock, EngineCaps, EngineEvent, EngineSource, EngineStats, LoadOptions, PictureFit, PlaybackError, PlayerEngine, Rect, Track } from '@lablo/player';
 import { NO_STATS, SYSTEM_CLOCK } from '@lablo/player';
@@ -25,9 +29,9 @@ import type { ShellBridge } from './shell';
 export const STOP_GUARD_MS = 5000;
 
 /** The player's events, as the shell names them (`PlayerRules.kt`). */
-export type ExoEventName = 'ready' | 'firstFrame' | 'buffering' | 'playing' | 'ended' | 'error' | 'stopped';
+export type ExoEventName = 'ready' | 'firstFrame' | 'buffering' | 'playing' | 'ended' | 'error' | 'stopped' | 'tracks' | 'cues';
 
-const EVENT_NAMES: readonly ExoEventName[] = ['ready', 'firstFrame', 'buffering', 'playing', 'ended', 'error', 'stopped'];
+const EVENT_NAMES: readonly ExoEventName[] = ['ready', 'firstFrame', 'buffering', 'playing', 'ended', 'error', 'stopped', 'tracks', 'cues'];
 
 /** One `player` event, read. */
 export interface ExoEvent {
@@ -40,6 +44,8 @@ export interface ExoEvent {
   readonly code?: string;
   /** An error's HTTP status, when the server answered one. */
   readonly status?: number;
+  /** The text cues on screen now (`cues`). */
+  readonly texts?: readonly string[];
 }
 
 const isInteger = (value: unknown): value is number => typeof value === 'number' && Math.floor(value) === value;
@@ -61,6 +67,7 @@ export function parseExoEvent(value: string): ExoEvent | null {
   if (isInteger(r.s)) event.s = r.s;
   if (typeof r.code === 'string') event.code = r.code;
   if (isInteger(r.status)) event.status = r.status;
+  if (Array.isArray(r.texts)) event.texts = r.texts.filter((text): text is string => typeof text === 'string');
   return event;
 }
 
@@ -137,9 +144,43 @@ function readNumber(call: () => unknown, fallback: number): number {
   }
 }
 
+/** A shell answer that must be `true`: anything else, or a throw, is no. */
+function said(call: () => unknown): boolean {
+  try {
+    return call() === true;
+  } catch {
+    return false;
+  }
+}
+
+function tracksOf(list: unknown): Track[] {
+  const out: Track[] = [];
+  if (!Array.isArray(list)) return out;
+  for (const item of list) {
+    if (typeof item !== 'object' || item === null) continue;
+    const t = item as Record<string, unknown>;
+    if (typeof t.id !== 'string' || t.id === '') continue;
+    out.push({ id: t.id, lang: typeof t.lang === 'string' ? t.lang : '', label: typeof t.label === 'string' ? t.label : '', selected: t.selected === true });
+  }
+  return out;
+}
+
+/** The shell's track lists (`playerTracks`), read: a track with no id, or anything that isn't a list, is left out. */
+export function parseExoTracks(value: unknown): { audio: Track[]; text: Track[] } {
+  let raw: unknown = null;
+  try {
+    if (typeof value === 'string') raw = JSON.parse(value);
+  } catch {
+    raw = null;
+  }
+  if (typeof raw !== 'object' || raw === null) return { audio: [], text: [] };
+  const r = raw as Record<string, unknown>;
+  return { audio: tracksOf(r.audio), text: tracksOf(r.text) };
+}
+
 export class ExoEngine implements PlayerEngine {
   readonly kind = 'exo' as const;
-  readonly caps: EngineCaps = { maxHeight: 2160, trackSwitch: 'none', deliversSubtitleText: false, preloadSlots: 0, rates: [1], fits: ['contain'], mute: 'none' };
+  readonly caps: EngineCaps = { maxHeight: 2160, trackSwitch: 'reliable', deliversSubtitleText: true, preloadSlots: 0, rates: [1], fits: ['contain'], mute: 'none' };
   private readonly clock: Clock;
   private readonly stopGuardMs: number;
   private listeners: ((e: EngineEvent & { readonly token: number }) => void)[] = [];
@@ -230,15 +271,24 @@ export class ExoEngine implements PlayerEngine {
   }
 
   getTracks(): { audio: Track[]; text: Track[] } {
-    return { audio: [], text: [] };
+    if (this.cur === null) return { audio: [], text: [] };
+    const shell = this.shell;
+    let value: unknown = null;
+    attempt(() => {
+      value = shell.playerTracks?.();
+    });
+    return parseExoTracks(value);
   }
 
-  selectAudio(_id: string): Promise<boolean> {
-    return Promise.resolve(false);
+  selectAudio(id: string): Promise<boolean> {
+    const shell = this.shell;
+    return Promise.resolve(this.cur !== null && said(() => shell.playerSelectAudio?.(id)));
   }
 
-  selectText(_id: string | null): Promise<boolean> {
-    return Promise.resolve(false);
+  /** `null` turns the stream's subtitles off (the shell's '' ). */
+  selectText(id: string | null): Promise<boolean> {
+    const shell = this.shell;
+    return Promise.resolve(this.cur !== null && said(() => shell.playerSelectText?.(id ?? '')));
   }
 
   positionMs(): number {
@@ -318,7 +368,11 @@ export class ExoEngine implements PlayerEngine {
       case 'buffering':
       case 'playing':
       case 'ended':
+      case 'tracks':
         this.emit(load.token, { type: event.e });
+        break;
+      case 'cues':
+        this.emit(load.token, { type: 'cues', texts: event.texts ?? [] });
         break;
       case 'error': {
         if (load.failed) return;

@@ -33,6 +33,37 @@ class PlayerRulesTest {
     }
 
     @Test
+    fun theCuesOnScreenGoUpAsTextBlankOnesLeftOut() {
+        assertEquals("{\"t\":2,\"e\":\"tracks\"}", PlayerRules.eventJson(2, PlayerRules.TRACKS))
+        assertEquals(
+            "{\"t\":2,\"e\":\"cues\",\"texts\":[\"Hello\\nthere\",\"\\\"Quoted\\\" \\u2028\"]}",
+            PlayerRules.cuesJson(2, listOf("Hello\nthere", " ", "", "\"Quoted\" \u2028")),
+        )
+        assertEquals("{\"t\":2,\"e\":\"cues\",\"texts\":[]}", PlayerRules.cuesJson(2, emptyList()))
+        assertEquals("{\"t\":2,\"e\":\"cues\",\"texts\":[]}", PlayerRules.cuesJson(2, listOf(" \n ")))
+    }
+
+    @Test
+    fun aTracksIdIsItsGroupAndItsPlaceAndNothingElseReadsAsOne() {
+        assertEquals("3:1", PlayerRules.trackId(3, 1))
+        assertArrayEquals(intArrayOf(3, 1), PlayerRules.parseTrackId("3:1"))
+        assertArrayEquals(intArrayOf(0, 0), PlayerRules.parseTrackId(PlayerRules.trackId(0, 0)))
+        for (id in listOf("", "3", "3:", ":1", "3:1:2", "-1:0", "+1:0", "a:b", "3 :1", "99999999999:0")) assertNull(id, PlayerRules.parseTrackId(id))
+    }
+
+    @Test
+    fun theTrackListsCarryEachTracksIdLanguageLabelAndChoice() {
+        val audio = listOf(PlayerRules.TrackInfo("1:0", "ara", "عربي", true), PlayerRules.TrackInfo("1:1", "", "", false))
+        val text = listOf(PlayerRules.TrackInfo("2:0", "fr", "Sous-titres \"FR\"", false))
+        // One literal, so bridge-wire.test.ts reads it whole with the page's parser.
+        assertEquals(
+            "{\"audio\":[{\"id\":\"1:0\",\"lang\":\"ara\",\"label\":\"عربي\",\"selected\":true},{\"id\":\"1:1\",\"lang\":\"\",\"label\":\"\",\"selected\":false}],\"text\":[{\"id\":\"2:0\",\"lang\":\"fr\",\"label\":\"Sous-titres \\\"FR\\\"\",\"selected\":false}]}",
+            PlayerRules.tracksJson(audio, text),
+        )
+        assertEquals("{\"audio\":[],\"text\":[]}", PlayerRules.tracksJson(emptyList(), emptyList()))
+    }
+
+    @Test
     fun anHlsSourceOpensAsHlsAndTheRestByTheirBytes() {
         assertEquals("application/x-mpegURL", PlayerRules.mimeFor("hls"))
         for (container in listOf("ts", "mp4", "mkv", "other")) assertNull(container, PlayerRules.mimeFor(container))

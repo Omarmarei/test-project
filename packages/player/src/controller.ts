@@ -195,6 +195,11 @@ export const CUE_TICK_MS = 250;
 export const ENGINE_CUE_MS = 5000;
 /** Engine cues showing at once (a newer one pushes the oldest out). */
 export const MAX_ENGINE_CUES = 4;
+/**
+ * The longest a `cues` event's cues show (step 101f): the engine sends their end itself, so this
+ * only ends cues whose end never came.
+ */
+export const ENGINE_CUES_HOLD_MS = 60_000;
 
 const NO_SUBTITLES: SubtitleView = { feed: null, cues: [] };
 
@@ -969,7 +974,27 @@ export class PlayerController {
       case 'cue':
         this.onCue(s, e.text, e.durationMs);
         return;
+      case 'cues':
+        this.onCues(s, e.texts);
+        return;
     }
+  }
+
+  /**
+   * An engine told the cues of the stream's own subtitles on screen now (Media3): they replace its
+   * cues before, and an empty list clears them. Each shows until the next change, or the hold.
+   */
+  private onCues(s: Session, raws: readonly string[]): void {
+    if (!this.engine.caps.deliversSubtitleText || !ownTextOn(s)) return;
+    const until = this.clock.now() + ENGINE_CUES_HOLD_MS;
+    const cues: EngineCue[] = [];
+    for (const raw of raws) {
+      const text = cueText(raw);
+      if (text !== '' && !cues.some((c) => c.text === text)) cues.push({ text, until });
+    }
+    this.engineCues = cues.slice(-MAX_ENGINE_CUES);
+    this.armEngineCueTimer();
+    this.updateSubtitles();
   }
 
   /**

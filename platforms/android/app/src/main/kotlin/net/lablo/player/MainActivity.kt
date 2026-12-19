@@ -316,6 +316,18 @@ class MainActivity : Activity() {
         /** The media's length in ms; 0 while unknown and for a live stream. */
         @JavascriptInterface
         fun playerDuration(): Long = player.durationMs
+
+        /** The audio and text tracks as JSON (step 101f): `{"audio":[…],"text":[…]}`, each `{id, lang, label, selected}`. */
+        @JavascriptInterface
+        fun playerTracks(): String = player.tracksJson
+
+        /** Plays the audio track [id]; false when the current tracks hold none by that id. */
+        @JavascriptInterface
+        fun playerSelectAudio(id: String): Boolean = player.knowsAudio(id).also { known -> if (known) onPlayer { it.selectAudio(id) } }
+
+        /** Shows the text track [id], or none for ''; false when the current tracks hold none by that id. */
+        @JavascriptInterface
+        fun playerSelectText(id: String): Boolean = player.knowsText(id).also { known -> if (known) onPlayer { it.selectText(id) } }
     }
 
     /** Runs a player command on the main thread; nothing it throws reaches the bridge's thread or ends the app. */

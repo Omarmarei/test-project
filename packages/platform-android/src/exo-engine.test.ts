@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Clock, EngineEvent, EngineSource } from '@lablo/player';
 import { NO_STATS, isDefinitive } from '@lablo/player';
 import type { ShellBridge } from './shell';
-import { ExoEngine, STOP_GUARD_MS, exoError, parseExoEvent } from './exo-engine';
+import { ExoEngine, STOP_GUARD_MS, exoError, parseExoEvent, parseExoTracks } from './exo-engine';
 
 /** A clock whose timers run when the test says. */
 class TestClock implements Clock {
@@ -140,6 +140,41 @@ describe('parseExoEvent', () => {
 
   it('keeps only well-typed fields', () => {
     expect(parseExoEvent('{"t":"7","e":"ready","code":5,"status":"404","s":1.5}')).toEqual({ e: 'ready' });
+  });
+
+  it("reads the tracks' change and the cues on screen, each cue's text kept as it is (step 101f)", () => {
+    expect(parseExoEvent('{"t":2,"e":"tracks"}')).toEqual({ t: 2, e: 'tracks' });
+    expect(parseExoEvent('{"t":2,"e":"cues","texts":["Hello\\nthere",5,"\u2028"]}')).toEqual({ t: 2, e: 'cues', texts: ['Hello\nthere', '\u2028'] });
+    expect(parseExoEvent('{"t":2,"e":"cues","texts":[]}')).toEqual({ t: 2, e: 'cues', texts: [] });
+    expect(parseExoEvent('{"t":2,"e":"cues","texts":"Hello"}')).toEqual({ t: 2, e: 'cues' });
+  });
+});
+
+describe("parseExoTracks: the shell's track lists (step 101f)", () => {
+  it('reads each audio and text track, its language and label, and which one plays', () => {
+    const value = JSON.stringify({
+      audio: [
+        { id: '1:0', lang: 'ara', label: 'عربي', selected: true },
+        { id: '1:1', lang: 'eng', label: '', selected: false },
+      ],
+      text: [{ id: '3:0', lang: 'fr', label: 'Français', selected: false }],
+    });
+    expect(parseExoTracks(value)).toEqual({
+      audio: [
+        { id: '1:0', lang: 'ara', label: 'عربي', selected: true },
+        { id: '1:1', lang: 'eng', label: '', selected: false },
+      ],
+      text: [{ id: '3:0', lang: 'fr', label: 'Français', selected: false }],
+    });
+  });
+
+  it('leaves out a track with no id, and reads a missing language, label or choice as none', () => {
+    const value = JSON.stringify({ audio: [{ id: '', lang: 'x' }, { lang: 'x' }, null, 'track', { id: '0:1', lang: 5, selected: 'yes' }], text: {} });
+    expect(parseExoTracks(value)).toEqual({ audio: [{ id: '0:1', lang: '', label: '', selected: false }], text: [] });
+  });
+
+  it.each([undefined, null, 5, '', 'nope', 'null', '[]'])('is no tracks for %j', (value) => {
+    expect(parseExoTracks(value)).toEqual({ audio: [], text: [] });
   });
 });
 
@@ -327,13 +362,73 @@ describe('ExoEngine', () => {
     expect(calls.slice(1)).toEqual([['pause'], ['play'], ['pause'], ['play']]);
   });
 
-  it('has no tracks, stats or mute yet (step 101f), and keeps the picture contained', async () => {
-    const { engine } = setup();
+  it("lists the shell's tracks while a load is under way, and none before or after (step 101f)", () => {
+    const lists = { audio: [{ id: '1:0', lang: 'ara', label: '', selected: true }], text: [{ id: '2:0', lang: 'eng', label: '', selected: false }] };
+    const { engine } = setup({ playerTracks: () => JSON.stringify(lists) });
     expect(engine.getTracks()).toEqual({ audio: [], text: [] });
-    await expect(engine.selectAudio('1')).resolves.toBe(false);
-    await expect(engine.selectText('1')).resolves.toBe(false);
+    void engine.load(LIVE, 1).catch(() => undefined);
+    expect(engine.getTracks()).toEqual(lists);
+    // At the stop, before the shell's answer.
+    void engine.stop();
+    expect(engine.getTracks()).toEqual({ audio: [], text: [] });
+    const broken = setup({
+      playerTracks: () => {
+        throw new Error('bridge gone');
+      },
+    });
+    void broken.engine.load(LIVE, 1);
+    expect(broken.engine.getTracks()).toEqual({ audio: [], text: [] });
+  });
+
+  it("switches the audio and text tracks through the shell, the stream's subtitles off as '', and answers what the shell answered", async () => {
+    const asked: [string, string][] = [];
+    const known = new Set(['1:1', '2:0', '']);
+    const { engine } = setup({
+      playerSelectAudio: (id) => (asked.push(['audio', id]), known.has(id)),
+      playerSelectText: (id) => (asked.push(['text', id]), known.has(id)),
+    });
+    // Nothing to switch before a load.
+    await expect(engine.selectAudio('1:1')).resolves.toBe(false);
+    expect(asked).toEqual([]);
+    void engine.load(LIVE, 1);
+    await expect(engine.selectAudio('1:1')).resolves.toBe(true);
+    await expect(engine.selectAudio('9:9')).resolves.toBe(false);
+    await expect(engine.selectText('2:0')).resolves.toBe(true);
+    await expect(engine.selectText(null)).resolves.toBe(true);
+    expect(asked).toEqual([
+      ['audio', '1:1'],
+      ['audio', '9:9'],
+      ['text', '2:0'],
+      ['text', ''],
+    ]);
+    const odd = setup({ playerSelectAudio: () => 'true' as unknown as boolean, playerSelectText: () => { throw new Error('gone'); } });
+    void odd.engine.load(LIVE, 1);
+    await expect(odd.engine.selectAudio('1:1')).resolves.toBe(false);
+    await expect(odd.engine.selectText('2:0')).resolves.toBe(false);
+  });
+
+  it("sends the tracks' change and the cues on screen with their token, and drops a left load's", () => {
+    const { engine, answer, seen } = setup();
+    void engine.load(LIVE, 1).catch(() => undefined);
+    answer({ t: 1, e: 'tracks' });
+    answer({ t: 1, e: 'cues', texts: ['Hello', 'there'] });
+    answer({ t: 1, e: 'cues', texts: [] });
+    answer({ t: 1, e: 'cues' });
+    void engine.load(LIVE, 2);
+    answer({ t: 1, e: 'cues', texts: ['Stale'] });
+    answer({ t: 1, e: 'tracks' });
+    expect(seen).toEqual([
+      { type: 'tracks', token: 1 },
+      { type: 'cues', texts: ['Hello', 'there'], token: 1 },
+      { type: 'cues', texts: [], token: 1 },
+      { type: 'cues', texts: [], token: 1 },
+    ]);
+  });
+
+  it('switches tracks reliably and hands the text to the app, with no stats or mute yet, and keeps the picture contained', () => {
+    const { engine } = setup();
     expect(engine.stats()).toBe(NO_STATS);
-    expect(engine.caps).toMatchObject({ fits: ['contain'], mute: 'none', trackSwitch: 'none', deliversSubtitleText: false });
+    expect(engine.caps).toMatchObject({ fits: ['contain'], mute: 'none', trackSwitch: 'reliable', deliversSubtitleText: true });
   });
 
   it('stops listening when destroyed, and loads nothing more', async () => {

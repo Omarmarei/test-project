@@ -1,7 +1,7 @@
 import type { SubtitleCue } from '@lablo/core';
 import { describe, expect, it } from 'vitest';
 import type { ControllerOptions, SubtitleView } from './controller';
-import { CUE_TICK_MS, ENGINE_CUE_MS, MAX_ENGINE_CUES, PlayerController } from './controller';
+import { CUE_TICK_MS, ENGINE_CUES_HOLD_MS, ENGINE_CUE_MS, MAX_ENGINE_CUES, PlayerController } from './controller';
 import type { EngineSource, Track } from './engine';
 import type { FakeScript } from './fake-engine';
 import { FakeClock, FakeEngine } from './fake-engine';
@@ -672,5 +672,59 @@ describe("PlayerController: an engine's cues (AVPlay)", () => {
     r.player.setSubtitleDelay(2000);
     r.engine.emit(r.token(), { type: 'cue', text: 'Now', durationMs: 1000 });
     expect(r.player.subtitles.cues).toEqual(['Now']);
+  });
+});
+
+describe("PlayerController: an engine's cues on screen (Media3, step 101f)", () => {
+  /** Android's Media3: the engine tells the cues on screen at each change, with no length. */
+  async function media3(r: Rig = rig()): Promise<Rig> {
+    r.engine.deliversText = true;
+    await playing(r);
+    await r.player.selectText('3');
+    expect(r.player.subtitles).toEqual({ feed: 'engine', cues: [] });
+    return r;
+  }
+
+  it('shows the cues on screen, cleaned of their markup, until the next change replaces them, and an empty one clears them', async () => {
+    const r = await media3();
+    const pending = r.clock.pending;
+    r.engine.emit(r.token(), { type: 'cues', texts: ['<i>Hello</i>\r\n{\\an8}there ', 'Second'] });
+    expect(r.player.subtitles).toEqual({ feed: 'engine', cues: ['Hello\nthere', 'Second'] });
+    // No length: they stay past AVPlay's default.
+    await r.clock.advance(ENGINE_CUE_MS * 2);
+    expect(r.player.subtitles.cues).toEqual(['Hello\nthere', 'Second']);
+    r.engine.emit(r.token(), { type: 'cues', texts: ['Next'] });
+    expect(r.player.subtitles.cues).toEqual(['Next']);
+    r.engine.emit(r.token(), { type: 'cues', texts: [] });
+    expect(r.player.subtitles).toEqual({ feed: 'engine', cues: [] });
+    // No hold timer is left for cues that are gone.
+    expect(r.clock.pending).toBe(pending);
+  });
+
+  it(`ends cues whose end never came after ${ENGINE_CUES_HOLD_MS} ms, and keeps ${MAX_ENGINE_CUES} at most, each once`, async () => {
+    const r = await media3();
+    r.engine.emit(r.token(), { type: 'cues', texts: ['a', 'b', 'a', '<b> </b>', 'c', 'd', 'e'] });
+    expect(r.player.subtitles.cues).toEqual(['b', 'c', 'd', 'e']);
+    await r.clock.advance(ENGINE_CUES_HOLD_MS - 1);
+    expect(r.player.subtitles.cues).toEqual(['b', 'c', 'd', 'e']);
+    await r.clock.advance(1);
+    expect(r.player.subtitles.cues).toEqual([]);
+  });
+
+  it("ignores them with no own subtitles on, from an engine that draws them itself, and a stale load's", async () => {
+    const r = await media3();
+    r.engine.emit(r.token() - 1, { type: 'cues', texts: ['Stale'] });
+    expect(r.player.subtitles.cues).toEqual([]);
+    await r.player.selectText(null);
+    const pending = r.clock.pending;
+    r.engine.emit(r.token(), { type: 'cues', texts: ['Off'] });
+    expect(r.player.subtitles).toEqual({ feed: null, cues: [] });
+    expect(r.clock.pending).toBe(pending);
+    const webos = rig();
+    await playing(webos);
+    await webos.player.selectText('3');
+    webos.engine.emit(webos.token(), { type: 'cues', texts: ['Drawn by the TV'] });
+    expect(webos.player.subtitles).toEqual({ feed: null, cues: [] });
+    expect(webos.views).toEqual([]);
   });
 });

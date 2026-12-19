@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { ExoEventName, ShellBridge, ShellEventName } from './index';
-import { BACK_KEY, SHELL_EVENT_HANDLER, exoError, parseExoEvent } from './index';
+import { BACK_KEY, SHELL_EVENT_HANDLER, exoError, parseExoEvent, parseExoTracks } from './index';
 
 /**
  * The wire between this adapter and the shell (step 101c): the adapter's side and the Kotlin's are
@@ -38,6 +38,9 @@ const METHODS: Record<keyof Required<ShellBridge>, readonly string[]> = {
   playerRect: ['x', 'y', 'width', 'height'],
   playerPosition: [],
   playerDuration: [],
+  playerTracks: [],
+  playerSelectAudio: ['id'],
+  playerSelectText: ['id'],
 };
 
 /** Every event the adapter handles. */
@@ -81,17 +84,23 @@ describe("the shell's bridge, as the Kotlin has it", () => {
     expect(exoError(constant('SHELL_ERROR')!).kind).toBe('app');
   });
 
-  it('reads every player event the Kotlin tests pin, with its fields', () => {
+  it('reads every player event and track list the Kotlin tests pin, with its fields', () => {
     // Each JSON string literal of PlayerRulesTest.kt: Kotlin's escapes are JSON's.
     const pinned = [...playerRulesTest.matchAll(/"(\{\\"(?:[^"\\]|\\.)*)"/g)].map((match) => JSON.parse(`"${match[1]!}"`) as string);
-    expect(pinned.length).toBeGreaterThanOrEqual(6);
-    for (const value of pinned) {
+    // The track lists (`playerTracks`, step 101f) are read by their own parser; the rest are events.
+    const lists = pinned.filter((value) => value.startsWith('{"audio":'));
+    const events = pinned.filter((value) => !value.startsWith('{"audio":'));
+    expect(events.length).toBeGreaterThanOrEqual(10);
+    expect(lists.length).toBeGreaterThanOrEqual(2);
+    for (const value of events) {
       const event = parseExoEvent(value);
       expect(event, value).not.toBeNull();
       const raw = JSON.parse(value) as Record<string, unknown>;
       expect(event!.t ?? event!.s, value).toBe(raw.t ?? raw.s);
       if (raw.status !== undefined) expect(event!.status, value).toBe(raw.status);
+      if (raw.texts !== undefined) expect(event!.texts, value).toEqual(raw.texts);
     }
+    for (const value of lists) expect(parseExoTracks(value), value).toEqual(JSON.parse(value));
   });
 
   it("sends its events to the adapter's handler, with the adapter's name for Back", () => {

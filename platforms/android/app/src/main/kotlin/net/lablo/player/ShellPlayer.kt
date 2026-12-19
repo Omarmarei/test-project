@@ -15,7 +15,9 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
@@ -76,6 +78,21 @@ internal class ShellPlayer(
     var durationMs = 0L
         private set
 
+    /** The page's track lists (`playerTracks`, step 101f), kept at each change and read on the bridge's thread. */
+    @Volatile
+    var tracksJson: String = NO_TRACKS
+        private set
+
+    // The ids the lists hold, so the bridge can answer a selection at once (the change itself runs on the main thread).
+    @Volatile
+    private var audioIds: Set<String> = emptySet()
+
+    @Volatile
+    private var textIds: Set<String> = emptySet()
+
+    /** A text track is on: its cues go up to the page. Off at each load, as on the TVs, until the page picks one. */
+    private var textOn = false
+
     init {
         if (!debuggable) Media3Log.setLogLevel(Media3Log.LOG_LEVEL_OFF)
     }
@@ -101,6 +118,7 @@ internal class ShellPlayer(
         layout()
         val exo = build(live)
         player = exo
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
         exo.addListener(Watch(load))
         exo.setVideoSurfaceView(surface)
         val item = MediaItem.Builder().setUri(url).setMimeType(PlayerRules.mimeFor(container)).build()
@@ -127,6 +145,34 @@ internal class ShellPlayer(
 
     fun pause() {
         player?.pause()
+    }
+
+    /** Whether [id] is one of the current audio tracks (`playerSelectAudio` answers this at once). */
+    fun knowsAudio(id: String): Boolean = id in audioIds
+
+    /** Whether [id] is one of the current text tracks, or '' (subtitles off). */
+    fun knowsText(id: String): Boolean = id.isEmpty() || id in textIds
+
+    /** Plays the audio track [id] (`group:track`) from now on. */
+    fun selectAudio(id: String) {
+        val exo = player ?: return
+        val override = overrideFor(exo, id, C.TRACK_TYPE_AUDIO) ?: return
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setOverrideForType(override).build()
+    }
+
+    /** Shows the text track [id] (its cues go up to the page), or none for ''. */
+    fun selectText(id: String) {
+        val exo = player ?: return
+        val params = exo.trackSelectionParameters.buildUpon()
+        if (id.isEmpty()) {
+            textOn = false
+            params.clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        } else {
+            val override = overrideFor(exo, id, C.TRACK_TYPE_TEXT) ?: return
+            textOn = true
+            params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setOverrideForType(override)
+        }
+        exo.trackSelectionParameters = params.build()
     }
 
     fun seek(ms: Long) {
@@ -159,6 +205,10 @@ internal class ShellPlayer(
     private fun release() {
         main.removeCallbacks(tick)
         current = null
+        textOn = false
+        tracksJson = NO_TRACKS
+        audioIds = emptySet()
+        textIds = emptySet()
         val old = player ?: return
         player = null
         // Stops its loads and sends no more events.
@@ -220,6 +270,35 @@ internal class ShellPlayer(
 
     private fun event(load: Load, name: String) = send(PlayerRules.eventJson(load.token, name))
 
+    /** A track of [type] in the current tracks, by the page's id, as Media3's override for it (null: no such track). */
+    private fun overrideFor(exo: ExoPlayer, id: String, type: Int): TrackSelectionOverride? {
+        val at = PlayerRules.parseTrackId(id) ?: return null
+        val group = exo.currentTracks.groups.getOrNull(at[0]) ?: return null
+        if (group.type != type || at[1] >= group.length || !group.isTrackSupported(at[1])) return null
+        return TrackSelectionOverride(group.mediaTrackGroup, at[1])
+    }
+
+    /** Keeps the page's track lists: every audio and text track the device can play, in Media3's order. */
+    private fun keepTracks(tracks: Tracks) {
+        val audio = ArrayList<PlayerRules.TrackInfo>()
+        val text = ArrayList<PlayerRules.TrackInfo>()
+        tracks.groups.forEachIndexed { g, group ->
+            val into = when (group.type) {
+                C.TRACK_TYPE_AUDIO -> audio
+                C.TRACK_TYPE_TEXT -> text
+                else -> null
+            } ?: return@forEachIndexed
+            for (t in 0 until group.length) {
+                if (!group.isTrackSupported(t)) continue
+                val format = group.getTrackFormat(t)
+                into.add(PlayerRules.TrackInfo(PlayerRules.trackId(g, t), format.language ?: "", format.label ?: "", group.isTrackSelected(t)))
+            }
+        }
+        audioIds = audio.mapTo(HashSet()) { it.id }
+        textIds = text.mapTo(HashSet()) { it.id }
+        tracksJson = PlayerRules.tracksJson(audio, text)
+    }
+
     private fun fail(load: Load, code: String, status: Int?) {
         if (load.failed) return
         load.failed = true
@@ -269,6 +348,13 @@ internal class ShellPlayer(
             if (!load.audioOnly && tracks.containsType(C.TRACK_TYPE_VIDEO) && !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO)) {
                 fail(load, PlayerRules.VIDEO_UNSUPPORTED, null)
             }
+            keepTracks(tracks)
+            event(load, PlayerRules.TRACKS)
+        }
+
+        // The text cues on screen now, at each change (Media3 tells no cue's length): the page draws them.
+        override fun onCues(cueGroup: CueGroup) = on {
+            if (textOn) send(PlayerRules.cuesJson(load.token, cueGroup.cues.mapNotNull { it.text?.toString() }))
         }
 
         override fun onPlayerError(error: PlaybackException) = on { fail(load, error.errorCodeName, httpStatus(error)) }
@@ -285,6 +371,8 @@ internal class ShellPlayer(
 
     private companion object {
         const val TAG = "LabloPlayer"
+
+        val NO_TRACKS = PlayerRules.tracksJson(emptyList(), emptyList())
 
         /** The HTTP status of a failed load, when the server answered one (a 404, a 403 after a redirect). */
         fun httpStatus(error: Throwable): Int? = generateSequence(error) { it.cause }

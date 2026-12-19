@@ -22,6 +22,10 @@ internal object PlayerRules {
     const val ERROR = "error"
     /** A stop is over: the player is released and its connections are closed (or [STOP_WAIT_MS] went by). */
     const val STOPPED = "stopped"
+    /** The audio or text tracks changed (step 101f): the page reads them again (`playerTracks`). */
+    const val TRACKS = "tracks"
+    /** The text cues on screen now (`texts`), replacing those before; empty: none. */
+    const val CUES = "cues"
 
     // Our own error codes, beside Media3's names.
     /** A stream whose pictures none of the device's decoders can show (Media3 would play its sound alone). */
@@ -52,6 +56,56 @@ internal object PlayerRules {
 
     /** A stop's answer: its number and the connections still open (0 unless the wait ran out). */
     fun stoppedJson(seq: Int, open: Int): String = "{\"s\":$seq,\"e\":\"$STOPPED\",\"open\":$open}"
+
+    /** The text cues on screen now, as the page reads them: each cue's text, blank ones left out. */
+    fun cuesJson(token: Int, texts: List<String>): String {
+        val out = StringBuilder("{\"t\":").append(token).append(",\"e\":\"").append(CUES).append("\",\"texts\":[")
+        var first = true
+        for (text in texts) {
+            if (text.isBlank()) continue
+            if (!first) out.append(',')
+            first = false
+            out.append(ShellRules.jsonString(text))
+        }
+        return out.append("]}").toString()
+    }
+
+    /** One audio or text track as the page lists it (`Track` in `@lablo/player`). */
+    data class TrackInfo(val id: String, val lang: String, val label: String, val selected: Boolean)
+
+    /** A track's id: its group's place in Media3's current tracks and its own place in the group. */
+    fun trackId(group: Int, track: Int): String = "$group:$track"
+
+    /** A track id's group and track, or null when it isn't one of ours. */
+    fun parseTrackId(id: String): IntArray? {
+        val parts = id.split(':')
+        if (parts.size != 2 || parts.any { part -> part.isEmpty() || !part.all { it in '0'..'9' } }) return null
+        val group = parts[0].toIntOrNull() ?: return null
+        val track = parts[1].toIntOrNull() ?: return null
+        return intArrayOf(group, track)
+    }
+
+    /** The page's track lists (`playerTracks`): `{"audio":[…],"text":[…]}`. */
+    fun tracksJson(audio: List<TrackInfo>, text: List<TrackInfo>): String {
+        val out = StringBuilder("{\"audio\":")
+        list(out, audio)
+        out.append(",\"text\":")
+        list(out, text)
+        return out.append('}').toString()
+    }
+
+    private fun list(out: StringBuilder, tracks: List<TrackInfo>) {
+        out.append('[')
+        tracks.forEachIndexed { i, t ->
+            if (i > 0) out.append(',')
+            out.append("{\"id\":").append(ShellRules.jsonString(t.id))
+                .append(",\"lang\":").append(ShellRules.jsonString(t.lang))
+                .append(",\"label\":").append(ShellRules.jsonString(t.label))
+                .append(",\"selected\":").append(t.selected)
+                .append('}')
+        }
+        out.append(']')
+    }
 
     /** The MIME type a source is opened as: HLS by name, the rest found by Media3 from the bytes (TS, MP4, MKV). */
     fun mimeFor(container: String): String? = if (container == "hls") HLS_MIME else null

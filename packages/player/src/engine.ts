@@ -86,6 +86,12 @@ export type EngineEvent =
    * track is selected.
    */
   | { readonly type: 'cue'; readonly text: string; readonly durationMs: number }
+  /**
+   * The embedded subtitle cues on screen now, replacing the engine's cues before (empty: none),
+   * from engines that tell each change but not a cue's length (`caps.deliversSubtitleText`:
+   * Android's Media3, RELAY step 101f) while a text track is selected.
+   */
+  | { readonly type: 'cues'; readonly texts: readonly string[] }
   /** Playback failed; the load is over. */
   | { readonly type: 'error'; readonly error: PlaybackError };
 

@@ -43,6 +43,12 @@ export interface ShellBridge {
   playerPosition?(): number;
   /** The media's length in ms; 0 while unknown and for a live stream. */
   playerDuration?(): number;
+  /** The audio and text tracks as JSON (step 101f): `{"audio":[…],"text":[…]}`, each `{id, lang, label, selected}`. */
+  playerTracks?(): string;
+  /** Plays the audio track `id`; false when the current tracks hold none by that id. */
+  playerSelectAudio?(id: string): boolean;
+  /** Shows the text track `id` (its cues come up as `cues` events), or none for ''; false for an unknown id. */
+  playerSelectText?(id: string): boolean;
 }
 
 /** Where the adapter's event handler lives on `window`. The Kotlin `ShellEvents.HANDLER` is the same string. */
