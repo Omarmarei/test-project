@@ -224,6 +224,13 @@ export interface Search {
    * category on show there (step 92e).
    */
   open(from?: SearchFrom): void;
+  /**
+   * A touch list's own scroll (step 102d2): "All"'s rows in view start at row `first` (kept
+   * within them), a kind's grid at its row `first`; the focus stays where it is, and the images
+   * in view come once it rests. New tiles keep that view until the focus moves or another
+   * answer comes. The TVs never call it.
+   */
+  scrollTo(first: number): void;
   setQuery(value: string): void;
   /** Chooses a filter: the text typed is searched again in it (another filter drops the category). */
   setFilter(filter: SearchFilter): void;
@@ -324,6 +331,9 @@ export function createSearch(options: SearchOptions): Search {
   let requests = 0;
   let restTimer: unknown = null;
   let placing = false;
+  /** The focus (`focusAt`) when a touch list last scrolled "All"'s rows (`null`: the focus moved, or another answer came, since). */
+  let scrolledAt: string | null = null;
+  const focusAt = (shown: Screen): string => shown.active + ' ' + shown.position(shown.active).index;
   let posters = new PosterLoader(POSTER_TIERS[tier()].parallel);
   const clock = options.now ?? ((): number => Date.now());
   const placeOf = options.place ?? ((): number => -1);
@@ -476,10 +486,14 @@ export function createSearch(options: SearchOptions): Search {
   /** Moves `top` as little as it can to show the focused row of "All". */
   const syncTop = (shown: Screen): void => {
     const order = rows.value;
-    const at = layout.value === 'all' ? order.indexOf(shown.active as ContentKind) : -1;
     let first = top.value;
-    if (at !== -1 && at < first) first = at;
-    else if (at >= first + SEARCH_ROWS_SHOWN) first = at - SEARCH_ROWS_SHOWN + 1;
+    // (A touch list's scroll holds until the focus moves: step 102d2.)
+    if (scrolledAt !== focusAt(shown)) {
+      scrolledAt = null;
+      const at = layout.value === 'all' ? order.indexOf(shown.active as ContentKind) : -1;
+      if (at !== -1 && at < first) first = at;
+      else if (at >= first + SEARCH_ROWS_SHOWN) first = at - SEARCH_ROWS_SHOWN + 1;
+    }
     top.value = Math.max(0, Math.min(first, order.length - SEARCH_ROWS_SHOWN));
   };
 
@@ -499,7 +513,10 @@ export function createSearch(options: SearchOptions): Search {
     const kind = all ? 'live' : (layout.value as ContentKind);
     shown.update(gridZone(kind, all ? 0 : found[kind].hits.length, scope.value !== null));
     if (!keep) shown.reset(SEARCH_RESULTS);
-    if (!keep) top.value = 0;
+    if (!keep) {
+      top.value = 0;
+      scrolledAt = null;
+    }
     syncTop(shown);
     // (Only the results zones can be empty.)
     const active = shown.zone(shown.active);
@@ -740,8 +757,22 @@ export function createSearch(options: SearchOptions): Search {
       const now = at === null ? undefined : guides.get(at.key)?.now;
       return now === undefined || now === null || now.title === '' ? undefined : now.title;
     },
+    scrollTo(first: number): void {
+      const shown = screen.value;
+      if (shown === null) return;
+      if (layout.value !== 'all') {
+        // The grid is a zone: its view moves as any zone's does (step 102d1), and the change asks its pages.
+        shown.scrollTo(SEARCH_RESULTS, first);
+        return;
+      }
+      scrolledAt = focusAt(shown);
+      top.value = first;
+      syncTop(shown);
+      scheduleRest();
+    },
     open(from?: SearchFrom): void {
       if (disposed || screen.value !== null) return;
+      scrolledAt = null;
       const chosen: SearchFilter = from === undefined ? 'all' : from.kind;
       const category = from?.category;
       query.value = '';

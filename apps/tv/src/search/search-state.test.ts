@@ -605,6 +605,38 @@ describe('the search screen', () => {
     expect(t.at()).toBe('search · field 0');
   });
 
+  it('follows a touch list scroll (step 102d): "All"\'s rows and a kind\'s grid move, the focus stays until it moves', async () => {
+    const t = await opened();
+    t.search.setQuery('lablo');
+    await flush();
+    await t.press('DOWN');
+    expect(t.search.rows.value).toEqual(['live', 'movie', 'series']);
+    t.search.scrollTo(1);
+    expect([t.at(), t.search.top.value]).toEqual(['search · live 0', 1]);
+    t.search.scrollTo(9);
+    expect(t.search.top.value).toBe(1);
+    // A row's own scroll along it leaves the rows where they are.
+    t.search.screen.value!.scrollTo('movie', 3);
+    await flush();
+    expect([t.at(), t.search.top.value]).toEqual(['search · live 0', 1]);
+    // The focus moves: the rows come back to it.
+    await t.press('RIGHT');
+    expect([t.at(), t.search.top.value]).toEqual(['search · live 1', 0]);
+    // Another answer starts at the top.
+    t.search.scrollTo(1);
+    t.search.setQuery('lablo 1');
+    await flush();
+    expect(t.search.top.value).toBe(0);
+    // A kind's grid: its zone's view moves, the focus stays on the field.
+    t.search.setQuery('lablo');
+    t.search.setFilter('movie');
+    await flush();
+    expect(t.at()).toBe('search · field 0');
+    t.search.scrollTo(2);
+    expect(t.search.screen.value!.position(SEARCH_RESULTS).top).toBe(2);
+    expect(t.at()).toBe('search · field 0');
+  });
+
   it('keeps the last tiles while the next text or filter is searched, and drops older answers', async () => {
     const engine = new FakeEngine();
     const t = await opened(engine);
