@@ -1,0 +1,341 @@
+/**
+ * ExoEngine (RELAY step 101e, PLAN-3 §101e, ADR-020 decisions 1 and 4): a `PlayerEngine` over the
+ * shell's Media3 player (`ShellPlayer.kt`), which plays into a SurfaceView under the page. The page
+ * keeps its player screen clear where the picture shows (`html[data-player='on']`, as for AVPlay).
+ * One engine for the live list's preview and the full screen: `setRect` moves the picture.
+ *
+ * - **Commands** go down as the bridge's `player*` methods; each returns at once (the shell runs it on
+ *   its main thread). **Events** come up as the shell's `player` event, a JSON object: `t` the load's
+ *   token, `e` the event (`ExoEventName`), and for an error `code` and `status`.
+ * - **`load()`** resolves when the source is first ready to play (or shows its first frame) and
+ *   rejects with an error that comes before; later errors arrive as `error` events.
+ * - **`stop()`** resolves only once the shell answers `stopped` for it: the player is released and its
+ *   connections are closed (providers often allow one). A shell that never answers can't hold the app:
+ *   after `STOP_GUARD_MS` it resolves all the same.
+ * - **Retries** belong to the controller: the shell turns Media3's own off for live streams.
+ * - **Errors:** Media3's error code names sorted into `PlaybackErrorKind`s (`exoError`), the HTTP
+ *   status included.
+ * - Tracks, subtitles, fits beyond `contain`, stats, mute and buffers come in step 101f.
+ */
+import type { Clock, EngineCaps, EngineEvent, EngineSource, EngineStats, LoadOptions, PictureFit, PlaybackError, PlayerEngine, Rect, Track } from '@lablo/player';
+import { NO_STATS, SYSTEM_CLOCK } from '@lablo/player';
+import type { ShellBridge } from './shell';
+
+/** How long `stop()` waits for the shell's answer (its own wait for the connections is 2 s). */
+export const STOP_GUARD_MS = 5000;
+
+/** The player's events, as the shell names them (`PlayerRules.kt`). */
+export type ExoEventName = 'ready' | 'firstFrame' | 'buffering' | 'playing' | 'ended' | 'error' | 'stopped';
+
+const EVENT_NAMES: readonly ExoEventName[] = ['ready', 'firstFrame', 'buffering', 'playing', 'ended', 'error', 'stopped'];
+
+/** One `player` event, read. */
+export interface ExoEvent {
+  readonly e: ExoEventName;
+  /** The load's token (every event but `stopped`). */
+  readonly t?: number;
+  /** A stop's own number (`stopped`). */
+  readonly s?: number;
+  /** An error's code: Media3's error code name, or the shell's own. */
+  readonly code?: string;
+  /** An error's HTTP status, when the server answered one. */
+  readonly status?: number;
+}
+
+const isInteger = (value: unknown): value is number => typeof value === 'number' && Math.floor(value) === value;
+
+/** A `player` event's value, or null when it isn't one (a broken or unknown answer). */
+export function parseExoEvent(value: string): ExoEvent | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(value);
+  } catch {
+    return null;
+  }
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const name = r.e as ExoEventName;
+  if (EVENT_NAMES.indexOf(name) === -1) return null;
+  const event: { -readonly [K in keyof ExoEvent]: ExoEvent[K] } = { e: name };
+  if (isInteger(r.t)) event.t = r.t;
+  if (isInteger(r.s)) event.s = r.s;
+  if (typeof r.code === 'string') event.code = r.code;
+  if (isInteger(r.status)) event.status = r.status;
+  return event;
+}
+
+/** Errors in families that sort elsewhere: the format can't be played here (never retried on the URL). */
+const UNSUPPORTED = [
+  'ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED',
+  'ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED',
+  'ERROR_CODE_DECODING_FORMAT_UNSUPPORTED',
+  'ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES',
+  // The shell's own: a stream whose pictures no decoder of the device can show.
+  'VIDEO_UNSUPPORTED',
+];
+/** The app's own fault: a setting of ours, not the stream's. */
+const APP = ['ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED', 'ERROR_CODE_IO_NO_PERMISSION'];
+
+/**
+ * A Media3 error (`PlaybackException.getErrorCodeName()`) as a `PlaybackError`; the name stays the code.
+ * An HTTP status makes it `http`. The "unsupported" names (and DRM: Lablo plays none) are `unsupported`;
+ * falling behind a live window is a `stall` (the controller reopens at the live edge); the rest of
+ * the IO family is `network`, parsing, decoding and the audio output are `decode`, and anything else
+ * (the shell's own errors among them) is `app`.
+ */
+export function exoError(code: string, status?: number): PlaybackError {
+  const name = code === '' ? 'NO_DETAILS' : code;
+  if (status !== undefined) return { kind: 'http', code: name, status };
+  if (name === 'ERROR_CODE_IO_BAD_HTTP_STATUS') return { kind: 'http', code: name };
+  if (UNSUPPORTED.indexOf(name) !== -1 || name.indexOf('ERROR_CODE_DRM_') === 0) return { kind: 'unsupported', code: name };
+  if (name === 'ERROR_CODE_BEHIND_LIVE_WINDOW') return { kind: 'stall', code: name };
+  if (APP.indexOf(name) !== -1) return { kind: 'app', code: name };
+  if (name.indexOf('ERROR_CODE_IO_') === 0) return { kind: 'network', code: name };
+  if (name.indexOf('ERROR_CODE_PARSING_') === 0 || name.indexOf('ERROR_CODE_DECOD') === 0 || name.indexOf('ERROR_CODE_AUDIO_TRACK_') === 0) return { kind: 'decode', code: name };
+  return { kind: 'app', code: name };
+}
+
+/** Where the shell's `player` events go: the adapter hands each value to the listener; returns its removal. */
+export type ExoEvents = (listener: (value: string) => void) => () => void;
+
+export interface ExoEngineOptions {
+  readonly clock?: Clock;
+  readonly stopGuardMs?: number;
+}
+
+/** One `load()`: its token and how far it got. */
+interface Load {
+  readonly token: number;
+  settle: { readonly resolve: () => void; readonly reject: (error: PlaybackError) => void } | null;
+  framed: boolean;
+  failed: boolean;
+}
+
+const ABORTED: PlaybackError = { kind: 'app', code: 'ABORTED' };
+const DESTROYED: PlaybackError = { kind: 'app', code: 'DESTROYED' };
+const NO_SHELL: PlaybackError = { kind: 'app', code: 'NO_SHELL' };
+const NO_SEEK: PlaybackError = { kind: 'app', code: 'NO_SEEK' };
+const FULL: Rect = { x: 0, y: 0, width: 1920, height: 1080 };
+
+/** Calls the shell; whether the call went through. A thrown error is the shell's (it holds no address). */
+function attempt(call: () => void): boolean {
+  try {
+    call();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A number the shell reads back, or `fallback` when the call fails or answers something else. */
+function readNumber(call: () => unknown, fallback: number): number {
+  try {
+    const value = call();
+    return typeof value === 'number' && isFinite(value) && value >= 0 ? value : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export class ExoEngine implements PlayerEngine {
+  readonly kind = 'exo' as const;
+  readonly caps: EngineCaps = { maxHeight: 2160, trackSwitch: 'none', deliversSubtitleText: false, preloadSlots: 0, rates: [1], fits: ['contain'], mute: 'none' };
+  private readonly clock: Clock;
+  private readonly stopGuardMs: number;
+  private listeners: ((e: EngineEvent & { readonly token: number }) => void)[] = [];
+  private cur: Load | null = null;
+  private stopSeq = 0;
+  /** Stops waiting for the shell's answer. */
+  private stops: { readonly seq: number; readonly done: () => void }[] = [];
+  private destroyed = false;
+  private readonly unsubscribe: () => void;
+
+  constructor(
+    private readonly shell: ShellBridge,
+    events: ExoEvents,
+    options: ExoEngineOptions = {},
+  ) {
+    this.clock = options.clock ?? SYSTEM_CLOCK;
+    this.stopGuardMs = options.stopGuardMs ?? STOP_GUARD_MS;
+    this.unsubscribe = events((value) => this.onEvent(value));
+  }
+
+  load(source: EngineSource, token: number, opts: LoadOptions = {}): Promise<void> {
+    if (this.destroyed) return Promise.reject(DESTROYED);
+    const shell = this.shell;
+    const open = shell.playerLoad;
+    if (open === undefined) return Promise.reject(NO_SHELL);
+    // The controller always stops first; a load without one replaces the old source.
+    this.drop();
+    return new Promise<void>((resolve, reject) => {
+      const load: Load = { token, settle: { resolve, reject }, framed: false, failed: false };
+      this.cur = load;
+      const start = opts.startMs;
+      const startMs = !source.live && start !== undefined && start > 0 ? Math.round(start) : 0;
+      if (!attempt(() => open.call(shell, token, source.url, source.container, source.live, startMs, opts.audioOnly === true))) {
+        this.cur = null;
+        reject(NO_SHELL);
+      }
+    });
+  }
+
+  stop(): Promise<void> {
+    this.drop();
+    const shell = this.shell;
+    const close = shell.playerStop;
+    if (close === undefined) return Promise.resolve();
+    const seq = ++this.stopSeq;
+    return new Promise<void>((resolve) => {
+      let timer: unknown = null;
+      const done = (): void => {
+        this.clock.clearTimeout(timer);
+        this.stops = this.stops.filter((stop) => stop.seq !== seq);
+        resolve();
+      };
+      this.stops.push({ seq, done });
+      timer = this.clock.setTimeout(done, this.stopGuardMs);
+      if (!attempt(() => close.call(shell, seq))) done();
+    });
+  }
+
+  play(): void {
+    if (this.cur !== null) attempt(() => this.shell.playerPlay?.());
+  }
+
+  pause(): void {
+    if (this.cur !== null) attempt(() => this.shell.playerPause?.());
+  }
+
+  seek(ms: number): Promise<void> {
+    const shell = this.shell;
+    const seekTo = shell.playerSeek;
+    if (this.cur === null || seekTo === undefined) return Promise.reject(NO_SEEK);
+    return attempt(() => seekTo.call(shell, Math.max(0, Math.round(ms)))) ? Promise.resolve() : Promise.reject(NO_SEEK);
+  }
+
+  /** The shell keeps the rect for every later load. */
+  setRect(r: Rect | 'full'): void {
+    const box = r === 'full' ? FULL : r;
+    attempt(() => this.shell.playerRect?.(box.x, box.y, box.width, box.height));
+  }
+
+  /** `contain` only until step 101f. */
+  setFit(_fit: PictureFit): void {
+    // The shell keeps the picture's shape inside the rect.
+  }
+
+  /** Step 101f (`caps.mute` is `none`). */
+  setMuted(_muted: boolean): void {
+    // Nothing to silence yet.
+  }
+
+  getTracks(): { audio: Track[]; text: Track[] } {
+    return { audio: [], text: [] };
+  }
+
+  selectAudio(_id: string): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  selectText(_id: string | null): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  positionMs(): number {
+    return this.cur === null ? 0 : readNumber(() => this.shell.playerPosition?.(), 0);
+  }
+
+  durationMs(): number {
+    return this.cur === null ? 0 : readNumber(() => this.shell.playerDuration?.(), 0);
+  }
+
+  stats(): EngineStats {
+    return NO_STATS;
+  }
+
+  /** The app hides: the picture holds and the sound stops (step 101f decides what a live stream does). */
+  suspend(): void {
+    this.pause();
+  }
+
+  resume(): void {
+    this.play();
+  }
+
+  on(cb: (e: EngineEvent & { readonly token: number }) => void): () => void {
+    this.listeners.push(cb);
+    return () => {
+      this.listeners = this.listeners.filter((listener) => listener !== cb);
+    };
+  }
+
+  destroy(): void {
+    if (this.destroyed) return;
+    void this.stop();
+    this.destroyed = true;
+    this.listeners = [];
+    this.unsubscribe();
+  }
+
+  /** Ends the load under way: a pending `load()` rejects. */
+  private drop(): void {
+    const load = this.cur;
+    this.cur = null;
+    if (load?.settle) {
+      const { reject } = load.settle;
+      load.settle = null;
+      reject(ABORTED);
+    }
+  }
+
+  private emit(token: number, event: EngineEvent): void {
+    for (const listener of [...this.listeners]) listener({ ...event, token });
+  }
+
+  private onEvent(value: string): void {
+    const event = parseExoEvent(value);
+    if (event === null) return;
+    if (event.e === 'stopped') {
+      // A stop's answer settles it and every earlier stop.
+      const answered = event.s ?? 0;
+      for (const stop of this.stops.filter((s) => s.seq <= answered)) stop.done();
+      return;
+    }
+    const load = this.cur;
+    // An event of a load the controller has left (fast zapping) changes nothing.
+    if (load === null || event.t !== load.token) return;
+    switch (event.e) {
+      case 'ready':
+        this.settle(load);
+        break;
+      case 'firstFrame':
+        this.settle(load);
+        if (!load.framed) {
+          load.framed = true;
+          this.emit(load.token, { type: 'firstFrame' });
+        }
+        break;
+      case 'buffering':
+      case 'playing':
+      case 'ended':
+        this.emit(load.token, { type: event.e });
+        break;
+      case 'error': {
+        if (load.failed) return;
+        load.failed = true;
+        const error = exoError(event.code ?? '', event.status);
+        const settle = load.settle;
+        load.settle = null;
+        if (settle !== null) settle.reject(error);
+        else this.emit(load.token, { type: 'error', error });
+        break;
+      }
+    }
+  }
+
+  private settle(load: Load): void {
+    const settle = load.settle;
+    load.settle = null;
+    settle?.resolve();
+  }
+}

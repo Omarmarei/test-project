@@ -16,14 +16,20 @@
  * - **Typing:** the app's own keyboard on a TV (it has Arabic; `?keyboard=native` hands over to the
  *   system's), the system's on a phone or tablet.
  * - **Tier:** always `full` (PLAN-3 §101c: a device under 2 GB isn't supported).
+ * - **The player** (step 101e): `ExoEngine` over the shell's Media3 player, under the page; its events
+ *   come up as the shell's `player` event (`exo-engine.ts`).
  */
 import { chromiumMajorFromUserAgent } from '@lablo/core';
 import type { DeviceInfo, Intent, KeyLike, KeyRegistration, LifecycleEvent, Platform, PlatformCall, ScreenReaderState, TextKey, TvVolume } from '@lablo/platform-api';
 import { DIGIT_INTENTS, nativeKeyboardAsked } from '@lablo/platform-api';
 import { Html5Engine, createStageVideo } from '@lablo/player';
+import type { ExoEvents } from './exo-engine';
+import { ExoEngine } from './exo-engine';
 import type { ShellBridge, ShellEventHandler } from './shell';
 import { SHELL_EVENT_HANDLER, readShell } from './shell';
 
+export type { ExoEvent, ExoEventName, ExoEvents, ExoEngineOptions } from './exo-engine';
+export { ExoEngine, STOP_GUARD_MS, exoError, parseExoEvent } from './exo-engine';
 export type { ShellBridge, ShellEventHandler, ShellEventName } from './shell';
 export { SHELL_EVENT_HANDLER, readShell } from './shell';
 
@@ -214,8 +220,9 @@ export function createAndroidPlatform(env: AndroidEnv = defaultEnv()): Platform 
   const shell = env.shell;
   const relaunched = new Set<(event: LifecycleEvent) => void>();
   const keyboards = new Set<(visible: boolean) => void>();
+  const players = new Set<(value: string) => void>();
   // The shell's events: Back as a key on the focused element (so a text field being edited takes it
-  // first), a relaunch from the launcher, and the system keyboard shown or hidden.
+  // first), a relaunch from the launcher, the system keyboard shown or hidden, and the player's.
   const onShellEvent: ShellEventHandler = (name, value) => {
     if (name === 'keydown' || name === 'keyup') {
       const target = env.document.activeElement ?? env.document.body ?? env.document;
@@ -224,7 +231,13 @@ export function createAndroidPlatform(env: AndroidEnv = defaultEnv()): Platform 
       for (const listener of [...relaunched]) listener('relaunch');
     } else if (name === 'keyboard') {
       for (const listener of [...keyboards]) listener(value === 'shown');
+    } else if (name === 'player') {
+      for (const listener of [...players]) listener(value);
     }
+  };
+  const playerEvents: ExoEvents = (listener) => {
+    players.add(listener);
+    return () => players.delete(listener);
   };
   env.host[SHELL_EVENT_HANDLER] = onShellEvent;
   const facts = (): AndroidFacts => parseAndroidFacts(ask(() => shell?.deviceInfo?.() ?? null, null));
@@ -232,8 +245,10 @@ export function createAndroidPlatform(env: AndroidEnv = defaultEnv()): Platform 
   const television = ask(() => shell?.television?.() !== false, true);
   return {
     id: 'android',
-    // Until Media3 (step 101e), the WebView's own <video>.
-    createEngines: (stage) => [new Html5Engine(createStageVideo(stage))],
+    // The shell's Media3 player under the page (step 101e). Outside the shell (a desktop browser) the
+    // page's own <video>; in the shell there is none (WebView's poster image would be refused by the
+    // content policy).
+    createEngines: (stage) => (shell?.playerLoad !== undefined ? [new ExoEngine(shell, playerEvents)] : [new Html5Engine(createStageVideo(stage))]),
     info: () => Promise.resolve(androidDeviceInfo(facts(), env.userAgent, env.language)),
     registerKeys: (): KeyRegistration => ({ skipped: 'Android delivers every key the remote sends to an app', supported: null, registered: [], unsupported: [], refused: [] }),
     keyToIntent: androidKeyToIntent,

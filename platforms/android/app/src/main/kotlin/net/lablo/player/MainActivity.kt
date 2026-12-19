@@ -9,19 +9,14 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.SurfaceTexture
 import android.media.AudioManager
-import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
-import android.view.Surface
-import android.view.SurfaceHolder
 import android.view.SurfaceView
-import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.WindowInsets
@@ -41,7 +36,7 @@ import androidx.webkit.WebViewAssetLoader
 import java.io.ByteArrayInputStream
 
 /**
- * The proof shell of RELAY step 100c (PLAN-3 §3): a full-screen WebView over a video surface.
+ * The shell (RELAY step 100c, PLAN-3 §3, ADR-020): a full-screen WebView over the player's surface.
  *
  * - Our pages are served from the app's assets under `https://appassets.androidplatform.net/assets/`
  *   (a secure context, so `crypto.subtle` works as it does on the TVs' `file://`).
@@ -57,10 +52,12 @@ import java.io.ByteArrayInputStream
  *   every frame it loads would see the bridge.
  * - **Back** never leaves the app by itself: before Android 13 the key, from 13 the back callback,
  *   goes to the page as a `GoBack` key; on its first screen the page calls `exit()`.
+ * - **The player** (step 101e, `ShellPlayer`): Media3 into the SurfaceView under the page, driven by
+ *   the bridge's `player*` methods; its events come up as `player` events.
  * - **Only a debug build** (the lab and the test copy, `.dev`; step 101a) allows mixed content, so
  *   tests reach the mock provider and the local API over http, opens DevTools, and takes the
- *   proof's `page`, `video` and `play` extras. A store build keeps WebView's defaults (mixed content
- *   never) and always opens the app's own page.
+ *   proof's `page` extra. A store build keeps WebView's defaults (mixed content never) and always
+ *   opens the app's own page.
  */
 class MainActivity : Activity() {
     private val createdAt = SystemClock.elapsedRealtime()
@@ -75,6 +72,9 @@ class MainActivity : Activity() {
      */
     private lateinit var route: NetRoute
 
+    /** The player (step 101e): Media3 into the SurfaceView under the page, driven by the bridge's `player*` methods. */
+    private lateinit var player: ShellPlayer
+
     /** A TV (the TV UI mode, or a leanback device), not a phone or tablet: the page types with its own keyboard there. */
     private val television by lazy {
         getSystemService(UiModeManager::class.java)?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
@@ -87,9 +87,10 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         WebView.setWebContentsDebuggingEnabled(debuggable)
 
-        // The video's place: a surface behind the page, seen through its clear areas.
-        // `--es video texture` swaps the SurfaceView for a TextureView, to compare the two layerings.
-        val video: View = if (proofExtra("video") == "texture") paintedTexture() else paintedSurface()
+        // The picture's place: a SurfaceView behind the page, seen through its clear areas (ADR-020
+        // decision 1). Hidden, and so no hole in the window, until the first load.
+        val video = SurfaceView(this)
+        video.visibility = View.INVISIBLE
 
         web = WebView(this)
         web.setBackgroundColor(Color.TRANSPARENT)
@@ -105,6 +106,7 @@ class MainActivity : Activity() {
         // test copy reaches the local API. A store build keeps the default, MIXED_CONTENT_NEVER_ALLOW.
         if (debuggable) settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         route = NetRoute(netClient, settings.userAgentString)
+        player = ShellPlayer(this, video, playerClient, playerCalls, settings.userAgentString, debuggable) { sendEvent("player", it) }
 
         val assets = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -162,7 +164,7 @@ class MainActivity : Activity() {
         web.loadUrl("https://$HOST/assets/$page")
     }
 
-    /** An intent extra the proof reads (`page`, `video`), in a debug build only: any app can start this activity. */
+    /** An intent extra the proof reads (`page`), in a debug build only: any app can start this activity. */
     private fun proofExtra(name: String): String? = if (debuggable) intent?.getStringExtra(name) else null
 
     /** Hands the page's adapter one event (on the UI thread, which every caller is on). */
@@ -197,93 +199,16 @@ class MainActivity : Activity() {
         web.onResume()
     }
 
+    override fun onDestroy() {
+        player.destroy()
+        super.onDestroy()
+    }
+
     // One activity (launchMode singleTask): the launcher opening the app again comes here.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         sendEvent("relaunch", "")
-    }
-
-    /** A SurfaceView (the window punches a hole for it), painted one known colour. */
-    private fun paintedSurface(): View {
-        val view = SurfaceView(this)
-        view.holder.addCallback(object : SurfaceHolder.Callback {
-            private fun paint(holder: SurfaceHolder) {
-                // The API 28 emulator's gralloc crashes on a CPU-locked surface (SIGSEGV in
-                // QemuPipeStream::allocBuffer), so on the emulator use `--ez play true`.
-                val canvas = holder.lockCanvas() ?: return
-                canvas.drawColor(PROBE_COLOUR)
-                holder.unlockCanvasAndPost(canvas)
-                Log.i(NET_TAG, "surface painted ${holder.surfaceFrame}")
-            }
-            override fun surfaceCreated(holder: SurfaceHolder) {
-                if (playing()) play(holder.surface, "surface") else paint(holder)
-            }
-            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                if (!playing()) paint(holder)
-            }
-            override fun surfaceDestroyed(holder: SurfaceHolder) = stopPlaying()
-        })
-        return view
-    }
-
-    /** A TextureView (drawn inside the window like any view), painted the same colour. */
-    private fun paintedTexture(): View {
-        val view = TextureView(this)
-        view.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-            private fun paint() {
-                val canvas = view.lockCanvas() ?: return
-                canvas.drawColor(PROBE_COLOUR)
-                view.unlockCanvasAndPost(canvas)
-                Log.i(NET_TAG, "texture painted ${view.width}x${view.height}")
-            }
-            override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
-                if (playing()) play(Surface(texture), "texture") else paint()
-            }
-            override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
-                if (!playing()) paint()
-            }
-            override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
-                stopPlaying()
-                return true
-            }
-            override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
-        }
-        return view
-    }
-
-    private var player: MediaPlayer? = null
-
-    /** `--ez play true` (a debug build): a real decoder writes the frames, as Media3 will (101e). */
-    private fun playing() = debuggable && intent?.getBooleanExtra("play", false) == true
-
-    /** Plays `files/probe.mp4` (pushed by adb) on a loop, muted, into the given surface. */
-    private fun play(surface: Surface, kind: String) {
-        val file = java.io.File(filesDir, "probe.mp4")
-        val media = MediaPlayer()
-        player = media
-        try {
-            media.setDataSource(file.path)
-            media.setSurface(surface)
-            media.isLooping = true
-            media.setVolume(0f, 0f)
-            media.setOnPreparedListener {
-                it.start()
-                Log.i(NET_TAG, "video playing on $kind ${it.videoWidth}x${it.videoHeight}")
-            }
-            media.setOnErrorListener { _, what, extra ->
-                Log.i(NET_TAG, "video error on $kind what=$what extra=$extra")
-                true
-            }
-            media.prepareAsync()
-        } catch (e: Exception) {
-            Log.i(NET_TAG, "video failed on $kind: ${e.javaClass.simpleName} ${e.message}")
-        }
-    }
-
-    private fun stopPlaying() {
-        player?.release()
-        player = null
     }
 
     private inner class Bridge {
@@ -358,7 +283,43 @@ class MainActivity : Activity() {
         /** Leaves the app, as Back on the page's first screen does (Google's TV checklist: Back to the home screen). */
         @JavascriptInterface
         fun exit() = runOnUiThread { finish() }
+
+        // The player (step 101e; `ExoEngine` in platform-android): each command runs on the main thread,
+        // where Media3 lives, under the player's guard. Its events and a stop's answer come up as `player` events.
+
+        /** Opens and plays [url] (its events carry [token]): [container] as the page reads it from the address. */
+        @JavascriptInterface
+        fun playerLoad(token: Int, url: String, container: String, live: Boolean, startMs: Long, audioOnly: Boolean) =
+            onPlayer { it.load(token, url, container, live, startMs, audioOnly) }
+
+        /** Stops and releases the player; the answer, `stopped` with [seq], comes once its connections are closed. */
+        @JavascriptInterface
+        fun playerStop(seq: Int) = onPlayer { it.stop(seq) }
+
+        @JavascriptInterface
+        fun playerPlay() = onPlayer { it.play() }
+
+        @JavascriptInterface
+        fun playerPause() = onPlayer { it.pause() }
+
+        @JavascriptInterface
+        fun playerSeek(ms: Long) = onPlayer { it.seek(ms) }
+
+        /** The picture's place on the page, in its CSS pixels (1920 wide). */
+        @JavascriptInterface
+        fun playerRect(x: Double, y: Double, width: Double, height: Double) = onPlayer { it.rect(x, y, width, height) }
+
+        /** The player's clock in ms, as the main thread last read it. */
+        @JavascriptInterface
+        fun playerPosition(): Long = player.positionMs
+
+        /** The media's length in ms; 0 while unknown and for a live stream. */
+        @JavascriptInterface
+        fun playerDuration(): Long = player.durationMs
     }
+
+    /** Runs a player command on the main thread; nothing it throws reaches the bridge's thread or ends the app. */
+    private fun onPlayer(step: (ShellPlayer) -> Unit) = runOnUiThread { player.guard { step(player) } }
 
     /**
      * `/net/?u=<address>` (ADR-020 decision 3, RELAY step 101d): `NetRoute` answers it with OkHttp.
@@ -395,10 +356,12 @@ class MainActivity : Activity() {
         const val HOST = NetRules.OWN_HOST
         /** One client per process (its pool and threads), kept across a recreated activity. */
         val netClient by lazy { NetRoute.client() }
+        /** The player's connections (step 101e): counted, so a stop answers once they are closed. */
+        val playerCalls = CallTracker()
+        /** The player's client: the route's settings, its own connections ([CallTracker.playerClient]). */
+        val playerClient by lazy { playerCalls.playerClient(netClient) }
         const val NET_TAG = "LabloNet"
         const val CONSOLE_TAG = "LabloConsole"
         const val KEY_TAG = "LabloKeys"
-        /** The video stand-in's colour, which a screenshot looks for in the page's clear hole. */
-        val PROBE_COLOUR = Color.rgb(200, 30, 160)
     }
 }

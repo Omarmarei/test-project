@@ -86,16 +86,6 @@ export interface MockSource {
   readonly items: number;
 }
 
-/**
- * What the page may log on Android and still pass. WebView asks for its own poster
- * (`android-webview-video-poster:`) for a `<video>` without one, and the content policy refuses
- * it: the browser adapter's `<video>`, until 101e plays through the native player (no `<video>`
- * on Android any more; delete this entry then).
- */
-export const ANDROID_KNOWN_ERRORS: readonly RegExp[] = [/^content policy: Refused to load the image 'android-webview-video-poster:/];
-
-/** The page's errors that fail the walk: all but the known ones. */
-export const walkErrors = (errors: readonly string[]): string[] => errors.filter((error) => !ANDROID_KNOWN_ERRORS.some((known) => known.test(error)));
 
 export interface AndroidRun {
   readonly url: string;
@@ -139,7 +129,7 @@ export function evaluateAndroidRun(run: AndroidRun, source: Pick<MockSource, 'li
       }
     }
   }
-  for (const exception of walkErrors(run.exceptions)) failures.push(`page error: ${exception}`);
+  for (const exception of run.exceptions) failures.push(`page error: ${exception}`);
   if (run.screenshotError !== null) failures.push(`a screenshot failed: ${run.screenshotError}`);
   return failures;
 }
@@ -180,16 +170,14 @@ export const FIELD_VALUE = 'JSON.stringify((function(){var e=document.activeElem
 export const FIRST_CHAR_WAIT_MS = 1_000;
 export const FIRST_CHAR_TRIES = 3;
 
-/**
- * Types `text` into the focused field once the field takes a character. On CI's software-GL emulator
- * the first character typed straight after OK can be lost while the field opens for editing (PR #100's
- * run: `27.0.0.1:8080/…` for `127.0.0.1:8080/…`); no person types that fast. So the first character
- * goes alone, the walk waits until the field shows it (typing it again if it never does), then types
- * the rest. A field that never takes it is left for the step's own check to report.
- */
-export async function typeWhenReady(client: CdpClient, text: string, waitMs = FIRST_CHAR_WAIT_MS): Promise<void> {
+/** How many times the walk types a whole text when the field ended up holding something else. */
+export const TYPE_TRIES = 3;
+
+const BACKSPACE = { key: 'Backspace', keyCode: 8 };
+
+/** The first character alone until the field shows it (typed again while it shows nothing), then the rest. */
+async function typeFirstThenRest(client: CdpClient, text: string, waitMs: number): Promise<void> {
   const first = text.slice(0, 1);
-  if (first === '') return;
   for (let tries = 0; tries < FIRST_CHAR_TRIES; tries += 1) {
     await typeText(client, first);
     const shown = await waitForProbe<string | null>(client, FIELD_VALUE, (value) => value === first, waitMs);
@@ -198,6 +186,26 @@ export async function typeWhenReady(client: CdpClient, text: string, waitMs = FI
     if (shown.state !== null && shown.state !== '') break;
   }
   await typeText(client, text.slice(1));
+}
+
+/**
+ * Types `text` into the focused field and makes sure the field holds it. On CI's software-GL emulator
+ * the first character typed straight after OK can be lost while the field opens for editing (PR #100's
+ * run: `27.0.0.1:8080/…` for `127.0.0.1:8080/…`); no person types that fast. So the first character
+ * goes alone and the walk waits until the field shows it. That was not enough: on PR #103's run the
+ * field showed the `1` and lost it as the rest came. So once all is typed the walk waits for the whole
+ * text, and when the field holds something else it empties it with Backspace and types it again, up to
+ * `TYPE_TRIES` times. A field that never takes it is left for the step's own check to report.
+ */
+export async function typeWhenReady(client: CdpClient, text: string, waitMs = FIRST_CHAR_WAIT_MS): Promise<void> {
+  if (text === '') return;
+  for (let tries = 1; ; tries += 1) {
+    await typeFirstThenRest(client, text, waitMs);
+    const typed = await waitForProbe<string | null>(client, FIELD_VALUE, (value) => value === text, waitMs);
+    // Typed whole, or the focus isn't on a field, or the last try: the step's own check says what the field holds.
+    if (typed.met || typed.state === null || tries >= TYPE_TRIES) return;
+    for (let i = 0; i < typed.state.length; i += 1) await pressKey(client, BACKSPACE);
+  }
 }
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -423,4 +431,222 @@ export async function runRouteChecks(client: CdpClient, route: string, cases: re
     checks.push({ name: request.name, direct: straight, routed });
   }
   return checks;
+}
+
+/**
+ * The player's walk (RELAY step 101e, PLAN-3 §101e): from the live screen, OK opens the channel in
+ * full screen and the shell's Media3 player shows its pictures; DOWN zaps three times, and the
+ * provider never holds more than one of the app's streams open at once (a zap stops the last stream
+ * before it opens the next: providers count connections); then, with the mock's `provider-errors`
+ * scenario, the digit 3 tunes channel 3, whose stream answers 404, and the error card names
+ * PRV-HTTP-404 with nothing left open at the provider.
+ */
+export interface PlayerSeen {
+  /** The full-screen player is on screen. */
+  readonly open: boolean;
+  readonly state: string;
+  readonly failure: string;
+  /** The place in the channel list of what it plays (`data-playing`: an index, not the channel's number). */
+  readonly playing: string;
+  readonly plays: number;
+}
+
+/** The full-screen player as the page shows it (PlayerScreen's `data-*`), as JSON. */
+export const PLAYER_PROBE = `JSON.stringify((function(){var p=document.querySelector('[data-testid=player]');if(p===null)return{open:false,state:'',failure:'',playing:'',plays:0};return{open:true,state:p.getAttribute('data-state')||'',failure:p.getAttribute('data-failure')||'',playing:p.getAttribute('data-playing')||'',plays:Number(p.getAttribute('data-plays'))||0}})())`;
+
+/** The remote's keys the player's walk presses, as DevTools key events (the app reads `KeyboardEvent.key`). */
+export const PLAYER_KEYS = {
+  ok: { key: 'Enter', keyCode: 13 },
+  down: { key: 'ArrowDown', keyCode: 40 },
+  three: { key: '3', keyCode: 51 },
+} as const;
+
+/** The channel the `provider-errors` scenario answers 404 (stream 103) and the code its card shows. */
+export const FAILED_CHANNEL = '3';
+export const FAILED_CODE = 'PRV-HTTP-404';
+export const FAILED_SCENARIO = 'provider-errors';
+
+/** The provider's open streams in the mock's `/__mock/connections` (open streams by account). */
+export function openStreams(snapshot: unknown): number {
+  if (snapshot === null || typeof snapshot !== 'object') throw new Error(`the mock's connections are not an object: ${JSON.stringify(snapshot)}`);
+  let open = 0;
+  for (const value of Object.values(snapshot)) if (typeof value === 'number') open += value;
+  return open;
+}
+
+/** How many first frames the shell's player logged in process `pid` (`adb logcat -v time`, `LabloPlayer`; debug builds only). */
+export function firstFrames(logcat: string, pid: number): number {
+  const line = new RegExp(`/LabloPlayer\\(\\s*${pid}\\): first frame token=\\d+`);
+  return logcat.split('\n').filter((entry) => line.test(entry)).length;
+}
+
+export interface PlayerIo {
+  /** The provider's open streams now (`openStreams` of the mock's `/__mock/connections`). */
+  readonly connections: () => Promise<number>;
+  /** `firstFrames` of the app's process now. */
+  readonly firstFrames: () => number;
+  /** Switches the mock's scenario (null: none). */
+  readonly scenario: (name: string | null) => Promise<void>;
+  /** The device's screen as a PNG, and where a named one goes (`player`, `player-failed`). */
+  readonly capture: () => Buffer;
+  readonly save: (name: string, png: Buffer) => void;
+}
+
+export interface PlayerOptions {
+  /** How long a load may take to its first frame, or to its error card. */
+  readonly playTimeoutMs: number;
+  /** How long the provider may take to see the failed channel's streams closed. */
+  readonly closeTimeoutMs: number;
+  readonly sampleMs: number;
+  readonly zaps: number;
+}
+
+export interface PlayerStep {
+  readonly label: string;
+  readonly met: boolean;
+  readonly seen: PlayerSeen | null;
+  /** The first frames logged by the end of the step. */
+  readonly frames: number;
+  readonly ms: number;
+}
+
+export interface PlayerRun {
+  readonly steps: readonly PlayerStep[];
+  readonly planned: number;
+  /** The most streams the provider had open at one sample, from before OK to the error card. */
+  readonly mostOpen: number;
+  readonly samples: number;
+  /** The provider's open streams once the error card showed (null: the card never did). */
+  readonly openAfterFailure: number | null;
+  readonly screenshotError: string | null;
+  readonly error: string | null;
+}
+
+/** Reads the provider's open streams every `everyMs` until stopped, keeping the most seen at once. */
+export function sampleConnections(read: () => Promise<number>, everyMs: number): { stop: () => Promise<{ most: number; samples: number }> } {
+  let running = true;
+  let most = 0;
+  let samples = 0;
+  const loop = (async () => {
+    while (running) {
+      try {
+        most = Math.max(most, await read());
+        samples += 1;
+      } catch {
+        // A sample the mock didn't answer counts for nothing; `samples` shows it.
+      }
+      await delay(everyMs);
+    }
+  })();
+  return {
+    stop: async () => {
+      running = false;
+      await loop;
+      return { most, samples };
+    },
+  };
+}
+
+/**
+ * Polls the page until the player shows what `landed` asks and the shell has logged at least
+ * `frames` first frames (read only once the page has landed: each read is an adb call).
+ */
+async function untilPlayer(client: CdpClient, io: PlayerIo, landed: (seen: PlayerSeen) => boolean, frames: number, timeoutMs: number): Promise<Omit<PlayerStep, 'label' | 'ms'>> {
+  const deadline = Date.now() + timeoutMs;
+  let seen: PlayerSeen | null = null;
+  let count = 0;
+  while (Date.now() < deadline) {
+    seen = (await readProbe<PlayerSeen>(client, PLAYER_PROBE)) ?? seen;
+    if (seen !== null && landed(seen)) {
+      count = io.firstFrames();
+      if (count >= frames) return { met: true, seen, frames: count };
+    }
+    await delay(100);
+  }
+  return { met: false, seen, frames: count };
+}
+
+/** Runs the player's walk in the page the client drives, on the live screen the setup walk ended on. */
+export async function runPlayerChecks(client: CdpClient, io: PlayerIo, options: PlayerOptions): Promise<PlayerRun> {
+  const steps: PlayerStep[] = [];
+  const planned = options.zaps + 2;
+  const sampler = sampleConnections(io.connections, options.sampleMs);
+  let openAfterFailure: number | null = null;
+  let screenshotError: string | null = null;
+  let error: string | null = null;
+  let scenarioOn = false;
+  const shoot = (name: string): void => {
+    try {
+      const png = io.capture();
+      if (!isPng(png)) throw new Error(`the device's screen came back as ${png.length} bytes that are not a PNG`);
+      io.save(name, png);
+    } catch (failure) {
+      screenshotError ??= failure instanceof Error ? failure.message : String(failure);
+    }
+  };
+  const step = async (label: string, keys: ReadonlyArray<{ key: string; keyCode: number }>, landed: (seen: PlayerSeen) => boolean, frames: number): Promise<PlayerStep> => {
+    const at = Date.now();
+    for (const key of keys) await pressKey(client, key);
+    const landedAs = await untilPlayer(client, io, landed, frames, options.playTimeoutMs);
+    const done = { label, ...landedAs, ms: Date.now() - at };
+    steps.push(done);
+    return done;
+  };
+  try {
+    // OK takes the preview over (no new load when it already played), so any first frame counts here.
+    let last = await step('OK opens the channel in full screen', [PLAYER_KEYS.ok], (seen) => seen.open && seen.state === 'playing', 1);
+    if (last.met) shoot('player');
+    for (let zap = 1; last.met && last.seen !== null && zap <= options.zaps; zap += 1) {
+      const before = last.seen;
+      last = await step(`DOWN zaps (${zap} of ${options.zaps})`, [PLAYER_KEYS.down], (seen) => seen.open && seen.state === 'playing' && seen.plays > before.plays && seen.playing !== before.playing, last.frames + 1);
+    }
+    if (last.met && last.seen !== null) {
+      const before = last.seen;
+      await io.scenario(FAILED_SCENARIO);
+      scenarioOn = true;
+      last = await step(`the digit ${FAILED_CHANNEL} tunes a channel that answers 404`, [PLAYER_KEYS.three], (seen) => seen.open && seen.plays > before.plays && seen.state === 'failed' && seen.failure === FAILED_CODE, 0);
+      if (last.met) {
+        shoot('player-failed');
+        const deadline = Date.now() + options.closeTimeoutMs;
+        do {
+          openAfterFailure = await io.connections();
+          if (openAfterFailure === 0) break;
+          await delay(100);
+        } while (Date.now() < deadline);
+      }
+    }
+  } catch (failure) {
+    error = failure instanceof Error ? failure.message : String(failure);
+  }
+  const sampled = await sampler.stop();
+  if (scenarioOn) {
+    try {
+      await io.scenario(null);
+    } catch (failure) {
+      error ??= `switching the mock's scenario off: ${failure instanceof Error ? failure.message : String(failure)}`;
+    }
+  }
+  return { steps, planned, mostOpen: sampled.most, samples: sampled.samples, openAfterFailure, screenshotError, error };
+}
+
+const describePlayer = (step: PlayerStep): string => {
+  const seen = step.seen;
+  if (seen === null) return 'no page';
+  if (!seen.open) return 'no full-screen player';
+  return `play ${seen.plays} (list place ${seen.playing || '?'}) ${seen.state || 'with no state'}${seen.failure === '' ? '' : ` (${seen.failure})`}, ${step.frames} first frame(s) logged`;
+};
+
+/** Why the player's walk failed (empty: it passed). */
+export function playerFailures(run: PlayerRun): string[] {
+  const failures: string[] = [];
+  const missed = run.steps.find((step) => !step.met);
+  if (missed !== undefined) failures.push(`the player, "${missed.label}" did not land: saw ${describePlayer(missed)}`);
+  else if (run.steps.length < run.planned) failures.push(`the player's walk stopped after ${run.steps.length} of ${run.planned} steps`);
+  if (run.samples === 0) failures.push("the mock's open streams were never read");
+  else if (run.mostOpen === 0 && run.steps.some((step) => step.met)) failures.push('the provider never had a stream open while the player played: the count proves nothing');
+  if (run.mostOpen > 1) failures.push(`the provider had ${run.mostOpen} of the app's streams open at once while the player zapped; a zap closes the last first`);
+  if (run.openAfterFailure !== null && run.openAfterFailure !== 0) failures.push(`the provider still had ${run.openAfterFailure} stream(s) open after the error card`);
+  if (run.error !== null) failures.push(`the player's walk: ${run.error}`);
+  if (run.screenshotError !== null) failures.push(`a player screenshot failed: ${run.screenshotError}`);
+  return failures;
 }

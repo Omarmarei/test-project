@@ -458,6 +458,8 @@ describe("the media job's ffmpeg (step 84ci)", () => {
   const media = jobIn(read('.github', 'workflows', 'ci.yml'), 'media');
   // Its other half since step 95a: the benchmarks and the Docker image, whose probe needs ffprobe.
   const mediaImage = jobIn(read('.github', 'workflows', 'ci.yml'), 'media-image');
+  // Since step 101e the emulator walk plays the mock's media: it encodes on a miss of main's copy.
+  const emulator = jobIn(read('.github', 'workflows', 'ci.yml'), 'android-emulator');
   const action = read('.github', 'actions', 'ffmpeg-debs', 'action.yml');
   /** The two package names of each `sudo apt-get install` line, its options left out. */
   const packages = (text: string) =>
@@ -470,7 +472,7 @@ describe("the media job's ffmpeg (step 84ci)", () => {
     );
 
   it('installs from the cached packages, fetched before the install', () => {
-    for (const job of [media, mediaImage]) {
+    for (const job of [media, mediaImage, emulator]) {
       const cached = job.indexOf('- uses: ./.github/actions/ffmpeg-debs');
       const install = job.indexOf('- name: Install ffmpeg');
       expect(cached).toBeGreaterThan(0);
@@ -487,6 +489,7 @@ describe("the media job's ffmpeg (step 84ci)", () => {
     expect(planned).toEqual(['ffmpeg fonts-dejavu-core', 'ffmpeg fonts-dejavu-core']);
     expect(packages(media)).toEqual(planned.slice(0, 1));
     expect(packages(mediaImage)).toEqual(planned.slice(0, 1));
+    expect(packages(emulator)).toEqual(planned.slice(0, 1));
   });
 
   it("restores main's generated media and saves none (step 95a): main's run saves it, with the same key", () => {
@@ -498,6 +501,23 @@ describe("the media job's ffmpeg (step 84ci)", () => {
     expect(media).not.toMatch(/uses: actions\/cache(\/save)?@/);
     // On main only: a pull request that changes the workflow saves nothing.
     expect(main).toContain("if: steps.restore.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'");
+  });
+
+  it("gives the emulator walk main's generated media before the mock starts, encoding only on a miss (step 101e)", () => {
+    const key = (text: string) => [...text.matchAll(/^ {10}key: (media-.+)$/gm)].map((m) => m[1]);
+    expect(key(emulator)).toEqual(key(media));
+    expect(emulator).toContain('uses: actions/cache/restore@');
+    expect(emulator).not.toMatch(/uses: actions\/cache(\/save)?@/);
+    const restored = emulator.indexOf('- name: Restore the generated media');
+    const encoded = emulator.indexOf('run: pnpm mock:media');
+    const mock = emulator.indexOf('nohup pnpm mock >');
+    expect(restored).toBeGreaterThan(0);
+    expect(encoded).toBeGreaterThan(restored);
+    expect(mock).toBeGreaterThan(encoded);
+    // ffmpeg's two steps and the encode run only on a miss.
+    expect(emulator.match(/if: steps\.media\.outputs\.cache-hit != 'true'/g)).toHaveLength(3);
+    // A mock on placeholder bytes stops the job before the walk.
+    expect(emulator).toContain("grep -q '^Media: files' \"$RUNNER_TEMP/mock.log\"");
   });
 
   it("keeps main's copy fresh: after each merge to main, and by hand", () => {

@@ -1,20 +1,25 @@
-# Lablo IPTV: relay leg 677, Android (RELAY Phase 29): PR #101's notice, then 101d
-Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. All work there, never in the main checkout.
+# Lablo IPTV: relay leg 679, Android (RELAY Phase 29): PR #102's notice, then the rest of 101e
+Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. All work happens there, never in the main checkout.
 
 ## State
-- **PR #101 is open and armed** (101c, the Android adapter and the shell's bridge; head `a6cea914`, `--min-checks 22 --private-after --deploy-status --health-url https://lablo.net/v1/health`). 22 checks = the 20 listed at first + `android-emulator` (after `android`) + `gate`. The repo is **public** until the watcher merges. This handover's commit is local only: don't push it until #101 has merged.
-- **Leg 676:** PR #100 (101b) merged as `9e25465e` after three CI fixes (a race in the remote page's lineup e2e; the walk's first typed character lost; WebView once refusing DevTools at first start). Live check green and noted. **101c done and ticked** (RELAY.md, grep `101c. The adapter`): 42/42 mutants (`mutants-101c.py` in the run folder), lint, typecheck, 25,491 unit tests, `build:tv`, `build:android`, Gradle tests and lint green; on the API 28 emulator the walk passed, and real keys, Back into the page and out through `exit()`, and a relaunch worked.
+- **PR #102 (101d) is open and armed again** at `09ca5adc` (`--min-checks 22 --private-after --deploy-status --health-url https://lablo.net/v1/health`). Its `web 2/2` had failed: `backup-logins.spec.ts` 81g1 (ar) lost its keys to the prayer-times offer. The fix (`prayerOff` seeded at the restart) is in that commit alone and passed locally. The repo stays **public** until the watcher merges.
+- **Local only, never pushed:** `5dfc9f85` (leg 677's handover, restacked on the fix) and this leg's handover commit on top of it.
+- **101e part 1 is uncommitted in the worktree, all green** (17 files; a copy is `101e-part1.patch` in the run folder). It is described under 101e in RELAY.md (grep `Partial, leg 678`), with the progress-log rows for leg 678. Checked: Kotlin 37 JVM tests plus both lints, lint, typecheck, 25,597 unit tests, `build:tv`, `build:android:test`. By hand on the API 28 emulator: preview, full screen, zaps never above one provider connection, a 404 shown as PRV-HTTP-404.
 
 ## Do now
-1. **When PR #101's notice arrives:**
-   - **Merged:** `git -C "<wt>" fetch`, then `git -C "<wt>" merge origin/main` (this handover's local commit is on top, so ff-only won't work). Live check: `/v1/health` is 200 and both Vercel projects are green on the merge commit. Nothing on the TVs changed: their bundles only gained a tree-shaken branch. Add "PR #101 merged (`<sha>`)" to 101c's note and a progress-log row, then commit.
-   - **Failed:** read the failed job's log first. `android-emulator` already handles the two flakes seen (typing, `devtoolsRefused`); a new one gets its own fix. `changes`/`secrets` failing at checkout on GitHub's network: `gh run rerun <id> --failed`. Otherwise fix it, scan (range form), flip public, push, re-arm with `--min-checks 22`.
-2. **101d, the network route** (RELAY: grep `101d. The network route`, line ~1497; PLAN-3 §101d, `docs/PLAN-3.md` line 87; ADR-020 decision 3, `docs/adr/ADR-020-android-shell.md` lines 17–23). It's large, so plan a mid-step stop.
-   - Native side: `MainActivity.kt` `netRoute` (L355) and `NetRules.kt` (HttpURLConnection today → OkHttp, streamed body, redirects, `X-Lablo-Status`/`X-Lablo-Final-Url`, 304 as 200 + header).
-   - Page side: the adapter rewrites a provider address into `/net/?u=`, and the data engine reads `X-Lablo-Status` (`packages/data/src/ingest.ts`, `epg-ingest.ts`). `download-limits.ts` stays enforced.
-   - Also make `shouldInterceptRequest`'s `Log.i(NET_TAG, "intercept …$url")` (L108) debug-only: a store build shouldn't log provider addresses.
-   - **Done when** the mock's fault scenarios give the same results as on webOS. Add checks to `pnpm android:walk` (emulator recipe: memory `iptv-android-build-101a`, `iptv-android-adapter-101c`).
+1. **When PR #102's notice arrives:**
+   - **Merged:** `git -C "<wt>" fetch`, then `git -C "<wt>" merge origin/main`. Live check: `/v1/health` answers 200 and both Vercel projects are green on the merge commit. Add "PR #102 merged (`<sha>`)" to 101d's note in RELAY.md. Then commit 101e part 1 by scoped `git add`: the 17 files of `101e-part1.patch` (`grep "^diff --git"` lists them), RELAY.md included.
+   - **Failed:** read the failed job's log first. A fix goes onto `09ca5adc` alone: memory `relay-fix-under-local-handover` has the recipe, since local commits and uncommitted work sit on top. Then scan the range, flip public, push, and arm again with `--min-checks 22`.
+2. **The rest of 101e, in the order of RELAY.md's "Left" list under 101e:**
+   - the walk's player checks (`tools/engines/android-walk.ts` after `runRouteChecks`, logic and tests in `src/android-walk.ts`);
+   - media for CI's `android-emulator` job (`.github/workflows/ci.yml`: the `media` job's cache key near line 708; the emulator job's mock near line 420);
+   - mutants (the list is drafted there);
+   - the runbook `docs/runbooks/android.md`;
+   - the PR.
 
-## For Omar, still open (nothing blocks 101d)
-- `omar-checklist.md` §2, Android item, point 3: the look (A/B/C); unanswered at 102e → A. D-U-N-S waits for the register number.
-- TVs: wait for him to say they are on. Vercel's firewall rule. Cloudflare Workers Paid when a store publishes; Neon Launch before the beta. Prices in the panel, and `PAYMENTWALL_TEST_UNTIL`, before a test sale. Mutation scope question (leg 637) unanswered. Older items: `next-670.md` beside this file.
+   Memory `iptv-android-player-101e` has the by-hand recipe: `/__mock/connections`, the `provider-errors` scenario and channel 3, the keys, and the `LabloPlayer` log lines.
+   - Read first: `packages/platform-android/src/exo-engine.ts`, `platforms/android/app/src/main/kotlin/net/lablo/player/ShellPlayer.kt`, and RELAY.md's 101e lines.
+
+## For Omar, still open (nothing blocks 101e)
+- `omar-checklist.md` §2, Android item, point 3: which look (A/B/C); unanswered at 102e, build A. D-U-N-S waits for the register number.
+- TVs: wait for him to say they are on. Also open: Vercel's firewall rule, Cloudflare Workers Paid when a store publishes, Neon Launch before the beta, the prices in the panel and `PAYMENTWALL_TEST_UNTIL` before a test sale, and the mutation-scope question (leg 637). Older items: `next-670.md` beside this file.

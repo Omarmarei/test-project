@@ -73,5 +73,10 @@ dependencies {
     // The network route (RELAY step 101d, ADR-020 decision 3). 5.4.0, the last to compile against
     // android-36: 5.5's Android library asks for compileSdk 37, a move of its own (as targetSdk is).
     implementation("com.squareup.okhttp3:okhttp:5.4.0")
+    // The player (RELAY step 101e, ADR-020 decision 1): Media3's ExoPlayer into the SurfaceView under the
+    // page, HLS too, its streams through OkHttp (a client of its own: `CallTracker.playerClient`).
+    implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
+    implementation("androidx.media3:media3-datasource-okhttp:1.11.1")
     testImplementation("junit:junit:4.13.2")
 }
