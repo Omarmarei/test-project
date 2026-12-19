@@ -23,6 +23,7 @@ import { EN_LICENCE } from '../i18n/en-licence';
 import type { ENGLISH } from '../i18n/english';
 import { appI18n } from '../i18n/index';
 import { LOADED } from '../i18n/loaded';
+import { TV_VIEWS } from '../tv-views';
 import { LICENCE_LOADING, createLicenceFileHost } from './licence-file';
 
 function setup(load?: (options: LicenceFileOptions) => Promise<LicenceFile>) {
@@ -38,7 +39,8 @@ function setup(load?: (options: LicenceFileOptions) => Promise<LicenceFile>) {
   const leave = (): void => undefined;
   // The typed Lablo code's keys and keyboard (step 73b1): handed to licence.js as they are.
   const platform = { textKey: () => null, onSoftKeyboard: () => () => undefined } as unknown as LicenceFileOptions['platform'];
-  const base = { nav, licence, settings, rootBack: 'exit-dialog' as const, leave, platform };
+  // The TV's licence.js (tv-views.tsx, step 102b) unless a test gives its own.
+  const base = { nav, licence, settings, rootBack: 'exit-dialog' as const, leave, platform, load: TV_VIEWS.files.licence };
   return { nav, licence, base, host: createLicenceFileHost(load === undefined ? base : { ...base, load }) };
 }
 
@@ -80,7 +82,9 @@ describe('createLicenceFileHost', () => {
     expect(host.file.id).toBe(LICENCE_LOADING);
     host.open();
     expect(nav.top.id).toBe(LICENCE_LOADING);
-    expect(asked).toEqual([base]);
+    // The file gets the host's options but its loader.
+    const { load: _tv, ...given } = base;
+    expect(asked).toEqual([given]);
     const file = { page: { view: licence.view, check: signal('idle'), open: () => opened.push(1) }, lock: { open: () => opened.push(2) }, Screen: () => null, screens: [LICENCE_SCREEN] } as unknown as LicenceFile;
     give(file);
     await settle();

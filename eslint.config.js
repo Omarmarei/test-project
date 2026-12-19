@@ -173,16 +173,29 @@ const ADMIN_FETCH_ALLOWED_RULES = {
 };
 
 /**
- * What `createApp` (apps/tv/src/create-app.tsx, RELAY step 102a) takes from its options and so
- * never imports: the TV's live view, the build's platform and the TV layout's preview box. The
- * touch app (step 103) gives its own. Proven by test/lint-create-app.test.ts.
+ * What `createApp` (apps/tv/src/create-app.tsx, RELAY steps 102a and 102b) takes from its options
+ * and so never imports: the TV's views (live, alerts, gate, setup's pairing page), the build's
+ * platform and the TV layout's preview box. The touch app (step 103) gives its own. Proven by
+ * test/lint-create-app.test.ts.
  */
 const CREATE_APP_MESSAGE = "createApp draws with what its entry gives (views, platform, shape; RELAY step 102a): take it from createApp's options, as main.tsx gives the TV's.";
 const CREATE_APP_GIVEN = [
   { name: './live/LiveApp', allowTypeImports: true, message: CREATE_APP_MESSAGE },
   { name: './platform', allowTypeImports: true, message: CREATE_APP_MESSAGE },
   { name: './live/live-state', importNames: ['previewBox'], message: CREATE_APP_MESSAGE },
+  { name: './alerts/AlertApp', allowTypeImports: true, message: CREATE_APP_MESSAGE },
+  { name: './gate/GateApp', allowTypeImports: true, message: CREATE_APP_MESSAGE },
+  { name: './pairing/PairPage', allowTypeImports: true, message: CREATE_APP_MESSAGE },
 ];
+
+/**
+ * No `import()` in createApp or the lazy files' hosts (RELAY step 102b): the lazy files with the
+ * TV's screens are loaded by the entry's `views.files` (main.tsx), so a touch app's bundle carries
+ * none of them. prayer-file.ts keeps its own: prayer.js holds the prayer clock and countdowns, which
+ * both apps use. Proven by test/lint-create-app.test.ts.
+ */
+const CREATE_APP_FILES_MESSAGE =
+  "A lazy file with screens is loaded by the entry (createApp's views.files, RELAY step 102b): add its loader to AppFiles and give the TV's import() in main.tsx.";
 
 /**
  * The files that may call `fetch`, and nothing else the block refuses. This replaces only the
@@ -542,6 +555,12 @@ export default defineConfig(
     // own. Their types are fine. Proven by test/lint-create-app.test.ts.
     files: ['apps/tv/src/create-app.tsx'],
     rules: { '@typescript-eslint/no-restricted-imports': ['error', { paths: CREATE_APP_GIVEN }] },
+  },
+  {
+    // ... and loads no lazy file itself, nor do the hosts it makes (CREATE_APP_FILES_MESSAGE).
+    files: ['apps/tv/src/create-app.tsx', 'apps/tv/src/lazy/**/*.{ts,tsx}'],
+    ignores: ['apps/tv/src/lazy/prayer-file.ts', '**/*.test.{ts,tsx}'],
+    rules: { 'no-restricted-syntax': ['error', { selector: 'ImportExpression', message: CREATE_APP_FILES_MESSAGE }] },
   },
   {
     // The Lablo Lab (RELAY step 15a) is its own TV build (dist/tv-lab, its own app id) for

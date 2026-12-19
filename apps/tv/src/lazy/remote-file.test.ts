@@ -18,6 +18,7 @@ import type { CatalogItem, SearchHit } from '@lablo/core';
 import type { ItemRef, LoadedProfile, SearchRequest } from '@lablo/data';
 import type { LocatedChannel } from '@lablo/data/client';
 import type { FoundChannel } from '../live/live-state';
+import { TV_VIEWS } from '../tv-views';
 import type { RemoteKeySources } from './remote-file';
 import { REMOTE_LOADING, createRemoteFileHost, remoteKeys, remoteLineup, remoteSearch } from './remote-file';
 
@@ -53,7 +54,8 @@ function setup(load?: (options: RemoteFileOptions) => Promise<RemoteFile>) {
   const connected = () => undefined;
   // (Step 96x: the player and the TV's volume for a phone's sound buttons.)
   const sound = { player: () => null, volume: undefined };
-  const base = { nav, session: quiet, relay: 'http://relay.test', api: 'http://api.test', lang: () => 'en', keys, sound, search, lineup, edits, alerts, pin, tv: 'tizen' as const, trusted, connected, settings };
+  // The TV's remote.js (tv-views.tsx, step 102b) unless a test gives its own.
+  const base = { nav, session: quiet, relay: 'http://relay.test', api: 'http://api.test', lang: () => 'en', keys, sound, search, lineup, edits, alerts, pin, tv: 'tizen' as const, trusted, connected, settings, load: TV_VIEWS.files.remote };
   return { nav, base, host: createRemoteFileHost(load === undefined ? base : { ...base, load }) };
 }
 
@@ -244,7 +246,9 @@ describe('createRemoteFileHost', () => {
     expect(host.file.id).toBe(REMOTE_LOADING);
     host.open();
     expect(nav.top.id).toBe(REMOTE_LOADING);
-    expect(asked).toEqual([base]);
+    // The file gets the host's options but its loader.
+    const { load: _tv, ...given } = base;
+    expect(asked).toEqual([given]);
     const file = { companion: { open: () => opened.push(1) }, Screen: () => null, screens: [REMOTE_SCREEN] } as unknown as RemoteFile;
     give(file);
     await settle();

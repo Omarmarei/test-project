@@ -5,7 +5,7 @@ import { YourDataPageScreen } from './YourDataPage';
 /**
  * yourdata.js's entry (legal run, Task 11): Settings › "Your data", a lazy file of its own because
  * settings.js has no room for it (its QR encoder above all). Main keeps the `import()`
- * (apps/tv/src/lazy/your-data-file.ts), which settings.js asks the first time the row opens.
+ * (apps/tv/src/main.tsx's `yourData`, step 102b), which settings.js asks the first time the row opens.
  */
 export interface YourDataFile {
   readonly createYourDataPage: typeof createYourDataPage;

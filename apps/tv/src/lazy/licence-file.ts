@@ -6,8 +6,8 @@ import { createLazyFile } from './lazy-file';
 
 /**
  * Main's host of licence.js (RELAY step 72b): the lazy file of the licence's screens, from
- * apps/tv/src/licence/screens/licence.ts. Its `import()` lives here, in main, because a lazy file
- * may depend only on main (tools/build/src/amd-loader.ts): Settings › "Licence" (settings.js)
+ * apps/tv/src/licence/screens/licence.ts. Its `import()` is the entry's (main.tsx, step 102b), in
+ * main because a lazy file may depend only on main (tools/build/src/amd-loader.ts): Settings › "Licence" (settings.js)
  * asks this host to open the page, and main's lock trigger (step 72c) to show the lock card.
  *
  * The first opening loads the file behind its own loading screen (`createLazyFile`: quiet, then a
@@ -21,8 +21,8 @@ export const LICENCE_LOADING = 'licence-loading';
 export interface LicenceFileHostOptions extends LicenceFileOptions {
   /** The live screen's navigator. */
   readonly nav: Navigator;
-  /** Default: the app's licence.js. */
-  readonly load?: (options: LicenceFileOptions) => Promise<LicenceFile>;
+  /** The entry's licence file (`AppFiles.licence`). */
+  readonly load: (options: LicenceFileOptions) => Promise<LicenceFile>;
   readonly timers?: SchedulerTimers;
 }
 
@@ -40,12 +40,8 @@ export interface LicenceFileHost {
   buy(): void;
 }
 
-/** The app's licence.js (the build names a lazy file after its module). */
-const loadLicence = (options: LicenceFileOptions): Promise<LicenceFile> => import('../licence/screens/licence').then((file) => file.openLicence(options));
-
 export function createLicenceFileHost(options: LicenceFileHostOptions): LicenceFileHost {
-  const { nav, licence, settings, connection, who, rootBack, leave, household, platform } = options;
-  const load = options.load ?? loadLicence;
+  const { nav, licence, settings, connection, who, rootBack, leave, household, platform, load } = options;
   // (A kids viewer's card has "Who's watching?", step 81e2; an offline card "Check the connection", step 96k3.)
   const file = createLazyFile<LicenceFile>({
     nav,

@@ -10,7 +10,7 @@ import type { TvAnswers } from '@lablo/data/client';
 import { answeredYes, saidYes } from '@lablo/data/client';
 import { followsOf, prayerOf, prayerOffOf, sameFollow, tipsShownOf, titleFollow, trialWarnedOf } from '@lablo/data/client';
 import type { Language, Navigator } from '@lablo/ui';
-import { Spinner, setScreenKeyboardLabels, setScreenKeyboardPhone, sharedScreenKeyboard } from '@lablo/ui';
+import { setScreenKeyboardLabels, setScreenKeyboardPhone, sharedScreenKeyboard } from '@lablo/ui';
 import { answersOf, backupRequest } from './backup/backup-request';
 import { createBackupSchedule } from './backup/backup-schedule';
 import { applySync } from './sync/sync-apply';
@@ -34,37 +34,40 @@ import { createRefreshHold } from './data/refresh-hold';
 import type { RefreshScheduler } from './data/refresh-scheduler';
 import { createRefreshScheduler } from './data/refresh-scheduler';
 import { createStorageState } from './data/storage-state';
+import type { CitiesFile } from './cities/cities';
 import type { CityPickerHost } from './lazy/cities-file';
-import { createCityPickerHost, loadCities, loadCitiesFile } from './lazy/cities-file';
-import { loadYourData } from './lazy/your-data-file';
+import { createCitiesLoader, createCityPickerHost } from './lazy/cities-file';
+import type { LicenceFileHostOptions } from './lazy/licence-file';
 import { createLicenceFileHost } from './lazy/licence-file';
 import { loadOnboarding } from './lazy/onboarding-file';
 import { loadPrayerWhenOn } from './lazy/prayer-file';
 import type { TipOffers } from './lazy/tips-file';
-import { TIP_ACTIONS, createTipOffers, loadTips } from './lazy/tips-file';
+import { TIP_ACTIONS, createTipOffers } from './lazy/tips-file';
 import { TipStripRoot, createTipStrip } from './lazy/tip-strip';
-import type { RemoteFileHost } from './lazy/remote-file';
+import type { RemoteFileHost, RemoteFileHostOptions } from './lazy/remote-file';
 import { createRemoteFileHost, remoteKeys, remoteLineup, remoteSearch } from './lazy/remote-file';
 import { createHelperLink, linkedHelpers } from './lazy/helper-link';
-import type { SearchHost } from './lazy/search-file';
+import type { SearchHost, SearchHostOptions } from './lazy/search-file';
 import { createSearchHost } from './lazy/search-file';
-import { createViewersHost, loadStartup, startUnasked } from './lazy/startup-file';
+import type { ViewersHostOptions } from './lazy/startup-file';
+import { createViewersHost, startUnasked } from './lazy/startup-file';
+import type { StartupFile } from './startup/startup';
+import type { YourDataFile } from './your-data/yourdata';
 import { HelperMarkRoot, loadMarkOnConnect } from './lazy/helper-mark-root';
 import { serveHelpers } from './lazy/helper-serve';
 import { createLazyFile } from './lazy/lazy-file';
-import type { LoadedSettings, StartPinCheck } from './settings/settings';
+import type { LoadedSettings, StartPinCheck, loadSettings, openPinCheck } from './settings/settings';
 import type { SettingsOptions } from './settings/settings-state';
 import { afterPaint } from './data/after-paint';
 import { mark } from './marks';
 import { createAppDataEngine } from './data/workers';
 import type { Languages } from './i18n';
 import { appI18n, hasLanguage, loadLanguage } from './i18n';
-import { HELP, addEnglish } from './i18n/loaded';
 import { loadLegal } from './legal/legal-files';
 import { introOn, showDevScreen, tourOn, whatsNewFixture } from './dev/dev-screens';
-import { AlertApp } from './alerts/AlertApp';
+import type { AlertApp } from './alerts/AlertApp';
 import { ALERT_PRIORITY, createAlertHost } from './alerts/alert-host';
-import { GateApp } from './gate/GateApp';
+import type { GateApp } from './gate/GateApp';
 import { createGate, noticesShownOf, refusalFor } from './gate/gate-state';
 import type { FoundChannel, Live } from './live/live-state';
 import { createLive } from './live/live-state';
@@ -93,7 +96,7 @@ import type { OnboardingFile } from './onboarding/onboarding';
 import type { Onboarding, OnboardingAnswer } from './onboarding/onboarding-state';
 import type { Pairing } from './pairing/pair-state';
 import { createPairing } from './pairing/pair-state';
-import { PairPage } from './pairing/PairPage';
+import type { PairPage } from './pairing/PairPage';
 import { appPlayer, trackPreferences } from './player/app-player';
 import { catchupRequest, heldProgramme, startOverProgramme } from './player/catchup';
 import { createLastPlay } from './player/last-play';
@@ -134,6 +137,44 @@ import { installTestHook } from './test-hook';
 export interface AppViews {
   /** The live screen, with the guide, home, movies, series, search and the player over it. */
   readonly Live: ComponentType<LiveAppProps>;
+  /** The start's spinner, until its screen is ready (step 102b). */
+  readonly Starting: ComponentType;
+  /** The alerts over every screen (step 62a). */
+  readonly Alerts: typeof AlertApp;
+  /** The gate over every screen (step 30c2a). */
+  readonly Gate: typeof GateApp;
+  /** Setup's "Add it from your phone" page (onboarding's own screens are `files.onboarding`'s). */
+  readonly PairPage: typeof PairPage;
+  /** The lazy files with the other screens. */
+  readonly files: AppFiles;
+}
+
+/**
+ * The lazy files that bring the rest of the views' screens (RELAY step 102b): each makes what
+ * its host needs, loading the file the first time it is asked. The TV's are main.tsx's
+ * `import()`s, so a touch app's bundle carries none of the TV's files (main.js holds every
+ * `import()` of a lazy file, tools/build/src/amd-loader.ts).
+ */
+export interface AppFiles {
+  /** Setup's screens (onboarding.js). */
+  readonly onboarding: () => Promise<OnboardingFile>;
+  /** "Welcome back" and "Who's watching?" (startup.js). */
+  readonly startup: () => Promise<StartupFile>;
+  /** Settings › "Viewers" (startup.js). */
+  readonly viewers: ViewersHostOptions['load'];
+  readonly search: SearchHostOptions['load'];
+  /** The Licence page, the lock card and Buy (licence.js). */
+  readonly licence: LicenceFileHostOptions['load'];
+  /** The phone remote's TV side (remote.js). */
+  readonly remote: RemoteFileHostOptions['load'];
+  /** Settings, its words added before it paints (settings.js with en-settings.js). */
+  readonly settings: () => Promise<{ readonly loadSettings: typeof loadSettings; readonly openPinCheck: typeof openPinCheck }>;
+  /** The one-time tips' cards and the key strip (tips.js). */
+  readonly tips: () => Promise<TipsFile>;
+  /** The city book and picker for prayer times (cities.js). */
+  readonly cities: () => Promise<CitiesFile>;
+  /** Settings › "Your data" (yourdata.js). */
+  readonly yourData: () => Promise<YourDataFile>;
 }
 
 /** Where things sit on the screen the views are drawn for. */
@@ -157,6 +198,10 @@ export interface AppOptions {
  * views, the 1920x1080 layout's shape.
  */
 export function createApp({ platform: makePlatform, views, shape }: AppOptions): void {
+  const { files } = views;
+  /** cities.js, loaded once for the settings, the picker, the tips' prayer offer and the test hook. */
+  const citiesLoader = createCitiesLoader(files.cities);
+  const loadCitiesFile = citiesLoader.load;
   /**
    * What the player keeps in the profile (RELAY step 20c1): filled from the start's profile, written
    * through the data engine (made by then: only a play writes).
@@ -580,7 +625,7 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
   });
 
   /** The key strip (RELAY step 96i4): tips.js's line in a root of its own under the alerts'; the first key the live screen or an alert hears hides it. */
-  const tipStrip = createTipStrip();
+  const tipStrip = createTipStrip(files.tips);
 
   /** remote.js's host, made by the live screen (`showLive`): the helper's mark comes from it (step 79b3b), and a helper's answers (79d1). */
   const remoteHost = signal<RemoteFileHost | null>(null);
@@ -616,7 +661,7 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
     alerts,
     { scanGuides: (request) => dataEngine().scanGuides(request), guideMatches: (request) => dataEngine().guideMatches(request), remindFollows: () => followReminders.run() },
     {
-      search: (text) => loadCities().then((book) => book.search(text)),
+      search: (text) => loadCitiesFile().then((file) => file.book.search(text)),
       // Before the live screen there is no picker; Back on cities.js's loading screen leaves it unanswered.
       pick: () => new Promise<{ readonly id: number } | null>((resolve) => (cityPicker === null ? resolve(null) : cityPicker.pick((choice) => resolve(choice === null ? null : choice.city)))),
     },
@@ -915,7 +960,7 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
       if (player === null) void live.playFound(found);
       else watchFound(player, (picked) => void live.playFound(picked), found);
     };
-    const search = createSearchHost({ nav: live.nav, engine: dataEngine(), platform, select: openFound, tier: () => tier, place: (hit) => live.placeOf(hit) });
+    const search = createSearchHost({ nav: live.nav, engine: dataEngine(), platform, select: openFound, tier: () => tier, place: (hit) => live.placeOf(hit), load: files.search });
     // "Remind me" on a programme to come (step 68b1): in the guide's details, over "My teams" (step 68d2) and over Home (step 68e2).
     const followsReminders: DetailsReminders = {
       has: (target) => reminders.has(target.key, target.start),
@@ -972,7 +1017,7 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
         else if (invite === 'viewers') viewersPage.open();
         // The prayer offer's card (step 96j3), as the welcome tour shows it: pressed for, so past the start's one tip.
         else
-          void Promise.all([loadTips(), tvCountry()]).then(
+          void Promise.all([files.tips(), tvCountry()]).then(
             ([file, country]) => tourPrayer(file, country),
             (error: unknown) => console.warn('The prayer offer could not be shown', error),
           );
@@ -1067,6 +1112,7 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
     // The Lablo code (step 73a): the licence worker keeps it, the TV's model labels the seat, the parental PIN guards it.
     const licencePage = createLicenceFileHost({
       nav: live.nav,
+      load: files.licence,
       licence,
       settings: () => openSettings(),
       // The offline card's "Check the connection" (step 96k3): Settings' check over the card, Back returns to it.
@@ -1116,9 +1162,10 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
     const pad = { ask: (done: () => void) => parental.ask(done), choose: (done: () => void) => parental.choose(done), check: (matched: () => void) => pinLoginCheck(matched) };
     // "Set as kids" makes a kids profile anyway: the TV's first PIN set there brings no kids tip (step 96i3).
     const viewersPad = { ask: pad.ask, choose: (done: () => void) => parental.choose(done, true), check: pad.check };
-    const viewersPage = createViewersHost({ nav: live.nav, engine: dataEngine(), platform, several, restart: () => startAgain(chosenUrl(location.href)), pad: viewersPad, changed: () => whoWatches?.read() });
+    const viewersPage = createViewersHost({ nav: live.nav, engine: dataEngine(), platform, several, restart: () => startAgain(chosenUrl(location.href)), pad: viewersPad, changed: () => whoWatches?.read(), load: files.viewers });
     const remotePage = createRemoteFileHost({
       nav: live.nav,
+      load: files.remote,
       session: () => dataEngine().relay(),
       relay: __RELAY_BASE__,
       api: configRequest.base,
@@ -1374,7 +1421,7 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
       helpers: linkedHelpers(dataEngine(), helperLink, () => backup.changed()),
       // Settings › "Your data" (legal run, Task 11): raw parts; settings.js builds the rest.
       yourData: { engine: dataEngine(), base: configRequest.base, lang: tvLang, backup: backupCall },
-      loadYourData,
+      loadYourData: files.yourData,
       // Settings › "Who's watching?" (step 81c3): the row only with more than one viewer.
       viewers: switchViewer && { open: switchViewer },
       // Settings › "Viewers" (step 81d1).
@@ -1384,12 +1431,12 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
     // Its English words come with it (`loadSettingsFile`), added before Settings paints.
     const settings = createLazyFile<LoadedSettings>({
       nav: live.nav,
-      load: () => loadSettingsFile().then((file) => file.loadSettings(settingsOptions)),
+      load: () => files.settings().then((file) => file.loadSettings(settingsOptions)),
     });
     openSettings = () => settings.use((file) => file.settings.open());
     openConnection = () => settings.use((file) => file.settings.connection?.open());
     // The city picker (step 69c2): cities.js loads the first time it opens, behind its own loading screen.
-    cityPicker = createCityPickerHost({ nav: live.nav, platform, country: tvCountry });
+    cityPicker = createCityPickerHost({ nav: live.nav, platform, country: tvCountry, load: loadCitiesFile });
     const cities = cityPicker;
     // Before a first PIN (step 38c2): settings.js' login check, `matched` once a source's login was typed again.
     // The rails' no-PIN dialog and Settings › "Viewers"' "Set as kids" (step 81i) run it.
@@ -1572,6 +1619,7 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
     };
     // The tips' cards (step 96i2): tips.js loads quietly when one is offered; "Show me" opens its Settings page.
     tipOffers = createTipOffers({
+      load: files.tips,
       budget: tips,
       alerts,
       playerOpen: watching.open,
@@ -1929,12 +1977,7 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
 
   /** The start's spinner, until its screen is ready. */
   function starting(into: Element): void {
-    render(
-      <main class="onboarding" data-testid="onboarding" data-ready="false">
-        <Spinner size="l" />
-      </main>,
-      into,
-    );
+    render(<views.Starting />, into);
   }
 
   /**
@@ -1967,7 +2010,7 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
         go(profile);
         return;
       }
-      void Promise.all([loadOnboarding(), loadLegal(language ?? 'en')]).then(([{ createOnboarding, OnboardingApp }]) => {
+      void Promise.all([loadOnboarding({ load: files.onboarding }), loadLegal(language ?? 'en')]).then(([{ createOnboarding, OnboardingApp }]) => {
         let saved: Promise<unknown> = Promise.resolve();
         const asking = createOnboarding({
           platform,
@@ -1992,7 +2035,7 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
             () => go(profile),
           );
         };
-        render(<OnboardingApp platform={platform} onboarding={asking} PairPage={PairPage} onFinish={finish} />, into);
+        render(<OnboardingApp platform={platform} onboarding={asking} PairPage={views.PairPage} onFinish={finish} />, into);
       }, () => go(profile)); // (A file of the app's own package that doesn't load is a broken install: asked at the next start, not locked out.)
     };
     whenKnown(trialAtStake, trialWeeksUnknown(neverOnline), (weeks) => {
@@ -2024,7 +2067,7 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
    * The screens come from onboarding.js (step 96a), with the start's spinner up while it loads.
    */
   function showOnboarding(into: Element, language: Language | null, answers: TvAnswers, before: boolean): void {
-    void loadOnboarding().then((file) => openOnboarding(into, file, language, answers, before));
+    void loadOnboarding({ load: files.onboarding }).then((file) => openOnboarding(into, file, language, answers, before));
   }
 
   function openOnboarding(into: Element, { createOnboarding, OnboardingApp }: OnboardingFile, language: Language | null, answers: TvAnswers, before: boolean): void {
@@ -2132,7 +2175,7 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
       );
     };
     // (The pairing screen's view from main.js, which settings.js, licence.js and remote.js share.)
-    render(<OnboardingApp platform={platform} onboarding={started} PairPage={PairPage} onFinish={finish} />, into);
+    render(<OnboardingApp platform={platform} onboarding={started} PairPage={views.PairPage} onFinish={finish} />, into);
   }
 
   /** More than one viewer in the profile. (The raw list's length: main reads no viewer; startup.js asks nothing if only one is readable.) */
@@ -2214,11 +2257,11 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
     // The alerts over every screen (step 62a), in their own root before the gate's: the host starts once it can draw.
     const alertRoot = document.createElement('div');
     document.body.appendChild(alertRoot);
-    render(<AlertApp platform={platform} host={alerts} />, alertRoot);
+    render(<views.Alerts platform={platform} host={alerts} />, alertRoot);
     // The gate over every screen (step 30c2a), in its own root after #app; nothing shows until the config says so.
     const gateRoot = document.createElement('div');
     document.body.appendChild(gateRoot);
-    render(<GateApp platform={platform} gate={gate} />, gateRoot);
+    render(<views.Gate platform={platform} gate={gate} />, gateRoot);
     gate.start(noticesShownOf(profile));
     // After the start's screen has painted: the config never delays it.
     config.start();
@@ -2238,7 +2281,7 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
   function startRestored(into: Element, profile: LoadedProfile): void {
     const language = startPoint(profile).language;
     const ready = language === null ? null : loadLanguage(language);
-    loadStartup().then((file) => (ready === null ? file : ready.then(() => file))).then(
+    files.startup().then((file) => (ready === null ? file : ready.then(() => file))).then(
       (file) => {
         const look = file.createBackupStart({ restored: profile, catalogs: CATALOGS });
         showFocus(look.nav);
@@ -2253,17 +2296,9 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
     );
   }
 
-  /** settings.js with its English words (en-settings.js, step 82c1), and the English "Help" (step 84e1; the other languages' come with their catalogs). */
-  const loadSettingsFile = () =>
-    Promise.all([import('./settings/settings'), import('./i18n/en-settings')]).then(([file, words]) => {
-      addEnglish(words.EN_SETTINGS);
-      HELP.en = words.englishHelp;
-      return file;
-    });
-
   /** "Forgot your PIN?" at "Who's watching?" (step 96u3): settings.js' login check on the picker's navigator. (Its pairing screen adds no source.) */
   const startPinCheck = (nav: Navigator): Promise<StartPinCheck> =>
-    loadSettingsFile().then((file) =>
+    files.settings().then((file) =>
       file.openPinCheck({
         nav,
         engine: dataEngine(),
@@ -2280,7 +2315,7 @@ export function createApp({ platform: makePlatform, views, shape }: AppOptions):
    * there the picker is tried again, the spinner up. `intro` (step 96w): the one viewer's, as setup ends.
    */
   function whoStart(into: Element, profile: LoadedProfile, go: (picked: LoadedProfile) => void, intro = false): void {
-    loadStartup().then(
+    files.startup().then(
       (file) => {
         const who = file.createWho({ engine: dataEngine(), platform, profile, chosen: readChosen(location.search), intro, loadCheck: startPinCheck });
         showFocus(who.nav);

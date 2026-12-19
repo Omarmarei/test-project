@@ -29,6 +29,9 @@ describe("createApp imports none of what its entry gives (step 102a)", () => {
     ["import { LiveApp } from './live/LiveApp';\nexport const a = LiveApp;\n", 'the TV live view'],
     ["import { createPlatform } from './platform';\nexport const a = createPlatform;\n", "the build's platform"],
     ["import { createLive, previewBox } from './live/live-state';\nexport const a = [createLive, previewBox];\n", "the TV layout's preview box"],
+    ["import { AlertApp } from './alerts/AlertApp';\nexport const a = AlertApp;\n", 'the TV alerts (step 102b)'],
+    ["import { GateApp } from './gate/GateApp';\nexport const a = GateApp;\n", 'the TV gate (step 102b)'],
+    ["import { PairPage } from './pairing/PairPage';\nexport const a = PairPage;\n", "setup's TV pairing page (step 102b)"],
   ])('refuses %j (%s)', async (code) => {
     const messages = await lint(APP, code);
     expect(messages).toHaveLength(1);
@@ -50,5 +53,27 @@ describe("createApp imports none of what its entry gives (step 102a)", () => {
   it('leaves the entry free to give them (main.tsx)', async () => {
     const code = "import { LiveApp } from './live/LiveApp';\nimport { previewBox } from './live/live-state';\nimport { createPlatform } from './platform';\nexport const a = [LiveApp, previewBox, createPlatform];\n";
     expect(await lint('apps/tv/src/main.tsx', code)).toEqual([]);
+  });
+});
+
+describe("createApp and the lazy files' hosts load no lazy file themselves (step 102b)", () => {
+  const LOADS = "export const load = () => import('./search/search');\n";
+
+  it.each([
+    [APP, LOADS],
+    ['apps/tv/src/lazy/search-file.ts', "export const load = () => import('../search/search');\n"],
+    ['apps/tv/src/lazy/tip-strip.tsx', "export const load = () => import('../tips/tips');\n"],
+  ])('refuses an import() in %s', async (file, code) => {
+    const messages = await lint(file, code);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatch(/^no-restricted-syntax: A lazy file with screens is loaded by the entry/);
+  });
+
+  it.each([
+    ['apps/tv/src/main.tsx', LOADS],
+    // prayer.js holds no screen: the prayer clock and countdowns, both apps' (step 69).
+    ['apps/tv/src/lazy/prayer-file.ts', "export const load = () => import('../prayer/prayer');\n"],
+  ])('lets %s load its file', async (file, code) => {
+    expect(await lint(file, code)).toEqual([]);
   });
 });

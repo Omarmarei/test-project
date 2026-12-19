@@ -2,23 +2,21 @@ import type { LoadedProfile } from '@lablo/data';
 import type { ViewerAnswer } from '@lablo/data/client';
 import { parentalOf } from '@lablo/data/client';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
-import type { StartupFile, ViewersFile } from '../startup/startup';
+import type { ViewersFile } from '../startup/startup';
 import type { ViewersOptions } from '../startup/viewers-page';
 import type { LazyFile } from './lazy-file';
 import { createLazyFile } from './lazy-file';
 
 /**
- * Main's loader of startup.js (RELAY step 81c1): the start's own screens ("Looking for your
+ * Main's side of startup.js (RELAY step 81c1): the start's own screens ("Looking for your
  * backup", "Welcome back", "Who's watching?"), a lazy file the build writes from
- * apps/tv/src/startup/startup.ts. Its `import()`s live here, in main, because a lazy file may
- * depend only on main (tools/build/src/amd-loader.ts).
+ * apps/tv/src/startup/startup.ts. Its `import()`s are the entry's (main.tsx, step 102b:
+ * `AppFiles.startup` and `viewers`), in main because a lazy file may depend only on main
+ * (tools/build/src/amd-loader.ts).
  *
  * At the start: no loading screen, the start's spinner stays up while it loads. A load that fails
- * rejects, and the start goes on without the file's screens (main.tsx's fallbacks).
+ * rejects, and the start goes on without the file's screens (create-app.tsx's fallbacks).
  */
-export function loadStartup(): Promise<StartupFile> {
-  return import('../startup/startup').then((file) => file.openStartup());
-}
 
 /** What a start without the picker needs from the data engine (a `DataEngine` fits; tests pass a fake). */
 export interface UnaskedEngine {
@@ -58,8 +56,8 @@ export function startUnasked(engine: UnaskedEngine, profile: LoadedProfile): Pro
 export const VIEWERS_LOADING = 'viewers-loading';
 
 export interface ViewersHostOptions extends ViewersOptions {
-  /** Default: the app's startup.js. */
-  readonly load?: (options: ViewersOptions) => Promise<ViewersFile>;
+  /** The entry's viewers page (`AppFiles.viewers`). */
+  readonly load: (options: ViewersOptions) => Promise<ViewersFile>;
   readonly timers?: SchedulerTimers;
 }
 
@@ -70,11 +68,9 @@ export interface ViewersHost {
   open(kids?: { closed(): void }): void;
 }
 
-const loadViewers = (options: ViewersOptions): Promise<ViewersFile> => import('../startup/startup').then((file) => file.openViewers(options));
-
 /** Settings › "Viewers" (step 81d1): startup.js behind its own loading screen (`createLazyFile`), the page made once. */
 export function createViewersHost(options: ViewersHostOptions): ViewersHost {
-  const load = options.load ?? loadViewers;
+  const { load } = options;
   const file = createLazyFile<ViewersFile>({ nav: options.nav, id: VIEWERS_LOADING, timers: options.timers, load: () => load(options) });
   return { file, open: (kids) => file.use((opened) => opened.page.open(kids)) };
 }

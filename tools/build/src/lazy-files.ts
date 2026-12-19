@@ -52,10 +52,10 @@ export interface LazyRule {
  *   apps/tv/src/legal/legal-files.ts's `import()`s.
  * - yourdata.js holds everything under apps/tv/src/your-data/ (legal run, Task 11: Settings › "Your
  *   data") with its own copy of the QR encoder: settings.js had no room for it. main.js keeps
- *   apps/tv/src/lazy/your-data-file.ts's `loadYourData`, which settings.js asks.
+ *   main.tsx's `yourData` loader (step 102b, `AppFiles`), which settings.js asks.
  * - cities.js holds everything under apps/tv/src/cities/ (step 69c1: GeoNames' cities for prayer
- *   times, the country table, the search): main.js keeps apps/tv/src/lazy/cities-file.ts's
- *   `loadCities`, which settings.js asks too.
+ *   times, the country table, the search): main.js keeps main.tsx's `cities` loader, held once by
+ *   apps/tv/src/lazy/cities-file.ts's `createCitiesLoader` in createApp, which settings.js asks too.
  * - licence.js holds everything under apps/tv/src/licence/screens/ (step 72b: the Licence page;
  *   72c's lock card and 74's Buy screen) and their English words (apps/tv/src/i18n/en-licence.ts,
  *   step 74a1): main.js keeps the licence's schedule and chip (apps/tv/src/licence/), the chip's
