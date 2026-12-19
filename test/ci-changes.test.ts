@@ -413,6 +413,17 @@ describe('the changes job', () => {
     expect(job('android-emulator')).toMatch(/^ {4}needs: \[changes, android\]$/m);
   });
 
+  it('walks the Android app on the API 28 TV image and the API 36 phone image, each to its end (step 101h)', () => {
+    const workflow = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
+    const emulator = /\n {2}android-emulator:\n([\s\S]*?)(?=\n {2}[\w-]+:\n)/.exec(workflow)?.[1] ?? '';
+    const images = [...emulator.matchAll(/^ {12}image: (\S+)$/gm)].map((m) => m[1]);
+    expect(images).toEqual(['system-images;android-28;android-tv;x86', 'system-images;android-36;google_apis;x86_64']);
+    // One device failing never cancels the other's walk.
+    expect(emulator).toMatch(/^ {6}fail-fast: false$/m);
+    expect(emulator).toContain('create avd -n lablo-walk -k "$IMAGE" -d "$PROFILE"');
+    expect(emulator).toContain('emulator -avd lablo-walk ');
+  });
+
   it("names each of the job's outputs in the workflow, and gates only the TV e2e parts on tv (step 78ci)", () => {
     const workflow = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
     const keys = Object.keys(jobs([]));

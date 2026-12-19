@@ -25,6 +25,7 @@ import android.view.accessibility.AccessibilityManager
 import android.window.OnBackInvokedDispatcher
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -81,8 +82,19 @@ class MainActivity : Activity() {
             packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     }
 
-    // JavaScript runs our own pages only: the app's assets, never a provider's page (ADR-020).
-    @SuppressLint("SetJavaScriptEnabled")
+    /** The window's root: the picture's box under the WebView. */
+    private lateinit var root: FrameLayout
+    private lateinit var assets: WebViewAssetLoader
+
+    /** The page the app opened, which a rebuilt WebView opens again (step 101h). */
+    private lateinit var startUrl: String
+
+    /** When the WebView was rebuilt after its renderer went, oldest first ([ShellRules.mayRebuild]). */
+    private val rebuilds = ArrayList<Long>()
+
+    /** Between onResume and onPause: a WebView rebuilt in the background starts paused. */
+    private var resumed = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WebView.setWebContentsDebuggingEnabled(debuggable)
@@ -98,50 +110,15 @@ class MainActivity : Activity() {
         frame.addView(video, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         frame.addView(pictures, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
-        web = WebView(this)
-        web.setBackgroundColor(Color.TRANSPARENT)
-        val settings = web.settings
-        settings.javaScriptEnabled = true
-        settings.domStorageEnabled = true
-        settings.mediaPlaybackRequiresUserGesture = false
-        settings.useWideViewPort = true
-        settings.loadWithOverviewMode = true
-        // The system's font size must not scale the TV layout (PLAN-3 §101c): the page sizes its own text.
-        settings.textZoom = 100
-        // Debug builds only: the Lab posts its results to the mock provider over plain http, and the
-        // test copy reaches the local API. A store build keeps the default, MIXED_CONTENT_NEVER_ALLOW.
-        if (debuggable) settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-        route = NetRoute(netClient, settings.userAgentString)
-        player = ShellPlayer(this, frame, video, pictures, playerClient, playerCalls, settings.userAgentString, debuggable) { sendEvent("player", it) }
-
-        val assets = WebViewAssetLoader.Builder()
+        assets = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
-        web.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                val url = request.url
-                // A debug build's only: a provider's address carries its login (step 101d).
-                if (debuggable) Log.i(NET_TAG, "intercept ${request.method} $url main=${request.isForMainFrame}")
-                if (url.host == HOST && url.path == "/net/") return netRoute(request)
-                return assets.shouldInterceptRequest(url)
-            }
+        web = newWeb()
+        val userAgent = web.settings.userAgentString
+        route = NetRoute(netClient, userAgent)
+        player = ShellPlayer(this, frame, video, pictures, playerClient, playerCalls, userAgent, debuggable) { sendEvent("player", it) }
 
-            // Our own pages only: every frame the WebView loads would see the bridge (ADR-020, decision 4).
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                val own = ShellRules.ownPage(request.url.toString())
-                if (!own) Log.w(NET_TAG, "navigation refused (main=${request.isForMainFrame})")
-                return !own
-            }
-        }
-        web.webChromeClient = object : WebChromeClient() {
-            override fun onConsoleMessage(message: ConsoleMessage): Boolean {
-                Log.i(CONSOLE_TAG, "${message.messageLevel()} ${message.message()} @${message.sourceId()}:${message.lineNumber()}")
-                return true
-            }
-        }
-        web.addJavascriptInterface(Bridge(), "LabloShell")
-
-        val root = FrameLayout(this)
+        root = FrameLayout(this)
         root.addView(frame, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(web, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         setContentView(root)
@@ -166,8 +143,85 @@ class MainActivity : Activity() {
             }
         }
 
-        val page = proofExtra("page") ?: "web/index.html"
-        web.loadUrl("https://$HOST/assets/$page")
+        startUrl = "https://$HOST/assets/${proofExtra("page") ?: "web/index.html"}"
+        web.loadUrl(startUrl)
+    }
+
+    /** The WebView, its settings, clients and bridge: at the start, and again after its renderer is gone. */
+    // JavaScript runs our own pages only: the app's assets, never a provider's page (ADR-020).
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun newWeb(): WebView {
+        val view = WebView(this)
+        view.setBackgroundColor(Color.TRANSPARENT)
+        val settings = view.settings
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.mediaPlaybackRequiresUserGesture = false
+        settings.useWideViewPort = true
+        settings.loadWithOverviewMode = true
+        // The system's font size must not scale the TV layout (PLAN-3 §101c): the page sizes its own text.
+        settings.textZoom = 100
+        // Debug builds only: the Lab posts its results to the mock provider over plain http, and the
+        // test copy reaches the local API. A store build keeps the default, MIXED_CONTENT_NEVER_ALLOW.
+        if (debuggable) settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        view.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                val url = request.url
+                // A debug build's only: a provider's address carries its login (step 101d).
+                if (debuggable) Log.i(NET_TAG, "intercept ${request.method} $url main=${request.isForMainFrame}")
+                if (url.host == HOST && url.path == "/net/") return netRoute(request)
+                return assets.shouldInterceptRequest(url)
+            }
+
+            // Our own pages only: every frame the WebView loads would see the bridge (ADR-020, decision 4).
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val own = ShellRules.ownPage(request.url.toString())
+                if (!own) Log.w(NET_TAG, "navigation refused (main=${request.isForMainFrame})")
+                return !own
+            }
+
+            // Without this WebView ends the whole app with its renderer (step 101h).
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                rendererGone(view, detail.didCrash())
+                return true
+            }
+        }
+        view.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                Log.i(CONSOLE_TAG, "${message.messageLevel()} ${message.message()} @${message.sourceId()}:${message.lineNumber()}")
+                return true
+            }
+        }
+        view.addJavascriptInterface(Bridge(), "LabloShell")
+        return view
+    }
+
+    /**
+     * The page's renderer is gone (step 101h): it crashed, or the system took its memory, which a TV
+     * does to an app in the background. The player stops at once, since the page that drove it is gone,
+     * and a new WebView opens the app's page again; it starts as after a launch, from its stored data.
+     * A page that keeps losing its renderer ([ShellRules.mayRebuild]) ends the app instead of looping.
+     */
+    private fun rendererGone(dead: WebView, crashed: Boolean) {
+        player.reset()
+        val now = SystemClock.elapsedRealtime()
+        val again = ShellRules.mayRebuild(rebuilds, now)
+        Log.w(SHELL_TAG, "renderer gone crashed=$crashed rebuild=$again")
+        root.removeView(dead)
+        dead.destroy()
+        if (!again) {
+            finish()
+            return
+        }
+        val recent = ShellRules.recentRebuilds(rebuilds, now)
+        rebuilds.clear()
+        rebuilds.addAll(recent)
+        rebuilds.add(now)
+        web = newWeb()
+        root.addView(web, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        // In the background the new page starts hidden, as the old one was.
+        if (!resumed) web.onPause()
+        web.loadUrl(startUrl)
     }
 
     /** An intent extra the proof reads (`page`), in a debug build only: any app can start this activity. */
@@ -197,11 +251,13 @@ class MainActivity : Activity() {
     // The page's visibility follows the activity: a paused WebView reports the page hidden.
     override fun onPause() {
         super.onPause()
+        resumed = false
         web.onPause()
     }
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         web.onResume()
     }
 
@@ -396,5 +452,7 @@ class MainActivity : Activity() {
         const val NET_TAG = "LabloNet"
         const val CONSOLE_TAG = "LabloConsole"
         const val KEY_TAG = "LabloKeys"
+        /** The shell's own life: its WebView's renderer gone and the rebuild (step 101h). Store builds log it too. */
+        const val SHELL_TAG = "LabloShell"
     }
 }

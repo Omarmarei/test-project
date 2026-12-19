@@ -9,6 +9,7 @@ import {
   TYPE_TRIES,
   LAST_STEP,
   NO_ANSWER,
+  OLDEST_SDK,
   PLAYER_PROBE,
   androidWalkSteps,
   appUrl,
@@ -203,6 +204,16 @@ describe('the Android walk', () => {
     const run = passingRun();
     const on68 = run.steps.map((step) => ({ ...step, state: step.state === null ? null : { ...step.state, userAgent: UA66.replace('Chrome/66', 'Chrome/68') } }));
     expect(evaluateAndroidRun({ ...run, steps: on68 }, SOURCE)).toEqual([`the page ran on Chromium 68, not WebView ${ANDROID_ENGINE_MAJOR}`]);
+  });
+
+  it("takes a newer WebView on a newer image (CI's API 36 phone), never an older one (step 101h)", () => {
+    const run = passingRun();
+    const on = (major: number) => run.steps.map((step) => ({ ...step, state: step.state === null ? null : { ...step.state, userAgent: UA66.replace('Chrome/66', `Chrome/${major}`) } }));
+    expect(evaluateAndroidRun({ ...run, steps: on(138) }, SOURCE, 36)).toEqual([]);
+    expect(evaluateAndroidRun({ ...run, steps: on(ANDROID_ENGINE_MAJOR) }, SOURCE, 36)).toEqual([]);
+    expect(evaluateAndroidRun({ ...run, steps: on(65) }, SOURCE, 36)).toEqual([`the page ran on Chromium 65, older than WebView ${ANDROID_ENGINE_MAJOR}`]);
+    // The oldest image must run exactly the oldest engine: a newer one would hide what WebView 66 lacks.
+    expect(evaluateAndroidRun({ ...run, steps: on(138) }, SOURCE, OLDEST_SDK)).toEqual([`the page ran on Chromium 138, not WebView ${ANDROID_ENGINE_MAJOR}`]);
   });
 
   it("checks the done screen's counts against the mock's playlist", () => {
