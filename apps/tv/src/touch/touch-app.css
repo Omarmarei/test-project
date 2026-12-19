@@ -738,3 +738,83 @@ html[dir='rtl'] .tk-player__back svg {
 .tk-player__button.is-on {
   color: var(--color-accent);
 }
+
+/*
+ * Held sideways (step 103d1): the picture fills the view, which keeps clear of the cut-out and the
+ * system bars; the lines (under Back) and the buttons lie over it on the scrim, at the top and the
+ * bottom, until they go quiet (`is-quiet`). Back on the line's start side, as upright.
+ */
+html[data-ui='touch'] #app > .tk-player--wide {
+  /* rtl:ignore */
+  top: var(--tk-safe-top, 0px);
+  /* rtl:ignore */
+  right: var(--tk-safe-right, 0px);
+  /* rtl:ignore */
+  bottom: var(--tk-safe-bottom, 0px);
+  /* rtl:ignore */
+  left: var(--tk-safe-left, 0px);
+}
+
+.tk-player--wide::before {
+  display: none;
+}
+
+.tk-player--wide .tk-player__picture {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: auto;
+  padding-top: 0;
+}
+
+.tk-player--wide .tk-player__back {
+  z-index: 2;
+  top: 8px;
+  left: 8px;
+}
+
+.tk-player--wide .tk-player__info {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: 12px 20px 12px 72px;
+  background: var(--color-scrim);
+  color: var(--color-on-scrim);
+}
+
+.tk-player--wide .tk-player__number,
+.tk-player--wide .tk-player__times {
+  color: var(--color-on-scrim-muted);
+}
+
+.tk-player--wide .tk-player__now {
+  margin-top: 4px;
+}
+
+.tk-player--wide .tk-player__buttons {
+  position: absolute;
+  z-index: 1;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  border: 0;
+  background: var(--color-scrim);
+}
+
+.tk-player--wide .tk-player__button {
+  color: var(--color-on-scrim);
+}
+
+.tk-player--wide .tk-player__button.is-on {
+  color: var(--color-accent);
+}
+
+.tk-player--wide.is-quiet .tk-player__back,
+.tk-player--wide.is-quiet .tk-player__info,
+.tk-player--wide.is-quiet .tk-player__buttons {
+  visibility: hidden;
+}

@@ -23,7 +23,7 @@ import { MOVIE_SCREEN } from '../movies/movie-details';
 import { SHOW_SCREEN } from '../shows/show-details';
 import { TOUCH_ICONS } from './touch-icons';
 import { TouchLiveTab, liveLayout, touchLiveShown } from './touch-live-tab';
-import { TouchPlayer, touchPlayerShown } from './touch-player';
+import { TouchPlayer, playerWide, touchPlayerShown } from './touch-player';
 
 /**
  * The touch app's live view (RELAY step 103b1): the TV's (`LiveApp`, handed in by main) with the
@@ -149,8 +149,8 @@ export function touchLive(Live: ComponentType<LiveAppProps>): ComponentType<Live
     const placement = tabsPlacement(width.value);
     useTabsInset(placement === 'side');
     const shown = words.value !== null && touchLiveShown(screen, live.status.value, live.home.zone('channels'));
-    // The player held upright (step 103c1): over the TV's, with no tab bar.
-    const playing = words.value !== null && player !== null && touchPlayerShown(screen, width.value, height.value);
+    // The player, upright (step 103c1) or sideways (103d1): over the TV's, with no tab bar.
+    const playing = words.value !== null && player !== null && touchPlayerShown(screen);
     const languageIn = (): void => {
       words.value = appI18n(document.documentElement.lang);
       onLanguage?.();
@@ -159,7 +159,7 @@ export function touchLive(Live: ComponentType<LiveAppProps>): ComponentType<Live
       <>
         <Live {...props} onLanguage={languageIn} />
         {shown && words.value !== null && <TouchLiveTab live={live} i18n={words.value} favourites={favourites} layout={liveLayout(placement)} />}
-        {playing && player !== null && words.value !== null && <TouchPlayer live={live} player={player} i18n={words.value} />}
+        {playing && player !== null && words.value !== null && <TouchPlayer live={live} player={player} i18n={words.value} wide={playerWide(width.value, height.value)} />}
         {words.value !== null && !playing && (
           <TouchTabs
             tabs={touchTabs(words.value)}
